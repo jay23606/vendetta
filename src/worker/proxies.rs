@@ -302,6 +302,21 @@ struct Listening {
     key: u64,
 }
 
+/// A listener handed over whose target is not served yet.
+struct Waiting {
+    path: PathBuf,
+    /// The socket file's, as [`Listening`]'s.
+    inode: (u64, u64),
+    listener: UnixListener,
+}
+
+impl Waiting {
+    fn close(self) {
+        drop(self.listener);
+        unlink(&self.path, self.inode);
+    }
+}
+
 vendetta_instance::instance_local! {
     /// The Claude sockets of the targets whose login is the coordinator's:
     /// served here whether or not it can serve them now, so a request while it
@@ -309,7 +324,7 @@ vendetta_instance::instance_local! {
     static CLAUDE_SOCKETS: Mutex<Option<Wanted>> = Mutex::new(None);
 }
 vendetta_instance::instance_local! {
-    static ADOPTED: Mutex<BTreeMap<(String, String), (PathBuf, UnixListener)>> =
+    static ADOPTED: Mutex<BTreeMap<(String, String), Waiting>> =
         Mutex::new(BTreeMap::new());
 }
 vendetta_instance::instance_local! {
@@ -411,7 +426,15 @@ pub fn adopt(listeners: Vec<(String, String, PathBuf, UnixListener)>) {
     {
         let mut adopted = ADOPTED.lock().unwrap();
         for (target, socket, path, listener) in listeners {
-            adopted.insert((target, socket), (path, listener));
+            // One whose file is gone has nothing to reach it.
+            if let Some(inode) = inode(&path) {
+                let waiting = Waiting {
+                    path,
+                    inode,
+                    listener,
+                };
+                adopted.insert((target, socket), waiting);
+            }
         }
     }
     sync();
@@ -435,8 +458,12 @@ pub fn stop_for_handover() -> Handover {
     STOP_SERVING.store(true, Ordering::Release);
     let drained = std::mem::take(&mut *SERVED.lock().unwrap());
     let mut listeners = Vec::with_capacity(drained.len());
+    // Only those still behind their path: the next worker takes the file
+    // there for the listener's own.
     for ((target, socket), listening) in drained {
-        if let Some(listener) = ACCEPTING.remove(listening.key) {
+        if let Some(listener) = ACCEPTING.remove(listening.key)
+            && inode(&listening.path) == Some(listening.inode)
+        {
             listeners.push((target, socket, listening.path, listener));
         }
     }
@@ -449,8 +476,10 @@ pub fn stop_for_handover() -> Handover {
         }
     }
     // Those still waiting for their target wait on in the next worker.
-    for ((target, socket), (path, listener)) in std::mem::take(&mut *ADOPTED.lock().unwrap()) {
-        listeners.push((target, socket, path, listener));
+    for ((target, socket), waiting) in std::mem::take(&mut *ADOPTED.lock().unwrap()) {
+        if inode(&waiting.path) == Some(waiting.inode) {
+            listeners.push((target, socket, waiting.path, waiting.listener));
+        }
     }
     Handover {
         listeners,
@@ -610,9 +639,8 @@ pub fn sync() {
             .cloned()
             .collect();
         for key in leftover {
-            if let Some((path, listener)) = adopted.remove(&key) {
-                drop(listener);
-                let _ = std::fs::remove_file(path);
+            if let Some(waiting) = adopted.remove(&key) {
+                waiting.close();
             }
         }
     }
@@ -634,8 +662,14 @@ fn inode(path: &Path) -> Option<(u64, u64)> {
 
 fn stop(listening: Listening) {
     drop(ACCEPTING.remove(listening.key));
-    if inode(&listening.path) == Some(listening.inode) {
-        let _ = std::fs::remove_file(&listening.path);
+    unlink(&listening.path, listening.inode);
+}
+
+/// Removes the socket at `path` while it is still the one bound: another
+/// proxy that took the path over keeps its own.
+fn unlink(path: &Path, bound: (u64, u64)) {
+    if inode(path) == Some(bound) {
+        let _ = std::fs::remove_file(path);
     }
 }
 
@@ -645,10 +679,11 @@ fn bind(target: &str, socket: &str, path: &Path) -> Result<Listening> {
         .unwrap()
         .remove(&(target.to_owned(), socket.to_owned()));
     let listener = match adopted {
-        Some((old_path, listener)) if old_path == path && inode(path).is_some() => listener,
-        Some((old_path, listener)) => {
-            drop(listener);
-            let _ = std::fs::remove_file(old_path);
+        Some(waiting) if waiting.path == path && inode(path) == Some(waiting.inode) => {
+            waiting.listener
+        }
+        Some(waiting) => {
+            waiting.close();
             bind_new(target, path)?
         }
         None => bind_new(target, path)?,

@@ -333,6 +333,70 @@ fn listeners_waiting_for_their_target_outlast_restart_after_restart() {
     assert_eq!(now, inodes);
 }
 
+/// This worker's own proxy may bind the path a listener waits on: its socket
+/// stays when that listener closes, moves or is handed on.
+#[test]
+fn a_waiting_listener_leaves_the_socket_another_proxy_bound_there() {
+    timers(&[("COORDINATOR_POLL", "200"), ("CLAUDE_SOURCES", "100")]);
+    let coordinator = Coordinator::start(SILENT);
+    let worker = with_ana(&coordinator);
+    let targets = worker.state().join("people/ana/targets");
+    let path = targets.join("sandboxes/shop/claude.sock");
+    let before = targets.join("before/shop/claude.sock");
+    let named = |sockets| crate::worker::proxies::folders(vec![told(SHOP, sockets, None)]);
+    // One waits on `path` while the word names it, then another proxy takes over.
+    let taken_over = |path: &PathBuf| {
+        named(&["claude.sock"]);
+        let (listener, _) = bound(path);
+        let handed = (SHOP.into(), "claude.sock".into(), path.clone(), listener);
+        crate::worker::proxies::adopt(vec![handed]);
+        crate::worker::proxies::refresh();
+        assert!(path.exists(), "it did not wait");
+        std::fs::remove_file(path).unwrap();
+        bound(path)
+    };
+    let stays = |path: &PathBuf, (own, inode): (UnixListener, u64), when: &str| {
+        let now = std::fs::metadata(path).map(|meta| meta.ino()).ok();
+        assert_eq!(now, Some(inode), "{when}: the other proxy's socket went");
+        UnixStream::connect(path).unwrap();
+        own.set_nonblocking(true).unwrap();
+        own.accept().expect(when);
+        std::fs::remove_file(path).unwrap();
+    };
+
+    worker.0.run(|| {
+        let own = taken_over(&path);
+        named(&["git.sock"]);
+        stays(&path, own, "the word no longer names it");
+    });
+
+    // Its target, once known, is served at another path.
+    let own = worker.0.run(|| taken_over(&before));
+    ana_lists_shop(&worker);
+    wait(
+        || format!("{SHOP} is not served"),
+        || path.exists().then_some(()),
+    );
+    stays(&before, own, "served elsewhere");
+
+    // Handed on, the next worker would take the other's socket for its own.
+    std::fs::write(
+        worker.state().join("instances.json"),
+        r#"{"instances": []}"#,
+    )
+    .unwrap();
+    wait(
+        || format!("gone, {SHOP} is still served"),
+        || (!path.exists()).then_some(()),
+    );
+    worker.0.run(|| {
+        let own = taken_over(&path);
+        let handed = crate::worker::proxies::stop_for_handover().listeners;
+        assert!(handed.iter().all(|(target, ..)| target != SHOP));
+        stays(&path, own, "handed on");
+    });
+}
+
 /// A worker with ana's `shop` and its own `lab` served, and their sockets:
 /// ana's, then its own, `claude.sock` first.
 fn both_served(coordinator: &Coordinator) -> (Worker, [PathBuf; 4]) {
