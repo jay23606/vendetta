@@ -2617,6 +2617,11 @@
       "snippet": "See the release notes for details"
     },
     {
+      "text": "See [the notes](https://example.com/lease) and `cargo build`",
+      "query": "lease",
+      "snippet": "See [the notes](https://example.com/lease) and `cargo build`"
+    },
+    {
       "text": "crates/kit/src/very_long_folder_name_without_a_space/chat_queries.rs",
       "query": "chat_queries",
       "snippet": "…g_folder_name_without_a_space/chat_queries.rs"

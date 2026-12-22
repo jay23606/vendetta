@@ -110,25 +110,28 @@ impl Chat {
                 continue;
             }
             for message in list {
-                let mut said = std::iter::once(message.text.as_str())
-                    .chain(message.transcript.as_deref())
-                    .chain(message.responses.iter().flatten().map(String::as_str));
-                if let Some(text) = said.find(|text| matcher.matches(text)) {
-                    found.push((key.as_str(), message, text));
+                if said(message).any(|text| matcher.matches(text)) {
+                    found.push((key.as_str(), message));
                 }
             }
         }
-        let times: Vec<i64> = found.iter().map(|(_, m, _)| m.ts).collect();
+        let times: Vec<i64> = found.iter().map(|(_, m)| m.ts).collect();
         let muted: Vec<bool> = found
             .iter()
-            .map(|(k, ..)| self.state.topics.get(*k).is_some_and(|t| t.muted))
+            .map(|(k, _)| self.state.topics.get(*k).is_some_and(|t| t.muted))
             .collect();
         let mut runs: HashMap<&str, Vec<crate::rows::RoutineRun>> = HashMap::new();
         rank_hits(&times, &muted, limit)
             .into_iter()
             .map(|i| {
-                let (key, message, text) = found[i];
+                let (key, message) = found[i];
                 let run = routine_run_of(&mut runs, key, self.list(key), &message.id);
+                // The text that says it before one that only holds it, such as in a link's target.
+                let mut texts = said(message).filter(|text| matcher.matches(text));
+                let first = texts.clone().next().unwrap_or_default();
+                let text = texts
+                    .find(|text| matcher.matches(&plain(text)))
+                    .unwrap_or(first);
                 Hit {
                     topic: (key != ROOT).then(|| key.to_owned()),
                     run,
@@ -139,6 +142,13 @@ impl Chat {
             })
             .collect()
     }
+}
+
+/// What a message says: its text, transcript, and responses.
+fn said(message: &Message) -> impl Iterator<Item = &str> + Clone {
+    std::iter::once(message.text.as_str())
+        .chain(message.transcript.as_deref())
+        .chain(message.responses.iter().flatten().map(String::as_str))
 }
 
 /// Markdown links and images as their labels.
@@ -173,44 +183,61 @@ fn link_labels(text: &str) -> String {
     out
 }
 
-/// A found message's text around the query, plain, as the chat list
-/// previews it: without link targets, bold, code, or heading marks, on one
-/// line, and from a word just before the match when it comes later, so the
-/// match shows; at most 140 characters, and "…" when it starts later.
-pub fn snippet(text: &str, query: &str) -> String {
+/// A text on one line, as the chat list previews it: without link targets,
+/// bold, code, or heading marks.
+fn plain(text: &str) -> String {
     let labelled = link_labels(text).replace("**", "").replace('`', "");
     let lines: Vec<&str> = labelled
         .lines()
         .map(|line| line.trim_start_matches('#').trim())
         .collect();
-    let plain = lines
-        .join(" ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let chars: Vec<char> = plain.chars().collect();
-    let prefix = |from: usize| chars[from..].iter().take(140).collect::<String>();
-    let needle = fold::fold(query.trim_matches([' ', '\t']));
-    if needle.is_empty() {
-        return prefix(0);
-    }
+    one_line(&lines.join(" "))
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Where a folded query starts in a text, in characters.
+fn place(chars: &[char], needle: &str) -> Option<usize> {
     // Fold char by char, keeping where each folded part came from.
-    let mut folded = String::with_capacity(plain.len());
-    let mut from = Vec::with_capacity(plain.len());
+    let mut folded = String::with_capacity(chars.len());
+    let mut from = Vec::with_capacity(chars.len());
     for (i, c) in chars.iter().enumerate() {
         let part = fold::fold(c.encode_utf8(&mut [0; 4]));
         from.extend(std::iter::repeat_n(i, part.len()));
         folded.push_str(&part);
     }
-    let Some(at) = folded.find(&needle).map(|byte| from[byte]) else {
-        return prefix(0);
+    folded.find(needle).map(|byte| from[byte])
+}
+
+/// A found message's text around the query, `plain`, and from a word just
+/// before the match when it comes later, so the match shows; as written where
+/// the match is in what `plain` leaves out, such as a link's target. At most
+/// 140 characters, and "…" when it starts later.
+pub fn snippet(text: &str, query: &str) -> String {
+    let needle = fold::fold(query.trim_matches([' ', '\t']));
+    let plain: Vec<char> = plain(text).chars().collect();
+    let prefix = |chars: &[char], from: usize| chars[from..].iter().take(140).collect::<String>();
+    if needle.is_empty() {
+        return prefix(&plain, 0);
+    }
+    let (chars, at) = match place(&plain, &needle) {
+        Some(at) => (plain, at),
+        None => {
+            let written: Vec<char> = one_line(text).chars().collect();
+            match place(&written, &needle) {
+                Some(at) => (written, at),
+                None => (plain, 0),
+            }
+        }
     };
     if at < 40 {
-        return prefix(0);
+        return prefix(&chars, 0);
     }
     // Inside one long word there is no word to start from.
     let word = (at - 30..=at).find(|&i| chars[i - 1] == ' ');
-    format!("…{}", prefix(word.unwrap_or(at - 30)))
+    format!("…{}", prefix(&chars, word.unwrap_or(at - 30)))
 }
 
 #[cfg(test)]
@@ -237,6 +264,29 @@ mod tests {
         counts.sort();
         assert_eq!(counts, vec![("loud".into(), 1), ("quiet".into(), 1)]);
         assert_eq!(chat.total_unread(), 1);
+    }
+
+    #[test]
+    fn a_hit_shows_the_text_that_says_what_was_found() {
+        let mut chat = Chat::new();
+        chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+            "root_read": "0", "queues": [],
+            "topics": [{"id": "t", "title": "t", "state": "idle", "master": false, "manager": false, "read": "0",
+                "created_ms": 1, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false}],
+            "messages": [{"id": "1", "topic": "t", "from": "agent", "ts": 1, "kind": "text", "format": "markdown",
+                "text": "See [the notes](https://example.com/lease)", "responses": ["The lease ends early."]}]}));
+        let shown = |query: &str| {
+            let hits = chat.search(query, None, 10);
+            hits.into_iter().map(|h| h.snippet).collect::<Vec<_>>()
+        };
+        assert_eq!(shown("lease"), ["The lease ends early."]);
+        assert_eq!(shown("notes"), ["See the notes"]);
+        // Only a link's target holds it.
+        assert_eq!(
+            shown("example.com"),
+            ["See [the notes](https://example.com/lease)"]
+        );
+        assert!(shown("absent").is_empty());
     }
 
     #[test]
