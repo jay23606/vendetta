@@ -22,7 +22,7 @@ struct UiNodeView: View {
         case "text": UiText(node: node)
         case "badge": UiBadge(node: node)
         case "button":
-            UiButton(node: node, read: scope.read(key), key: key, plugin: scope.plugin, page: scope.pageID) { scope.setFilter(scope.filter.adding($0)) }
+            UiButton(node: node, read: scope.read(key), key: key, plugin: scope.plugin, page: scope.pageID) { scope.setFilter(scope.filter.setting($0)) }
         // A kicker without a title is a strip's part; with one, it heads the row, as an item's repository and number.
         case "page_preview":
             if let preview = scope.read(key).preview { UiShot(preview: preview) }

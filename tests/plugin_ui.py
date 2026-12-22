@@ -217,6 +217,20 @@ def main():
                 device.until(badged, 'the nav badge')
             print('PASS the card moves to Needs you by patch, under the same key, and the badge follows')
 
+            # Snoozed, the chat leaves the Overview as it leaves the list, and is back at its time.
+            shown = lambda n: (n['head']['subtitle'], n['away:show'].get('title'), n[key].get('only'))
+            until = int(time.time() * 1000) + 5000
+            device.send({'type': 'agents', 'request': 'snooze-1', 'action': 'snooze', 'args': {'topic': chat, 'until_ms': until}})
+            follow(lambda n: shown(n) == ('All quiet', 'Show 1 snoozed chat', {'away': ['show']}), 'the snoozed card put away')
+            assert nodes['away:show']['unless'] == {'away': ['show']}, nodes['away:show']
+            assert not any(set(node) & {'awake', 'lane'} for node in nodes.values()), nodes
+            follow(lambda n: shown(n)[0] == '1 needs you' and shown(n)[2] is None, 'the card back when its snooze ends')
+            assert time.time() * 1000 >= until, 'the card came back early'
+            badges = [c.get('badge') for f in uis for c in f['contributions'] if c['id'] == 'overview']
+            assert badges[-2:] == [0, 1], badges
+            assert not any('badge_chats' in c for f in uis for c in f['contributions']), uis[-1]
+            print('PASS a snoozed chat leaves the Overview, its counts and the badge, and is back when the snooze ends')
+
             device.send({'type': 'ui_action', 'request': 'act-1', 'plugin': 'notes', 'node': 'note',
                          'context': {'topic': chat}, 'args': {'kind': 'forged'}})
             done = device.until(lambda f: f['type'] == 'ui_action_result' and f['request'] == 'act-1', 'the action')

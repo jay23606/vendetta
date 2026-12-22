@@ -26,7 +26,7 @@ fn strings(value: &Value) -> impl Iterator<Item = &str> {
 }
 
 /// Whether a node passes: for each facet of its `only`, one of those values
-/// is picked; for each other facet with picks, one of its values is picked;
+/// is picked; for each facet of its `unless`, none of those values is; for each other facet with picks, one of its values is picked;
 /// with a query, one of its search texts holds it. A node that declares none
 /// always passes.
 pub fn passes(node: &Value, filter: &Filter, search: &Matcher) -> bool {
@@ -34,6 +34,13 @@ pub fn passes(node: &Value, filter: &Filter, search: &Matcher) -> bool {
     for (facet, values) in only.into_iter().flatten() {
         let picked = filter.facets.get(facet).map_or(&[][..], Vec::as_slice);
         if !strings(values).any(|v| picked.iter().any(|p| p == v)) {
+            return false;
+        }
+    }
+    let unless = node.get("unless").and_then(Value::as_object);
+    for (facet, values) in unless.into_iter().flatten() {
+        let picked = filter.facets.get(facet).map_or(&[][..], Vec::as_slice);
+        if strings(values).any(|v| picked.iter().any(|p| p == v)) {
             return false;
         }
     }
@@ -303,6 +310,22 @@ mod tests {
         assert_eq!(visible(&held, &web).hidden, ["plain"]);
         web.facets.insert("project".into(), vec!["api".into()]);
         assert_eq!(visible(&held, &web).hidden, ["card", "member", "plain"]);
+    }
+
+    #[test]
+    fn unless_passes_until_one_of_its_values_is_picked() {
+        let held = page(json!({
+            "show": {"kind": "row", "unless": {"away": ["show"]}, "facets": {"away": ["show"], "project": ["web"]}},
+            "hide": {"kind": "row", "only": {"away": ["show"]}, "facets": {"away": ["show"], "project": ["web"]}},
+        }));
+        assert_eq!(visible(&held, &Filter::default()).hidden, ["hide"]);
+        let mut picked = Filter {
+            facets: [("away".to_owned(), vec!["show".to_owned()])].into(),
+            query: String::new(),
+        };
+        assert_eq!(visible(&held, &picked).hidden, ["show"]);
+        picked.facets.insert("project".into(), vec!["api".into()]);
+        assert_eq!(visible(&held, &picked).hidden, ["hide", "show"]);
     }
 
     #[test]

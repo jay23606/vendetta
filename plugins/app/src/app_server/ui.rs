@@ -9,7 +9,9 @@
 // Unit tests run no watcher: their stand-in workers record every call.
 #![cfg_attr(test, allow(dead_code))]
 
-use super::{CALL_TIMEOUT, Shared, chats, client, overview_agent, resubscribe, spawn_reply};
+use super::{
+    CALL_TIMEOUT, Shared, chats, client, overview_agent, put_away, resubscribe, spawn_reply,
+};
 use crate::app_wire as wire;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -43,7 +45,7 @@ struct Held {
     shown_rev: u64,
     /// Each node as devices were last sent it, by hash of its text.
     shown: std::collections::BTreeMap<Box<str>, u64>,
-    /// The nodes whose shown form follows the chats (`chat_key`, `agent`):
+    /// The nodes whose shown form follows the chats (`chat_key`, `agent`, `awake`):
     /// made again on every pass; any other only when the worker's changes.
     chatty: std::collections::BTreeSet<Box<str>>,
 }
@@ -82,7 +84,9 @@ impl Held {
 
 /// Whether a node's shown form depends on the chats, not on it alone.
 fn follows_chats(node: &Value) -> bool {
-    node.get("chat_key").is_some() || (node["kind"] == "agent" && node["agent"].is_object())
+    node.get("chat_key").is_some()
+        || (node["kind"] == "agent" && node["agent"].is_object())
+        || put_away::counts(node)
 }
 
 fn text_of(node: &Value) -> Box<str> {
@@ -102,6 +106,8 @@ fn hash_of(text: &str) -> u64 {
 pub(crate) struct Ui {
     /// The `ui` frame devices hold.
     frame: Value,
+    /// The contributions it is of, as the worker lists them.
+    listed: Value,
     pages: HashMap<PageId, Held>,
     open: HashMap<u64, HashSet<PageId>>,
     /// Pages a device is opening: kept, though no one has them open yet.
@@ -150,6 +156,9 @@ pub(crate) fn forget(shared: &Shared, connection: u64) {
 fn show_nodes<'a>(shared: &Shared, nodes: impl Iterator<Item = &'a mut Value>) {
     let chats = chats(shared);
     let hub = shared.hub.lock();
+    let mut nodes: Vec<&mut Value> = nodes.collect();
+    let now_ms = crate::app_devices::now_ms();
+    put_away::apply(&mut nodes, &|key| hub.put_away(chats.get(key)?, now_ms));
     for node in nodes {
         // A node naming a conversation's chat (`chat_key`) gets its topic.
         if let Some(key) = node["chat_key"].as_str() {
@@ -772,14 +781,28 @@ pub(crate) fn keys(shared: &Arc<Shared>, connection: u64, frame: wire::UiKeys) -
 fn contributions(shared: &Shared) -> Result<()> {
     let mut listed = client(shared)?.call_timeout("ui_contributions", json!({}), READ_TIMEOUT)?;
     listed["type"] = json!("ui");
+    shared.ui.lock().unwrap_or_else(|p| p.into_inner()).listed = listed;
+    announce(shared);
+    Ok(())
+}
+
+/// Announces the contributions as the chats have them, when that changed.
+fn announce(shared: &Shared) {
+    let chats = chats(shared);
     let mut ui = shared.ui.lock().unwrap_or_else(|p| p.into_inner());
-    if ui.frame != listed {
-        ui.frame = listed.clone();
-        drop(ui);
-        shared.hub.lock().emit(listed);
+    if ui.listed.is_null() {
+        return;
+    }
+    let mut frame = ui.listed.clone();
+    let mut hub = shared.hub.lock();
+    let now_ms = crate::app_devices::now_ms();
+    put_away::badges(&mut frame, &|key| hub.put_away(chats.get(key)?, now_ms));
+    if ui.frame != frame {
+        ui.frame = frame.clone();
+        hub.emit(frame);
+        drop(hub);
         shared.hub.changed.notify_all();
     }
-    Ok(())
 }
 
 /// Follows the worker's `ui` events: contributions, and the pages devices
@@ -793,6 +816,8 @@ pub(crate) fn watch(shared: Arc<Shared>) -> Result<()> {
             let mut fetch: HashSet<String> = HashSet::new();
             let mut all = true;
             let mut relinked = Instant::now();
+            // The chats put away as the pages last had them.
+            let mut put = 0;
             while !shared.stop.load(Ordering::Acquire) {
                 heartbeat.beat();
                 let Some(fresh) =
@@ -829,8 +854,11 @@ pub(crate) fn watch(shared: Arc<Shared>) -> Result<()> {
                         }
                     }
                 }
-                let relink = relinked.elapsed() >= RELINK;
+                let now = shared.hub.lock().put_away_changes();
+                let relink = relinked.elapsed() >= RELINK || now != put;
                 if all || !fetch.is_empty() || relink {
+                    put = now;
+                    announce(&shared);
                     refresh(&shared, &fetch, all);
                     fetch.clear();
                     all = false;

@@ -16,6 +16,8 @@ use vendetta_plugin_ui::{self as ui, Page, Patch, TONES, VERSION};
 use vendetta_protocol::rpc::ui::{ContributionList, PagePatches, PageRead};
 
 const MAX_CONTRIBUTIONS: usize = 16;
+/// The chats a contribution's `badge` names.
+const MAX_BADGE_CHATS: usize = 1000;
 const MAX_PAGES: usize = 8;
 /// Pages a plugin builds on request, besides its others.
 const MAX_ON_DEMAND: usize = 32;
@@ -411,6 +413,16 @@ fn contribution(value: &Value) -> Result<Value> {
     if !value["badge"].is_null() {
         let badge = value["badge"].as_u64().context("badge is a count")?;
         out.insert("badge".into(), json!(badge.min(9999)));
+    }
+    if !value["badge_chats"].is_null() {
+        let chats: Vec<&str> = value["badge_chats"]
+            .as_array()
+            .and_then(|chats| chats.iter().map(Value::as_str).collect())
+            .context("badge_chats is a list of conversation keys")?;
+        // A longer list is left out, and the badge counts them all.
+        if chats.len() <= MAX_BADGE_CHATS {
+            out.insert("badge_chats".into(), json!(chats));
+        }
     }
     if !value["status"].is_null() {
         ensure!(slot == "nav", "Only a nav contribution has a status");

@@ -22,7 +22,7 @@ An app skips a contribution for a slot it doesn't know.
 | `chat_menu` | A chat's actions menu | `{topic}`; messaging adds `conversation_key` |
 | `connections`, `new_project`, `people` | [providers](plugin-ui-providers.md) (CLI only) | as there |
 
-Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, when?, on}`.
+Contribution: `{id, slot, label, icon?, badge?, badge_chats?, status?, key?, home?, order?, when?, on}`.
 
 - `icon {symbol}`: a provider symbol or `grid`, `plus`, `team`, `list`, `bell`, `check`,
   `image`, `table`, `form`, `chart`, `cards`, `calendar`, `columns`, `utensils`,
@@ -31,6 +31,8 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
   means the chat list.
 - `status` (`nav`): `{text, tone?}`, ≤ 12 chars, in the badge's place; `ask`/`alarm`
   add a dot. With `status`, `badge` is left out of the total.
+- `badge_chats`: the conversation keys `badge` counts, ≤ 1000; messaging takes off those the
+  owner snoozed or settled, and keeps the list.
 - `key` (`nav`): the wanted letter. The worker assigns `letter` (`src/plugins/page_letters.rs`),
   never one the web binds (`ui_page_keys`).
 - `order` then id; `when {live?}` (`chat_menu`) narrows chats.
@@ -64,7 +66,7 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
 | `row` | `kicker?`, `icon?`, `title?`, `spans?`, `text?` (≤ 2 lines), `project?`, `tone?`, `on?`, `actions?: [{label, icon?, on, aria?}]`, `media?` (a `page_preview` key, drawn on the tile; not a child) |
 | `page_preview` | `page` (pages-folder name), `aspect?` (0.25–4; default 390/844), `label` |
 | `notice` | `kicker`, `text`, `tone`, `project?`, `on` |
-| `filter_bar` | `facets: [{id, label, style: chips\|menu\|toggle, icon?, options: [{value, label, project?, provider?}]}]`; `toggle` has one option (apps without it draw chips) |
+| `filter_bar` | `facets: [{id, label, style: chips\|menu\|toggle\|line, icon?, options: [{value, label, project?, provider?}]}]`; `toggle` has one option (apps without it draw chips); a `line` is picked by the page's own rows (`on.filter`): the bar leaves it out and Clear keeps it |
 | `empty` | `title`, `text?` |
 | `agent` | `agent`, `answers?`, `actions?` (`aria` may use `{title}`), `team?: [keys]` |
 | `usage` | none: the app's usage summary |

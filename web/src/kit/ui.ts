@@ -57,6 +57,8 @@ export interface UiNode {
   search?: string[] | boolean;
   /** It passes only while the filter picks one of these values for each such facet. */
   only?: Record<string, string[]>;
+  /** It passes only while the filter picks none of these. */
+  unless?: Record<string, string[]>;
   required?: boolean;
   [field: string]: unknown;
 }
@@ -219,6 +221,7 @@ export function filtered(page: UiPage): UiPage {
     if (node.facets !== undefined) kept.facets = node.facets;
     if (node.search !== undefined) kept.search = node.search;
     if (node.only !== undefined) kept.only = node.only;
+    if (node.unless !== undefined) kept.unless = node.unless;
     // A tree's counts read its members' states.
     if (node.team !== undefined) kept.team = node.team;
     if (node.kind === "agent" && node.agent && typeof node.agent === "object") kept.agent = { state: (node.agent as { state?: unknown }).state };

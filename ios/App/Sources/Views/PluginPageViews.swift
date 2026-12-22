@@ -222,7 +222,7 @@ struct PluginPageScreen: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     ForEach(keys, id: \.self) { key in
                         UiButton(node: data.nodes[key] ?? .null, read: data.read(key), key: key, plugin: plugin, page: page, bar: true, iconOnly: true) {
-                            filter.wrappedValue = filter.wrappedValue.adding($0)
+                            filter.wrappedValue = filter.wrappedValue.setting($0)
                         }
                     }
                 }
@@ -239,7 +239,7 @@ struct PluginPageScreen: View {
                     Haptics.select()
                     filtering = true
                 } label: {
-                    let toggles = (bar.node["facets"].array ?? []).map(UiFacet.init).filter(\.toggle)
+                    let toggles = (bar.node["facets"].array ?? []).map(UiFacet.init).filter(\.keeps)
                     Image(
                         systemName: filter.wrappedValue.without(toggles).picks
                             ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
@@ -289,7 +289,7 @@ struct PluginPageScreen: View {
                 let node = data.nodes[key] ?? .null
                 if node["kind"] == "button", data.read(key).drawable, node["show"] != "narrow" {
                     UiButton(node: node, read: data.read(key), key: key, plugin: plugin, page: page, bar: true) {
-                        filter.wrappedValue = filter.wrappedValue.adding($0)
+                        filter.wrappedValue = filter.wrappedValue.setting($0)
                     }
                 }
             }

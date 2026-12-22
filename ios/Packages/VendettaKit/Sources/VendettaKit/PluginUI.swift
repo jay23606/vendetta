@@ -154,13 +154,9 @@ public struct UiFilter: Codable, Equatable, Hashable, Sendable {
         return next
     }
 
-    /// Picks these values too, as a `filter` click does.
-    public func adding(_ picks: [String: [String]]) -> UiFilter {
-        var next = self
-        for (facet, values) in picks {
-            next.facets[facet] = next.picked(facet) + values.filter { !next.picked(facet).contains($0) }
-        }
-        return next
+    /// Each of these facets set to exactly its values, as a `filter` press does.
+    public func setting(_ picks: [String: [String]]) -> UiFilter {
+        picks.reduce(self) { $0.setting($1.key, $1.value) }
     }
 
     /// What a device keeps: the picks, not the search.

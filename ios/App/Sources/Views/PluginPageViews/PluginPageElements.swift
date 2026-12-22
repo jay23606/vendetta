@@ -593,7 +593,7 @@ struct UiRow: View {
         switch on {
         case .action: Task { await model.uiAction(scope.plugin, node: key, page: scope.pageID) }
         // A row that picks facets, as a source's row picks its source.
-        case .filter(let picks): scope.setFilter(scope.filter.adding(picks))
+        case .filter(let picks): scope.setFilter(scope.filter.setting(picks))
         default: model.follow(on, plugin: scope.plugin)
         }
     }
@@ -607,7 +607,7 @@ struct UiRow: View {
         }
         switch action.on {
         case .action: Task { await model.uiAction(scope.plugin, node: key, page: scope.pageID, item: action.item) }
-        case .filter(let picks): scope.setFilter(scope.filter.adding(picks))
+        case .filter(let picks): scope.setFilter(scope.filter.setting(picks))
         default: model.follow(action.on, plugin: scope.plugin)
         }
     }
@@ -746,7 +746,7 @@ struct UiAgent: View {
             return
         }
         switch action.on {
-        case .filter(let picks): scope.setFilter(scope.filter.adding(picks))
+        case .filter(let picks): scope.setFilter(scope.filter.setting(picks))
         case .action: Task { await model.uiAction(scope.plugin, node: key, page: scope.pageID, item: action.item) }
         default: model.follow(action.on, plugin: scope.plugin)
         }
