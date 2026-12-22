@@ -31,10 +31,10 @@ describe("usage formatting", () => {
     expect(percentOf(713_695, 1_000_000)).toBe(71);
     expect(percentOf(5, 0)).toBe(0);
     expect(fill(0)).toBe("low");
-    expect(fill(69)).toBe("low");
-    expect(fill(70)).toBe("mid");
-    expect(fill(89)).toBe("mid");
-    expect(fill(90)).toBe("high");
+    expect(fill(79)).toBe("low");
+    expect(fill(80)).toBe("mid");
+    expect(fill(94)).toBe("mid");
+    expect(fill(95)).toBe("high");
     expect(fill(100)).toBe("high");
   });
 

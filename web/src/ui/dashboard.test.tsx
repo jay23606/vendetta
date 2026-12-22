@@ -30,35 +30,37 @@ async function openDash() {
 describe("desktop", () => {
   test("shows every agent in its lane with counts, its project, provider, todo, team, and schedule", async () => {
     await openDash();
-    await waitFor(() => expect(dashEl().querySelector(".dash-verdict")?.textContent).toMatch(/^2 agents need you · \d+ working$/));
-    await waitFor(() => expect(lane("Needs you").getAllByRole("group")).toHaveLength(2));
-    expect(count("Needs you")).toHaveTextContent(/^2$/);
-    expect(card("Fix the HUD resize")).toBeInTheDocument();
-    expect(lane("Needs you").getByRole("group", { name: "Release notes" })).toBeInTheDocument();
+    await waitFor(() => expect(dashEl().querySelector(".screen__sub")?.textContent).toMatch(/^3 need you · \d+ working$/));
+    // What asks first, then what is out of usage.
+    await waitFor(() => expect(laneCardNames("Needs you")).toEqual(["Fix the HUD resize", "Release notes", "Invoice export"]));
+    expect(count("Needs you")).toHaveTextContent(/^3$/);
     expect(lane("Working").getByRole("group", { name: "Web client parity" })).toBeInTheDocument();
     expect(lane("Ready").getByRole("group", { name: "Checkout copy" })).toBeInTheDocument();
     expect(lane("Ended today").getByRole("group", { name: "Personal coach" })).toBeInTheDocument();
     expect(count("Working")).toHaveTextContent(new RegExp(`^${lane("Working").getAllByRole("group").length}$`));
 
-    // A question says so in its tone; an approval shows its call in mono.
-    expect(cardEl("Fix the HUD resize").querySelector(".dash-card__kicker")).toHaveTextContent(/^Question$/);
-    expect(cardEl("Release notes").querySelector(".dash-card__kicker")).toHaveTextContent(/^Approval$/);
-    expect(cardEl("Release notes").querySelector("code")).toHaveTextContent(/^Run git push origin main$/);
-    // A tool call in flight in mono; a ready agent's last reply.
-    await waitFor(() => expect(cardEl("Web client parity").querySelector(".dash-card__line.is-mono")).toHaveTextContent(/^Bash\(bun run e2e --grep 'working line'\)$/));
-    expect(cardEl("Checkout copy").querySelector(".dash-card__line")?.textContent).not.toBe("");
+    // The state's mark, then what it asks, wants to run, or waits for.
+    const line = (title: string) => cardEl(title).querySelector(".dash-card__line");
+    expect(within(cardEl("Fix the HUD resize")).getByRole("img", { name: "Question waiting" })).toBeInTheDocument();
+    expect(line("Fix the HUD resize")).toHaveTextContent(/^Where should the HUD anchor\?$/);
+    expect(within(cardEl("Release notes")).getByRole("img", { name: "Approval required" })).toBeInTheDocument();
+    expect(line("Release notes")).toHaveTextContent(/^Wants to run git push origin main$/);
+    expect(line("Invoice export")).toHaveTextContent(/^Usage limit · resets in /);
+    // What a working one does; a ready one's last reply.
+    await waitFor(() => expect(line("Web client parity")).toHaveTextContent(/^Running bun run e2e --grep 'working line'$/));
+    expect(line("Checkout copy")?.textContent).not.toBe("");
 
-    // The meta line: project, provider, todo progress, team, and the schedule that started it.
+    // Its harness and where it runs, then its plan's progress and its team.
     const parity = cardEl("Web client parity");
-    expect(parity.querySelector(".dash-meta")).toHaveTextContent(/^vendetta$/);
-    expect(within(parity).getByRole("img", { name: "Claude" })).toBeInTheDocument();
+    expect(within(parity.querySelector<HTMLElement>(".place")!).getByRole("img", { name: "Claude" })).toBeInTheDocument();
+    expect(parity.querySelector(".place")).toHaveTextContent(/^vendetta$/);
     expect(parity.querySelector(".dash-todo")).toHaveTextContent(/^2\/5$/);
-    expect(parity.querySelector(".dash-team")).toHaveTextContent(/^↳ Fix the HUD resize$/);
-    expect(cardEl("Fix the HUD resize").querySelector(".dash-team")).toHaveTextContent(/^Manages 2$/);
+    expect(parity.querySelector(".dash-team")).toHaveTextContent(/^under Fix the HUD resize$/);
+    // A manager's members fold under it, or are counted on its card where their cards are elsewhere.
+    expect(lane("Needs you").getByRole("button", { name: /^Team of Fix the HUD resize: 2 members/ })).toBeInTheDocument();
+    expect(cardEl("Docs lead").querySelector(".dash-members")).toHaveTextContent(/^2 of 4 working$/);
     // Muted agents (such as Resumed audit) are hidden by default until Show muted is selected.
     expect(card("Resumed audit")).toBeNull();
-    // The project's colour square is coloured.
-    await waitFor(() => expect(parity.querySelectorAll(".dash-square.has-pc")).toHaveLength(1));
 
     // The todo moves on.
     await mock("/todo?topic=t1&done=4&total=5");
@@ -73,7 +75,7 @@ describe("desktop", () => {
     await user.click(mutedToggle().getByRole("radio", { name: "Show muted" }));
     await waitFor(() => expect(mutedToggle().getByRole("radio", { name: "Show muted" })).toHaveAttribute("aria-checked", "true"));
     await waitFor(() => expect(card("Resumed audit")).not.toBeNull());
-    expect(cardEl("Resumed audit").querySelector(".dash-schedule")).toHaveTextContent(/^⏱ daily-health-check$/);
+    expect(cardEl("Resumed audit").querySelector(".dash-schedule")).toHaveTextContent(/^daily-health-check$/);
     // Toggled state is remembered per device.
     await reloadApp();
     await waitFor(() => expect(mutedToggle().getByRole("radio", { name: "Show muted" })).toHaveAttribute("aria-checked", "true"));
@@ -91,7 +93,7 @@ describe("desktop", () => {
     await poll(() => presses.length, (n) => expect(n).toBe(1));
     expect(presses[0]).toMatchObject({ type: "press", topic: "t2" });
     await waitFor(() => expect(lane("Needs you").queryByRole("group", { name: "Fix the HUD resize" })).toBeNull());
-    await waitFor(() => expect(count("Needs you")).toHaveTextContent(/^1$/));
+    await waitFor(() => expect(count("Needs you")).toHaveTextContent(/^2$/));
     // The agent goes on working, then is ready.
     await waitFor(() => expect(lane("Working").queryByRole("group", { name: "Fix the HUD resize" }) ?? lane("Ready").queryByRole("group", { name: "Fix the HUD resize" })).not.toBeNull());
   });
@@ -99,8 +101,8 @@ describe("desktop", () => {
   test("approves and denies on the card, by button and by key", async () => {
     const presses = sentFrames(["press"]);
     let { user } = await openDash();
-    await waitFor(() => expect(texts(".dash-answer", cardEl("Release notes"))).toEqual(["Approve", "Deny"]));
-    await user.click(all(".dash-answer", cardEl("Release notes")).find((el) => el.textContent?.includes("Approve"))!);
+    await waitFor(() => expect(texts(".dash-answer", cardEl("Release notes"))).toEqual(["Allow once", "Deny"]));
+    await user.click(all(".dash-answer", cardEl("Release notes")).find((el) => el.textContent?.includes("Allow"))!);
     await poll(() => presses.map((p) => p.data), (data) => expect(data).toEqual(["a:t3dialog:allow"]));
     await waitFor(() => expect(lane("Needs you").queryByRole("group", { name: "Release notes" })).toBeNull());
 
@@ -433,7 +435,7 @@ describe("phone", () => {
     await waitFor(() => {
       const shown = tabs().getAllByRole("tab").map((el) => el.textContent ?? "");
       expect(shown).toHaveLength(4);
-      expect(shown[0]).toMatch(/^Needs you\s*2$/);
+      expect(shown[0]).toMatch(/^Needs you\s*3$/);
       expect(shown[1]).toMatch(/^Working\s*\d+$/);
       expect(shown[2]).toMatch(/^Ready\s*\d+$/);
       expect(shown[3]).toBe("Ended");

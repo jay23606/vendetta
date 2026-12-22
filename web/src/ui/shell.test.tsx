@@ -208,21 +208,19 @@ test("the palette's > lists the actions the old strip and nav reached", async ()
   for (const name of ["New agent", "Select agents", "History", "Settings"]) expect(names.some((n) => n.startsWith(name)), name).toBe(true);
 });
 
-test("Home shows what needs you as cards that answer in place, Review rows, and Next, Today and Usage", async () => {
+test("Home shows what needs you as cards that answer in place, Unread rows, and Next, Today and Usage", async () => {
   const { user } = await openApp("#/");
   const main = await waitFor(() => home());
   await waitFor(() => expect(main.getByRole("heading", { name: /^Needs you/ })).toBeInTheDocument());
-  expect(main.getByRole("heading", { name: /^Review/ })).toBeInTheDocument();
-  for (const name of ["Next", "Today", "Usage"]) expect(main.getByText(name, { selector: "h2, h3, .home-col__title" })).toBeInTheDocument();
+  for (const name of ["Unread", "Next", "Today"]) expect(main.getByRole("heading", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+  expect(await main.findByRole("region", { name: "Usage" })).toBeInTheDocument();
   // The question's options and the approval's buttons are on the card.
   expect(main.getByText("Where should the HUD anchor?")).toBeInTheDocument();
   expect(main.getByRole("button", { name: "Top right" })).toBeInTheDocument();
   expect(main.getByText(/git push origin main/)).toBeInTheDocument();
   expect(main.getByRole("button", { name: "Allow once" })).toBeInTheDocument();
-  // Review rows name the project in faint text and are chats to open.
-  const review = all(".home-review .row, .home-review__row", main.getByRole("heading", { name: /^Review/ }).closest("section") ?? undefined);
-  void review;
-  expect(main.getByText("Training coach")).toBeInTheDocument();
+  // An unread chat is the list's own row, to open.
+  expect(within(main.getByRole("region", { name: "Unread" })).getByRole("link", { name: /Training coach/ })).toHaveAttribute("href", expect.stringMatching(/#\/topic\//));
   const presses = sentFrames(["press"]);
   await user.click(main.getByRole("button", { name: "Top right" }));
   await waitFor(() => expect(presses.length).toBe(1));
@@ -365,7 +363,7 @@ test("By project folds a snoozed or settled chat out of its project into the tra
   expect(within(group()).getByRole("button", { name: "Start an agent in acme-art.shop" })).toBeInTheDocument();
 });
 
-test("Home leaves a snoozed chat's ask out of Needs you, and Review rows carry their changes", async () => {
+test("Home leaves a snoozed chat's ask out of Needs you, and Unread rows carry their changes", async () => {
   const { user } = await openApp("#/", STATE);
   await waitFor(() => expect(home().getByText("Release notes")).toBeInTheDocument());
   expect(home().getByText("Release notes").closest("article, .home-card, section")).not.toBeNull();
@@ -373,10 +371,9 @@ test("Home leaves a snoozed chat's ask out of Needs you, and Review rows carry t
   await user.click(await screen.findByRole("menuitem", { name: /^Snooze/ }));
   await user.click(await screen.findByRole("menuitem", { name: "In 1 hour" }));
   await waitFor(() => expect(within(screen.getByRole("main", { name: "Home" })).queryByText("git push origin main")).toBeNull());
-  // Review rows show their changes or pull request.
-  const review = home().getByText("Checkout copy").closest(".home-row")!;
-  expect(review.querySelector(".row__git")).toHaveTextContent("+14 −2");
-  expect(home().getByText("Product photos").closest(".home-row")!.querySelector(".row__git")).toHaveTextContent("#412");
+  // A row shows its changes or pull request.
+  expect(home().getByText("Checkout copy").closest(".row")!.querySelector(".row__git")).toHaveTextContent("+14 −2");
+  expect(home().getByText("Product photos").closest(".row")!.querySelector(".row__git")).toHaveTextContent("#412");
 });
 
 test("By state lists each chat once in its own section: a manager's teammates are not under Needs you", async () => {
@@ -419,7 +416,7 @@ test("row ages move on the minute, in the sidebar and on Home", async () => {
     await openApp("#/", STATE);
     await waitFor(() => row("Web client parity"));
     const age = () => row("Web client parity").querySelector(".row__time")?.textContent;
-    const homeAge = () => home().getByText("Checkout copy").closest(".home-row")!.querySelector(".home-row__age")?.textContent;
+    const homeAge = () => home().getByText("Checkout copy").closest(".row")!.querySelector(".row__time")?.textContent;
     const was = [age(), homeAge()];
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3 * 3_600_000 + 60_000);

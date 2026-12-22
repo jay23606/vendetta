@@ -221,7 +221,7 @@ test("no key or mark shows on a tool line, folded and open, running and finished
   expect(said()).not.toMatch(KEYS);
 
   await mock("/state?topic=t1&state=idle");
-  await waitFor(() => expect(document.querySelector(".tool-run__line")).toHaveTextContent("Worked"));
+  await waitFor(() => expect([...document.querySelectorAll(".tool-run__line")].at(-1)).toHaveTextContent("Worked"));
   expect(said()).toContain("cargo test --workspace");
   expect(said()).not.toMatch(KEYS);
 });

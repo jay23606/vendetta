@@ -134,6 +134,8 @@ test("says which projects' files need the owner, in the tree and the overview, a
   expect(info).toHaveTextContent("Nothing changed from it");
   ({ user } = await open("#/p/dashboard/overview"));
   const files = () => all('a[href^="#/project/"]', within(screen.getByRole("main", { name: "Overview" })).getByRole("list", { name: "Notices" }));
+  // Two lines, then the rest at a press.
+  await user.click(await within(screen.getByRole("main", { name: "Overview" })).findByRole("button", { name: /more$/ }));
   await waitFor(() => expect(files()).toHaveLength(6));
   const file = (name: string) => files().find((a) => a.textContent?.includes(name))!;
   expect(file("api")).toHaveTextContent("2 added to vendetta.toml wait for your approval");

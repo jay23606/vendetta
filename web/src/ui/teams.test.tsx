@@ -137,7 +137,7 @@ test("names a member's manager in History and its chat, never in the row beneath
   expect(hist("Release notes").querySelector(".row__under")).toBeNull();
   // A member's chat names its manager under its own name; its info window opens the manager's chat.
   go("#/topic/t1");
-  await waitFor(() => expect(screen.getByRole("main", { name: "Web client parity" }).querySelector(".chat__place .is-manager")).toHaveTextContent(/^under Fix the HUD resize$/));
+  await waitFor(() => expect(screen.getByRole("main", { name: "Web client parity" }).querySelector(".chat__place .is-manager")).toHaveTextContent(/under Fix the HUD resize$/));
   const manager = within(await openAbout(user, "Web client parity")).getByRole("region", { name: "Manager" });
   await user.click(within(manager).getByRole("button", { name: /Fix the HUD resize/ }));
   await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t2$/));
@@ -147,21 +147,21 @@ test("names a member's manager in History and its chat, never in the row beneath
   expect(team.querySelector(".about__title")).toHaveTextContent("Team2 of 2 working");
   expect(within(team).getAllByRole("button").map((el) => el.querySelector(".about__mate-name")?.textContent)).toEqual(["Resumed audit", "Web client parity"]);
   await user.keyboard("{Escape}");
-  // The overview's cards say so too: how many a manager manages, and a member's first manager.
+  // The overview's cards say so too: a manager's members under it, and a member's first manager.
   await doAction(user, "Overview");
   const overview = () => within(screen.getByRole("main", { name: "Overview" }));
   const card = (name: string) => overview().getByRole("group", { name });
-  await waitFor(() => expect(card("Fix the HUD resize").querySelector(".dash-team")).toHaveTextContent(/^Manages 2$/));
-  expect(card("Web client parity").querySelector(".dash-team")).toHaveTextContent(/^↳ Fix the HUD resize$/);
+  await waitFor(() => expect(overview().getByRole("button", { name: /^Team of Fix the HUD resize: 2 members/ })).toBeInTheDocument());
+  expect(card("Web client parity").querySelector(".dash-team")).toHaveTextContent(/^under Fix the HUD resize$/);
   expect(card("Checkout copy").querySelector(".dash-team")).toBeNull();
 });
 
 test("a member's chat names its manager as it is called now, and none once its manager is gone", async () => {
   await openApp("#/topic/t12");
   const manager = () => screen.getByRole("main", { name: "Changelog sweep" }).querySelector(".chat__head .place__part.is-manager");
-  await waitFor(() => expect(manager()).toHaveTextContent(/^under Docs lead$/));
+  await waitFor(() => expect(manager()).toHaveTextContent(/under Docs lead$/));
   await mock(`/retitle?topic=t11&title=${encodeURIComponent("Review team agents and await requests")}`);
-  await waitFor(() => expect(manager()).toHaveTextContent(/^under Review team agents and await requests$/));
+  await waitFor(() => expect(manager()).toHaveTextContent(/under Review team agents and await requests$/));
   await mock("/forget?topic=t11");
   await waitFor(() => expect(manager()).toBeNull());
 });

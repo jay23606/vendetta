@@ -25,8 +25,8 @@ test("a patch moves a card to another lane under the same key, without asking fo
 
 test("the page's filter and search narrow every lane and its count, and the nav shows the badge", async () => {
   const { user } = await openApp("#/p/dashboard/overview", SIZE);
-  await waitFor(() => expect(navEntry("Overview")?.badge).toBe(2));
-  await waitFor(() => expect(count("Needs you")).toHaveTextContent(/^2$/));
+  await waitFor(() => expect(navEntry("Overview")?.badge).toBe(3));
+  await waitFor(() => expect(count("Needs you")).toHaveTextContent(/^3$/));
   await user.click(within(dash().getByRole("toolbar", { name: "Filters" })).getByRole("button", { name: "vendetta" }));
   await waitFor(() => expect(dash().queryByRole("group", { name: "Checkout copy" })).toBeNull());
   expect(dash().getByRole("group", { name: "Web client parity" })).toBeInTheDocument();

@@ -78,10 +78,10 @@ fn usage_is_the_weekly_window_then_five_hours_as_listed() {
 }
 
 #[test]
-fn usage_bands_turn_at_seventy_eighty_and_ninety() {
-    let bands: Vec<usize> = [0, 69, 70, 80, 89, 90, 100]
+fn usage_bands_turn_at_eighty_and_ninety_five() {
+    let bands: Vec<usize> = [0, 79, 80, 94, 95, 100]
         .into_iter()
         .map(live::usage_band)
         .collect();
-    assert_eq!(bands, [0, 0, 1, 2, 2, 3, 3]);
+    assert_eq!(bands, [0, 0, 1, 1, 2, 2]);
 }

@@ -60,11 +60,12 @@ describe("ProviderIcon", () => {
     expect(html).not.toContain("<svg");
   });
 
-  it("draws a harness without a logo, or one still loading, as the generic icon under its declared name", () => {
+  it("draws a harness without a logo as the generic icon under its declared name, and keeps a loading logo's place", () => {
     expect(icon("plain")).toContain('aria-label="Plain Agent"');
     expect(icon("plain")).toContain("provider-icon__generic");
     fake.urls.clear();
-    expect(icon("lumen")).toContain("provider-icon__generic");
+    expect(icon("lumen")).not.toContain("provider-icon__generic");
+    expect(icon("lumen")).toContain("width:12px;height:12px");
     expect(icon("lumen")).toContain('aria-label="Lumen"');
   });
 });

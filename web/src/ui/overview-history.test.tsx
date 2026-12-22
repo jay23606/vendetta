@@ -8,7 +8,7 @@ import { agentsSent, all, mock, openApp, row, screen, strip, waitFor, within, do
 
 const overviewEl = () => screen.getByRole("main", { name: "Overview" });
 const overview = () => within(overviewEl());
-const verdict = () => overviewEl().querySelector(".dash-verdict");
+const verdict = () => overviewEl().querySelector(".screen__sub");
 const history = (text: string) => all(".row--history").find((el) => el.textContent?.includes(text));
 /** The History row with `text`, which must be there. */
 const historyRow = (text: string) => {
@@ -23,7 +23,7 @@ const showChats = (user: User) => user.click(screen.getByRole("button", { name: 
 
 test("shows the overview at home and opens what it lists", async () => {
   const { user } = await openApp("#/p/dashboard/overview");
-  await waitFor(() => expect(verdict()?.textContent).toMatch(/^2 agents need you/));
+  await waitFor(() => expect(verdict()?.textContent).toMatch(/^3 need you/));
   const needs = () => within(overview().getByRole("region", { name: "Needs you" }));
   await waitFor(() => expect(needs().getByRole("group", { name: "Release notes" })).toBeInTheDocument());
   expect(needs().getByText(/Which breakpoint should the HUD use\?/)).toBeInTheDocument();
@@ -39,7 +39,7 @@ test("shows the overview at home and opens what it lists", async () => {
   await user.click(needs().getByRole("group", { name: "Fix the HUD resize" }).querySelector<HTMLElement>(".dash-card__title")!);
   await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t2$/));
   await doAction(user, "Overview");
-  await waitFor(() => expect(verdict()?.textContent).toMatch(/^2 agents need you/));
+  await waitFor(() => expect(verdict()?.textContent).toMatch(/^3 need you/));
   await user.click(await waitFor(() => within(overview().getByRole("list", { name: "Notices" })).getByText(/Research Tesla news\./)));
   await waitFor(() => expect(location.hash).toMatch(/#\/schedule\/tesla-news$/));
 });
@@ -79,7 +79,7 @@ test("shows an agent still starting with a loader in its row, chat, history, and
   await waitFor(() => expect(starting.querySelector(".row__glyph .state-dot.is-starting")).not.toBeNull());
   // Resumed audit is muted: reveal muted cards on the Overview first.
   await user.click(await waitFor(() => within(overview().getByRole("radiogroup", { name: "Hide muted or Show muted" })).getByRole("radio", { name: "Show muted" })));
-  await waitFor(() => expect(overview().getByRole("group", { name: "Resumed audit" }).querySelector(".dash-card__head .state-dot.is-starting")).not.toBeNull());
+  await waitFor(() => expect(overview().getByRole("group", { name: "Resumed audit" }).querySelector(".state-dot.is-starting")).not.toBeNull());
   await user.click(starting.querySelector<HTMLElement>(".row__link") ?? starting);
   const chatEl = await screen.findByRole("main", { name: "Resumed audit" });
   await waitFor(() => expect(strip()).toHaveTextContent(/^Starting/));
@@ -97,7 +97,7 @@ test("shows loaders, never empty states, until history, the overview, schedules,
   // The chat list reads history at once for its exited counts: it is still loading when the tab opens.
   let { user } = await openApp("#/p/dashboard/overview", { delays: { ui_open: 1500, "agents.history": 4000 } });
   await waitFor(() => expect(overview().getByRole("status", { name: "Reading the overview" })).toBeInTheDocument());
-  await waitFor(() => expect(verdict()?.textContent).toMatch(/^2 agents need you/));
+  await waitFor(() => expect(verdict()?.textContent).toMatch(/^3 need you/));
   expect(overview().queryByRole("status", { name: "Reading the overview" })).toBeNull();
   await showHistory(user);
   await waitFor(() => expect(screen.getByRole("status", { name: "Loading history" })).toBeInTheDocument());
