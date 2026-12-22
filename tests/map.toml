@@ -1803,7 +1803,7 @@ note = "By hand, under vendetta secret exec --file VENDETTA_TEST_ELEVENLABS_KEY_
 
 [[test]]
 run = "node website/scripts/media.mjs check"
-paths = ["website/**"]
+paths = ["website/**", "tests/fixtures/file_limits.mjs"]
 
 [[test]]
 run = "cd website/site && bun run build && bun run check:overflow"
