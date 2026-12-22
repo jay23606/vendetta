@@ -3,7 +3,7 @@
 # options: on gpu-box, shop's default place, Codex is refused and omp may not use this
 # worker's Claude login). new-chat: shop's new chat says what gpu-box
 # refuses, a refused harness takes no pick, OMP preselects the place's login, the refused login
-# shows in the Login menu, and Codex · Coordinator lists only its models. place: picking This
+# shows in the Login menu, and Codex on the coordinator lists only its models. place: picking This
 # computer drops the refusals and lets Codex be picked, whose one login needs no Login menu.
 # manager: the manager's sheet from a chosen shop chat shows the same lines and Login menu.
 # One isim process per case, two at a time, driven from here and waiting on the screen. With SHOTS
