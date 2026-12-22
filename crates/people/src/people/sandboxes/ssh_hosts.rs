@@ -1,12 +1,10 @@
 //! An SSH host's sandbox: one on another host (`[hosts]`), which
 //! mounts nothing of this one. What a local sandbox mounts reaches it another
 //! way: the image is copied from this host's runtime (`save` into the
-//! host's `load`), the clone is a volume there, made inside from a bundle of
-//! the owner's repository, and the folders a local sandbox mounts read-only
-//! (its instructions and the proxies' gitconfigs and shared files, never a
-//! socket) are copied in as root whenever they change. Branches move in and
-//! out as bundles over the same pipe. Credentials never cross: the link
-//! carries the proxies' sockets.
+//! host's `load`), the clone is a volume there (`clone`), and the folders a
+//! local sandbox mounts read-only (its instructions and the proxies'
+//! gitconfigs and shared files, never a socket) are copied in as root whenever
+//! they change. Credentials never cross: the link carries the proxies' sockets.
 
 use super::{Sandbox, provisioner::Runtime};
 use anyhow::{Context, Result, bail, ensure};
@@ -14,7 +12,6 @@ use sha2::Digest;
 use std::{
     collections::HashSet,
     fs::File,
-    io::Read,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -22,21 +19,33 @@ use std::{
 };
 
 /// How long moving a bundle may take.
-const BUNDLE_TIME: Duration = Duration::from_secs(600);
+pub(super) const BUNDLE_TIME: Duration = Duration::from_secs(600);
 /// How long copying the folders in may take: the supervisor waits on it.
 const SYNC_TIME: Duration = Duration::from_secs(30);
 /// The most one copied folder holds.
 const MAX_SYNC: u64 = 16 << 20;
 
-/// Runs `command` with these ends, killing its process group past
-/// `deadline`; an error carries the last line it said.
-fn run(
+/// How a command ended: its exit code (-1 for a signal) and the last line it said.
+pub(super) struct Ended {
+    pub code: i32,
+    said: String,
+}
+
+impl Ended {
+    pub(super) fn checked(self, what: &str) -> Result<()> {
+        ensure!(self.code == 0, "{what} failed: {}", self.said);
+        Ok(())
+    }
+}
+
+/// Runs `command` with these ends, killing its process group past `deadline`.
+pub(super) fn run(
     mut command: Command,
     stdin: Stdio,
     stdout: Stdio,
     deadline: Duration,
     what: &str,
-) -> Result<()> {
+) -> Result<Ended> {
     let mut child = command
         .stdin(stdin)
         .stdout(stdout)
@@ -47,9 +56,7 @@ fn run(
     let group = child.id() as libc::pid_t;
     let mut stderr = child.stderr.take().context("No stderr")?;
     let said = vendetta_instance::spawn(move || {
-        let mut text = Vec::new();
-        let _ = (&mut stderr).take(64 << 10).read_to_end(&mut text);
-        String::from_utf8_lossy(&text).into_owned()
+        String::from_utf8_lossy(&vendetta_provision::tail(&mut stderr, 64 << 10)).into_owned()
     });
     let end = Instant::now() + deadline;
     let status = loop {
@@ -65,12 +72,26 @@ fn run(
         std::thread::sleep(Duration::from_millis(20));
     };
     let said = said.join().unwrap_or_default();
-    ensure!(
-        status.success(),
-        "{what} failed: {}",
-        said.trim().lines().last().unwrap_or("no error output")
-    );
-    Ok(())
+    Ok(Ended {
+        code: status.code().unwrap_or(-1),
+        said: said
+            .trim()
+            .lines()
+            .last()
+            .unwrap_or("no error output")
+            .to_owned(),
+    })
+}
+
+/// [`run`], an error unless it ended well.
+pub(super) fn checked(
+    command: Command,
+    stdin: Stdio,
+    stdout: Stdio,
+    deadline: Duration,
+    what: &str,
+) -> Result<()> {
+    run(command, stdin, stdout, deadline, what)?.checked(what)
 }
 
 /// The image's id, as either runtime writes it.
@@ -221,88 +242,14 @@ pub(crate) fn ensure_image(
 /// it starts.
 pub(crate) fn own_volumes(runtime: &Runtime, sandbox: &Sandbox, image: &str) -> Result<()> {
     let volumes = super::provisioner::spec(sandbox, "", "").volumes;
-    let script = "for d in \"$@\"; do [ -z \"$(find \"$d\" ! -user agent -print -quit)\" ] \
-        || chown -R agent:agent \"$d\" || exit 1; done";
+    let script = "for d in \"$@\"; do other=$(find \"$d\" ! -user agent -print -quit) || exit 1; \
+        [ -z \"$other\" ] || chown -R agent:agent \"$d\" || exit 1; done";
     let mut arguments = vec!["-c", script, "sh"];
     arguments.extend(volumes.iter().map(|volume| volume.path.as_str()));
     runtime
         .run_once_root(image, &arguments, volumes.clone(), BUNDLE_TIME)?
         .checked("Giving the sandbox's volumes to the image's user")
         .map(|_| ())
-}
-
-/// The host's clone, made inside from a bundle of the owner's branches, its
-/// origin `origin` (else the owner's repository's path, as a local clone's).
-/// Done once: a clone already there is left as it is.
-pub(crate) fn make_clone(runtime: &Runtime, sandbox: &Sandbox, origin: Option<&str>) -> Result<()> {
-    let clone = sandbox.clone.display().to_string();
-    let container = &sandbox.container;
-    // The volume's folder is root's when made; the clone is the image user's.
-    // A VM's volume is ext4: its empty lost+found would stop `git clone`.
-    runtime
-        .exec_root(
-            container,
-            &[
-                "/bin/sh",
-                "-c",
-                "rmdir \"$1/lost+found\" 2>/dev/null; chown agent:agent \"$1\"",
-                "sh",
-                &clone,
-            ],
-        )?
-        .checked("Giving the clone's volume to the image's user")?;
-    let made = runtime
-        .exec(container, None, &["test", "-e", &format!("{clone}/.git")])?
-        .success();
-    if made {
-        return Ok(());
-    }
-    let bundle = sandbox.directory.join(".clone.bundle");
-    let mut create = owner_git(&sandbox.repo);
-    create
-        .args(["bundle", "create", "--quiet"])
-        .arg(&bundle)
-        .args(["HEAD", "--branches"]);
-    let result = (|| {
-        super::container::run(create, "Bundling your repository")?;
-        let origin = origin
-            .map(str::to_owned)
-            .unwrap_or_else(|| sandbox.repo.display().to_string());
-        // Made aside and moved in whole, its origin already set: the sandbox's
-        // worker never sees the clone naming the bundle, which would file it
-        // as a local project.
-        let script = "f=$(mktemp) && cat > \"$f\" && t=\"$1/.vendetta-clone\" && rm -rf \"$t\" \
-            && git clone --quiet --no-tags --no-checkout \"$f\" \"$t\" \
-            && git -C \"$t\" remote set-url origin \"$2\" && mv \"$t/.git\" \"$1/.git\" && rmdir \"$t\" \
-            && git -C \"$1\" reset --quiet --hard; s=$?; rm -f \"$f\"; exit $s";
-        let command = runtime.pipe_command(
-            container,
-            false,
-            &["/bin/sh", "-c", script, "sh", &clone, &origin],
-        )?;
-        let file = File::open(&bundle)?;
-        run(
-            command,
-            file.into(),
-            Stdio::null(),
-            BUNDLE_TIME,
-            "Cloning inside the sandbox",
-        )
-    })();
-    let _ = std::fs::remove_file(&bundle);
-    result
-}
-
-/// Git in the owner's repository: trusted, never in a clone.
-fn owner_git(repo: &Path) -> Command {
-    let mut command = vendetta_instance::command("git");
-    command
-        .arg("-C")
-        .arg(repo)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_CONFIG_PARAMETERS");
-    command
 }
 
 /// What a local sandbox mounts read-only, and where: each copied to a host's.
@@ -398,15 +345,42 @@ pub fn fingerprint(sandbox: &Sandbox) -> String {
     format!("{:x}", digest.finalize())
 }
 
+/// Unpacks the copied folders beside the ones there, then puts each in its
+/// place: a copy cut off changes nothing.
+const COPY_IN: &str = r#"for d in "$@"; do rm -rf "$d.new"; done
+tar -x --no-same-owner --no-same-permissions -C / || exit 1
+for d in "$@"; do chown -R root:root "$d.new" && chmod -R u=rwX,go=rX "$d.new" || exit 1; done
+for d in "$@"; do rm -rf "$d" && mv -T "$d.new" "$d" || exit 1; done"#;
+
+/// One copy of a sandbox's folders at a time: its worker's link and a command
+/// starting it both copy.
+fn copying(sandbox: &Sandbox) -> Result<File> {
+    vendetta_protocol_rt::private_state_directory(&sandbox.directory)?;
+    let end = Instant::now() + SYNC_TIME;
+    loop {
+        if let Some(lock) =
+            vendetta_protocol_rt::lock_state_file(&sandbox.directory, ".copied.lock")?
+        {
+            return Ok(lock);
+        }
+        ensure!(
+            Instant::now() < end,
+            "Another copy of the sandbox's files did not end"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Copies the folders in, as root's, readable and unwritable by agents,
 /// replacing what was there.
 pub fn sync(runtime: &Runtime, sandbox: &Sandbox) -> Result<()> {
+    let _copying = copying(sandbox)?;
     let stage = sandbox.directory.join(".copied");
     let _ = std::fs::remove_dir_all(&stage);
     let result = (|| {
         let mut mounts = Vec::new();
         for (folder, mount, skip) in copied(sandbox) {
-            let into = stage.join(mount.trim_start_matches('/'));
+            let into = stage.join(format!("{}.new", mount.trim_start_matches('/')));
             std::fs::create_dir_all(&into)?;
             let mut total = 0;
             for file in files(&folder, skip) {
@@ -426,7 +400,11 @@ pub fn sync(runtime: &Runtime, sandbox: &Sandbox) -> Result<()> {
         // Only the copied folders: the folders above them, `/` itself, stay as they are.
         let mut tar = vendetta_instance::command("tar");
         tar.arg("-c").arg("-C").arg(&stage).arg("--");
-        tar.args(mounts.iter().map(|mount| mount.trim_start_matches('/')));
+        tar.args(
+            mounts
+                .iter()
+                .map(|mount| format!("{}.new", mount.trim_start_matches('/'))),
+        );
         let mut tar = tar
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -434,101 +412,25 @@ pub fn sync(runtime: &Runtime, sandbox: &Sandbox) -> Result<()> {
             .spawn()
             .context("Packing the sandbox's files")?;
         let stream = tar.stdout.take().context("No tar stream")?;
-        let script = "for d in \"$@\"; do rm -rf \"$d\"; done && tar -x --no-same-owner \
-            --no-same-permissions -C / && for d in \"$@\"; do chown -R root:root \"$d\" \
-            && chmod -R u=rwX,go=rX \"$d\"; done";
-        let mut arguments = vec!["/bin/sh", "-c", script, "sh"];
+        let mut arguments = vec!["/bin/sh", "-c", COPY_IN, "sh"];
         arguments.extend(mounts.iter().copied());
-        let command = runtime.pipe_command(&sandbox.container, true, &arguments)?;
-        let copied = run(
-            command,
-            stream.into(),
-            Stdio::null(),
-            SYNC_TIME,
-            "Copying the sandbox's files",
-        );
+        let copied = runtime
+            .pipe_command(&sandbox.container, true, &arguments)
+            .and_then(|command| {
+                checked(
+                    command,
+                    stream.into(),
+                    Stdio::null(),
+                    SYNC_TIME,
+                    "Copying the sandbox's files",
+                )
+            });
         let _ = tar.kill();
         let _ = tar.wait();
         copied
     })();
     let _ = std::fs::remove_dir_all(&stage);
     result
-}
-
-/// The clone's branches as `ls-remote` prints them, read in a throwaway run
-/// of `image` on the clone's volume, so a stopped sandbox answers too.
-pub fn heads(runtime: &Runtime, sandbox: &Sandbox, image: &str) -> Result<String> {
-    let clone = sandbox.clone.display().to_string();
-    let output = runtime.run_once(super::provisioner::RunOnce {
-        user: None,
-        image,
-        entrypoint: super::provisioner::GIT,
-        args: &[
-            "-C",
-            &clone,
-            "for-each-ref",
-            "--format=%(objectname)%09%(refname)",
-            "refs/heads/",
-        ],
-        binds: Vec::new(),
-        volumes: vec![vendetta_provision::Volume {
-            volume: sandbox.clone_volume.clone(),
-            path: clone.clone(),
-        }],
-        network: false,
-        deadline: Duration::from_secs(60),
-    })?;
-    output.checked("Listing the sandbox's branches")
-}
-
-/// A bundle of the clone's branches in `into`, made inside the running
-/// sandbox; `false` when it has none.
-pub(crate) fn bundle_out(runtime: &Runtime, sandbox: &Sandbox, into: &Path) -> Result<bool> {
-    let clone = sandbox.clone.display().to_string();
-    let script = "git -C \"$1\" for-each-ref --count=1 --format=x refs/heads/ | grep -q x || exit 3; \
-        f=$(mktemp) && git -C \"$1\" bundle create --quiet \"$f\" --branches && cat \"$f\"; \
-        s=$?; rm -f \"$f\"; exit $s";
-    let command = runtime.pipe_command(
-        &sandbox.container,
-        false,
-        &["/bin/sh", "-c", script, "sh", &clone],
-    )?;
-    let file = File::create(into)?;
-    match run(
-        command,
-        Stdio::null(),
-        file.into(),
-        BUNDLE_TIME,
-        "Bundling the sandbox's branches",
-    ) {
-        Ok(()) => Ok(true),
-        Err(_) if std::fs::metadata(into).is_ok_and(|meta| meta.len() == 0) => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-/// Sends `bundle` in, where the sandbox fetches `refspec` from it itself.
-pub(crate) fn bundle_in(
-    runtime: &Runtime,
-    sandbox: &Sandbox,
-    bundle: &Path,
-    refspec: &str,
-) -> Result<()> {
-    let clone = sandbox.clone.display().to_string();
-    let script = "f=$(mktemp) && cat > \"$f\" && git -C \"$1\" fetch --quiet --no-tags \"$f\" \"$2\"; \
-        s=$?; rm -f \"$f\"; exit $s";
-    let command = runtime.pipe_command(
-        &sandbox.container,
-        false,
-        &["/bin/sh", "-c", script, "sh", &clone, refspec],
-    )?;
-    run(
-        command,
-        File::open(bundle)?.into(),
-        Stdio::null(),
-        BUNDLE_TIME,
-        "The sandbox's fetch",
-    )
 }
 
 #[cfg(test)]

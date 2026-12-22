@@ -49,7 +49,7 @@ state directory, changed only through `vendetta sandbox project` and the apps:
 | `vendetta sandbox project add --existing DIR` | DIR's git repository. A folder that is not one is refused unless `--make-git`, which runs `git init` and commits what is there. |
 | `vendetta sandbox project add --new NAME` | An empty repository with one commit in `[sandboxes] checkouts`/NAME. |
 | `vendetta sandbox project add --clone URL [NAME]` | `git clone URL` there, with your git credentials. |
-| `vendetta sandbox project remove NAME [--delete-folder]` | Lists what goes, then removes the container, its volumes, and its clone, and the project's folder when Vendetta made it (`--new` or `--clone`); a folder you brought (`--existing`) stays unless `--delete-folder`. Before you confirm it warns, plainly, of work that would be lost: uncommitted changes and commits on no remote in a folder that goes, and the sandbox's uncommitted changes and unfetched branches. Shares of it end first. From the apps, its conversations, each listed, go too, with their chats and topics. |
+| `vendetta sandbox project remove NAME [--delete-folder]` | Lists what goes, then removes the container, its volumes, and its clone, and the project's folder when Vendetta made it (`--new` or `--clone`); a folder you brought (`--existing`) stays unless `--delete-folder`. Before you confirm it warns, plainly, of work that would be lost: uncommitted changes and commits on no remote in a folder that goes, and the sandbox's uncommitted changes and unfetched branches, or that they could not be read. Shares of it end first. From the apps, its conversations, each listed, go too, with their chats and topics. |
 | `vendetta sandbox project add … --runtime NAME [--cpus N] [--memory 4g] [--disk 30G]` | Runs it in `NAME`'s sandbox, kept for good: `docker`, `podman`, or a [VM](#in-a-vm); `[sandboxes] runtime` when omitted. `--cpus` and `--disk` size a VM. |
 | `vendetta sandbox project set NAME --tags a,b` | Its sandbox's tags, replacing what it had (`""` for none). |
 | `vendetta sandbox project set NAME [--memory 4g] [--cpus N] [--disk 30G]` | Its size, applied when its sandbox is next recreated; `""` (or `--cpus 0`) goes back to the default. |
@@ -59,7 +59,9 @@ The admin adds `--person PERSON` to these and to `start`, `stop`, `recreate`, `f
 `update`: that person's Vendetta does it as them, and the steps show here.
 
 Each step checks before it acts (`config`, `image`, `clone`, `claude`, `create`,
-`restart`, `ready`), so running a command that failed again finishes it. `claude` makes
+`restart`, `ready`), so running a command that failed again finishes it, with the sizes
+given then; another `--host` or `--runtime` is taken while nothing of it is made yet.
+`claude` makes
 the sandbox's [Claude proxy](#your-claude-login) folder, in a person's by asking the
 admin's proxy; it fails `claude_unavailable` with the proxy's reason. With Podman, `add` enables
 `podman-restart.service` for you, so sandboxes come back after a reboot (Podman 5 and later).
@@ -109,7 +111,8 @@ Everything else works as for a sandbox on this host: agents, the chooser (Enter 
 - Nothing of this host is mounted. The image is copied from your runtime to the SSH host's
   when it is missing there (built here, never there), with only the layers it
   does not already have. The clone is a volume on the
-  SSH host, made inside from a bundle of your branches. Your instructions and the proxies'
+  SSH host, made inside from a bundle of your branches, once: a clone already there is
+  never made again. Your instructions and the proxies'
   gitconfigs and shared files are copied in as root, read-only to agents, again whenever
   they change. Claude, git, and your providers' sockets reach it over its link, as on
   this host: no token or key is ever on the SSH host.
@@ -188,11 +191,11 @@ project already has it, which the refusal names.
 | `vendetta sandbox image build --local [--claude VERSION]` | Builds it here with this install's Vendetta. |
 | `vendetta sandbox update-all [--wait]` | [Moves every sandbox onto this install's image](#updates): what the worker does by itself after an install. |
 | `vendetta sandbox image refresh` | Gets it again when this install's differs from the last one (keeping a pinned Claude), and recreates stopped sandboxes onto it, counting one whose runtime calls it running as stopped when this host proves its process gone (never for a runtime on another host or in a VM); running ones are named, never stopped. On a person's worker, it waits up to 15 minutes for that worker to move its running sandboxes itself as their agents finish, and fails, so `people update` does, only for one still on an old image then. |
-| `vendetta sandbox create NAME` | For a listed project: clones the repo, creates the volumes, and starts the container. |
+| `vendetta sandbox create NAME` | For a listed project: clones the repo, creates the volumes, and starts the container, or whichever of these is missing after one that failed. |
 | `vendetta sandbox start NAME` / `stop NAME` | Stopping ends every agent; they show as exited and resume later. |
-| `vendetta sandbox recreate NAME [--stop]` | Moves a stopped sandbox onto the current image, keeping its login, history, and clone. With `--stop`, a running one is stopped first, and every conversation that was running in it resumes after, on the same conversation; an agent that had no turn yet has nothing to resume and is named as not restored. A person's Master that ran starts again, turn or not. |
-| `vendetta sandbox remove NAME [--purge [--force]]` | Removes the container. `--purge` also deletes its volumes (login, transcripts, history) and the clone; branches not yet fetched need `--force`. |
-| `vendetta sandbox status [NAME] [--json]` | State (as your worker reads it while it runs, with why a sandbox cannot be reached), image (current only when it is what this install builds), memory, link, agents, and unfetched branches. |
+| `vendetta sandbox recreate NAME [--stop]` | Moves a stopped sandbox onto the current image, keeping its login, history, and clone. The image and volumes are in place before the old container goes; if the new one then fails, `create` makes it. With `--stop`, a running one is stopped first, and every conversation that was running in it resumes after, on the same conversation; an agent that had no turn yet has nothing to resume and is named as not restored. A person's Master that ran starts again, turn or not. |
+| `vendetta sandbox remove NAME [--purge [--force]]` | Removes the container. `--purge` also deletes its volumes (login, transcripts, history) and the clone; branches not yet fetched, or that could not be read, need `--force`, and refused, a running sandbox goes on running. |
+| `vendetta sandbox status [NAME] [--json]` | State (as your worker reads it while it runs, with why a sandbox cannot be reached), image (current only when it is what this install builds), memory, link, agents, and unfetched branches, or why they could not be read (`unfetched` is `null` then). |
 | `vendetta sandbox login NAME` | Runs `claude` inside, for `/login`: only for a project that does not have your Claude ([sharing](people.md#sharing)). |
 | `vendetta sandbox fetch NAME` | Brings the sandbox's branches into your repo as `refs/remotes/sandbox/*`. |
 | `vendetta sandbox update NAME [REF]` | Sends your `REF` (default: your current branch) into the sandbox, as `refs/remotes/owner/*`. |

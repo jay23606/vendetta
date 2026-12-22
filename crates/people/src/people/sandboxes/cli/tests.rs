@@ -63,6 +63,72 @@ fn a_sandboxs_folder_goes_with_the_read_only_skill_copies_in_it() {
 /// A container whose process is gone goes in one recreate: a stop that
 /// fails yet leaves it stopped, or a remove the runtime refuses until a
 /// stop settles it.
+/// Two at once would each make again what the other was making.
+#[test]
+fn one_command_at_a_time_holds_a_sandbox() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let held = |name: &str| {
+        let folder = state.join("sandboxes");
+        vendetta_protocol_rt::lock_state_file(&folder, &format!(".{name}.lock"))
+            .unwrap()
+            .is_none()
+    };
+    let first = Held::take(&state, "demo").unwrap();
+    assert!(held("demo"));
+    // Another sandbox is nobody's yet.
+    drop(Held::take(&state, "other").unwrap());
+    let waiting = {
+        let state = state.clone();
+        std::thread::spawn(move || Held::take(&state, "demo").unwrap())
+    };
+    // It goes with its sandbox: who waited for it holds a new one, at its path.
+    first.forget();
+    let second = waiting.join().unwrap();
+    assert!(held("demo"));
+    drop(second);
+    assert!(!held("demo"));
+}
+
+#[test]
+fn a_clone_here_is_moved_in_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, repo) = (dir.path().join("state"), dir.path().join("demo"));
+    let git = |words: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["-c", "user.name=o", "-c", "user.email=o@example.com"])
+            .args(words)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{words:?}: {ran:?}");
+    };
+    std::fs::create_dir(&repo).unwrap();
+    git(&["init", "--quiet"]);
+    git(&["commit", "--quiet", "--allow-empty", "-m", "one"]);
+    let mut settings = Settings::default();
+    settings.projects.insert(
+        "demo".into(),
+        super::super::Project {
+            repo: repo.clone(),
+            ..Default::default()
+        },
+    );
+    let sandbox = Sandbox::new(&settings, "demo", &state).unwrap();
+    // One cut off before: made again, never taken for the clone.
+    let aside = sandbox.directory.join(".clone.part");
+    std::fs::create_dir_all(aside.join(".git")).unwrap();
+    assert!(!sandbox.clone.exists());
+    clone(&sandbox).unwrap();
+    assert!(sandbox.clone.join(".git/HEAD").exists());
+    assert!(!aside.exists());
+    // A clone there already is never made over.
+    std::fs::write(sandbox.clone.join("work"), "").unwrap();
+    clone(&sandbox).unwrap_err();
+    assert!(sandbox.clone.join("work").exists());
+}
+
 #[test]
 fn a_recreate_takes_down_a_container_whose_process_is_gone_in_one_go() {
     use std::cell::{Cell, RefCell};

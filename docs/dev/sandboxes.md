@@ -19,6 +19,7 @@ Notes for `people::sandboxes`, `crates/provision`, `plugins/provision-*`, `crate
 
 ## SSH hosts
 
+- `clone.rs` alone makes and reads a clone that is not mounted. Its scripts look for `.git` themselves: no answer from outside says a clone is missing. A read that failed is an error, and callers say so, never "none".
 - Nothing of this host is mounted. Before each container is made, its volumes are chowned back to the image's user in a throwaway root run.
 - The image is copied by `save`/`load`; `layers.rs` empties layers the host already holds in the passing tar stream. A host refusing that stream gets the whole image.
 - Read-only folders are copied in when their fingerprint changes; branches move as bundles. Sockets never cross: the link carries them.

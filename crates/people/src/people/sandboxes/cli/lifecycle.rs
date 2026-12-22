@@ -1,107 +1,195 @@
 //! Sandbox container creation, startup, recreation, removal, git branch
 //! fetch/update sync, and status reporting.
 
-use super::super::{Sandbox, container::run as checked, provisioner::Status};
+use super::super::{
+    Sandbox,
+    clone::{self, At, owner_git as git, unknown_heads},
+    container::run as checked,
+    provisioner::{Container, Status},
+};
 use super::{Sandboxes, build::private_directory, image::built_is_current, running};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::json;
 use std::{
+    fs::File,
     path::{Path, PathBuf},
     process::Command as Process,
-    time::Duration,
+    time::{Duration, Instant},
 };
-/// Git in the owner's repository: trusted, never inside a clone.
-fn git(repo: &Path) -> Process {
-    let mut command = Process::new("git");
-    command
-        .arg("-C")
-        .arg(repo)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_CONFIG_PARAMETERS");
-    command
+
+/// Holds `sandbox` for one command that makes, changes, or removes it, others
+/// waiting: two at once would each find the other's half and make it again.
+pub(super) struct Held {
+    path: PathBuf,
+    _lock: File,
 }
 
-/// The sandbox's clone of the owner's repository, its origin set.
-fn clone(sandbox: &Sandbox) -> Result<()> {
+/// How long a command waits for another on the same sandbox: a start's time,
+/// as a worker starting one for a launch waits too.
+const HELD_FOR: Duration = Duration::from_secs(30);
+
+impl Held {
+    pub(super) fn take(state: &Path, sandbox: &str) -> Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let folder = super::super::projects::directory(state)?;
+        let name = format!(".{sandbox}.lock");
+        let path = folder.join(&name);
+        let end = Instant::now() + HELD_FOR;
+        loop {
+            // One a removal deleted while this waited is nobody's any more.
+            if let Some(lock) = vendetta_protocol_rt::lock_state_file(&folder, &name)?
+                && std::fs::metadata(&path)
+                    .is_ok_and(|now| lock.metadata().is_ok_and(|held| held.ino() == now.ino()))
+            {
+                return Ok(Self { path, _lock: lock });
+            }
+            ensure!(
+                Instant::now() < end,
+                "Another command is still making or changing {sandbox}: try again once it has ended"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// The sandbox is gone, and its lock with it.
+    pub(super) fn forget(self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// The sandbox's clone of the owner's repository, its origin set: made aside
+/// and moved in whole, so a clone cut off is never taken for one.
+pub(super) fn clone(sandbox: &Sandbox) -> Result<()> {
+    let aside = sandbox.directory.join(".clone.part");
+    if aside.exists() {
+        vendetta_library::store::remove_tree(&aside)?;
+    }
     // --no-hardlinks: the container is the owner's uid and must not share
     // object files with the owner's repository.
     let mut clone = Process::new("git");
     clone
         .args(["clone", "--quiet", "--no-hardlinks", "--no-tags", "--"])
         .arg(&sandbox.repo)
-        .arg(&sandbox.clone)
+        .arg(&aside)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE");
     checked(clone, "Cloning the project")?;
-    set_origin(sandbox)
+    set_origin(sandbox, &aside)?;
+    std::fs::rename(&aside, &sandbox.clone)
+        .with_context(|| format!("Moving the clone to {}", sandbox.clone.display()))
 }
 
-fn create_volume(context: &Sandboxes, sandbox: &Sandbox, volume: &str) -> Result<()> {
-    context
-        .on(sandbox)?
-        .volume_create(volume, &sandbox.name, &context.instance)
-}
-
-/// What a host's sandbox needs once it runs: its clone, made inside the
-/// first time, and the folders a local one mounts, copied in.
-/// Whether the sandbox's clone was made: a create cut off after the
-/// container leaves none, and the same `project add` again finishes it.
-pub fn finished(context: &Sandboxes, sandbox: &Sandbox) -> bool {
+/// Whether the clone of `sandbox`, whose container is `container`, was ever
+/// finished: a create cut off after the container leaves none, and the same
+/// `project add` again makes it. One that cannot be read is an error.
+pub(crate) fn finished(
+    context: &Sandboxes,
+    sandbox: &Sandbox,
+    container: &Container,
+) -> Result<bool> {
     if sandbox.mounts() {
-        return sandbox.clone.join(".git").exists();
+        return Ok(sandbox.clone.join(".git").try_exists()?);
     }
-    let git = format!("{}/.git", sandbox.clone.display());
-    context
-        .on(sandbox)
-        .and_then(|runtime| runtime.exec(&sandbox.container, None, &["test", "-e", &git]))
-        .is_ok_and(|output| output.success())
+    clone_holds(context, sandbox, Some(container), false)
+        .map(|holds| holds.is_some())
+        .with_context(|| format!("Whether {}'s clone was made is not known", sandbox.name))
 }
 
+/// What the clone of a sandbox that mounts nothing holds: read in it while it
+/// runs, else in a throwaway run on the clone's volume, of its container's
+/// image or, with no container, of the one there. `None` when no clone was
+/// ever finished.
+fn clone_holds(
+    context: &Sandboxes,
+    sandbox: &Sandbox,
+    container: Option<&Container>,
+    changes: bool,
+) -> Result<Option<clone::Holds>> {
+    let runtime = context.on(sandbox)?;
+    if container.is_some_and(|container| container.status == Status::Running) {
+        return clone::read(&runtime, sandbox, At::Running, changes);
+    }
+    // A run on a volume that is not there would make it.
+    if !owns_volume(context, sandbox, &sandbox.clone_volume)? {
+        return Ok(None);
+    }
+    let image = match container {
+        Some(container) => container.image.clone(),
+        None => {
+            let built = context.images_for(sandbox)?.built()?;
+            let tag = built.map(|built| built.tag).unwrap_or_default();
+            ensure!(
+                !tag.is_empty() && runtime.image_id(&tag)?.is_some(),
+                "it has no container, and no sandbox image is there to read its clone with"
+            );
+            tag
+        }
+    };
+    clone::read(&runtime, sandbox, At::Image(&image), changes)
+}
+
+/// What a sandbox that mounts nothing needs once it runs: its clone, made
+/// inside the first time, and the folders a local one mounts, copied in.
 pub(in crate::people::sandboxes) fn finish_box(
     context: &Sandboxes,
     sandbox: &Sandbox,
 ) -> Result<()> {
     let runtime = context.on(sandbox)?;
-    super::super::ssh_hosts::make_clone(&runtime, sandbox, origin_url(sandbox).as_deref())?;
+    clone::make(&runtime, sandbox, origin_url(sandbox).as_deref())?;
     super::super::ssh_hosts::sync(&runtime, sandbox)
 }
 
-pub(in crate::people::sandboxes) fn create(context: &Sandboxes, sandbox: &Sandbox) -> Result<()> {
+/// Whether `volume` is there; one this Vendetta did not make for `sandbox`
+/// is an error.
+fn owns_volume(context: &Sandboxes, sandbox: &Sandbox, volume: &str) -> Result<bool> {
+    let Some((instance, owner)) = context.on(sandbox)?.volume_owner(volume)? else {
+        return Ok(false);
+    };
     ensure!(
-        context.owned(sandbox)?.is_none()
-            && context.on(sandbox)?.inspect(&sandbox.container)?.is_none(),
-        "{} already exists",
-        sandbox.container
+        instance == context.instance && owner == sandbox.name,
+        "The volume {volume} was not made by this Vendetta for sandbox {}; leaving everything alone",
+        sandbox.name
     );
-    let runtime = context.on(sandbox)?;
+    Ok(true)
+}
+
+/// Each of its volumes there and its own, made when missing.
+pub(super) fn volumes_ready(context: &Sandboxes, sandbox: &Sandbox) -> Result<()> {
     for volume in sandbox.volumes() {
+        if !owns_volume(context, sandbox, volume)? {
+            context
+                .on(sandbox)?
+                .volume_create(volume, &sandbox.name, &context.instance)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether nothing of `sandbox` was ever made where it is to run.
+pub(crate) fn untouched(context: &Sandboxes, sandbox: &Sandbox) -> Result<bool> {
+    if context.owned(sandbox)?.is_some() || (sandbox.mounts() && sandbox.clone.exists()) {
+        return Ok(false);
+    }
+    for volume in sandbox.volumes() {
+        if owns_volume(context, sandbox, volume)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Makes a listed project's sandbox, or what a create or recreate that failed
+/// left out of it.
+pub(in crate::people::sandboxes) fn create(context: &Sandboxes, sandbox: &Sandbox) -> Result<()> {
+    let _held = Held::take(&context.state, &sandbox.name)?;
+    if let Some(container) = context.owned(sandbox)? {
         ensure!(
-            !runtime.volume_exists(volume)?,
-            "The volume {volume} already exists"
+            !finished(context, sandbox, &container)?,
+            "{} already exists",
+            sandbox.container
         );
     }
-    ensure!(
-        !sandbox.mounts() || !sandbox.clone.exists(),
-        "{} already exists",
-        sandbox.clone.display()
-    );
-    ensure!(
-        context.images_for(sandbox)?.built()?.is_some(),
-        "No sandbox image yet: run vendetta sandbox image build"
-    );
-    super::super::projects::directory(&context.state)?;
-    private_directory(&sandbox.directory)?;
-    private_directory(&sandbox.inbox)?;
-    // Its target first: the clone's origin comes from the target's gitconfig.
-    proxies_ready(sandbox)?;
-    if sandbox.mounts() {
-        clone(sandbox)?;
-    }
-    for volume in sandbox.volumes() {
-        create_volume(context, sandbox, volume)?;
-    }
-    let own_claude = context.run(sandbox)?;
+    let own_claude = finish(context, sandbox)?;
     if sandbox.claude_dir.is_some() && !own_claude {
         println!(
             "Created {}: its Claude uses your login through the Claude proxy",
@@ -129,11 +217,11 @@ pub(super) fn proxied_prefixes(gitconfig: &str) -> Vec<&str> {
 /// git proxy serves its host in this sandbox, so agents inside fetch and push
 /// there; otherwise the repo's path stays, which the sandbox cannot reach.
 /// Run only on a clone just made, before the sandbox ever ran in it.
-fn set_origin(sandbox: &Sandbox) -> Result<()> {
+fn set_origin(sandbox: &Sandbox, clone: &Path) -> Result<()> {
     let Some(url) = origin_url(sandbox) else {
         return Ok(());
     };
-    let mut set = git(&sandbox.clone);
+    let mut set = git(clone);
     set.args(["remote", "set-url", "origin", &url]);
     checked(set, "Setting the clone's origin")?;
     Ok(())
@@ -384,29 +472,27 @@ pub(crate) fn proxies_ready(sandbox: &Sandbox) -> Result<bool> {
     Ok(own_claude)
 }
 
-/// `create`, finishing what an earlier run left: the clone, volumes, and
-/// container each made only when missing, the container started.
+/// [`create`] for `project add`, which may find its sandbox made already.
 pub(crate) fn ensure_created(context: &Sandboxes, sandbox: &Sandbox) -> Result<()> {
     if sandbox.attached {
         return start(context, sandbox);
     }
-    let runtime = context.on(sandbox)?;
-    if let Some(container) = context.owned(sandbox)? {
-        if container.status != Status::Running {
-            proxies_ready(sandbox)?;
-            runtime.start(&sandbox.container)?;
-        }
-        if !sandbox.mounts() {
-            finish_box(context, sandbox)?;
-        }
-        return Ok(());
+    let _held = Held::take(&context.state, &sandbox.name)?;
+    finish(context, sandbox).map(|_| ())
+}
+
+/// Finishes what an earlier run left: the clone, volumes, and container each
+/// made only when missing, the container started. A container whose clone was
+/// never finished has no work in it: it is made again, with the settings as
+/// they are now. Returns whether its Claude is its own login.
+fn finish(context: &Sandboxes, sandbox: &Sandbox) -> Result<bool> {
+    let old = context.owned(sandbox)?;
+    if let Some(container) = &old
+        && finished(context, sandbox, container)?
+    {
+        run_again(context, sandbox, container)?;
+        return Ok(sandbox.own_claude);
     }
-    ensure!(
-        runtime.inspect(&sandbox.container)?.is_none(),
-        "{} already exists and is not this Vendetta's",
-        sandbox.container
-    );
-    context.images_for(sandbox)?.image()?;
     super::super::projects::directory(&context.state)?;
     private_directory(&sandbox.directory)?;
     private_directory(&sandbox.inbox)?;
@@ -416,28 +502,31 @@ pub(crate) fn ensure_created(context: &Sandboxes, sandbox: &Sandbox) -> Result<(
             "{} exists and is not a clone",
             sandbox.clone.display()
         );
+        // Its target first: the clone's origin comes from the target's gitconfig.
         proxies_ready(sandbox)?;
         clone(sandbox)?;
     }
-    for volume in sandbox.volumes() {
-        match runtime.volume_owner(volume)? {
-            Some((instance, owner)) => ensure!(
-                instance == context.instance && owner == sandbox.name,
-                "The volume {volume} was not made by this Vendetta for sandbox {}",
-                sandbox.name
-            ),
-            None => {
-                ensure!(
-                    !runtime.volume_exists(volume)?,
-                    "The volume {volume} already exists"
-                );
-                create_volume(context, sandbox, volume)?;
-            }
-        }
+    let ready = context.ready(sandbox)?;
+    if let Some(container) = &old {
+        println!(
+            "{} has no clone yet: making its container again",
+            sandbox.name
+        );
+        take_down_box(context, sandbox, container)?;
     }
-    proxies_ready(sandbox)?;
-    make_mount_points(context, sandbox)?;
-    context.run(sandbox).map(|_| ())
+    context.run(ready)
+}
+
+/// Starts its container when it does not run, with what it needs inside.
+fn run_again(context: &Sandboxes, sandbox: &Sandbox, container: &Container) -> Result<()> {
+    if container.status != Status::Running {
+        proxies_ready(sandbox)?;
+        context.on(sandbox)?.start(&sandbox.container)?;
+    }
+    if !sandbox.mounts() {
+        finish_box(context, sandbox)?;
+    }
+    Ok(())
 }
 
 /// The binds whose mount point lies in one of the container's volumes: a
@@ -458,20 +547,19 @@ pub(super) fn mount_points_in_volumes(spec: &vendetta_provision::Spec) -> Vec<St
 /// Those mount points made in their volumes as the image's user before the
 /// container is: the runtime would make the missing folders as root, and the
 /// image's user could then not write in its own `~/.local/state/vendetta`.
-fn make_mount_points(context: &Sandboxes, sandbox: &Sandbox) -> Result<()> {
+pub(super) fn make_mount_points(context: &Sandboxes, sandbox: &Sandbox, image: &str) -> Result<()> {
     let spec = super::super::provisioner::spec(sandbox, "", "");
     let points = mount_points_in_volumes(&spec);
     if points.is_empty() {
         return Ok(());
     }
-    let image = context.images_for(sandbox)?.image()?.tag;
     let mut arguments = vec!["-c", "umask 077 && mkdir -p \"$@\"", "sh"];
     arguments.extend(points.iter().map(String::as_str));
     context
         .on(sandbox)?
         .run_once(super::super::provisioner::RunOnce {
             user: None,
-            image: &image,
+            image,
             entrypoint: "/bin/sh",
             args: &arguments,
             binds: Vec::new(),
@@ -494,20 +582,19 @@ pub fn start(context: &Sandboxes, sandbox: &Sandbox) -> Result<()> {
         }
         return Ok(());
     }
-    let container = context.owned(sandbox)?.with_context(|| {
+    let _held = Held::take(&context.state, &sandbox.name)?;
+    let container = there(context, sandbox)?;
+    run_again(context, sandbox, &container)
+}
+
+/// Its container; without one, the command that makes it.
+fn there(context: &Sandboxes, sandbox: &Sandbox) -> Result<Container> {
+    context.owned(sandbox)?.with_context(|| {
         format!(
             "No sandbox {}: vendetta sandbox create {}",
             sandbox.name, sandbox.name
         )
-    })?;
-    if container.status != Status::Running {
-        proxies_ready(sandbox)?;
-        context.on(sandbox)?.start(&sandbox.container)?;
-        if !sandbox.mounts() {
-            finish_box(context, sandbox)?;
-        }
-    }
-    Ok(())
+    })
 }
 
 /// The file naming the process that makes a sandbox's container again: while
@@ -555,19 +642,28 @@ pub(in crate::people::sandboxes) fn recreate(
     sandbox: &Sandbox,
     stop: bool,
 ) -> Result<()> {
-    let container = context.owned(sandbox)?.context("No such sandbox")?;
-    // Before anything goes: a missing image would leave no container at all.
-    context.images_for(sandbox)?.image()?;
-    let _updating = Updating::begin(sandbox)?;
-    let running = container.status == Status::Running;
+    let _held = Held::take(&context.state, &sandbox.name)?;
+    let container = there(context, sandbox)?;
     ensure!(
-        !running || stop,
+        container.status != Status::Running || stop,
         "{} runs: stop it first, or pass --stop",
         sandbox.name
     );
+    let _updating = Updating::begin(sandbox)?;
+    // Before anything goes: what a create could fail for want of would leave
+    // no container at all.
+    let ready = context.ready(sandbox)?;
+    take_down_box(context, sandbox, &container)?;
+    context.run(ready)?;
+    println!("Recreated {}", sandbox.name);
+    Ok(())
+}
+
+/// [`take_down`] of `container`, `sandbox`'s.
+fn take_down_box(context: &Sandboxes, sandbox: &Sandbox, container: &Container) -> Result<()> {
     let runtime = context.on(sandbox)?;
     take_down(
-        running,
+        container.status == Status::Running,
         container.lost,
         || runtime.stop(&sandbox.container),
         || {
@@ -576,10 +672,7 @@ pub(in crate::people::sandboxes) fn recreate(
                 .is_ok_and(|now| now.is_none_or(|now| now.status == Status::Stopped))
         },
         || runtime.remove(&sandbox.container, false),
-    )?;
-    context.run(sandbox)?;
-    println!("Recreated {}", sandbox.name);
-    Ok(())
+    )
 }
 
 /// A container gone for a recreate, in one go. Its runtime may still call it
@@ -610,11 +703,10 @@ pub(super) fn take_down(
     remove().map_err(|_| refused)
 }
 
-/// Branches in the clone whose commits the owner's repo does not have:
+/// Branches in a mounted clone whose commits the owner's repo does not have:
 /// work that removing the clone would lose.
-/// On a host nothing is read here: see `unfetched_in`.
-pub fn unfetched(sandbox: &Sandbox) -> Result<Vec<String>> {
-    if !sandbox.mounts() || !sandbox.clone.exists() {
+pub(crate) fn unfetched_here(sandbox: &Sandbox) -> Result<Vec<String>> {
+    if !sandbox.clone.try_exists()? {
         return Ok(Vec::new());
     }
     let clone = format!("file://{}", sandbox.clone.display());
@@ -627,49 +719,132 @@ pub fn unfetched(sandbox: &Sandbox) -> Result<Vec<String>> {
         &clone,
     ]);
     let heads = checked(remote, "Listing the sandbox's branches")?;
-    unknown_heads(sandbox, &heads)
+    unknown_heads(&sandbox.repo, &heads)
 }
 
-/// `unfetched`, on a host too: its clone's branches read in a throwaway run of
-/// its container's image, with no network.
-pub(crate) fn unfetched_in(
+/// What removing the clone would lose, as far as it could be read: an error
+/// is never "none".
+pub(crate) struct Left {
+    /// Its branches not fetched.
+    pub branches: Result<Vec<String>>,
+    /// Its uncommitted changes.
+    pub changes: Result<usize>,
+}
+
+/// [`Left`] of `sandbox`, whose container is `container`.
+pub(crate) fn left(context: &Sandboxes, sandbox: &Sandbox, container: Option<&Container>) -> Left {
+    if sandbox.mounts() {
+        return Left {
+            branches: unfetched_here(sandbox),
+            changes: changes_here(context, sandbox, container),
+        };
+    }
+    match clone_holds(context, sandbox, container, true) {
+        Ok(None) => Left {
+            branches: Ok(Vec::new()),
+            changes: Ok(0),
+        },
+        Ok(Some(holds)) => Left {
+            branches: unknown_heads(&sandbox.repo, &holds.heads),
+            changes: Ok(holds.changes.unwrap_or_default()),
+        },
+        Err(error) => Left {
+            changes: Err(anyhow::anyhow!("{error:#}")),
+            branches: Err(error),
+        },
+    }
+}
+
+/// A mounted clone's uncommitted changes, read inside, so nothing of the
+/// clone's own git configuration runs here: in its container while that runs,
+/// else in a throwaway one.
+fn changes_here(
     context: &Sandboxes,
     sandbox: &Sandbox,
-    container: Option<&super::super::provisioner::Container>,
-) -> Result<Vec<String>> {
-    if sandbox.mounts() {
-        return unfetched(sandbox);
+    container: Option<&Container>,
+) -> Result<usize> {
+    if !sandbox.clone.try_exists()? {
+        return Ok(0);
     }
-    let Some(container) = container.filter(|_| !sandbox.attached) else {
-        return Ok(Vec::new());
+    let clone = sandbox.clone.display().to_string();
+    let git = super::super::provisioner::GIT;
+    let status = [
+        "--no-optional-locks",
+        "-C",
+        &clone,
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+    ];
+    let ran = match container {
+        Some(container) if container.status == Status::Running => {
+            let mut command = vec![git];
+            command.extend(status);
+            context
+                .on(sandbox)?
+                .exec(&sandbox.container, None, &command)?
+        }
+        container => {
+            let image = match container {
+                Some(container) => container.image.clone(),
+                None => context.images_for(sandbox)?.image()?.tag,
+            };
+            context
+                .on(sandbox)?
+                .run_once(super::super::provisioner::RunOnce {
+                    user: None,
+                    image: &image,
+                    entrypoint: git,
+                    args: &status,
+                    binds: vec![vendetta_provision::Bind {
+                        source: sandbox.clone.clone(),
+                        path: sandbox.clone.clone(),
+                        read_only: true,
+                    }],
+                    volumes: Vec::new(),
+                    network: false,
+                    deadline: Duration::from_secs(60),
+                })?
+        }
     };
-    // Read in a throwaway run on the clone's volume, so a stopped sandbox
-    // answers too: on an SSH host, or in a VM of its own.
-    let heads = super::super::ssh_hosts::heads(&context.on(sandbox)?, sandbox, &container.image)?;
-    unknown_heads(sandbox, &heads)
+    Ok(ran.checked("Reading the clone's changes")?.lines().count())
 }
 
-/// The branches of `heads` (`SHA\trefs/heads/NAME` lines) whose commits the
-/// owner's repo lacks.
-fn unknown_heads(sandbox: &Sandbox, heads: &str) -> Result<Vec<String>> {
-    let mut left = Vec::new();
-    for line in heads.lines() {
-        let Some((sha, name)) = line.split_once('\t') else {
-            continue;
-        };
-        let Some(name) = name.strip_prefix("refs/heads/") else {
-            continue;
-        };
-        if !sha.len().eq(&40) && !sha.len().eq(&64) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-            continue;
-        }
-        let mut known = git(&sandbox.repo);
-        known.args(["cat-file", "-e", &format!("{sha}^{{commit}}")]);
-        if !known.output().is_ok_and(|output| output.status.success()) {
-            left.push(name.to_owned());
-        }
+/// The clone's branches whose commits the owner's repo lacks, wherever the
+/// clone is.
+pub(crate) fn unfetched(
+    context: &Sandboxes,
+    sandbox: &Sandbox,
+    container: Option<&Container>,
+) -> Result<Vec<String>> {
+    if sandbox.mounts() {
+        return unfetched_here(sandbox);
     }
-    Ok(left)
+    match clone_holds(context, sandbox, container, false)? {
+        Some(holds) => unknown_heads(&sandbox.repo, &holds.heads),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Refuses while the clone has branches not fetched, or that could not be read.
+fn all_fetched(
+    context: &Sandboxes,
+    sandbox: &Sandbox,
+    container: Option<&Container>,
+) -> Result<()> {
+    match unfetched(context, sandbox, container) {
+        Ok(left) => ensure!(
+            left.is_empty(),
+            "Not fetched yet: {}. Run vendetta sandbox fetch {}, or pass --force",
+            left.join(", "),
+            sandbox.name
+        ),
+        Err(error) => bail!(
+            "Its branches could not be read, so they count as not fetched ({error:#}): \
+             pass --force to delete them unread"
+        ),
+    }
+    Ok(())
 }
 
 /// Fetches every branch of the clone. Upload-pack runs in the clone, which
@@ -677,11 +852,13 @@ fn unknown_heads(sandbox: &Sandbox, heads: &str) -> Result<Vec<String>> {
 /// On a host the running sandbox bundles its branches and the owner's repo
 /// fetches from the bundle, which git reads as safely.
 pub fn fetch(context: &Sandboxes, sandbox: &Sandbox) -> Result<usize> {
-    let bundle = sandbox.directory.join(".fetch.bundle");
-    let clone = if !sandbox.mounts() {
+    let bundle = sandbox
+        .directory
+        .join(format!(".fetch-{}.bundle", std::process::id()));
+    let from = if !sandbox.mounts() {
         running(context, &sandbox.name)?;
         private_directory(&sandbox.directory)?;
-        let any = super::super::ssh_hosts::bundle_out(&context.on(sandbox)?, sandbox, &bundle);
+        let any = clone::bundle_out(&context.on(sandbox)?, sandbox, &bundle);
         match any {
             Ok(true) => bundle.display().to_string(),
             Ok(false) => {
@@ -697,7 +874,7 @@ pub fn fetch(context: &Sandboxes, sandbox: &Sandbox) -> Result<usize> {
         ensure!(sandbox.clone.exists(), "{} has no clone", sandbox.name);
         format!("file://{}", sandbox.clone.display())
     };
-    let fetched = fetch_from(sandbox, &clone);
+    let fetched = fetch_from(sandbox, &from);
     let _ = std::fs::remove_file(&bundle);
     fetched
 }
@@ -751,9 +928,11 @@ pub(super) fn update(
         }
     };
     ensure!(valid_branch(&branch), "Not a plain branch name: {branch}");
-    let bundle = sandbox
-        .inbox
-        .join(format!("{}.bundle", branch.replace('/', "--")));
+    let bundle = sandbox.inbox.join(format!(
+        "{}-{}.bundle",
+        branch.replace('/', "--"),
+        std::process::id()
+    ));
     let mut create = git(&sandbox.repo);
     create
         .args(["bundle", "create", "--quiet"])
@@ -761,24 +940,23 @@ pub(super) fn update(
         .arg(format!("refs/heads/{branch}"));
     checked(create, "Bundling your branch")?;
     let bundle_path = bundle.display().to_string();
-    let clone = sandbox.clone.display().to_string();
+    let inside = sandbox.clone.display().to_string();
     let refspec = format!("+refs/heads/{branch}:refs/remotes/owner/{branch}");
     if !sandbox.mounts() {
-        let result =
-            super::super::ssh_hosts::bundle_in(&context.on(sandbox)?, sandbox, &bundle, &refspec);
+        let result = clone::bundle_in(&context.on(sandbox)?, sandbox, &bundle, &refspec);
         let _ = std::fs::remove_file(&bundle);
         result?;
         return Ok(branch);
     }
     let result = context
-        .runtime
+        .on(sandbox)?
         .exec(
             &sandbox.container,
             Some(&sandbox.clone),
             &[
                 super::super::provisioner::GIT,
                 "-C",
-                &clone,
+                &inside,
                 "fetch",
                 "--quiet",
                 "--no-tags",
@@ -793,48 +971,42 @@ pub(super) fn update(
 }
 
 pub fn remove(context: &Sandboxes, sandbox: &Sandbox, purge: bool, force: bool) -> Result<()> {
+    let held = Held::take(&context.state, &sandbox.name)?;
+    let runtime = context.on(sandbox)?;
     let container = context.owned(sandbox)?;
+    let mut volumes = Vec::new();
     if purge {
-        // Stopped first, so nothing commits after the check: one whose
-        // process is gone too, as its runtime still calls it running.
+        for volume in sandbox.volumes() {
+            if owns_volume(context, sandbox, volume)? {
+                volumes.push(volume);
+            }
+        }
+        // Read as it is: refused, a running one goes on running.
+        if !force {
+            all_fetched(context, sandbox, container.as_ref())?;
+        }
+        // Stopped, then read again, so nothing commits after the check: one
+        // whose process is gone too, as its runtime still calls it running.
         if container
             .as_ref()
             .is_some_and(|container| container.status != Status::Stopped || container.lost)
         {
-            context.on(sandbox)?.stop(&sandbox.container)?;
-        }
-        match unfetched_in(context, sandbox, container.as_ref()) {
-            Ok(left) => ensure!(
-                left.is_empty() || force,
-                "Not fetched yet: {}. Run vendetta sandbox fetch {}, or pass --force",
-                left.join(", "),
-                sandbox.name
-            ),
-            Err(error) => ensure!(
-                force,
-                "Cannot tell which branches were fetched ({error:#}); pass --force to purge anyway"
-            ),
-        }
-        for volume in sandbox.volumes() {
-            if let Some((instance, owner)) = context.on(sandbox)?.volume_owner(volume)? {
-                ensure!(
-                    instance == context.instance && owner == sandbox.name,
-                    "The volume {volume} was not made by this Vendetta for sandbox {}; leaving everything alone",
-                    sandbox.name
-                );
+            runtime.stop(&sandbox.container)?;
+            if !force {
+                all_fetched(context, sandbox, context.owned(sandbox)?.as_ref())
+                    .with_context(|| format!("{} is stopped now", sandbox.name))?;
             }
         }
     }
     if container.is_some() {
-        context.on(sandbox)?.remove(&sandbox.container, true)?;
+        runtime.remove(&sandbox.container, true)?;
     }
     if purge {
-        for volume in sandbox.volumes() {
-            if context.on(sandbox)?.volume_owner(volume)?.is_some() {
-                context.on(sandbox)?.volume_remove(volume)?;
-            }
+        for volume in volumes {
+            runtime.volume_remove(volume)?;
         }
         remove_folder(&sandbox.directory)?;
+        held.forget();
     }
     println!(
         "Removed {}{}",
@@ -899,7 +1071,7 @@ fn remove_aside(aside: &Path) -> Result<()> {
 }
 
 pub(super) fn status(context: &Sandboxes, name: Option<&str>, json_output: bool) -> Result<()> {
-    let entries = status_entries(context, name)?;
+    let entries = status_entries(context, name, true)?;
     if json_output {
         println!(
             "{}",
@@ -911,9 +1083,12 @@ pub(super) fn status(context: &Sandboxes, name: Option<&str>, json_output: bool)
     Ok(())
 }
 
+/// Each sandbox's state, with `branches` its unfetched ones too, which asks
+/// each sandbox.
 pub(in crate::people::sandboxes) fn status_entries(
     context: &Sandboxes,
     name: Option<&str>,
+    branches: bool,
 ) -> Result<Vec<serde_json::Value>> {
     // An image built by an earlier install is not current, whatever runs it.
     let current_built = |sandbox: &Sandbox| {
@@ -933,19 +1108,22 @@ pub(in crate::people::sandboxes) fn status_entries(
     let mut entries = Vec::new();
     for name in names {
         let sandbox = context.sandbox(&name)?;
-        let (state, current, error) = match context.owned(&sandbox) {
-            Ok(None) => ("absent", false, None),
+        let owned = context.owned(&sandbox);
+        let (state, current, error) = match &owned {
+            Ok(None) => ("absent", Some(false), None),
             Ok(Some(container)) => (
                 match container.status {
                     Status::Running => "running",
                     Status::Stopped => "stopped",
                     Status::Busy => "busy",
                 },
-                current_built(&sandbox)
-                    .is_some_and(|built| context.runs_built(&sandbox, &container, &built)),
+                match current_built(&sandbox) {
+                    Some(built) => context.runs_built(&sandbox, container, &built).ok(),
+                    None => Some(false),
+                },
                 None,
             ),
-            Err(error) => ("unavailable", false, Some(format!("{error:#}"))),
+            Err(error) => ("unavailable", None, Some(format!("{error:#}"))),
         };
         // The worker's state, while it runs, as the apps show it: a container
         // the runtime reads running may have no link (crash-looping), and the
@@ -958,17 +1136,24 @@ pub(in crate::people::sandboxes) fn status_entries(
         let (state, current, error) = match worker {
             Some(entry) => (
                 entry["state"].as_str().unwrap_or(state).to_owned(),
-                entry["image_current"] == true,
+                Some(entry["image_current"] == true),
                 entry["error"].as_str().map(str::to_owned),
             ),
             None => (state.to_owned(), current, error),
         };
-        let container = context.owned(&sandbox).ok().flatten();
-        let unfetched = unfetched_in(context, &sandbox, container.as_ref()).unwrap_or_default();
+        // An attached one's are its host's to read.
+        let read = (branches && !sandbox.attached)
+            .then(|| owned.and_then(|container| unfetched(context, &sandbox, container.as_ref())));
+        let (left, unread) = match read {
+            None => (None, None),
+            Some(Ok(left)) => (Some(left), None),
+            Some(Err(error)) => (None, Some(format!("{error:#}"))),
+        };
         entries.push(json!({
             "name": name, "state": state, "image_current": current,
             "memory": sandbox.memory, "runtime": sandbox.runtime, "repo": sandbox.repo, "clone": sandbox.clone,
-            "unfetched": unfetched, "error": error,
+            // Null when they were not read: never an empty list.
+            "unfetched": left, "unfetched_error": unread, "error": error,
         }));
     }
     Ok(entries)
@@ -1003,26 +1188,34 @@ fn status_print(entries: &[serde_json::Value]) {
             entry["name"].as_str().unwrap_or_default(),
             entry["state"].as_str().unwrap_or_default(),
             // Only a container there has an image to tell.
-            match (entry["state"].as_str(), entry["image_current"] == true) {
-                (Some("absent" | "unavailable"), _) => "image unknown",
-                (_, true) => "image current",
-                (_, false) => "image stale",
+            match (entry["state"].as_str(), entry["image_current"].as_bool()) {
+                (Some("absent" | "unavailable"), _) | (_, None) => "image unknown",
+                (_, Some(true)) => "image current",
+                (_, Some(false)) => "image stale",
             },
             entry["memory"].as_str().unwrap_or_default(),
-            entry["unfetched"]
-                .as_array()
-                .filter(|left| !left.is_empty())
-                .map(|left| format!(
+            match entry["unfetched"].as_array() {
+                None if entry["unfetched_error"].is_null() => String::new(),
+                None => "\tbranches not read".to_owned(),
+                Some(left) if left.is_empty() => String::new(),
+                Some(left) => format!(
                     "\tunfetched: {}",
                     left.iter()
                         .filter_map(|b| b.as_str())
                         .collect::<Vec<_>>()
                         .join(", ")
-                ))
-                .unwrap_or_default(),
+                ),
+            },
         );
-        if let Some(error) = entry["error"].as_str() {
+        let error = entry["error"].as_str();
+        if let Some(error) = error {
             println!("\t{error}");
+        }
+        if let Some(unread) = entry["unfetched_error"]
+            .as_str()
+            .filter(|unread| error != Some(unread))
+        {
+            println!("\tits branches could not be read: {unread}");
         }
     }
     println!("Never cd into a clone on the host: its git config belongs to the sandbox.");
