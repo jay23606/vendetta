@@ -204,7 +204,7 @@
   font-size: var(--text-xs);
   font-weight: 600;
 }
-.ui-files__wrap {
+.ui-files__wrap.btn {
   margin-left: auto;
   min-height: 28px;
 }

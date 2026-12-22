@@ -260,7 +260,7 @@ function useAppShortcuts() {
 let escapeTaken = false;
 
 function overlayOpen(): boolean {
-  return !!store.voiceMode || !!store.voiceCall || !!store.selection || mediaOpen() || !!store.marks.editing || !!document.querySelector("dialog[open], .menu-layer, .find, .page-pins__list");
+  return !!store.voiceMode || !!store.voiceCall || !!store.selection || mediaOpen() || !!store.marks.editing || !!document.querySelector("dialog[open], .menu-layer, .about, .find, .page-pins__list");
 }
 
 /** Whether a binding holds a modifier other than Shift: only those reach a text field. */

@@ -349,7 +349,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         data-growing={shown < PAGE && start > 0 ? "" : undefined}
         ref={scroll.scroller}
         onClickCapture={(e) => {
-          if ((e.target as Element).closest(".thinking.is-toggle, .more-button, .asked__line, .live-edit__toggle, .tool-call__toggle")) scroll.holdOnToggle();
+          if ((e.target as Element).closest(".thinking.is-toggle, .more-button, .quiet-line, .answered__toggle, .live-edit__toggle, .tool-call__toggle, .tool-run__line")) scroll.holdOnToggle();
         }}
         onScroll={scroll.onScroll}
       >

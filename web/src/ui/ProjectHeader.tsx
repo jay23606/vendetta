@@ -15,7 +15,9 @@ function StateCounts({ summary, className, collapsed = false }: { summary?: Proj
   if (!summary) return null;
   // A folded project hides its rows: the figure tells how many of its agents are working.
   const running = (summary.counts.running ?? 0) + (summary.counts.team_working ?? 0);
+  const figure = collapsed && running > 0;
   const urgent = COUNTED_STATES.find((state) => summary.counts[state]);
+  const sign = figure && (urgent === "running" || urgent === "team_working") ? undefined : urgent;
   const total = COUNTED_STATES.reduce((sum, state) => sum + (summary.counts[state] ?? 0), 0) + summary.exited;
   return (
     <span className={cx("state-counts", className)} role="img" aria-label={summary.spoken} title={summary.spoken}>
@@ -24,8 +26,8 @@ function StateCounts({ summary, className, collapsed = false }: { summary?: Proj
           {total}
         </span>
       )}
-      {urgent && <StateGlyph state={urgent} />}
-      {collapsed && running > 0 && (
+      {sign && <StateGlyph state={sign} />}
+      {figure && (
         <span className="project__running num" title={`${running} running`} aria-hidden>
           <StateGlyph state="running" />
           {running}

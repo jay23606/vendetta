@@ -190,6 +190,15 @@
 .ui-scroll > .ui-list:has(> .ui-section__title) {
   margin-top: var(--space-sm);
 }
+/* A row over words is who wrote them: its line sits on theirs, and the room is before it. */
+.dash .ui-stack > .ui-row:first-child:has(+ .ui-text) {
+  min-height: 0;
+  margin-top: 10px;
+  padding-block: 0;
+}
+.ui-stack > .ui-row:first-child + .ui-text {
+  margin-top: -9px;
+}
 .ui-section__title {
   display: flex;
   align-items: center;
@@ -920,4 +929,14 @@ button.ui-row--card:hover .page-preview__frame {
 .dash-filter-sheet .dash-clear {
   height: 40px;
   font-size: var(--text-sm);
+}
+/* What can be done with it fits one line: words without a box give up their room first. */
+.dash.is-phone .ui-stack.is-row:has(> .btn) {
+  gap: 4px;
+}
+.dash.is-phone .ui-stack.is-row > .btn {
+  padding-inline: 9px;
+}
+.dash.is-phone .ui-stack.is-row > .btn--ghost {
+  padding-inline: 5px;
 }

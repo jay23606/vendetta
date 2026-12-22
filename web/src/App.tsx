@@ -86,7 +86,12 @@ export function App() {
   const inspector = inspectorRoom && inspectorOpen;
   const narrow = width < 900;
   const link = useApp((s) => s.link.kind);
-  const pageLabel = useApp((s) => (route.kind === "plugin" ? s.uiContributions().find((c) => c.plugin === route.plugin && "page" in c.on && c.on.page === route.page)?.label : undefined));
+  // Until a page comes with its title: its own in the menus, else what its plugin's page is called there.
+  const pageLabel = useApp((s) => {
+    if (route.kind !== "plugin") return undefined;
+    const pages = s.uiContributions().filter((c) => c.plugin === route.plugin && "page" in c.on);
+    return (pages.find((c) => "page" in c.on && c.on.page === route.page) ?? pages[0])?.label;
+  });
 
   // A page in the viewer goes back to where it was opened from.
   const pageViewFrom = useApp((s) => (route.kind === "page_view" ? s.pageViewFrom : undefined));
@@ -126,7 +131,7 @@ export function App() {
       screen = <PageScreen key={`${route.preview ? "preview" : "view"}/${route.page}`} name={route.page} preview={route.preview} chatHint={route.topic} narrow={narrow} />;
       break;
     case "plugin":
-      screen = <PluginScreen key={`${route.plugin}/${route.page}`} plugin={route.plugin} page={route.page} narrow={narrow} label={pageLabel ?? route.page} />;
+      screen = <PluginScreen key={`${route.plugin}/${route.page}`} plugin={route.plugin} page={route.page} narrow={narrow} label={pageLabel ?? "Page"} />;
       break;
     default:
       // A phone's home is the chat list; a desktop's, a plugin's home page, else it waits for a chat.
