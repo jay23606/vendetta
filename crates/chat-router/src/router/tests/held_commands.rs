@@ -220,6 +220,47 @@ fn a_reading_that_fails_says_what_waits_and_lets_it_be_dropped() {
 /// What the chat says of a dialog that cannot be checked.
 const UNREAD: &str = "It could not be checked just now.";
 
+/// In Telegram and the app a stop that is refused drops nothing, but where the
+/// chat said it would: a dialog that cannot be checked.
+#[test]
+fn a_refused_stop_keeps_what_waits_unless_the_notice_promised_otherwise() {
+    for provider in PROVIDERS {
+        for refused in ["card", "worker", "promised"] {
+            let case = format!("{provider} {refused}");
+            let (_directory, harness, mut router, destination) =
+                held_command(provider, true, false);
+            say(&harness, 2, &destination, "sent after it");
+            router.tick().unwrap();
+            if refused != "card" {
+                let mut h = harness.lock();
+                h.unread_terminals = vec!["live-a".into()];
+                h.reject_close = true;
+            }
+            if refused == "promised" {
+                router.unread_wait = std::time::Duration::ZERO;
+                ticks(&mut router, 2);
+                assert_eq!(said(&harness, UNREAD), 1, "{case}");
+            }
+            say(&harness, 3, &destination, "/stop");
+            // An open card refuses the stop as an error of its update.
+            let _ = router.tick();
+            assert!(harness.lock().lifecycle.is_empty(), "{case}");
+            let dropped = "The 2 messages that waited for the agent were dropped.";
+            let promised = refused == "promised";
+            assert_eq!(said(&harness, dropped), usize::from(promised), "{case}");
+            harness.lock().unread_terminals.clear();
+            closed(&harness);
+            ticks(&mut router, 4);
+            let sent = texts(&harness);
+            if promised {
+                assert_eq!(sent, ["/compact"], "{case}");
+            } else {
+                assert_eq!(sent, ["/compact", "/compact", "sent after it"], "{case}");
+            }
+        }
+    }
+}
+
 fn destination_of(router: &Router) -> Destination {
     router.state.topics[0].destination.clone().unwrap()
 }
@@ -426,7 +467,10 @@ fn a_terminal_that_stays_unread_says_what_waits_and_lets_it_be_dropped() {
     say(&harness, 2, &destination, "/stop");
     router.tick().unwrap();
     assert_eq!(
-        said(&harness, "The message that waited for it was dropped."),
+        said(
+            &harness,
+            "The message that waited for the agent was dropped."
+        ),
         1
     );
     assert!(router.held_prompts.is_empty() && router.state.held_inputs.is_empty());
@@ -452,7 +496,10 @@ fn a_terminal_that_stays_unread_says_what_waits_and_lets_it_be_dropped() {
     ticks(&mut router, 2);
     assert_eq!(harness.lock().lifecycle, ["terminated"]);
     assert_eq!(
-        said(&harness, "The 2 messages that waited for it were dropped."),
+        said(
+            &harness,
+            "The 2 messages that waited for the agent were dropped."
+        ),
         1
     );
     assert_eq!(said(&harness, "binding changed"), 0);

@@ -754,8 +754,8 @@ impl Router {
             }
         }
         Ok(Some(match held.len() {
-            1 => "The message that waited for it was dropped.".to_owned(),
-            count => format!("The {count} messages that waited for it were dropped."),
+            1 => "The message that waited for the agent was dropped.".to_owned(),
+            count => format!("The {count} messages that waited for the agent were dropped."),
         }))
     }
 

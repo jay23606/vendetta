@@ -295,13 +295,7 @@ impl Router {
             return done(self.confirm_delete(index, update.sequence));
         }
         if command == Some("/stop") && self.transport.capabilities().owner_chat {
-            // What its terminal holds goes even if the stop is refused.
-            if self.terminal_holds(&key)
-                && let Some(dropped) = self.drop_held(&key)?
-            {
-                self.notice(&update.destination, &dropped)?;
-            }
-            if self.terminate_topic(index, update.sequence)? {
+            if self.terminate_topic(index, update.sequence, true)? {
                 let dropped = self.drop_held(&key)?;
                 self.archive(index)?;
                 if let Some(dropped) = dropped {
