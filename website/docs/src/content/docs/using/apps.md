@@ -92,18 +92,19 @@ this device: agents, team members, and project headers. Chats keep their size.
   harness, and its model and effort, changed right there; how much of its context and of each plan
   limit is used, and when that resets; its subagents, managers and team, each a tap from its chat;
   and whether it is muted, kept, shared, or declared in a file. **Usage details**, **Restart** and
-  **Stop** are at its foot.
+  **Stop agent** are at its foot.
 - **Reply · Normal · All** sets how much of the work shows, per device: a switch at the top on the
   web, in the ⋯ menu on the iPhone. Reply shows your prompts, final replies, questions and
   approvals. Normal folds the work between two pieces of text into one line, "Worked 9m" with how
   much it read, edited, ran and thought and the lines it changed, which opens to the calls. All
   shows every call opened.
 - **The message box** says on its top edge what the agent is at, whenever it isn't simply ready: the
-  step or command in hand and for how long, the answer it waits for, when its limit resets, or that
-  its host is unreachable. At that line's end are its subagents, the messages queued and its plan
-  (`3/5`). Tap it for the plan, the queue and the subagents. A message still to be sent shows there
+  step or command in hand and for how long, when its limit resets, or that its host is unreachable; a
+  question or approval stands in its card above. At that line's end are its subagents, the messages
+  queued and its plan (`3/5`). Tap it for the plan, the queue and the subagents. A message still to be sent shows there
   with **Send now**, **Edit** and **Remove** (**Cancel** on one the harness holds) where its harness
-  allows them. Under the text are the model and effort, the permission mode, and how much of the
+  allows them. While its host, its sandbox or whoever shares it is out of reach, a chat is read-only
+  and says so there. Under the text are the model and effort, the permission mode, and how much of the
   context is used (on a phone in the mode's place, from 80%).
 - **Changes** lists the chat's changes first when it has several (title and +/−), then reads the
   change one hunk at a time: switch between This turn, uncommitted work and the branch, step with the
