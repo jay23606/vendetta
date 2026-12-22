@@ -22,7 +22,7 @@ final class PickerSpace {
 
     /// The bottom of the chat's title.
     var title: CGFloat = 0
-    /// How tall each part stands when it shows.
+    /// How tall each part stands, or would while it is out of the way.
     private var heights: [Part: CGFloat] = [:]
     /// The open list's bottom, which stands on the message box however tall the list is.
     private var bottom: CGFloat?
@@ -48,9 +48,7 @@ final class PickerSpace {
     }
 
     func measured(_ part: Part, _ height: CGFloat) {
-        // Out of the way it has no height of its own to tell.
-        guard !givesWay(part), heights[part] != height else { return }
-        heights[part] = height
+        if heights[part] != height { heights[part] = height }
     }
 
     func opened(_ list: UUID, bottom: CGFloat) {
@@ -78,17 +76,38 @@ extension EnvironmentValues {
     }
 }
 
-/// Holds a list above the message box to the room there is, `most` tall at most.
+/// Lays its content out at the content's own height and takes up no more than `most` of it.
+private struct OwnHeight: Layout {
+    var most: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let own = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
+        return CGSize(width: own.map(\.width).max() ?? 0, height: min(most, own.map(\.height).max() ?? 0))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews { view.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil)) }
+    }
+}
+
+/// Holds a list above the message box to the room there is, `most` tall at most; without one, a
+/// message, which stands at its own height.
 struct PickerRoom: ViewModifier {
     @Environment(\.pickerSpace) private var space
-    var most: CGFloat
+    var most: CGFloat?
     @State private var list = UUID()
 
     func body(content: Content) -> some View {
-        content
-            .frame(maxHeight: space?.height(most: most) ?? most)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { space?.opened(list, bottom: $0) }
-            .onDisappear { space?.closed(list) }
+        let room = space?.height(most: most ?? .infinity) ?? most ?? .infinity
+        VStack(spacing: 0) {
+            if most != nil {
+                content.frame(maxHeight: room)
+            } else {
+                OwnHeight(most: room) { content }.clipped()
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { space?.opened(list, bottom: $0) }
+        .onDisappear { space?.closed(list) }
     }
 }
 
@@ -99,12 +118,13 @@ struct GivesWay: ViewModifier {
 
     func body(content: Content) -> some View {
         let away = space?.givesWay(part) ?? false
-        content
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { space?.measured(part, $0) }
-            .frame(height: away ? 0 : nil, alignment: .bottom)
-            .opacity(away ? 0 : 1)
-            .allowsHitTesting(!away)
-            .accessibilityHidden(away)
+        // It keeps its own height out of the way, so what it reports is always that.
+        OwnHeight(most: away ? 0 : .infinity) {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { space?.measured(part, $0) }
+        }
+        .opacity(away ? 0 : 1)
+        .allowsHitTesting(!away)
+        .accessibilityHidden(away)
     }
 }
 
@@ -126,7 +146,7 @@ struct MentionPicker: View {
             if none {
                 Text(term.isEmpty ? "No one to mention" : "Nothing matches “\(term)”")
                     .font(.footnote).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: PickerSpace.row)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -183,7 +203,7 @@ struct MentionPicker: View {
                 .id(term)
             }
         }
-        .modifier(PickerRoom(most: none ? PickerSpace.row : 220))
+        .modifier(PickerRoom(most: none ? nil : 220))
         .background(.bar)
         .task {
             // Chats' conversation keys come from history; tasks from the hub.
@@ -315,10 +335,10 @@ struct CommandPicker: View {
                     ProgressView()
                     Text("Loading commands…").font(.footnote).foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: PickerSpace.row)
             }
         }
-        .modifier(PickerRoom(most: loaded == nil ? PickerSpace.row : 250))
+        .modifier(PickerRoom(most: loaded == nil ? nil : 250))
         .background(.bar)
         .task(id: topic) { model.loadSlashCommands(topic: topic) }
         .accessibilityIdentifier("command-picker")

@@ -234,8 +234,7 @@ extension AppModelTests {
         XCTAssertEqual(room(187), [123], "then the attachments")
         XCTAssertEqual(room(84), [20])
         XCTAssertEqual(room(50), [0])
-        // Out of the way they keep the height they come back with.
-        space.measured(.bars, 0)
+        // With room again they come back.
         XCTAssertEqual(room(414), [120, 100, 50, 80])
         // A list that closes after the next opened takes nothing from it.
         space.closed(UUID())
@@ -243,6 +242,121 @@ extension AppModelTests {
         space.closed(list)
         XCTAssertFalse(space.givesWay(.bars))
         XCTAssertEqual(space.height(most: 220), 220)
+    }
+
+    /// What stands over a list, as a chat's bars and attachments do.
+    @MainActor @Observable fileprivate final class Standing {
+        var bars: CGFloat? = 100
+        var attached: CGFloat? = 80
+        var open = false
+    }
+
+    private struct StandingView: View {
+        let standing: Standing
+        let space: PickerSpace
+
+        var body: some View {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                VStack(spacing: 0) {
+                    if let height = standing.bars { Color.gray.frame(height: height) }
+                }
+                .modifier(GivesWay(part: .bars, space: space))
+                VStack(spacing: 0) {
+                    // Scrolls sideways, as the attachments do.
+                    if let height = standing.attached { ScrollView(.horizontal) { Color.gray.frame(width: 64, height: height) } }
+                }
+                .modifier(GivesWay(part: .attached, space: space))
+                if standing.open {
+                    ScrollView { Color.gray.frame(height: 600) }.modifier(PickerRoom(most: 220))
+                }
+            }
+            .ignoresSafeArea()
+            .environment(\.pickerSpace, space)
+        }
+    }
+
+    /// A part that changes, goes, or comes while it is out of the way leaves the next list the room it
+    /// really has.
+    func testAPartThatChangesOutOfTheWayLeavesTheNextListItsRoom() async {
+        /// The next list's height in 260 points, after `change` under a list with 60 and then `close`.
+        func next(bars: CGFloat? = 100, change: (Standing) -> Void, close: (Standing) -> Void = { _ in }) async -> CGFloat {
+            let standing = Standing(), space = PickerSpace()
+            standing.bars = bars
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+            window.rootViewController = UIHostingController(rootView: StandingView(standing: standing, space: space))
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            func settle() {
+                window.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+            func away() -> Bool { space.givesWay(.attached) && space.height(most: 220) == 60 }
+            settle()
+            space.title = 540
+            standing.open = true
+            let hidden = await wait { settle(); return away() }
+            XCTAssertTrue(hidden)
+            change(standing)
+            for _ in 0..<5 {
+                settle()
+                XCTAssertTrue(away(), "it came back with no room for it")
+            }
+            close(standing)
+            standing.open = false
+            let closed = await wait { settle(); return !space.givesWay(.attached) }
+            XCTAssertTrue(closed)
+            space.title = 340
+            standing.open = true
+            _ = await wait { settle(); return space.height(most: 220) < 220 }
+            return space.height(most: 220)
+        }
+        let same = await next(change: { _ in })
+        XCTAssertEqual(same, 80)
+        let changed = await next(change: { $0.bars = 30 })
+        XCTAssertEqual(changed, 150)
+        let gone = await next(change: { $0.bars = nil })
+        XCTAssertEqual(gone, 180)
+        let came = await next(bars: nil, change: { $0.bars = 100 })
+        XCTAssertEqual(came, 80)
+        let back = await next(change: { standing in standing.bars = nil; standing.bars = 100 })
+        XCTAssertEqual(back, 80)
+        let sent = await next(change: { _ in }, close: { $0.attached = nil })
+        XCTAssertEqual(sent, 160)
+    }
+
+    /// "Nothing matches" stands at its own height, a row at least, and takes no more than the room left.
+    func testTheMessageInPlaceOfAListTakesItsOwnHeight() async {
+        let model = await mentioningModel()
+        func height(_ term: String, room: CGFloat) async -> CGFloat {
+            let space = PickerSpace()
+            space.title = 600 - room
+            var shown: CGFloat = -1
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
+            window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                MentionPicker(term: term) { _ in }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+            }
+            .ignoresSafeArea().environment(\.pickerSpace, space).environment(model))
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            for _ in 0..<5 {
+                window.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+            return shown
+        }
+        let long = String(repeating: "wider", count: 60)
+        let line = await height("zzz", room: 300)
+        XCTAssertEqual(line, PickerSpace.row)
+        let wrapped = await height(long, room: 300)
+        XCTAssertGreaterThan(wrapped, 70)
+        XCTAssertLessThan(wrapped, 220)
+        let held = await height(long, room: 50)
+        XCTAssertEqual(held, 50)
+        let none = await height("zzz", room: 0)
+        XCTAssertEqual(none, 0)
     }
 
     /// A chat with "@" in its box, in a window as tall as a phone leaves above its keyboard.
