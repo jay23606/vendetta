@@ -296,17 +296,21 @@ test("a declared agent says its id where its name differs, and the project's sea
   const main = within(screen.getByRole("main", { name: "billing" }));
   const found = () => all(".row", main.getByRole("region", { name: "Agents" })).map((r) => r.dataset.declared ?? norm($(".row__title", r)));
   const search = main.getByRole("searchbox", { name: "Search billing" });
+  // Each under its manager, whether a chat shows it or not.
   await user.type(search, "backend");
-  await waitFor(() => expect(found()).toEqual(["Invoice API"]));
-  // Once, though the list has it under each of its managers.
+  await waitFor(() => expect(found()).toEqual(["Billing lead", "Invoice API"]));
+  await user.clear(search);
+  await user.type(search, "docs");
+  await waitFor(() => expect(found()).toEqual(["Billing lead", "docs"]));
+  // A manager that matches keeps its team, the one no chat shows too.
+  await user.clear(search);
+  await user.type(search, "billing lead");
+  await waitFor(() => expect(found()).toEqual(["Billing lead", "Ledger tests", "Invoice API", "docs"]));
   await store.setManagers("t17", ["t16", "t18"]);
   await user.clear(search);
   await waitFor(() => expect(found().filter((name) => name === "Invoice API")).toHaveLength(2));
   await user.type(search, "backend");
-  await waitFor(() => expect(found()).toEqual(["Invoice API"]));
-  await user.clear(search);
-  await user.type(search, "docs");
-  await waitFor(() => expect(found()).toEqual(["docs"]));
+  await waitFor(() => expect(found()).toEqual(["Billing lead", "Ledger tests", "Invoice API", "Invoice API"]));
 });
 
 test("a declared agent out of reach or in a stopped sandbox reads as unknown", async () => {
@@ -333,9 +337,10 @@ test("a project's search opens the folded team that holds the match, with nothin
   const { user } = await open("#/project/billing", { foldedTeams: JSON.stringify(["t16"]) });
   const main = within(screen.getByRole("main", { name: "billing" }));
   const agents = () => main.getByRole("region", { name: "Agents" });
-  const found = () => all(".row__title", agents()).map(norm);
-  await waitFor(() => expect(found()).toContain("Billing lead"));
-  expect(found()).not.toContain("Ledger tests");
+  const found = () => all(".row", agents()).map((r) => r.dataset.declared ?? norm($(".row__title", r)));
+  // Folded, it hides those no chat shows too, and says how many.
+  await waitFor(() => expect(found()).toEqual(["Billing lead", "Invoice export"]));
+  await waitFor(() => expect(all(".team-fold", agents()).map((b) => b.getAttribute("aria-label"))).toEqual(["Show 3 agents"]));
   expect(all(".team-fold", agents()).filter((b) => !(b as HTMLButtonElement).disabled)).not.toHaveLength(0);
   const search = main.getByRole("searchbox", { name: "Search billing" });
   await user.type(search, "ledger");
