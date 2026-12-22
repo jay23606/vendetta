@@ -799,10 +799,6 @@ impl Control {
         args: &vendetta_protocol::rpc::teams::SetPin,
     ) -> Result<Value> {
         self.require_owner_or_worker("set_pin")?;
-        ensure!(
-            self.peer.is_none() || self.launcher()?.is_none(),
-            "owner_only: only the owner pins; an agent may not"
-        );
         match (&args.agent, &args.project) {
             (Some(key), None) => {
                 ensure!(!key.is_empty(), "An agent to pin needs a key");
@@ -851,10 +847,6 @@ impl Control {
         } else {
             self.require_owner_or_worker("set_team_updates")?;
         }
-        ensure!(
-            self.peer.is_none() || self.launcher()?.is_none(),
-            "owner_only: only the owner sets Manager updates; an agent may not"
-        );
         let manager = match &args.agent {
             None => None,
             Some(key) => {
@@ -900,10 +892,6 @@ impl Control {
         args: &vendetta_protocol::rpc::teams::QuietSchedule,
     ) -> Result<Value> {
         self.require_scheduler_or_owner("quiet_schedule")?;
-        ensure!(
-            self.peer.is_none() || self.launcher()?.is_none(),
-            "owner_only: only the owner and the scheduler mark a schedule's quiet turn; an agent may not"
-        );
         ensure!(!args.agent.is_empty(), "An agent needs a key");
         ensure!(!args.schedule.is_empty(), "A schedule needs its ID");
         if args.on {
