@@ -493,7 +493,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(synced)
         let messages = try XCTUnwrap(model.state.messages["t-boss"])
         let spoke = try XCTUnwrap(messages.first { $0.text.hasPrefix("The Video manager") }).ts
-        XCTAssertTrue(messages.contains { $0.routine && $0.ts > spoke }, "routine replies came after it")
+        XCTAssertTrue(messages.contains { $0.routine == true && $0.ts > spoke }, "routine replies came after it")
         let boss = try XCTUnwrap(model.listing.topics["t-boss"])
         XCTAssertEqual(model.listing.lastActive(boss), spoke, "the search, the info window, the Overview and History")
         XCTAssertEqual(model.state.activity(boss), spoke)
