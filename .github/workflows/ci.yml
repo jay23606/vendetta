@@ -190,11 +190,27 @@ jobs:
             --exclude vendetta-dictation-hyprland \
             --exclude vendetta-hud-kitty \
             --exclude vendetta-provision-fake
-      # The decoder must start under the limits macOS allows; the runner has no ffmpeg.
+      # Apart from the tests, whose steps have limits of their own: each as its step builds it.
+      - name: Build the tests
+        run: |
+          cargo test --locked --no-run -p vendetta-transcription
+          cargo test --locked --no-run -p vendetta-protocol-rt
+          cargo test --locked --no-run -p vendetta-base
+      # The runner has no ffmpeg, and Homebrew builds it from source on Intel, for longer than all the rest.
+      - name: ffmpeg
+        timeout-minutes: 5
+        run: |
+          .github/scripts/retry curl -fsSL -o "$RUNNER_TEMP/ffmpeg.gz" \
+            https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-x64.gz
+          echo "929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106  $RUNNER_TEMP/ffmpeg.gz" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/bin"
+          gunzip -c "$RUNNER_TEMP/ffmpeg.gz" > "$RUNNER_TEMP/bin/ffmpeg"
+          chmod +x "$RUNNER_TEMP/bin/ffmpeg"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # The decoder must start under the limits macOS allows.
       - name: Audio decoding
         timeout-minutes: 10
         run: |
-          .github/scripts/retry brew install --quiet ffmpeg
           cargo test --locked -p vendetta-transcription audio:: -- --include-ignored --skip ffmpeg_cuts_twenty_minutes
       # What only macOS can tell: a send there blocks but for a flag its headers don't name.
       # A regression hangs, so the step has a limit of its own.
