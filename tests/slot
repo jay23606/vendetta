@@ -31,9 +31,10 @@
 # VENDETTA_WEB_SLOTS (2) at once, each on its own ports: slot N adds 10*(N-1) to E2E_MOCK_PORT,
 # E2E_WEB_PORT and E2E_WEBKIT_PORT unless they are set.
 #
-# A slot is free once its command ends, whatever it left running. What a check or a build left is
-# then ended and named (tests/fixtures/reaper.py); any other command, such as a script that starts a
-# server, may leave what it likes. In a check, `env -u VENDETTA_TEST_RUN` starts what is to stay.
+# A slot is held until its command ended and what a check or a build left running is ended too, and
+# named, but daemons other checkouts share and containers: those are for who started them to remove.
+# Any other command, such as a script that starts a server, may leave what it likes; nothing left
+# keeps the slot. In a check, `env -u VENDETTA_TEST_RUN` starts what is to stay.
 set -u
 # Every check runs in the user's vendetta_tests.slice at idle CPU priority (it gets only CPU
 # nothing else wants), the lowest IO weight, and never more than a quarter of the cores in all,
@@ -87,9 +88,10 @@ export VENDETTA_IN_SLICE=1 VENDETTA_TEST_SLICE=vendetta_tests.slice
 # The round's mark is for its own calls (run.py's): a check's own tests/slot calls never see it.
 deploy_round=${VENDETTA_DEPLOY_ROUND:-}
 unset VENDETTA_DEPLOY_ROUND
-shim=$(cd "$(dirname "$0")" && pwd)/fixtures/slice
+here=$(cd "$(dirname "$0")" && pwd)/fixtures
+shim=$here/slice
 case ":$PATH:" in *":$shim:"*) ;; *) export PATH=$shim:$PATH ;; esac
-command -v flock >/dev/null || export PATH=$(cd "$(dirname "$0")" && pwd)/fixtures/portable:$PATH
+command -v flock >/dev/null || export PATH=$here/portable:$PATH
 # A build takes an eighth of the cores and a Rust test run a quarter, so two builds fit the
 # slice's quarter of the host without a queue of runnable threads.
 eighth=$(( VENDETTA_CORES / 8 > 0 ? VENDETTA_CORES / 8 : 1 ))
@@ -134,7 +136,7 @@ RestartSec=10"
 fi
 # Our crates compile with the checkout at one fixed path, so a copy of one checkout's target is
 # valid in another's (tests/fixtures/rustc-wrapper); the rest goes to sccache through it.
-wrapper=$(cd "$(dirname "$0")" && pwd)/fixtures/rustc-wrapper
+wrapper=$here/rustc-wrapper
 case ${RUSTC_WRAPPER:-} in
   */tests/fixtures/rustc-wrapper) ;;
   *) export VENDETTA_SCCACHE=${RUSTC_WRAPPER:-} RUSTC_WRAPPER=$wrapper ;;
@@ -142,52 +144,32 @@ esac
 export VENDETTA_FIXED_ROOT=${VENDETTA_FIXED_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/vendetta/checkout}
 dir=${VENDETTA_SLOT_LOCKS:-${XDG_RUNTIME_DIR:-/tmp}/vendetta-slots}
 mkdir -p "$dir"
-# A slot is held by its flock (and by this script, for the locks it opens as 6 to 9), never by the
-# command: `-o`, and the descriptors closed, or a process the command leaves behind keeps the slot.
-# The flock itself keeps 6 to 9, so they outlive this script when it alone is killed.
-# held LOCK CMD...: runs CMD holding LOCK and exits with its code; returns when LOCK is taken.
-held() {
-  local lock=$1 code; shift
-  run flock -n -o -E 200 "$lock" bash -c 'exec "$@" 6>&- 7>&- 8>&- 9>&-' slot "$@"; code=$?
-  [ "$code" -eq 200 ] || finish "$code"
-}
-# check CMD...: marks what CMD, a check or a build, will start, for `finish` to end what is left.
-# One marked already (by tests/run.py, or the check this one runs in) is left to who marked it.
-token= checked=
-check() {
-  [ -z "${VENDETTA_TEST_RUN:-}" ] || return 0
-  token=slot-$$-$RANDOM$RANDOM checked=$*
-  export VENDETTA_TEST_RUN=$token
-}
-# run CMD...: a signal that cuts CMD off still ends what it left, once CMD has ended.
-run() {
-  local code
-  [ -z "$token" ] || { trap 'finish 129' HUP; trap 'finish 130' INT; trap 'finish 143' TERM; }
-  "$@"; code=$?
-  trap - HUP INT TERM
-  return "$code"
-}
-# finish CODE: exits with CODE once what the check left is ended. Its slot is free by then.
-finish() {
-  trap - HUP INT TERM
-  [ -z "$token" ] || env -u VENDETTA_TEST_RUN python3 "$(dirname "$0")/fixtures/reaper.py" end "$token" "$checked"
-  exit "$1"
-}
+# Locks are held on this script's descriptors 5 to 9: 5 the slot, the others as each kind says.
+# take NAME: whether the slot NAME was free, and is now held.
+take() { exec 5>>"$dir/$1"; flock -n 5; }
+# check CMD...: CMD is a check or a build, so what it leaves running is ended after it. One marked
+# already (by tests/run.py, or the check this one runs in) is left to who marked it.
+token=
+check() { [ -n "${VENDETTA_TEST_RUN:-}" ] || token=slot-$$-$RANDOM$RANDOM; }
+# given CMD...: fails without a command, before any wait.
+given() { [ $# -gt 0 ] || { echo "tests/slot: no command" >&2; exit 64; }; }
+# run CMD...: runs it, holding the locks, and ends as it does (tests/fixtures/slot_run.py).
+run() { exec python3 "$here/slot_run.py" "$token" "$@"; }
 # A gate check that builds nothing and starts no worker, browser, or container (tests/run.py's
 # light checks: a type check, unit tests, a docs check) runs at once, in the slice, without a slot,
 # with folders of its own as an integration test's (the web's unit tests start their own mocks).
 if [ "${1:-}" = "--light" ]; then
   shift
-  check "$@"
+  given "$@"
+  check
   case "$*" in
     *"cd web "*) run "$@" ;;
-    *) run python3 "$(cd "$(dirname "$0")" && pwd)/fixtures/own_folders.py" "$@" ;;
+    *) run python3 "$here/own_folders.py" "$@" ;;
   esac
-  finish $?
 fi
 if [ "${1:-}" = "--integration" ]; then
   shift
-  exclusive=0 resource= own=(python3 "$(cd "$(dirname "$0")" && pwd)/fixtures/own_folders.py")
+  exclusive=0 resource= own=(python3 "$here/own_folders.py")
   while :; do
     case "${1:-}" in
       --exclusive) exclusive=1; shift ;;
@@ -196,7 +178,8 @@ if [ "${1:-}" = "--integration" ]; then
       *) break ;;
     esac
   done
-  check "$@"
+  given "$@"
+  check
   case "$*" in
     *isim*|*swift*|*xcodebuild*) lock=ios ;;
     # A Python check (a .py file however it is run, or pytest) is an integration test with
@@ -219,9 +202,11 @@ if [ "${1:-}" = "--integration" ]; then
     while :; do
       for i in $(seq 1 "$n"); do
         name=web; [ "$i" -gt 1 ] && name=web$i
+        take "$name" || continue
         off=$(( (i - 1) * 10 ))
-        E2E_MOCK_PORT=${E2E_MOCK_PORT:-$((8798 + off))} E2E_WEB_PORT=${E2E_WEB_PORT:-$((5181 + off))} \
-          E2E_WEBKIT_PORT=${E2E_WEBKIT_PORT:-$((8796 + off))} held "$dir/$name" "$@"
+        export E2E_MOCK_PORT=${E2E_MOCK_PORT:-$((8798 + off))} E2E_WEB_PORT=${E2E_WEB_PORT:-$((5181 + off))} \
+          E2E_WEBKIT_PORT=${E2E_WEBKIT_PORT:-$((8796 + off))}
+        run "$@"
       done
       sleep 3
     done
@@ -245,7 +230,7 @@ if [ "${1:-}" = "--integration" ]; then
     n=${VENDETTA_IOS_SLOTS:-3}
     while :; do
       for i in $(seq 1 "$n"); do
-        held "$dir/ios-slot$i" "$@"
+        take "ios-slot$i" && run "$@"
       done
       sleep 3
     done
@@ -255,7 +240,9 @@ if [ "${1:-}" = "--integration" ]; then
     # The gate, held while waiting, keeps new parallel tests from starving this one.
     exec 8>"$dir/integration-gate"
     flock 8
-    while :; do held "$dir/integration" "$@"; sleep 1; done
+    exec 9>"$dir/integration"
+    flock 9
+    run "$@"
   fi
   # A parallel test: past the gate, the integration lock shared, then a counted slot.
   n=${VENDETTA_INTEGRATION_SLOTS:-6}
@@ -265,7 +252,7 @@ if [ "${1:-}" = "--integration" ]; then
     exec 8>"$dir/resource-$resource"
     flock 8
   fi
-  flock "$dir/integration-gate" true
+  (exec 5>"$dir/integration-gate"; flock 5)
   # Timing tests fail when starved of CPU, so a new one waits (up to 2 min) while the tests
   # slice's CPU pressure (share of the last 10 s some task in it waited for a CPU) is above
   # VENDETTA_MAX_CPU_PRESSURE percent. Not the load average: the slice's throttled threads
@@ -295,7 +282,7 @@ if [ "${1:-}" = "--integration" ]; then
   flock -s 9
   while :; do
     for i in $(seq 1 "$n"); do
-      held "$dir/integration-slot$i" "$@"
+      take "integration-slot$i" && run "$@"
     done
     sleep 1
   done
@@ -306,11 +293,12 @@ pool=slot n=${VENDETTA_SLOTS:-2} pause=3
 if [ "${1:-}" = "--gate" ]; then
   shift
   pool=gate n=${VENDETTA_GATE_SLOTS:-4} pause=1
-  check "$@"
+  check
 fi
+given "$@"
 first=${1:-}
 case "${first##*/} ${2:-}" in
-  cargo\ build|cargo\ check|cargo\ clippy|cargo\ test|cargo\ nextest|cargo\ zigbuild|rust-tests\ *|bun\ test) check "$@" ;;
+  cargo\ build|cargo\ check|cargo\ clippy|cargo\ test|cargo\ nextest|cargo\ zigbuild|rust-tests\ *|bun\ test) check ;;
 esac
 # A checkout with no target/debug starts with a reflink copy of a warm checkout's
 # (tests/fixtures/seed_target.py, as tests/worktree does): its first build compiles only what differs.
@@ -332,19 +320,17 @@ fi
 # each waiting on its own cargo test), so it runs in place.
 if [ -n "${VENDETTA_SLOT_HELD:-}" ]; then
   run "$@"
-  finish $?
 fi
 # A Deploy round's builds (its itest build, clippy, the release builds) take no shared slot: other
 # checkouts' builds would hold the round back minutes; the round is the one heavy job, run alone.
 if [ "$deploy_round" = 1 ]; then
   export VENDETTA_SLOT_HELD=deploy
   run "$@"
-  finish $?
 fi
 export VENDETTA_SLOT_HELD=$pool
 while :; do
   for i in $(seq 1 "$n"); do
-    held "$dir/$pool$i" "$@"
+    take "$pool$i" && run "$@"
   done
   sleep "$pause"
 done

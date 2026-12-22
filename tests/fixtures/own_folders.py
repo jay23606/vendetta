@@ -35,7 +35,6 @@ Processes are sampled from /proc; without it (macOS) from `ps` (procs.py).
 
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -44,6 +43,7 @@ from pathlib import Path
 
 import procs
 import real_harness
+from relay import relay
 
 FOLDERS = ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME')
 MARK = 'VENDETTA_OWN_FOLDERS'
@@ -288,8 +288,7 @@ def main(argv):
     try:
         token = uuid.uuid4().hex
         child = subprocess.Popen(command, env={**env, MARK: token})
-        for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
-            signal.signal(getattr(signal, name), lambda number, _: child.send_signal(number))
+        relay(lambda number, alone: alone and child.send_signal(number))
         states, used = set(), set()
         while True:
             sample(token, real, states, used)

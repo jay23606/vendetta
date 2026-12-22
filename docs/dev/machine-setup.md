@@ -26,7 +26,7 @@ counts from `VENDETTA_SLOTS`, `VENDETTA_GATE_SLOTS`, `VENDETTA_INTEGRATION_SLOTS
 - Linux with a systemd user manager: it runs under `vendetta_tests.slice` (idle CPU priority, capped
   CPU and memory). A new integration test waits while the slice's CPU pressure is over
   `VENDETTA_MAX_CPU_PRESSURE`. `VENDETTA_SLICE=0`, or no `systemd-run`, runs bare with no cap.
-- What a check or a build leaves running is ended; `env -u VENDETTA_TEST_RUN CMD` starts what is to stay.
+- What a check or a build leaves is ended, but containers; `env -u VENDETTA_TEST_RUN CMD` starts what stays.
 - sccache: one server for every checkout, with systemd the unit `vendetta-sccache.service`.
 - macOS runs bare: nothing caps the load, so run long work under `nice` with `CARGO_BUILD_JOBS`
   about half the cores. A new integration test waits while load is over `VENDETTA_MAX_LOAD`.

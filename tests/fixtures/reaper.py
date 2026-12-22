@@ -20,8 +20,6 @@ environment as its title (`ssh: PATH [mux]`), so it carries no token: a test tha
 worker reach a host over SSH ends its masters itself (`end_ssh_masters`).
 
     python3 tests/fixtures/reaper.py sweep   lists and stops those servers and masters
-    python3 tests/fixtures/reaper.py end TOKEN COMMAND...   stops and names what COMMAND, marked
-                                                            TOKEN by tests/slot, left running
 
 Processes are read from /proc; without it (macOS) from `ps` (tests/fixtures/procs.py).
 """
@@ -45,8 +43,9 @@ except ImportError:
 
 OWNER = 'VENDETTA_TEST_OWNER'
 RUN = 'VENDETTA_TEST_RUN'
-# One per user, whoever needs it first starts it, and other checkouts' commands use it from then
-# on: the compile cache's server, GnuPG's and libvirt's session daemons, rootless Podman's.
+# Daemons one command starts and other checkouts' use from then on (the compile cache's server,
+# GnuPG's, libvirt's, rootless Podman's network and pause processes), and what serves one container
+# (conmon, rootlessport): that ends with the container, which who started it removes.
 SHARED = {'sccache', 'gpg-agent', 'keyboxd', 'scdaemon', 'dirmngr',
           'libvirtd', 'virtqemud', 'virtlogd', 'virtlockd', 'virtnetworkd', 'virtstoraged',
           'catatonit', 'conmon', 'rootlessport', 'aardvark-dns', 'slirp4netns', 'pasta'}
@@ -96,17 +95,18 @@ def _marked(name, token):
             if marker not in environ.split(b'\0'):
                 continue
             comm = Path(f'/proc/{entry.name}/comm').read_text().strip()
+            called = os.path.basename(Path(f'/proc/{entry.name}/cmdline').read_bytes().split(b'\0')[0]).decode(errors='replace')
         except OSError:
             continue
-        # `pasta.avx2` is pasta.
-        if comm.split('.')[0] not in SHARED:
+        # Podman's pasta runs as `passt.avx2`, called `pasta`; a passt called so is a test VM's own.
+        if not {comm, called} & SHARED:
             found[int(entry.name)] = comm
     return found
 
 
 def kill_marked(name, token, grace=3.0):
-    """Stops every process of this user whose environment has `name=token`: SIGTERM, then
-    SIGKILL after `grace` seconds. Returns the command name of each process it signalled, by PID."""
+    """Stops every process of this user whose environment has `name=token`: SIGTERM
+    once, as a second one cuts some programs' cleaning up short, then SIGKILL after `grace` seconds. Returns the command name of each process it signalled, by PID."""
     signalled = {}
     deadline = time.monotonic() + grace
     while True:
@@ -115,7 +115,9 @@ def kill_marked(name, token, grace=3.0):
             return signalled
         number = signal.SIGTERM if time.monotonic() < deadline else signal.SIGKILL
         for pid, comm in found.items():
-            signalled.setdefault(pid, comm)
+            if number == signal.SIGTERM and pid in signalled:
+                continue
+            signalled[pid] = comm
             try:
                 os.kill(pid, number)
             except OSError:
@@ -269,10 +271,6 @@ if __name__ == '__main__':
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
         _reap(*sys.argv[2:4])
-    elif sys.argv[1:2] == ['end'] and len(sys.argv) > 3:
-        if left := kill_marked(RUN, sys.argv[2]):
-            names = ', '.join(f'{pid} {comm}' for pid, comm in sorted(left.items()))
-            print(f'tests/slot: stopped what {" ".join(sys.argv[3:])[:120]!r} left running: {names}', file=sys.stderr)
     elif sys.argv[1:] == ['sweep']:
         if not sweep(verbose=True):
             print('no orphaned fixture tmux servers or SSH masters')
