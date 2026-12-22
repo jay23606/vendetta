@@ -287,28 +287,33 @@ extension ChatScroll {
         guard short > 1 else { return }
         let most = max(frame.minY - view.contentOffset.y - 24, 0)
         revealing = nil
-        scrollAnimating = true
-        view.animate(to: view.contentOffset.y + min(short, most))
+        animate(to: view.contentOffset.y + min(short, most))
         metrics()
+    }
+
+    /// Scrolls there; standing there already, UIKit would tell of no end.
+    private func animate(to offset: CGFloat) {
+        guard let view, abs(view.contentOffset.y - offset) >= 0.5 else { return }
+        scrollAnimating = true
+        view.animate(to: offset)
     }
 
     /// Scrolled to something above the end on purpose, as a search match.
     func release() { (following, resumes) = (false, false) }
 
     /// Scrolls to an entry: its middle at the screen's, or its top at the top.
-    /// One not in the list yet is scrolled to once it is.
-    func scroll(to id: String, center: Bool, animated: Bool) {
-        release()
+    /// One not in the list yet is scrolled to once it is. `keeps`: a chat that follows, or is due to, goes on so.
+    func scroll(to id: String, center: Bool, animated: Bool, keeps: Bool = false) {
+        if !keeps { release() }
         guard let view, layout.index[id] != nil else {
-            pending = (id, center, animated)
+            pending = (id, center, animated, keeps)
             return
         }
         view.layoutIfNeeded()
         centering = (id, center, .now.addingTimeInterval(1))
         guard let target = target(of: id, center: center) else { return }
         if animated {
-            scrollAnimating = true
-            view.animate(to: target)
+            animate(to: target)
         } else {
             // Rows around it settle to their heights as they show: placed again until it holds.
             for _ in 0..<4 {

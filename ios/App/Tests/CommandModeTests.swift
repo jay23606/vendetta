@@ -213,6 +213,32 @@ extension AppModelTests {
         endCommand(model)
     }
 
+    /// In its own chat, one that has just come to stand, or is under a sheet, comes to the screen to be read first.
+    func testAllowByVoiceInAChatWaitsForItsAnswers() async throws {
+        let (model, command, input) = try await commandLine()
+        let approval = try XCTUnwrap(command.cards.first { $0.topic == "t-approval" })
+        for covered in [false, true] {
+            command.look(at: .init(topic: "t-approval"))
+            let chat = ChatScrollTests.Chat(rows: 3)
+            chat.asks = [approval.message]
+            chat.append(approval.message, height: 200)
+            command.opened("t-approval", chat.scroll)
+            if covered {
+                XCTAssertTrue(chat.seen(approval.message))
+                XCTAssertEqual(command.inSight, [approval.message])
+                chat.window.rootViewController?.present(UIViewController(), animated: false, completion: nil)
+                chat.settle()
+            }
+            input.say("allow")
+            XCTAssertNil(command.pending)
+            XCTAssertNil(command.lookingAt)
+            XCTAssertTrue(command.voice.read.last?.hasPrefix("unread-") == true)
+            await readThrough(model, command, input)
+        }
+        XCTAssertNil(MockSocket.approvalDecisions["deploy"])
+        endCommand(model)
+    }
+
     /// An approval's card shows its call; one that is not whole has no Allow, on the screen or by voice.
     func testAnApprovalNotShownWholeIsOnlyDeniedOrOpened() async throws {
         MockSocket.openApproval = "partial"

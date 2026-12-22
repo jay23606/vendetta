@@ -49,11 +49,16 @@ final class ChatScrollTests: XCTestCase {
                     id: entry.id, revision: revisions[entry.id] ?? 0, look: .line(texts[entry.id].map { "t \($0)" } ?? "h \(entry.height)"),
                     asks: asks.contains(entry.id))
             }
-            scroll.update(items: items, insets: insets, environment: environment) { item in
+            scroll.update(items: items, insets: insets, environment: environment) { [unowned self] item in
                 guard case .line(let line) = item.look else { return AnyView(EmptyView()) }
                 if line.hasPrefix("t ") { return AnyView(Text(line.dropFirst(2)).padding(12).frame(maxWidth: .infinity, alignment: .leading)) }
                 guard let height = Double(line.dropFirst(2)) else { return AnyView(EmptyView()) }
-                return AnyView(Color.red.frame(height: height))
+                guard item.asks else { return AnyView(Color.red.frame(height: height)) }
+                return AnyView(
+                    Color.red.frame(height: height)
+                        .overlay(alignment: .bottom) { ChatAnswers(request: item.id) { Color.blue.frame(height: 44) } }
+                        .coordinateSpace(.named(CardSpace.name))
+                        .environment(\.chatRowID, item.id).environment(\.chatScroll, self.scroll))
             }
             if settling { settle() }
         }
@@ -76,10 +81,22 @@ final class ChatScrollTests: XCTestCase {
             }
         }
 
+        /// Waits until the answers of `row` are in sight, two seconds at most.
+        func seen(_ row: String) -> Bool {
+            let end = Date().addingTimeInterval(2)
+            while !scroll.asksInSight.contains(row), Date() < end { settle() }
+            return scroll.asksInSight.contains(row)
+        }
+
         func append(_ count: Int, height: CGFloat = 100, settling: Bool = true) {
             let start = heights.count
             heights += (0..<count).map { ("n\(start + $0)", height) }
             update(settling: settling)
+        }
+
+        func append(_ id: String, height: CGFloat) {
+            heights.append((id, height))
+            update()
         }
 
         func prepend(_ count: Int, height: CGFloat = 140, settling: Bool = true) {
@@ -1270,13 +1287,65 @@ final class ChatScrollTests: XCTestCase {
         chat.update()
         XCTAssertEqual(chat.scroll.asksInSight, [])
         chat.scroll.scroll(to: "m40", center: true, animated: false)
-        XCTAssertEqual(chat.scroll.asksInSight, ["m40"])
+        chat.settle()
+        XCTAssertEqual(chat.scroll.asksInSight, [], "they take no press yet")
+        XCTAssertTrue(chat.seen("m40"))
+        // Moved there by the chat, they wait again.
+        chat.scroll.scroll(to: "m39", center: true, animated: false)
+        XCTAssertEqual(chat.scroll.asksInSight, [])
+        XCTAssertTrue(chat.seen("m40"))
         // Its end below what shows, then above it.
         let place = chat.offset
         chat.drag(to: place - chat.view.bounds.height / 2)
         XCTAssertEqual(chat.scroll.asksInSight, [])
         chat.drag(to: place + chat.view.bounds.height)
         XCTAssertEqual(chat.scroll.asksInSight, [])
+        // Its answers cut by the bar above, its end still in sight.
+        chat.drag(to: chat.scroll.layout.frame(of: "m40")!.maxY - chat.view.adjustedContentInset.top - 20)
+        XCTAssertEqual(chat.scroll.asksInSight, [])
+        chat.scroll.scroll(to: "m40", center: true, animated: false)
+        XCTAssertTrue(chat.seen("m40"))
+        // The keyboard comes up over it.
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        chat.insets.bottom = 500
+        chat.update()
+        XCTAssertEqual(chat.scroll.asksInSight, [])
+    }
+
+    /// Nothing under a sheet, or the chat's own list of pages, is in sight.
+    func testARequestUnderASheetIsNotInSight() throws {
+        let chat = Chat(rows: 80)
+        chat.asks = ["m40"]
+        chat.update()
+        chat.scroll.scroll(to: "m40", center: true, animated: false)
+        XCTAssertTrue(chat.seen("m40"))
+        let host = try XCTUnwrap(chat.window.rootViewController)
+        host.present(UIViewController(), animated: false)
+        chat.settle()
+        XCTAssertNotNil(host.presentedViewController)
+        XCTAssertEqual(chat.scroll.asksInSight, [])
+        host.dismiss(animated: false)
+        XCTAssertTrue(chat.seen("m40"))
+        chat.scroll.covered = true
+        XCTAssertEqual(chat.scroll.asksInSight, [])
+    }
+
+    /// Folding a long last reply takes a chat that follows to the reply, at the end: what comes next is followed to.
+    /// A search's scroll there ends the following.
+    func testAFoldedReplyIsScrolledToWithoutEndingTheFollowing() {
+        for keeps in [true, false] {
+            let chat = Chat(rows: 40)
+            chat.append(1, height: 2000)
+            XCTAssertTrue(chat.scroll.following)
+            chat.scroll.holdPlace()
+            chat.resize("n40", to: 300)
+            chat.scroll.scroll(to: "n40", center: true, animated: true, keeps: keeps)
+            RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+            chat.settle()
+            chat.append(1, height: 400)
+            XCTAssertEqual(chat.scroll.following, keeps)
+            if keeps { XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5) }
+        }
     }
 
     /// An external programmatic scroll up (status-bar tap, accessibility/UI test scroll-into-view)
