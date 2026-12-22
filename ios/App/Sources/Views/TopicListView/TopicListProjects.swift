@@ -20,9 +20,9 @@ struct ProjectMenu: View {
             .accessibilityIdentifier("project-read")
         }
         Button {
-            Task { await model.setPinned(project: project, !model.pins.pinned(project: project)) }
+            Task { await model.setPinned(project: project, !model.homeListing.pins.pinned(project: project)) }
         } label: {
-            model.pins.pinned(project: project)
+            model.homeListing.pins.pinned(project: project)
                 ? Label("Unpin project", systemImage: "pin.slash") : Label("Pin project", systemImage: "pin")
         }
         Button { newAgentHere() } label: {
@@ -211,7 +211,7 @@ struct ProjectHeading: View {
     private var name: some View {
         Button(action: open) {
             ProjectHeader(
-                section: section, summary: model.summaries[section.title], pinned: model.pins.pinned(project: section.title),
+                section: section, summary: model.summaries[section.title], pinned: model.homeListing.pins.pinned(project: section.title),
                 folded: folded, need: model.projectFiles.need(project: section.title))
                 .frame(minHeight: 44)
         }

@@ -443,12 +443,15 @@ final class AppModelTests: XCTestCase {
         }
         model.homeCovered = true
         let list = Redraws { _ = model.homeListing.tree() }
-        // A row and the home screen's Mark All Read, as they read their chats' feeds.
+        // A row and the home screen's Mark All Read, as they read their chats' feeds, and a project's heading.
         let rows = Redraws {
             _ = model.feed("t-coach").homeUnread
             _ = model.hasUnread(chats: ["t-docs"])
             _ = model.hasHomeUnreadChats
             _ = model.colorTarget("shop", group: nil, in: model.homeListing)
+            _ = model.homeListing.pins.pinned(project: "shop")
+            _ = model.homeListing.groups["shop"]?.shared
+            _ = model.summaries["shop"]
             _ = model.feed("t-lead").topic?.title
         }
         let before = model.homeListing
