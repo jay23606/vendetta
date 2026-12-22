@@ -38,8 +38,8 @@ pub fn started_ms(start: &str) -> Option<i64> {
     imp::started_ms(start)
 }
 
-/// Its [`process_start`] while it runs, empty once it has ended and waits for
-/// its parent to reap it; `None` when the kernel's data on it cannot be read.
+/// Its [`process_start`] while it runs, empty once it is a [`zombie`]; `None`
+/// when the kernel's data on it cannot be read.
 pub fn running_start(pid: u32) -> Option<String> {
     imp::running_start(pid)
 }
@@ -63,7 +63,8 @@ pub fn opens() -> u64 {
     OPENS.with(std::cell::Cell::get)
 }
 
-/// Whether a process has ended and waits for its parent to reap it.
+/// Whether a process has ended and waits for its parent to reap it; on
+/// macOS also one still exiting, its memory and files not all released.
 pub fn zombie(pid: u32) -> bool {
     imp::zombie(pid)
 }
@@ -367,6 +368,21 @@ mod tests {
 
     #[test]
     fn a_running_start_is_the_start_until_it_ends_unreaped() {
+        // On macOS `ps` is root's by setuid, so it is read as another user's is.
+        let mut other = std::process::Command::new("ps")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !zombie(other.id()) {
+            assert!(std::time::Instant::now() < deadline, "ps never ended");
+            std::thread::yield_now();
+        }
+        assert_eq!(running_start(other.id()).as_deref(), Some(""));
+        assert!(table().contains_key(&other.id()));
+        other.wait().unwrap();
+        assert!(!zombie(other.id()));
+
         let mut child = std::process::Command::new("cat")
             .stdin(std::process::Stdio::piped())
             .spawn()
