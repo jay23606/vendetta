@@ -13,6 +13,7 @@ pub struct KitConstants {
     pub trust_note: String,
     pub no_reply: String,
     pub voice_seconds: i64,
+    pub answer_guard_ms: i64,
     pub chats: String,
 }
 
@@ -24,6 +25,7 @@ pub fn kit_constants() -> KitConstants {
         trust_note: TRUST_NOTE.into(),
         no_reply: NO_REPLY.into(),
         voice_seconds: VOICE_SECONDS,
+        answer_guard_ms: ANSWER_GUARD_MS,
         chats: CHATS.into(),
     }
 }

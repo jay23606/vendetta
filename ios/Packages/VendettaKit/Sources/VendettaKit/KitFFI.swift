@@ -7493,15 +7493,17 @@ public struct KitConstants {
     public var trustNote: String
     public var noReply: String
     public var voiceSeconds: Int64
+    public var answerGuardMs: Int64
     public var chats: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(changedMessage: String, trustNote: String, noReply: String, voiceSeconds: Int64, chats: String) {
+    public init(changedMessage: String, trustNote: String, noReply: String, voiceSeconds: Int64, answerGuardMs: Int64, chats: String) {
         self.changedMessage = changedMessage
         self.trustNote = trustNote
         self.noReply = noReply
         self.voiceSeconds = voiceSeconds
+        self.answerGuardMs = answerGuardMs
         self.chats = chats
     }
 }
@@ -7525,6 +7527,9 @@ extension KitConstants: Equatable, Hashable {
         if lhs.voiceSeconds != rhs.voiceSeconds {
             return false
         }
+        if lhs.answerGuardMs != rhs.answerGuardMs {
+            return false
+        }
         if lhs.chats != rhs.chats {
             return false
         }
@@ -7536,6 +7541,7 @@ extension KitConstants: Equatable, Hashable {
         hasher.combine(trustNote)
         hasher.combine(noReply)
         hasher.combine(voiceSeconds)
+        hasher.combine(answerGuardMs)
         hasher.combine(chats)
     }
 }
@@ -7553,6 +7559,7 @@ public struct FfiConverterTypeKitConstants: FfiConverterRustBuffer {
                 trustNote: FfiConverterString.read(from: &buf), 
                 noReply: FfiConverterString.read(from: &buf), 
                 voiceSeconds: FfiConverterInt64.read(from: &buf), 
+                answerGuardMs: FfiConverterInt64.read(from: &buf), 
                 chats: FfiConverterString.read(from: &buf)
         )
     }
@@ -7562,6 +7569,7 @@ public struct FfiConverterTypeKitConstants: FfiConverterRustBuffer {
         FfiConverterString.write(value.trustNote, into: &buf)
         FfiConverterString.write(value.noReply, into: &buf)
         FfiConverterInt64.write(value.voiceSeconds, into: &buf)
+        FfiConverterInt64.write(value.answerGuardMs, into: &buf)
         FfiConverterString.write(value.chats, into: &buf)
     }
 }

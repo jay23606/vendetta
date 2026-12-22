@@ -9,6 +9,8 @@ export const KIT = JSON.parse(kit.kitConstants()) as {
   noReply: string;
   updateNote: string;
   voiceSeconds: number;
+  /** How long a card's answers take no press once its request gave way to another. */
+  answerGuardMs: number;
   chats: string;
 };
 

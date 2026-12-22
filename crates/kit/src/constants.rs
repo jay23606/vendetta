@@ -3,6 +3,9 @@
 /// The voice a recording, or a marked send's recordings together, may take
 /// before the server says its own limit, in seconds.
 pub const VOICE_SECONDS: i64 = 300;
+/// How long a card's answers take no press once its request gave way to another, in
+/// milliseconds: a finger on its way to the first never answers the second.
+pub const ANSWER_GUARD_MS: i64 = 600;
 pub use crate::files::{CHANGED_MESSAGE, TRUST_NOTE};
 pub use crate::pages::NO_REPLY;
 /// The built-in project's name, which lists show right below the Master.
