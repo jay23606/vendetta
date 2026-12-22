@@ -49,6 +49,11 @@ pub fn own(state: AgentState) -> AgentState {
     }
 }
 
+/// Whether a question is not answered yet.
+fn asks(question: &Message) -> bool {
+    question.question.as_ref().is_none_or(|q| !q.resolved)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
@@ -301,6 +306,8 @@ impl VoiceTurn {
                 continue;
             }
             match message.format {
+                // One already answered asks nothing.
+                Format::Question if !asks(message) => continue,
                 Format::Question => {}
                 Format::Progress | Format::ProgressCard | Format::ProgressUpdate => continue,
                 // A blank reply may be filled by an edit: looked at again then.
@@ -452,9 +459,9 @@ pub struct VoiceMode {
     interrupted: bool,
     /// Muted by that, not by the owner.
     held: bool,
-    /// The question that took the screen; none for an approval.
+    /// The question the owner has at the screen, until it is answered; none for an approval.
     asked: Option<String>,
-    /// The agent was seen to wait since it took the screen.
+    /// The agent was seen to wait since it asked.
     seen_waiting: bool,
     /// An open line reads what arrives after the newest message there was when it opened.
     since: i64,
@@ -508,7 +515,8 @@ impl VoiceMode {
                     .as_ref()
                     .is_some_and(|said| *said != Said::FinishingMuted),
             sent_at: self.sent_at,
-            waiting: self.queue.len() as u32,
+            waiting: self.queue.len() as u32
+                + u32::from(self.phase == VoiceModePhase::Muted && self.asked.is_some()),
             reading_text: self.reading_text.clone(),
             can_repeat: self.last.is_some(),
             read: self.read.clone(),
@@ -576,6 +584,20 @@ impl VoiceMode {
         }
         // What waited for the owner to finish waits no longer.
         self.update_in(chat);
+        self.done()
+    }
+
+    /// The device stopped what was being read, as when headphones come off: it is read again.
+    pub fn voice_lost(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceModeAction> {
+        if self.phase == VoiceModePhase::Speaking
+            && !self.ended
+            && let Some(reading) = self.reading.take()
+        {
+            self.queue.push_front(reading);
+            self.listening += 1;
+            self.out.push(VoiceModeAction::StopSpeaker);
+            self.read_next(chat);
+        }
         self.done()
     }
 
@@ -748,6 +770,10 @@ impl VoiceMode {
                 }
             }
             other => self.said = other,
+        }
+        if self.phase == VoiceModePhase::Speaking && self.options.barge_in {
+            // The turn held the microphone the owner is heard with over the reading.
+            self.out.push(VoiceModeAction::Monitor { on: true });
         }
         self.send_due();
         self.done()
@@ -1125,6 +1151,13 @@ impl VoiceMode {
 
     /// What was heard while muted goes.
     fn unmute(&mut self, chat: &dyn VoiceChat) {
+        // What has the owner at the screen still does.
+        if let Some(id) = self.asked.clone().filter(|_| self.question_open(chat)) {
+            return self.take_screen(&id, QUESTION_NOTICE);
+        }
+        if self.agent(chat) == Some(AgentState::Approval) {
+            return self.take_screen("voice-approval", APPROVAL_NOTICE);
+        }
         self.listening += 1;
         self.cancel_mic();
         if self.queue.is_empty() {
@@ -1315,25 +1348,22 @@ impl VoiceMode {
             self.turn.saw_running = true;
         }
         let muted = self.phase == VoiceModePhase::Muted;
-        if agent == Some(AgentState::Approval)
-            && self.phase != VoiceModePhase::NeedsScreen
-            && !muted
-        {
-            self.asked = None;
+        let running = agent == Some(AgentState::Running);
+        if self.asked.is_some() {
+            self.seen_waiting |= !running;
+            // Answered in the chat, or in the terminal, where the agent works on.
+            if !self.question_open(chat) || (running && self.seen_waiting) {
+                self.asked = None;
+            }
+        }
+        let approval = agent == Some(AgentState::Approval);
+        if approval && self.phase != VoiceModePhase::NeedsScreen && !muted {
             return self.take_screen("voice-approval", APPROVAL_NOTICE);
         }
-        // Answered on screen: the agent works on. The microphone never hears the notice.
-        if self.phase == VoiceModePhase::NeedsScreen {
-            let open = |id: &String| {
-                let asked = chat.messages(topic).iter().find(|m| &m.id == id);
-                asked.is_some_and(Message::is_open_question)
-            };
-            if agent != Some(AgentState::Running) {
-                self.seen_waiting = true;
-            } else if self.seen_waiting || !self.asked.as_ref().is_some_and(open) {
-                self.out.push(VoiceModeAction::StopSpeaker);
-                self.wait();
-            }
+        if self.phase == VoiceModePhase::NeedsScreen && self.asked.is_none() && !approval {
+            // The microphone never hears the notice.
+            self.out.push(VoiceModeAction::StopSpeaker);
+            self.after_reading(chat);
         }
         while let Some(note) = self.turn.refused(chat, topic) {
             self.drop_replies();
@@ -1354,7 +1384,7 @@ impl VoiceMode {
             .collect();
         let mut asked = None;
         for (id, question) in replies {
-            if question && !muted {
+            if question {
                 asked = Some(id);
                 continue;
             }
@@ -1365,9 +1395,11 @@ impl VoiceMode {
         }
         if let Some(id) = asked {
             // Its message may come before the agent shows as waiting.
-            self.seen_waiting = agent != Some(AgentState::Running);
+            self.seen_waiting = !running;
             self.asked = Some(id.clone());
-            return self.take_screen(&id, QUESTION_NOTICE);
+            if !muted {
+                return self.take_screen(&id, QUESTION_NOTICE);
+            }
         }
         if self.options.continuous {
             let arrived: Vec<String> = self
@@ -1417,6 +1449,14 @@ impl VoiceMode {
         }
     }
 
+    /// Whether the question the owner has at the screen still asks.
+    fn question_open(&self, chat: &dyn VoiceChat) -> bool {
+        self.asked.as_ref().is_some_and(|id| {
+            let mut messages = chat.messages(self.topic.as_deref()).iter();
+            messages.any(|m| &m.id == id && asks(m))
+        })
+    }
+
     fn take_screen(&mut self, id: &str, text: &str) {
         // An open line reads what waited, and what this cuts off, once the owner is back.
         if let Some(reading) = self.reading.take() {
@@ -1447,6 +1487,10 @@ impl VoiceMode {
                     else {
                         continue;
                     };
+                    if message.format == Format::Question && !asks(message) {
+                        // Answered while it waited.
+                        continue;
+                    }
                     let spoken = chat.spoken(message);
                     let (text, server) = if self.options.narrows {
                         let markdown = crate::command::markdown_of(message);

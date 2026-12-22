@@ -168,10 +168,11 @@ final class SpeechListener: VoiceInput {
     enum Ears { case words, level, none }
 
     /// The recognizer on the microphone `open` opens; the level where the phone recognizes no words, or the
-    /// microphone's sound is no use to it. A microphone that cannot be had now, as during a call, is no reason to settle for less.
-    static func ears(recognizes: Bool, open: () throws -> Bool) -> Ears {
+    /// microphone does not start for it. Sound the phone does not give now (`session`), as during a call, is no reason to settle for less.
+    static func ears(recognizes: Bool, session: () throws -> Void, open: () throws -> Bool) -> Ears {
         guard recognizes else { return .level }
-        do { return try open() ? .words : .level } catch { return .none }
+        do { try session() } catch { return .none }
+        return (try? open()) == true ? .words : .level
     }
 
     /// What becomes of a turn or a reading listened over as the microphone's route changes.
@@ -193,7 +194,7 @@ final class SpeechListener: VoiceInput {
             let recognizer = await Self.recognizer()
             // Another start may have opened it meanwhile.
             if fallback == nil, engine == nil {
-                switch Self.ears(recognizes: recognizer != nil, open: open) {
+                switch Self.ears(recognizes: recognizer != nil, session: Self.activateVoiceChat, open: open) {
                 case .words:
                     self.recognizer = recognizer
                 case .none:
@@ -208,7 +209,12 @@ final class SpeechListener: VoiceInput {
                 }
             }
         }
-        if let fallback { return await fallback.start(limit: limit) }
+        if let fallback {
+            let started = await fallback.start(limit: limit)
+            // The next start may have the recognizer again.
+            if !started, self.fallback === fallback { self.fallback = nil }
+            return started
+        }
         stopTurn()
         beginTurn()
         return true
@@ -239,7 +245,12 @@ final class SpeechListener: VoiceInput {
     func monitor(_ on: Bool) {
         guard fallback == nil, recognizer != nil else { return }
         if on {
+            // A finished turn waits for `finish`.
             guard !inTurn else { return }
+            if engine?.isRunning != true {
+                closeEngine()
+                guard (try? open()) == true else { return }
+            }
             beginTurn()
             monitoring = true
         } else if monitoring {

@@ -202,8 +202,13 @@ export class VadListener implements VoiceInput {
     this.cancel();
     this.closeAudio();
     if (mode === "turn") this.onLost?.();
-    if (mode !== "monitor") return;
+    if (mode === "monitor") this.reopen();
+  }
+
+  /** Opens the microphone to hear the owner over a reading, unless something else came first. */
+  private reopen() {
     const generation = this.generation;
+    this.closed = false;
     void this.open().then((opened) => {
       if (opened === "open" && generation === this.generation) this.monitor(true);
     });
@@ -351,8 +356,11 @@ export class VadListener implements VoiceInput {
 
   /** While a reply is read: speech over it begins the owner's turn (`onBargeIn`). */
   monitor(on: boolean) {
-    if (this.fallback || !this.context) return;
+    if (this.fallback) return;
     if (on) {
+      // A finished turn waits here for `finish`.
+      if (this.media && this.lostAt !== undefined) return;
+      if (!this.context) return this.reopen();
       this.cancel();
       this.gate = new SpeechGate();
       this.silero?.reset();

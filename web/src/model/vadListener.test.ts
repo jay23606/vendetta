@@ -165,6 +165,37 @@ test("a microphone that goes while a reply is read is opened again to hear the o
   expect(events).toEqual(["barged", "heard"]);
 });
 
+test("a reading that begins without a microphone opens one to hear the owner over it", async () => {
+  const { input, events } = listener();
+  await input.start();
+  // It went between turns, when nothing listened.
+  input.cancel();
+  streams[0].track.dispatchEvent(new Event("ended"));
+  expect(live()).toBe(0);
+  input.monitor(true);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(live()).toBe(1);
+  await sound(0.9, 1);
+  expect(events).toEqual(["barged", "heard"]);
+});
+
+test("a finished turn whose microphone went is kept through a reading, which is listened over once it has gone", async () => {
+  const { input, events } = listener();
+  await input.start();
+  await sound(0.9, 1);
+  await sound(0, 2);
+  streams[0].track.dispatchEvent(new Event("ended"));
+  input.monitor(true);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(live()).toBe(0);
+  expect(await input.finish()).toBeTruthy();
+  input.monitor(true);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(live()).toBe(1);
+  await sound(0.9, 1);
+  expect(events.slice(-2)).toEqual(["barged", "heard"]);
+});
+
 test("two overlapping starts of the level detector watch once", async () => {
   const input = new LevelListener();
   const first = input.start();

@@ -1393,3 +1393,128 @@ fn a_question_that_comes_before_the_agent_shows_as_waiting_is_heard_out() {
     line.agent("running");
     assert_eq!(line.phase(), VoiceModePhase::Waiting);
 }
+
+/// A question of the agent's, answered or not.
+fn question(line: &Line, id: &str, resolved: bool) -> Value {
+    json!({"type": "message", "message": {"id": id, "topic": TOPIC, "from": "agent",
+        "ts": line.ts + 1, "kind": "text", "format": "question", "text": "Which one?",
+        "buttons": [[{"text": "A", "data": "a"}]], "question": {"review": false, "prompt": "Which one?", "multi": false, "freeform": false, "options": [], "actions": [], "extras": [], "submits_on_pick": true, "resolved": resolved}}})
+}
+
+/// A line whose note the agent works on.
+fn working(options: VoiceModeOptions) -> Line {
+    let mut line = Line::new(options);
+    line.say(8.0);
+    line.echo();
+    line.agent("running");
+    line
+}
+
+#[test]
+fn the_screen_is_the_owners_only_while_something_there_waits() {
+    // Denied, the agent stops without working on; its reply is read.
+    let mut line = working(VoiceModeOptions::default());
+    line.agent("approval");
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+    line.agent("idle");
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+    let id = line.reply("Denied then.");
+    assert_eq!(line.speaking, Some(id));
+    // A question answered as the agent went quiet, too.
+    let mut line = working(VoiceModeOptions::default());
+    line.frame(question(&line, "5001", false));
+    line.agent("question");
+    line.agent("idle");
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen, "still open");
+    line.frame(question(&line, "5001", true));
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+}
+
+#[test]
+fn a_question_answered_before_it_came_takes_no_screen_and_is_not_read() {
+    for options in [VoiceModeOptions::default(), command_line()] {
+        let mut line = working(options);
+        line.agent("idle");
+        line.frame(question(&line, "5001", true));
+        assert_eq!(line.phase(), VoiceModePhase::Listening);
+        assert!(line.read().is_empty());
+    }
+}
+
+#[test]
+fn a_question_still_open_has_the_screen_again_after_a_call_or_a_mute() {
+    for call in [true, false] {
+        let mut line = working(command_line());
+        line.frame(question(&line, "5001", false));
+        line.agent("question");
+        for on in [true, false] {
+            let actions = if call {
+                line.voice.interrupted(&line.chat, on)
+            } else {
+                line.voice.set_muted(&line.chat, on)
+            };
+            line.run(actions);
+        }
+        assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+        assert_eq!(line.spoken_text.as_deref(), Some(QUESTION_NOTICE));
+        // Answered while muted: nothing is left for the screen.
+        let actions = line.voice.set_muted(&line.chat, true);
+        line.run(actions);
+        assert_eq!(line.voice.view().waiting, 1);
+        line.frame(question(&line, "5001", true));
+        assert_eq!(line.voice.view().waiting, 0);
+        line.agent("idle");
+        let actions = line.voice.set_muted(&line.chat, false);
+        line.run(actions);
+        assert_eq!(line.phase(), VoiceModePhase::Listening);
+    }
+}
+
+#[test]
+fn a_question_asked_while_muted_takes_the_screen_on_unmute() {
+    let mut line = working(command_line());
+    let actions = line.voice.set_muted(&line.chat, true);
+    line.run(actions);
+    line.frame(question(&line, "5001", false));
+    line.agent("question");
+    assert_eq!(line.phase(), VoiceModePhase::Muted);
+    assert_eq!(line.voice.view().waiting, 1);
+    let actions = line.voice.set_muted(&line.chat, false);
+    line.run(actions);
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+}
+
+#[test]
+fn a_reading_the_device_stopped_is_read_again() {
+    let mut line = working(VoiceModeOptions::default());
+    let id = line.reply("Done.");
+    line.log.clear();
+    let actions = line.voice.voice_lost(&line.chat);
+    line.run(actions);
+    assert_eq!(line.speaking, Some(id));
+    assert_eq!(
+        asked(&line, &["StopSpeaker", "Speak"]),
+        ["StopSpeaker", "Speak"]
+    );
+    line.agent("idle");
+    line.heard_all();
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+    assert_eq!(line.voice.voice_lost(&line.chat), vec![]);
+}
+
+#[test]
+fn a_kept_turn_gives_the_microphone_back_to_a_reading() {
+    let mut line = second_turn_ended();
+    let actions = line.voice.mic_lost(&line.chat);
+    line.run(actions);
+    say(&mut line, "readback");
+    assert_eq!(line.phase(), VoiceModePhase::Speaking);
+    line.log.clear();
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(
+        asked(&line, &["FinishMic", "Monitor"])[..2],
+        ["FinishMic", "Monitor"]
+    );
+    assert!(line.monitoring);
+}

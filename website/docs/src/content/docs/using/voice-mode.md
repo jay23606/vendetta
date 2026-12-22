@@ -107,7 +107,7 @@ Voice mode does not answer questions or approvals for you.
 | Asks a question | "The agent has a question for you on screen." | Shows **The agent needs you on screen** |
 | Needs an approval | "The agent needs your approval in its terminal." | Shows **The agent needs you on screen** |
 
-Answer the card in the chat (or the approval where it is asked). Voice mode stays on that status and does not listen or read further; end it and start it again to carry on talking.
+Answer the card in the chat (or the approval where it is asked). Until then voice mode does not listen or read. Once it is answered, voice mode goes on: it waits while the agent works, and listens when the agent is done.
 
 If the agent stops or exits without a reply, voice mode goes back to listening.
 

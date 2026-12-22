@@ -1332,6 +1332,11 @@ RustBuffer uniffi_vendetta_kit_fn_method_voicemodeengine_update(void*_Nonnull pt
 RustBuffer uniffi_vendetta_kit_fn_method_voicemodeengine_view(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_VOICE_LOST
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_VOICE_LOST
+RustBuffer uniffi_vendetta_kit_fn_method_voicemodeengine_voice_lost(void*_Nonnull ptr, void*_Nonnull chat, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_CLONE_VOICENUDGES
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_CLONE_VOICENUDGES
 void*_Nonnull uniffi_vendetta_kit_fn_clone_voicenudges(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -5901,6 +5906,12 @@ uint16_t uniffi_vendetta_kit_checksum_method_voicemodeengine_update(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_VIEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_VIEW
 uint16_t uniffi_vendetta_kit_checksum_method_voicemodeengine_view(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_VOICE_LOST
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_VOICE_LOST
+uint16_t uniffi_vendetta_kit_checksum_method_voicemodeengine_voice_lost(void
     
 );
 #endif

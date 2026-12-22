@@ -32,6 +32,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     /// not resume in the gaps.
     var holdsSession = false
     @ObservationIgnored var onFinish: (() -> Void)?
+    /// The phone plays nothing now, as during a call. Without it the reading waits, paused.
+    @ObservationIgnored var onRefused: (() -> Void)?
     /// Asks the server to read text aloud, handing over each piece's audio as
     /// it arrives with the whole reading's estimated length; true once every
     /// piece arrived. Nil without a voice service.
@@ -135,7 +137,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
             for (index, player) in players.enumerated() where index != Int(piece) { player.pause() }
             let player = players[Int(piece)]
             player.currentTime = offset
-            if !paused { player.play() }
+            if !paused, !player.play() { refused() }
         case .wait:
             // At the end of what came, for the next piece.
             players.forEach { $0.pause() }
@@ -150,6 +152,15 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
             break
         }
         tick()
+    }
+
+    func refused() {
+        guard let onRefused else {
+            paused = true
+            return
+        }
+        let attempt = generation
+        Task { if attempt == generation { onRefused() } }
     }
 
     private func activate() {

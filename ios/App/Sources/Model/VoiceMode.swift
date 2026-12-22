@@ -167,6 +167,8 @@ final class VoiceMode {
         AudioUse.hold(self, true)
         speaker.holdsSession = true
         speaker.onFinish = { [weak self] in self?.reading { $0.spoke(chat: $1) } }
+        // Something else has the sound: read once it is back.
+        speaker.onRefused = { [weak self] in self?.reading { $0.interrupted(chat: $1, on: true) } }
         input.onHeard = { [weak self] in
             guard let self else { return }
             run(engine.heard())
@@ -189,13 +191,19 @@ final class VoiceMode {
                 guard let interruption = Interruption(note.userInfo ?? [:]) else { return }
                 Task { @MainActor in self?.interrupted(interruption) }
             },
-            // An interruption may end without a word: back in the app, the owner has the line again.
+            // An interruption may end without a word: back in the app, the owner has the line again, once the sound is free.
             center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.reading { $0.interrupted(chat: $1, on: false) } }
+                Task { @MainActor in
+                    guard let self, soundIsFree() else { return }
+                    reading { $0.interrupted(chat: $1, on: false) }
+                }
             },
         ]
         reading { $0.start(chat: $1, nowMs: Date().timeIntervalSince1970 * 1000) }
     }
+
+    /// Whether the phone gives this app the sound: during a call it does not.
+    @ObservationIgnored var soundIsFree: @MainActor () -> Bool = { (try? SpeechListener.activateVoiceChat()) != nil }
 
     /// What the phone says of a call or Siri taking the microphone and the voice, or giving them back.
     enum Interruption: Equatable {
@@ -220,7 +228,9 @@ final class VoiceMode {
     private func interrupted(_ interruption: Interruption) {
         switch interruption {
         case .began: reading { $0.interrupted(chat: $1, on: true) }
-        case .routeGone: reading { $0.micLost(chat: $1) }
+        case .routeGone:
+            reading { $0.micLost(chat: $1) }
+            reading { $0.voiceLost(chat: $1) }
         // The microphone never opens unseen where the phone does not say it may.
         case .ended(let resume):
             guard resume || UIApplication.shared.applicationState == .active else { return }
@@ -236,6 +246,7 @@ final class VoiceMode {
         input.onBargeIn = nil
         input.onLost = nil
         speaker.onFinish = nil
+        speaker.onRefused = nil
         run(engine.end())
         speaker.holdsSession = false
         AudioUse.hold(self, false)

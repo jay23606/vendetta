@@ -4289,6 +4289,8 @@ public protocol VoiceModeEngineProtocol: AnyObject, Sendable {
     
     func view()  -> VoiceModeView
     
+    func voiceLost(chat: ChatEngine)  -> [VoiceModeAction]
+    
 }
 /**
  * Voice mode's decisions; each call answers with the actions to do, in order.
@@ -4561,6 +4563,14 @@ open func update(chat: ChatEngine) -> [VoiceModeAction]  {
 open func view() -> VoiceModeView  {
     return try!  FfiConverterTypeVoiceModeView_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_method_voicemodeengine_view(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func voiceLost(chat: ChatEngine) -> [VoiceModeAction]  {
+    return try!  FfiConverterSequenceTypeVoiceModeAction.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_voicemodeengine_voice_lost(self.uniffiClonePointer(),
+        FfiConverterTypeChatEngine_lower(chat),$0
     )
 })
 }
@@ -32072,6 +32082,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_voicemodeengine_view() != 29326) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_voicemodeengine_voice_lost() != 24029) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_voicenudges_clear() != 37295) {
