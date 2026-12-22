@@ -66,10 +66,10 @@ struct NewChatScreen: View {
         var preparing = 0
         var isEmpty: Bool { attachments.isEmpty && preparing == 0 }
         /// The shares its files came in, kept on disk until it is done with them.
-        var taken: [TakenShare] = []
+        var taken: [(queue: ShareQueue, share: TakenShare)] = []
 
         func finishShares() {
-            taken.forEach { ShareQueue.shared()?.finish($0) }
+            taken.forEach { $0.queue.finish($0.share) }
             taken = []
         }
     }
@@ -274,13 +274,17 @@ struct NewChatScreen: View {
     /// Files shared from another app join the first message, with their caption, in the project they came for;
     /// what it has no room for waits for a form of its own.
     private func takeShared() {
-        guard !starting, model.shared != nil else { return }
-        if let caption = model.sharedCaption { text = text.isEmpty ? caption : text + "\n" + caption }
-        if let project = model.sharedProject { form.open(from: project) }
-        (model.sharedCaption, model.sharedProject) = (nil, nil)
-        attachments += model.takeShared(
+        guard !starting, let waiting = model.shared else { return }
+        let fit = model.takeShared(
             room: ShareQueue.maxFiles - attachments.count - carried.preparing,
             bytes: OutgoingAttachment.maxUploadBytes - OutgoingAttachment.uploadBytes(attachments))
+        // Its words and project stay with the files when none fits.
+        if waiting.isEmpty || !fit.isEmpty {
+            if let caption = model.sharedCaption { text = text.isEmpty ? caption : text + "\n" + caption }
+            if let project = model.sharedProject { form.open(from: project) }
+            (model.sharedCaption, model.sharedProject) = (nil, nil)
+            attachments += fit
+        }
         if let left = model.shared {
             model.toast = .init(
                 text: "One message has no room for \(left.count == 1 ? "1 more file" : "\(left.count) more files"). A new form opens for \(left.count == 1 ? "it" : "them") after this one.",

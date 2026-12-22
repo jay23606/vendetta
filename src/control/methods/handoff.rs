@@ -418,9 +418,14 @@ impl Control {
             Some(naming) => naming,
             None => Naming::From(text.to_owned()),
         };
-        // By the words, not the files sent with them.
+        // By the words, not the files sent with them; with neither words nor
+        // files' names, a waiting one waits on.
         let naming = match naming {
-            Naming::From(text) => Naming::From(vendetta_media::said(&text).into_owned()),
+            Naming::From(text) => match vendetta_media::said(&text) {
+                said if !said.trim().is_empty() => Naming::From(said.into_owned()),
+                _ if waited => return None,
+                _ => Naming::None,
+            },
             other => other,
         };
         Some(Named {
@@ -618,11 +623,15 @@ impl Control {
         images: &[vendetta_media::Image],
     ) -> std::result::Result<(), String> {
         let above = self.above(key);
+        // Photos alone are the request.
+        let request = task
+            .filter(|task| !task.trim().is_empty())
+            .or((!images.is_empty()).then_some("See the photos sent with this."));
         let brief = self.listed(members).map(|listed| {
             vendetta_agents::agents::teams::brief(
                 project,
                 &listed,
-                task,
+                request,
                 above
                     .as_ref()
                     .map(|(listed, muted)| (listed.as_slice(), *muted)),
@@ -632,8 +641,8 @@ impl Control {
             .map_err(|error| format!("{error:#}"))
             .and_then(|brief| self.brief(key, &brief, task, images).map_or(Ok(()), Err));
         if told.is_ok() {
-            // With no request, the owner's first prompt names it.
-            let unnamed = task.is_none_or(|task| task.trim().is_empty());
+            // With no words, the owner's first prompt names it.
+            let unnamed = task.is_none_or(|task| vendetta_media::said(task).trim().is_empty());
             let _ = vendetta_agents::agents::teams::update(|teams| {
                 teams.mark_briefed(key);
                 teams.set_unnamed(key, unnamed);

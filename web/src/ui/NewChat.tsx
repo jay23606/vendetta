@@ -28,8 +28,22 @@ const DRAFT = "newChatDraft";
 const PANEL = 420;
 const GAP = 8;
 
-/** What a form closed while it started held, given back to the next one after a refusal; its text is the draft. */
-let refusedWith: { attachments: Outgoing[]; note?: VoiceNote } | undefined;
+/** What a form held that closed while it started and was refused. */
+interface Held {
+  text: string;
+  attachments: Outgoing[];
+  note?: VoiceNote;
+  kind: "agent" | "manager";
+  ephemeral: boolean;
+}
+/** Those, the oldest first: each next form opens with one. */
+let refusedForms: Held[] = [];
+
+/** A form's opening text: a refused one's, then what else was left typed. */
+const leftTyped = (back?: Held) => {
+  const kept = readLocal(DRAFT, "");
+  return !back?.text || back.text === kept ? kept : [back.text, kept].filter((words) => words.trim()).join("\n");
+};
 
 /**
  * `draft`, from a page's New agent, leads the first message, before what was
@@ -49,8 +63,8 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   // The manager whose team it joins.
   const lead = useApp((s) => (inTeam ? s.state.topics[inTeam]?.title : undefined));
 
-  const [text, setText] = useState(() => withDraft(readLocal(DRAFT, ""), draft));
-  const [back] = useState(refusedWith);
+  const [back] = useState<Held | undefined>(refusedForms[0]);
+  const [text, setText] = useState(() => withDraft(leftTyped(back), draft));
   const [attachments, setAttachments] = useState<Outgoing[]>(back?.attachments ?? []);
   /** How many picks are being made ready to attach. */
   const [preparing, setPreparing] = useState(0);
@@ -60,8 +74,8 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   const [picked, setPicked] = useState<LaunchProject>();
   /** A voice note whose start was refused, kept to be sent once one can. */
   const [note, setNote] = useState<VoiceNote | undefined>(back?.note);
-  const [ephemeral, setEphemeral] = useState(false);
-  const [kind, setKind] = useState<"agent" | "manager">("agent");
+  const [ephemeral, setEphemeral] = useState(back?.ephemeral ?? false);
+  const [kind, setKind] = useState<"agent" | "manager">(back?.kind ?? "agent");
   const [pickingPlace, setPickingPlace] = useState(false);
   const [busy, setBusy] = useState<"start" | "master" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,12 +100,12 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
     // The keyboard comes up with the field, as on iOS.
     field.current?.focus();
     closed.current = false;
-    refusedWith = undefined;
+    refusedForms = refusedForms.filter((held) => held !== back);
     return () => {
       closed.current = true;
       void recorder.finish(true);
     };
-  }, [recorder]);
+  }, [recorder, back]);
   // Asked on every opening, as on iOS: a new model may have come since.
   useEffect(() => {
     if (online) void store.refreshLaunchOptions();
@@ -135,11 +149,13 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
     const outcome = await store.createAgent({ ...launch, ...(managing ? { manager: true, members: [], task: typed } : { prompt: typed || undefined }) });
     setBusy(null);
     if (outcome.kind !== "done") {
-      writeLocal(DRAFT, text);
-      if (closed.current) refusedWith = { attachments, note: voice };
+      if (closed.current) refusedForms.push({ text, attachments, note: voice, kind, ephemeral });
+      // Where a later form holds words of its own, they stay the draft.
+      if (!closed.current || !readLocal(DRAFT, "")) writeLocal(DRAFT, text);
       return setError(outcome.kind === "failed" ? outcome.message : (agentToast("create", "uncertain", outcome.message)?.text ?? outcome.message));
     }
-    finish();
+    // Closed meanwhile, the draft and the screen are a later form's.
+    if (!closed.current) finish();
   };
 
   const toMaster = () => {

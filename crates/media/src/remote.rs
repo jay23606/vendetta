@@ -2,6 +2,7 @@
 //! prompt formatting shared across Vendetta's chat transports and plugins.
 
 use anyhow::Result;
+use std::borrow::Cow;
 
 /// Maximum document payload accepted by chat transports (20 MiB).
 pub const MAX_DOCUMENT_BYTES: usize = 20 * 1024 * 1024;
@@ -61,13 +62,22 @@ pub fn with_documents(documents: &[String], prompt: &str) -> String {
 }
 
 /// What the sender of `prompt` said: its message without the documents before
-/// it, or their names when it has no words.
-pub fn said(prompt: &str) -> std::borrow::Cow<'_, str> {
-    let Some((documents, words)) = prompt.split_once(DOCUMENTS_END) else {
-        return prompt.into();
+/// it and the photos after it, or the documents' names when it has no words;
+/// empty with neither.
+pub fn said(prompt: &str) -> Cow<'_, str> {
+    let (documents, words) = prompt.split_once(DOCUMENTS_END).unwrap_or(("", prompt));
+    let words: Cow<str> = if words.contains(vendetta_protocol::PHOTO_FILE_LEAD) {
+        words
+            .split("\n\n")
+            .filter(|paragraph| !paragraph.starts_with(vendetta_protocol::PHOTO_FILE_LEAD))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+            .into()
+    } else {
+        words.into()
     };
     if !words.trim().is_empty() {
-        return words.into();
+        return words;
     }
     documents
         .lines()
@@ -104,6 +114,15 @@ mod tests {
             "Read these"
         );
         assert_eq!(said(&with_documents(&documents, "")), "no\ntes.txt, b.pdf");
+        assert_eq!(said(&with_documents(&[entry(None)], "")), "");
         assert_eq!(said("Tidy up"), "Tidy up");
+        let photo =
+            |prompt: &str| vendetta_protocol::with_photo_file(prompt, "/tmp/a.png".as_ref());
+        assert_eq!(said(&photo(&photo("Crop\n\nboth"))), "Crop\n\nboth");
+        assert_eq!(said(&photo("")), "");
+        assert_eq!(
+            said(&photo(&with_documents(&documents, "Read these"))),
+            "Read these"
+        );
     }
 }

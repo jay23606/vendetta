@@ -366,7 +366,7 @@ final class AppModel {
     var sharedCaption: String?
     var sharedProject: String?
     /// The shares it came in, whole on disk until the form that takes them is done with them.
-    @ObservationIgnored var sharedTaken: [TakenShare] = []
+    @ObservationIgnored var sharedTaken: [(queue: ShareQueue, share: TakenShare)] = []
     /// What an earlier run of the app left unsent was put back.
     @ObservationIgnored var sharesRestored = false
     var tasks: TaskList? {

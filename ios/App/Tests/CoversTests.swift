@@ -380,12 +380,52 @@ final class CoversTests: XCTestCase {
         model.openSearch()
         let up = await wait { self.cover?.isBeingPresented == false }
         XCTAssertTrue(up)
-        model.shared = [OutgoingAttachment(kind: .document, mime: "text/plain", data: Data("Plan".utf8), fileName: "plan.txt")]
+        model.shared = [Self.file("plan.txt")]
         model.openShared()
         model.show(.topic("t-coach"))
         let taken = await wait { model.newAgentAsk != nil && model.shared == nil }
         XCTAssertTrue(taken)
         XCTAssertEqual(model.path, [.topic("t-coach")])
+    }
+
+    /// What was shared waits while a link's own screen stands, and opens its form once that closes.
+    func testWhatWasSharedOpensOnceALinksScreenCloses() async throws {
+        let model = await synced()
+        try show(RootView(), model)
+        model.openSearch()
+        let up = await wait { self.cover?.isBeingPresented == false }
+        XCTAssertTrue(up)
+        model.shared = [Self.file("plan.txt")]
+        model.openShared()
+        // The link's turn, as the search closes for the form.
+        model.closeCovers { model.openSearch() }
+        let stood = await wait { !model.forms.moving && model.searchOpen && self.cover?.isBeingPresented == false }
+        XCTAssertTrue(stood)
+        XCTAssertTrue(model.searchOpen)
+        XCTAssertNotNil(model.shared)
+        model.searchOpen = false
+        let taken = await wait { model.newAgentAsk != nil && model.shared == nil }
+        XCTAssertTrue(taken)
+    }
+
+    /// A full form leaves what is shared next whole, its words and project with it.
+    func testAFullFormLeavesASharesWordsAndProjectWithItsFiles() async throws {
+        let model = await synced()
+        try show(NewChatScreen(), model)
+        model.shared = (0..<10).map { Self.file("\($0).txt") }
+        let full = await wait { model.shared == nil }
+        XCTAssertTrue(full)
+        (model.sharedCaption, model.sharedProject) = ("Read this", "shop")
+        model.shared = [Self.file("plan.txt")]
+        let said = await wait { model.toast != nil }
+        XCTAssertTrue(said)
+        XCTAssertEqual(model.shared?.count, 1)
+        XCTAssertEqual(model.sharedCaption, "Read this")
+        XCTAssertEqual(model.sharedProject, "shop")
+    }
+
+    private static func file(_ name: String) -> OutgoingAttachment {
+        OutgoingAttachment(kind: .document, mime: "text/plain", data: Data("Plan".utf8), fileName: name)
     }
 
     /// A form opened anew while the first is still being sent is a form of its own.

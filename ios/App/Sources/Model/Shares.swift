@@ -11,8 +11,8 @@ extension AppModel {
     /// online, so it is never failed as offline; a new chat's opens the new
     /// chat screen with its files, caption, and project. Files are prepared
     /// as the composer prepares them: videos as videos, large files uploaded.
-    func takeShares() {
-        guard hasCredentials, let queue = ShareQueue.shared() else { return }
+    func takeShares(from queue: ShareQueue? = .shared()) {
+        guard hasCredentials, let queue else { return }
         queue.prune()
         if !sharesRestored {
             sharesRestored = true
@@ -51,7 +51,7 @@ extension AppModel {
                     if !record.caption.isEmpty {
                         sharedCaption = [sharedCaption, record.caption].compactMap { $0 }.joined(separator: "\n")
                     }
-                    sharedTaken.append(taken)
+                    sharedTaken.append((queue, taken))
                     shared = (shared ?? []) + attachments
                 }
             }

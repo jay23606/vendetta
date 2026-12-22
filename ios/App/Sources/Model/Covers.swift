@@ -219,6 +219,11 @@ extension UIApplication {
 }
 
 extension AppModel {
+    /// Whether one of the app's own screens a link may open stands over the chats, the new agent form aside.
+    var coverAsked: Bool {
+        searchOpen || inspection != nil || forwardAsk != nil || snoozing != nil || pageViewAsk != nil || command != nil
+    }
+
     /// Closes every sheet, dialog and picture that stands over the app's own screen, then runs `then`,
     /// at once when nothing does. Their forms keep what was typed. Asked again before that, only the
     /// later one's `then` runs.
@@ -260,8 +265,8 @@ extension AppModel {
             try? await Task.sleep(for: .seconds(1))
             guard turn == coverings else { return }
             forms.letStanding()
-            // What was shared meanwhile may have lost its turn to a link.
-            if shared != nil, newAgentAsk == nil, !UIApplication.shared.covered { openShared() }
+            // What was shared meanwhile may have lost its turn to a link; what that opened closes first.
+            if !coverAsked { openShared() }
         }
     }
 

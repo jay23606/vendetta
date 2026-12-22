@@ -276,3 +276,66 @@ test("Start waits for a photo still being made ready", async () => {
   await waitFor(() => expect(start()).toBeEnabled());
   vi.unstubAllGlobals();
 });
+
+/** Starts "Read the plan" and closes the form before the answer; what gives the answer. */
+async function closedWhileStarting(user: Opened["user"], store: Opened["store"]) {
+  let answer!: (outcome: RequestOutcome) => void;
+  const create = vi.spyOn(store, "createAgent").mockReturnValue(new Promise((done) => (answer = done)));
+  await newChat(user);
+  await user.click(chat().getByRole("button", { name: "Type: Agent" }));
+  await user.click(await screen.findByRole("menuitemradio", { name: /^Manager/ }));
+  await user.click(chat().getByRole("textbox", { name: "Request" }));
+  await user.paste("Read the plan");
+  await user.upload(picker(), plan());
+  await user.click(await waitFor(() => {
+    const start = chat().getByRole("button", { name: /^Start the manager in / });
+    expect(start).toBeEnabled();
+    return start;
+  }));
+  await user.click(await chat().findByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: /^New (agent|manager)$/ })).toBeNull());
+  return async (outcome: RequestOutcome) => {
+    answer(outcome);
+    await create.mock.results[0].value;
+    create.mockRestore();
+  };
+}
+
+test("a start that succeeds after its form closed leaves the next form as it is", async () => {
+  const { user, store } = await openApp("#/");
+  const answer = await closedWhileStarting(user, store);
+  await newChat(user);
+  await user.click(chat().getByRole("textbox", { name: "First message" }));
+  await user.paste("Something else");
+  await answer({ kind: "done", value: {} });
+  await new Promise((settled) => setTimeout(settled));
+  expect(chat().getByRole("textbox", { name: "First message" })).toHaveTextContent("Something else");
+});
+
+test("a start refused while another form is written keeps its words, files and kind for the form after", async () => {
+  const { user, store } = await openApp("#/");
+  const answer = await closedWhileStarting(user, store);
+  await newChat(user);
+  await user.click(chat().getByRole("textbox", { name: "First message" }));
+  await user.paste("Something");
+  await answer({ kind: "failed", message: "Not now" });
+  await user.paste(" else");
+  expect(chat().getByRole("textbox", { name: "First message" })).toHaveTextContent("Something else");
+  await user.click(chat().getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
+  await newAgent(user);
+  const field = await chat().findByRole("textbox", { name: "Request" });
+  expect(field).toHaveTextContent(/Read the plan\s*Something else/);
+  expect(chat().getByLabelText("Attachments")).toBeInTheDocument();
+});
+
+test("two picks made ready together say what did not fit", async () => {
+  const { user } = await openApp("#/");
+  await newChat(user);
+  const files = (at: number) => Array.from({ length: 6 }, (_, i) => new File(["Plan"], `plan-${at}-${i}.txt`, { type: "text/plain" }));
+  const input = picker();
+  const both = [files(0), files(1)].map((list) => user.upload(input, list));
+  await Promise.all(both);
+  await waitFor(() => expect(chat().getByLabelText("Attachments").children).toHaveLength(10));
+  expect(document.querySelector(".toast")).toHaveTextContent("Up to ten attachments at once.");
+});

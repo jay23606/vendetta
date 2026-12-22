@@ -1118,3 +1118,41 @@ fn a_deferred_managers_brief_goes_with_its_request_and_photos() {
     let typed = told(&manager, brief.len(), |text| text.contains("Then report"));
     assert!(!typed.contains("You are the manager"), "{typed}");
 }
+
+/// Photos alone are a manager's request: it is told so, and waits for words
+/// to be named by.
+#[test]
+fn a_managers_photos_alone_are_its_request() {
+    const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let (world, work) = world();
+    let photos = json!([{"mime_type": "image/png", "data": PNG}]);
+    let receipt = world
+        .call(
+            "create_agent",
+            json!({"provider": "fixture", "cwd": work, "project": "work", "manager": true,
+                "images": photos, "defer_prompt": true}),
+        )
+        .unwrap();
+    let manager = world.created(&receipt);
+    let mut sent = Value::Null;
+    wait("the manager takes it", || {
+        sent = world
+            .call(
+                "deliver_first",
+                json!({"agent": receipt["process_key"], "images": photos, "brief": true,
+                    "server_key": receipt["server_key"], "pane": receipt["pane"],
+                    "wait_ms": 5_000}),
+            )
+            .unwrap();
+        sent["outcome"] != "waiting"
+    });
+    assert_eq!(sent["outcome"], "sent", "{sent}");
+    let brief = told(&manager, 0, |text| text.contains("See the photos"));
+    assert!(brief.contains("The owner's request:"), "{brief}");
+    assert!(
+        !brief.contains("then wait for the owner's request"),
+        "{brief}"
+    );
+    let teams = vendetta_agents::agents::teams::current();
+    assert!(teams.is_unnamed(&manager.key()));
+}
