@@ -46,7 +46,7 @@ pub enum Frame {
 pub enum Event {
     /// The live agent set or an agent's observable fields changed.
     Agents,
-    /// An agent's transcript grew or was replaced.
+    /// An agent's transcript grew or was replaced, or `read_agent_messages` now gives a reply it held back.
     Transcript { process_key: String },
     /// The lifecycle history journal changed.
     History,
