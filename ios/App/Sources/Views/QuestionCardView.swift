@@ -204,105 +204,51 @@ extension QuestionThread.Ending {
         case .resolved: "Closed"
         }
     }
-
-    var symbol: String {
-        switch self {
-        case .answered: "checkmark.circle.fill"
-        case .cancelled: "xmark.circle.fill"
-        case .resolved: "questionmark.circle"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .answered: Quiet.live
-        case .cancelled, .resolved: Quiet.muted
-        }
-    }
 }
 
 /// A question that takes no more answers, all its pages as one quiet line:
 /// how it ended and what it asked, and when it ended unanswered from here,
-/// how it still can be answered or why not. Tapping it opens the questions as
+/// how it still can be answered or why not. It opens to the questions as
 /// they were asked; nothing in it answers anything.
 struct ResolvedQuestionView: View {
     let thread: QuestionThread
     @State private var open = false
-    @Environment(\.chatScroll) private var scroll
-    /// On the canvas, nothing takes a touch.
-    @Environment(\.staticMessages) private var staticMessages
 
     var body: some View {
         let titles = thread.titles
         let count = thread.questions.count
-        VStack(alignment: .leading, spacing: 0) {
-            if staticMessages {
-                header(titles, count: count)
-            } else {
-                Button {
-                    Haptics.select()
-                    scroll?.holdPlace()
-                    withAnimation(.quietMotion) { open.toggle() }
-                } label: {
-                    header(titles, count: count)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    "Question, \(thread.ending.label.lowercased())\(titles.isEmpty ? "" : ": " + titles.joined(separator: ", "))")
-                .accessibilityHint(open ? "Hides the questions" : "Shows the questions as they were asked")
-                .accessibilityIdentifier("resolved-question")
-            }
-            if let note = thread.note {
-                ApprovalNote(text: note)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 9)
-            }
-            if open {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(thread.questions.enumerated()), id: \.offset) { index, card in
-                        AskedQuestion(card: card, replies: thread.answers.indices.contains(index) ? thread.answers[index] : [])
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 2)
-                .padding(.bottom, 12)
-                .transition(.opacity)
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            QuietLine(
+                symbol: "questionmark.circle",
+                lead: count > 1 ? "\(count) questions · \(thread.ending.label)" : "Question · \(thread.ending.label)",
+                what: open ? "" : titles.joined(separator: " · "), open: open
+            ) { open.toggle() }
+            .accessibilityLabel(
+                "Question, \(thread.ending.label.lowercased())\(titles.isEmpty ? "" : ": " + titles.joined(separator: ", "))")
+            .accessibilityHint(open ? "Hides the questions" : "Shows the questions as they were asked")
+            .accessibilityIdentifier("resolved-question")
+            if let note = thread.note { ApprovalNote(text: note) }
+            if open { AskedQuestions(cards: thread.questions, replies: thread.answers) }
         }
-        .chatCard()
         .frame(maxWidth: 520, alignment: .leading)
     }
+}
 
-    private func header(_ titles: [String], count: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: thread.ending.symbol)
-                .secondFont()
-                .foregroundStyle(thread.ending.color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(count > 1 ? "\(count) questions · \(thread.ending.label)" : "Question · \(thread.ending.label)")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Quiet.muted)
-                // Open, the questions below say it in full.
-                if !titles.isEmpty && !open {
-                    Text(titles.joined(separator: " · "))
-                        .secondFont()
-                        .foregroundStyle(Quiet.ink)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
-            }
-            Spacer(minLength: 0)
-            if !staticMessages {
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Quiet.ink2)
-                    .rotationEffect(.degrees(open ? 180 : 0))
-                    .accessibilityHidden(true)
+/// Questions as they were asked, on one card.
+struct AskedQuestions: View {
+    let cards: [WireQuestion]
+    /// What the owner typed in answer to each.
+    var replies: [[Message]] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(cards.enumerated()), id: \.offset) { index, card in
+                AskedQuestion(card: card, replies: replies.indices.contains(index) ? replies[index] : [], divided: index > 0)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .contentShape(Rectangle())
+        .padding(14)
+        .chatCard()
+        .transition(.opacity)
     }
 }
 
@@ -360,102 +306,93 @@ struct AskedQuestion: View {
     }
 }
 
-/// The receipt of an answer the agent took: each question, and what was
-/// picked, typed, or noted under it; or that the question was cancelled.
-/// With the menus it answered right before it, it stands for them too, and
-/// opens to the questions as they were asked.
+/// The answer the agent took, as one quiet line: what was asked and what was
+/// picked. It opens to each question with what was picked, typed, or noted
+/// under it, and with the menus it answered right before it, to the questions
+/// as they were asked. A cancelled one says what it asked.
 struct AnsweredCard: View {
     let answered: WireAnswered
     var thread: QuestionThread? = nil
     /// The answer as one line, from the message's look when no thread holds it.
     var receipt: Receipt? = nil
     @State private var open = false
-    /// The receipt's line opened to the card.
-    @State private var expanded = false
+    /// The questions as they were asked, shown under the answers.
+    @State private var showsAsked = false
     @Environment(\.chatScroll) private var scroll
-    /// On the canvas, nothing takes a touch.
-    @Environment(\.staticMessages) private var staticMessages
 
     var body: some View {
-        if !expanded, let line = thread?.receiptLine ?? receipt {
-            ReceiptLine(receipt: line) {
-                scroll?.holdPlace()
-                withAnimation(.quietMotion) { expanded = true }
-            }
-        } else {
-            card
+        let items = AnsweredQuestion.list(answered)
+        VStack(alignment: .leading, spacing: 4) {
+            if answered.cancelled { cancelled(items) } else { taken(items) }
         }
+        .frame(maxWidth: 520, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(answered.cancelled ? "question-cancelled" : "answered-card")
     }
 
-    @ViewBuilder private var card: some View {
-        let items = AnsweredQuestion.list(answered)
-        let cancelled = answered.cancelled
-        let asked = staticMessages ? [] : thread?.questions ?? []
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label(cancelled ? "Question cancelled" : "Answered", systemImage: cancelled ? "xmark.circle.fill" : "checkmark.circle.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Quiet.ink2)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                if thread?.receiptLine ?? receipt != nil {
-                    Button("Hide") {
-                        scroll?.holdPlace()
-                        withAnimation(.quietMotion) { expanded = false }
-                    }
-                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("answered-hide")
-                }
-            }
-            if cancelled {
-                // What it asked, on a line: nothing was answered.
-                Text(items.map { $0.header ?? $0.question }.joined(separator: " · "))
-                    .secondFont()
-                    .foregroundStyle(Quiet.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
+    private var asked: [WireQuestion] { thread?.questions ?? [] }
+
+    @ViewBuilder private func cancelled(_ items: [AnsweredQuestion]) -> some View {
+        QuietLine(
+            symbol: "minus.circle", lead: "Question cancelled", what: items.map { $0.header ?? $0.question }.joined(separator: " · "),
+            open: open, toggle: asked.isEmpty ? nil : { open.toggle() }
+        )
+        .accessibilityIdentifier("answered-questions")
+        if open { AskedQuestions(cards: asked) }
+    }
+
+    @ViewBuilder private func taken(_ items: [AnsweredQuestion]) -> some View {
+        let line = thread?.receiptLine ?? receipt
+        let first = items.first
+        let picked = first.map { ($0.choices + [$0.custom].compactMap { $0 }).joined(separator: ", ") } ?? ""
+        QuietLine(
+            symbol: "checkmark", lead: line?.lead ?? "You answered", what: line?.items.first?.question ?? first?.question ?? "",
+            pick: line?.items.first?.answer ?? (picked.isEmpty ? "Nothing picked" : picked), more: max(items.count - 1, 0), open: open
+        ) { open.toggle() }
+        .accessibilityLabel(line?.text ?? "You answered: " + items.map(\.spoken).joined(separator: "; "))
+        .accessibilityHint(open ? "Folds the answer" : "Shows the answer in full")
+        .accessibilityIdentifier("answer-receipt")
+        if open {
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(items) { item in
                     if item.id > 0 { Hairline() }
                     AnsweredItem(item: item)
                 }
-            }
-            if !asked.isEmpty {
-                Hairline()
-                Button {
-                    Haptics.select()
-                    scroll?.holdPlace()
-                    withAnimation(.quietMotion) { open.toggle() }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(open ? "Hide what was asked" : "Show what was asked")
-                            .font(.footnote.weight(.semibold))
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .rotationEffect(.degrees(open ? 180 : 0))
-                            .accessibilityHidden(true)
+                if !asked.isEmpty {
+                    Hairline()
+                    showAsked
+                    if showsAsked {
+                        ForEach(Array(asked.enumerated()), id: \.offset) { index, card in
+                            AskedQuestion(card: card, divided: index > 0)
+                        }
+                        .transition(.opacity)
                     }
-                    .foregroundStyle(Quiet.ink2)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(open ? "Hides the questions" : "Shows the questions as they were asked, with their options")
-                .accessibilityIdentifier("answered-questions")
-                if open {
-                    ForEach(Array(asked.enumerated()), id: \.offset) { index, card in
-                        AskedQuestion(card: card, divided: index > 0)
-                    }
-                    .transition(.opacity)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .chatCard()
+            .transition(.opacity)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .chatCard()
-        .frame(maxWidth: 520, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(cancelled ? "question-cancelled" : "answered-card")
+    }
+
+    private var showAsked: some View {
+        Button {
+            Haptics.select()
+            scroll?.holdPlace()
+            withAnimation(.quietMotion) { showsAsked.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                LineChevron(open: showsAsked)
+                Text(showsAsked ? "Hide what was asked" : "Show what was asked").font(.footnote.weight(.medium))
+            }
+            .foregroundStyle(Quiet.ink2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .tapArea(above: 10, below: 10)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(showsAsked ? "Hides the questions" : "Shows the questions as they were asked, with their options")
+        .accessibilityIdentifier("answered-questions")
     }
 }
 
@@ -504,40 +441,5 @@ struct AnsweredItem: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.spoken)
-    }
-}
-
-
-/// An answered question as one line: "You answered *Which backend?* · SQLite"; a tap opens the card.
-struct ReceiptLine: View {
-    let receipt: Receipt
-    var open: () -> Void
-
-    private var text: AttributedString {
-        var line = AttributedString(receipt.lead + " ")
-        for (index, item) in receipt.items.enumerated() {
-            if index > 0 { line += AttributedString("; ") }
-            var question = AttributedString(item.question)
-            question.inlinePresentationIntent = .emphasized
-            line += question
-            if let answer = item.answer { line += AttributedString(" · " + answer) }
-        }
-        return line
-    }
-
-    var body: some View {
-        Button {
-            Haptics.select()
-            open()
-        } label: {
-            Text(text).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: 28)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(receipt.text)
-        .accessibilityHint("Shows the answer in full")
-        .accessibilityIdentifier("answer-receipt")
     }
 }

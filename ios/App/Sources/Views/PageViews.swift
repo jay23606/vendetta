@@ -354,9 +354,9 @@ private struct PanelDelivery: View {
             case .sending: Image(systemName: "clock").accessibilityLabel("Sending")
             case .queued: Image(systemName: "checkmark").accessibilityLabel("Sent")
             case .delivered: Image(systemName: "checkmark.circle").accessibilityLabel("Delivered")
-            case .accepted: Image(systemName: "checkmark.circle.fill").foregroundStyle(Quiet.live).accessibilityLabel("Accepted")
+            case .accepted: Image(systemName: "checkmark.circle").foregroundStyle(Quiet.liveInk).accessibilityLabel("Accepted")
             case .rejected: RefusalMark(message: message)
-            case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Quiet.alarmInk).accessibilityLabel("Not sent")
+            case .failed: Image(systemName: "exclamationmark.circle").foregroundStyle(Quiet.alarmInk).accessibilityLabel("Not sent")
             case .none: EmptyView()
             }
         }

@@ -427,6 +427,9 @@ struct ToolIcon: View {
 
     static let thinking = "brain"
 
+    /// The pencil's lines stand alone, so it is drawn heavier to weigh as much as the outlines beside it.
+    static func heavy(_ symbol: String) -> Bool { symbol == "pencil" }
+
     static func symbol(_ kind: ToolKind) -> String {
         switch kind {
         case .terminal: "terminal"
@@ -459,7 +462,7 @@ struct KindIcon: View {
     var body: some View {
         let side = ToolIcon.side * min(scale, 2)
         Image(systemName: symbol)
-            .symbolSize(size)
+            .symbolSize(size, ToolIcon.heavy(symbol) ? .bold : .regular)
             .foregroundStyle(color)
             .frame(width: side, height: side)
             .accessibilityHidden(true)

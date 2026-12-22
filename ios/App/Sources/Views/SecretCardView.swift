@@ -4,12 +4,11 @@ import SwiftUI
 /// An agent's request for a secret: who asks, what for, its own words and
 /// command marked as its own, a save's vault picker, an ask's masked field,
 /// a confirmation's changes, and the ways to allow beside Deny. Once decided
-/// it folds to one line saying how it ended, which opens on a tap. Never
+/// it is one quiet line saying how it ended, which opens to the request. Never
 /// shows a value: the request holds none, and what the owner types for an
 /// ask lives only in the field until Send carries it.
 struct SecretCardView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.chatScroll) private var scroll
     let card: WireSecretCard
     let message: Message
     @State private var opened = false
@@ -37,14 +36,15 @@ struct SecretCardView: View {
 
     var body: some View {
         Group {
-            if open || opened {
-                full
+            if open {
+                request
+                    .padding(14)
+                    .chatCard(edge: Quiet.alarm.opacity(0.45))
             } else {
                 settled
             }
         }
         .frame(maxWidth: 520, alignment: .leading)
-        .chatCard(edge: open ? Quiet.alarm.opacity(0.45) : Quiet.rule)
         .onChange(of: message.buttons) { _, _ in pressed = nil }
         .onChange(of: card) { _, now in
             pressed = nil
@@ -68,14 +68,9 @@ struct SecretCardView: View {
         }
     }
 
-    private var full: some View {
+    private var request: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if open {
-                header
-            } else {
-                Button(action: toggle) { settledLine(open: true) }
-                    .buttonStyle(.plain)
-            }
+            if open { header }
             headline
             details
             if let save = card.save { vault(save) }
@@ -84,7 +79,6 @@ struct SecretCardView: View {
             if open, card.ask != nil { field }
             if open { actions }
         }
-        .padding(14)
     }
 
     private var header: some View {
@@ -307,46 +301,29 @@ struct SecretCardView: View {
     }
 
     private var settled: some View {
-        Button(action: toggle) { settledLine(open: false) }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-    }
-
-    private func settledLine(open: Bool) -> some View {
         let said = words
         let outcome = said.outcome ?? ""
-        return HStack(spacing: 6) {
-            Image(systemName: Self.symbol(card.decision?.state))
-                .symbolSize(13, .semibold)
-                .foregroundStyle(Self.tone(card.decision?.state))
-                .frame(minWidth: 16)
-            Text(outcome)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Quiet.ink)
-                .fixedSize()
-            KindIcon(symbol: "key", color: Quiet.muted, size: 11)
-            Text(open ? said.provider : "\(said.agent) · \(said.what)")
-                .font(.footnote)
-                .foregroundStyle(Quiet.ink2)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 4)
-            Image(systemName: open ? "chevron.up" : "chevron.down")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Quiet.faint)
+        return VStack(alignment: .leading, spacing: 4) {
+            QuietLine(
+                symbol: Self.symbol(card.decision?.state), tone: Self.tone(card.decision?.state), lead: outcome,
+                what: opened ? said.provider : "\(said.agent) · \(said.what)", open: opened
+            ) { opened.toggle() }
+            .accessibilityLabel(Text(verbatim: "\(outcome): agent \(said.agent), \(said.what)"))
+            .accessibilityHint(opened ? "Folds the request" : "Shows the request")
+            if opened {
+                request
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .chatCard()
+                    .transition(.opacity)
+            }
         }
-        .frame(minHeight: 24)
-        .tapArea(above: 10, below: 10, sides: 14)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(outcome): agent \(said.agent), \(said.what)"))
-        .accessibilityHint(open ? "Folds the request" : "Shows the request")
     }
 
     static func symbol(_ state: WireSecretState?) -> String {
         switch state {
-        case .allowed: "checkmark.circle.fill"
-        case .denied: "xmark.circle.fill"
+        case .allowed: "checkmark.circle"
+        case .denied: "xmark.circle"
         case .expired: "clock"
         default: "minus.circle"
         }
@@ -354,15 +331,10 @@ struct SecretCardView: View {
 
     static func tone(_ state: WireSecretState?) -> Color {
         switch state {
-        case .allowed: Quiet.live
-        case .denied: Quiet.alarm
+        case .allowed: Quiet.liveInk
+        case .denied: Quiet.alarmInk
         default: Quiet.muted
         }
-    }
-
-    private func toggle() {
-        scroll?.holdPlace()
-        withAnimation(.quietMotion) { opened.toggle() }
     }
 
     /// A choice or Deny; a save's choice carries the vault picked here, an

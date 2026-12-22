@@ -29,7 +29,17 @@ extension MockSocket {
                 F=(${F:#*tests.rs})
                 rg -U -o --no-filename 'call\\("[a-z_]+"' "${F[@]}" |
                   sort |
-                  uniq -c
+                  uniq -c &&
+                for file in "${F[@]}"; do
+                  printf '%s\\n' "$file"
+                  rg -n 'request\\(' "$file" |
+                    head -n 20
+                done &&
+                rg -n 'topic\\(' "${F[@]}" |
+                  cut -d: -f1 |
+                  sort |
+                  uniq -c |
+                  sort -rn
                 """,
             "reason": "This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed.",
         ]),

@@ -12,14 +12,4 @@ public enum Approvals {
         guard let data = try? JSONEncoder().encode(approval) else { return nil }
         return approvalCard(approval: String(decoding: data, as: UTF8.self))
     }
-
-    /// Where each message sits among the approvals next to it.
-    public static func places(_ messages: [Message]) -> [GroupPlace] {
-        places(messages.map { $0.approval != nil })
-    }
-
-    /// The same, from which messages in the order shown are approvals.
-    public static func places(_ approvals: [Bool]) -> [GroupPlace] {
-        approvalGroupPlaces(approvals: approvals)
-    }
 }

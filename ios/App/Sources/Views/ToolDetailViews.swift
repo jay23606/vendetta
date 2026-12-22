@@ -270,7 +270,8 @@ struct ToolRunLine: View {
                 scroll?.holdPlace()
                 withAnimation(.quietMotion) { _ = model.toolDetails.toggle(id) }
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    LineChevron(open: open)
                     // One line where it fits; a run of every kind puts its counts under its words.
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 12) { words; counts; lines }
@@ -279,9 +280,6 @@ struct ToolRunLine: View {
                             HStack(spacing: 12) { counts }
                         }
                     }
-                    Image(systemName: "chevron.down")
-                        .symbolSize(10, .semibold).foregroundStyle(Quiet.muted)
-                        .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .font(.footnote)
                 .monospacedDigit()
@@ -305,7 +303,8 @@ struct ToolRunLine: View {
     private var counts: some View {
         ForEach(run.work, id: \.kind) { work in
             HStack(spacing: 4) {
-                Image(systemName: ToolIcon.symbol(work.kind)).symbolSize(13)
+                Image(systemName: ToolIcon.symbol(work.kind))
+                    .symbolSize(13, ToolIcon.heavy(ToolIcon.symbol(work.kind)) ? .bold : .regular)
                     .foregroundStyle(Color(uiColor: Quiet.kindUI(work.kind)))
                 Text("\(work.count)").foregroundStyle(Quiet.ink2)
             }
@@ -374,10 +373,8 @@ struct RoutineRunRow: View {
                 toggle()
             } label: {
                 HStack(spacing: 6) {
+                    LineChevron(open: open)
                     Text(run.title).font(.footnote).foregroundStyle(Quiet.ink2)
-                    Image(systemName: "chevron.down")
-                        .symbolSize(10, .semibold).foregroundStyle(Quiet.muted)
-                        .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 .tapArea(above: 6, below: 6)
@@ -396,7 +393,7 @@ struct RoutineRunRow: View {
                 if let look = run.looks[message.id] {
                     MessageRow(
                         message: message, look: look, latest: false, running: false,
-                        reply: { _ in }, open: reading, toggle: {}, thread: nil, place: .none,
+                        reply: { _ in }, open: reading, toggle: {}, thread: nil,
                         collapsed: false, shared: nil, readOnly: readOnly, speaking: false)
                 }
             }
