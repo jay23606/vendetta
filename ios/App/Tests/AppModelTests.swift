@@ -3551,6 +3551,21 @@ extension AppModelTests {
         XCTAssertEqual(info.model?.name, "Fable 5.2 (1M context)")
     }
 
+    /// A model picked before a newer list drops it keeps its name once the app asks again.
+    func testAModelANewerListDropsKeepsItsNameInTheApp() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        model.launchOptions = LaunchOptions([
+            "default_provider": "claude", "ephemeral_after_ms": 1_800_000,
+            "providers": [["provider": "claude", "models": [["id": "claude-opus-5-0", "name": "Opus 5.0"]], "team": [:]]],
+        ])
+        await model.refreshLaunchOptions()
+        let choices = try XCTUnwrap(model.launchOptions?.choices(for: "claude"))
+        XCTAssertFalse(choices.suggests("claude-opus-5-0"))
+        XCTAssertEqual(choices.name("claude-opus-5-0"), "Opus 5.0")
+    }
+
     /// A press on a question or approval that can no longer be answered is refused: the card
     /// loses its buttons and says why, a message for an exited agent, none for a restarted one.
     func testAPressThatCanNoLongerBeAnsweredSaysWhyOnItsCard() async throws {
