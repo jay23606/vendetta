@@ -32,7 +32,7 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
   useEffect(() => setPressed(null), [message.buttons]);
   const full = card.open || opened;
   const answerable = card.open && shown;
-  const held = useAnswerGuard(answerable ? message.id : undefined);
+  const [held, answers] = useAnswerGuard(answerable ? message.id : undefined);
   const buttons = message.buttons.flat();
   const primary = buttons.find((b) => b.role !== "cancel");
   return (
@@ -60,7 +60,7 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
           {card.diff.length > 0 && <Diff lines={card.diff} folded={card.diff_folded} />}
           {card.reason && <p className="approval-card__reason">{card.reason}</p>}
           {answerable && buttons.length > 0 && (
-            <div className="chat-card__actions">
+            <div ref={answers} className="chat-card__actions">
               {buttons.map((button) => (
                 <Button
                   key={button.data}

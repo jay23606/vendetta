@@ -27,7 +27,7 @@ const PRESS_HOLD_MS = 8000;
 export function SecretCard({ card, message, readOnly = false }: { card: Wire.SecretCard; message: Message; readOnly?: boolean }) {
   const open = !card.decision;
   const answerable = open && !readOnly;
-  const guarded = useAnswerGuard(answerable ? card.request : undefined);
+  const [guarded, answers] = useAnswerGuard(answerable ? card.request : undefined);
   const [opened, setOpened] = useState(false);
   const [pressed, setPressed] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirmation>();
@@ -126,7 +126,7 @@ export function SecretCard({ card, message, readOnly = false }: { card: Wire.Sec
               )}
             </div>
           )}
-          {answerable && <Actions card={card} pressed={pressed} guarded={guarded} needsValue={!!card.ask && !typed} button={button} onChoose={choose} onDeny={(deny) => press(deny)} />}
+          {answerable && <Actions ref={answers} card={card} pressed={pressed} guarded={guarded} needsValue={!!card.ask && !typed} button={button} onChoose={choose} onDeny={(deny) => press(deny)} />}
         </div>
       )}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
@@ -243,7 +243,7 @@ function AskField({ label, value, busy, onChange, onSend }: { label: string; val
 }
 
 /** The default way to allow beside Deny; the other ways under them. */
-function Actions({ card, pressed, guarded, needsValue, button, onChoose, onDeny }: { card: Wire.SecretCard; pressed: string | null; guarded: boolean; needsValue: boolean; button: (data: string) => Choice | undefined; onChoose: (choice: Choice, scope: Wire.SecretScope) => void; onDeny: (deny: Choice) => void }) {
+function Actions({ ref, card, pressed, guarded, needsValue, button, onChoose, onDeny }: { ref: React.Ref<HTMLDivElement>; card: Wire.SecretCard; pressed: string | null; guarded: boolean; needsValue: boolean; button: (data: string) => Choice | undefined; onChoose: (choice: Choice, scope: Wire.SecretScope) => void; onDeny: (deny: Choice) => void }) {
   const choices = card.choices.flatMap((c) => {
     const held = button(c.data);
     return held ? [{ choice: c, button: held }] : [];
@@ -252,7 +252,7 @@ function Actions({ card, pressed, guarded, needsValue, button, onChoose, onDeny 
   if (!choices.length && !deny) return null;
   const [first, ...rest] = choices;
   return (
-    <div className="secret-card__actions" role="group" aria-label="Answer">
+    <div ref={ref} className="secret-card__actions" role="group" aria-label="Answer">
       <div className="chat-card__actions">
         {first && (
           <Button variant="primary" disabled={pressed !== null || needsValue} busy={pressed === first.button.data} held={guarded} onClick={() => onChoose(first.button, first.choice.scope)}>

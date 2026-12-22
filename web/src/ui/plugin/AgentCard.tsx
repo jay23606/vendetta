@@ -21,7 +21,6 @@ import { Markdown } from "../Markdown";
 import { useRowWords } from "../rowWords";
 import { Age } from "./motion";
 import { UiIcon } from "./icons";
-import { usePlaceInLane } from "./page/context";
 
 const COLLAPSE_MS = 250;
 /** The gap between cards, which a collapsing card takes with it. */
@@ -139,16 +138,15 @@ function AnswerButton({ answer, filled, held, title, onClick, children }: { answ
 
 /** A question's options or an approval's two answers, pressed on the card through the app's question path; anything more
  * opens the chat. */
-function Answers({ topic, asked, cardKey, onPressed }: { topic?: string; asked?: Message; cardKey: string; onPressed: () => void }) {
-  const place = usePlaceInLane(cardKey);
-  const held = useAnswerGuard(asked && `${place}/${asked.id}`);
+function Answers({ topic, asked, onPressed }: { topic?: string; asked?: Message; onPressed: () => void }) {
+  const [held, answers] = useAnswerGuard(asked?.id);
   const press = (button: Choice, message: Message) => {
     if (store.press(button, message)) onPressed();
   };
   const [allow, deny] = asked?.approval ? [buttonOf(asked, "allow"), buttonOf(asked, "deny")] : [];
   if (asked && allow && deny) {
     return (
-      <div key={asked.id} className="card__actions dash-card__answers">
+      <div key={asked.id} ref={answers} className="card__actions dash-card__answers">
         <AnswerButton answer="approve" filled held={held} onClick={() => press(allow, asked)}>
           {allow.text}
         </AnswerButton>
@@ -164,7 +162,7 @@ function Answers({ topic, asked, cardKey, onPressed }: { topic?: string; asked?:
   if (question && card && card.submitsOnPick && !card.multi && card.options.length && (card.steps ?? 1) <= 1) {
     const options = [...card.options].sort((a, b) => Number(b.recommended) - Number(a.recommended));
     return (
-      <div key={question.id} className="card__actions dash-card__answers">
+      <div key={question.id} ref={answers} className="card__actions dash-card__answers">
         {options.map((option, index) => (
           <AnswerButton key={option.button.data} answer={String(index + 1)} filled={option.recommended} held={held} title={option.detail} onClick={() => press(option.button, question)}>
             {option.label}
@@ -474,7 +472,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
             </button>
           </form>
         )}
-        {answers && <Answers topic={agent.topic} asked={asked} cardKey={cardKey} onPressed={collapse} />}
+        {answers && <Answers topic={agent.topic} asked={asked} onPressed={collapse} />}
       </div>
       {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} />}
       {chatDialogs}

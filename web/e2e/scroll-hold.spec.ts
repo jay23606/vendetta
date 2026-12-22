@@ -1,6 +1,7 @@
-// Scrolled up, the reader's place holds: nothing that arrives moves what shows. At the end, the chat follows.
+// Scrolled up, the reader's place holds: nothing that arrives moves what shows. At the end, the chat follows, but leaves a
+// request that waits for an answer where it is.
 import { type Page, expect } from "@playwright/test";
-import { MOCK, chatAtRest, open, test, online } from "./helpers";
+import { MOCK, chatAtRest, open, settled, test, online } from "./helpers";
 
 const item = (id: string, text: string, status: string) => ({ id, text, status });
 const plan = {
@@ -101,6 +102,88 @@ test("at the end, the chat follows what arrives", async ({ page }) => {
   await expect.poll(atEnd).toBeLessThan(2);
   await live({ message: { topic: "t4", text: "Progress 0/3", format: "progress_card", progress: plan } });
   await expect(chat.getByText("Ship it")).toBeVisible();
+  await expect.poll(atEnd).toBeLessThan(2);
+});
+
+/** Asks for an approval in Checkout copy; its Allow once shows at the chat's end, which it says once it stands still. */
+async function askAtEnd(scroller: ReturnType<Page["locator"]>, count: number) {
+  await fetch(`${MOCK}/command-approval?topic=t4`);
+  const cards = scroller.getByTestId("approval-card");
+  await expect(cards).toHaveCount(count);
+  const allow = cards.last().getByRole("button", { name: "Allow once" });
+  await expect(allow).not.toHaveAttribute("aria-disabled");
+  await expect(allow).toBeInViewport({ ratio: 1 });
+  return allow;
+}
+
+test("a request in sight stays where it is as text grows below it; a new one is shown, and once answered the chat follows again", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const { chat, scroller } = await longChat(page);
+  const atEnd = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  const top = async (allow: ReturnType<Page["locator"]>) => (await allow.boundingBox())!.y;
+  /** Presses it where it stands, once it does: `click` may scroll the chat first. */
+  const tap = async (button: ReturnType<Page["locator"]>) => {
+    await chatAtRest(page);
+    await expect(button).not.toHaveAttribute("aria-disabled");
+    const box = (await button.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  let line = 0;
+  /** Text streams in below: `leaves`, and that button stays where it is. */
+  const grow = async (id: string, leaves?: ReturnType<Page["locator"]>) => {
+    const before = leaves && (await top(leaves));
+    for (let i = 0; i < 3; i++) {
+      line++;
+      await live({ edit: { id, text: Array.from({ length: line }, (_, n) => `Line ${n + 1} of it.`).join("\n\n") } });
+      await expect(chat.getByText(`Line ${line} of it.`)).toBeAttached();
+    }
+    await settled(page);
+    if (leaves) {
+      expect(Math.abs((await top(leaves)) - before!)).toBeLessThanOrEqual(1);
+      await expect(leaves).not.toHaveAttribute("aria-disabled");
+    }
+  };
+
+  const first = await askAtEnd(scroller, 1);
+  const reply = await live({ message: { topic: "t4", text: "Line 0." } });
+  await expect(chat.getByText("Line 0.")).toBeAttached();
+  await settled(page);
+  await grow(reply, first);
+  await expect(jump).toBeVisible();
+
+  // The reader goes to the end: once, and what grows after leaves the card again.
+  await jump.click();
+  await expect.poll(atEnd).toBeLessThan(2);
+  await expect(jump).toHaveCount(0);
+  await expect(first).not.toHaveAttribute("aria-disabled");
+  await grow(reply, first);
+  await expect(jump).toBeVisible();
+
+  // Another request at the end is shown.
+  const cards = scroller.getByTestId("approval-card");
+  const second = await askAtEnd(scroller, 2);
+  await expect.poll(atEnd).toBeLessThan(2);
+  await expect(jump).toHaveCount(0);
+  await tap(second);
+  await expect(cards).toHaveCount(1);
+
+  // Grown past the last one, answering it follows the end again.
+  const more = await live({ message: { topic: "t4", text: "Line 0 again." } });
+  await expect(chat.getByText("Line 0 again.")).toBeAttached();
+  await expect(cards.getByRole("button", { name: "Allow once" })).toBeInViewport({ ratio: 1 });
+  line = 0;
+  const last = cards.getByRole("button", { name: "Allow once" });
+  await expect(last).not.toHaveAttribute("aria-disabled");
+  await live({ edit: { id: more, text: "It goes on.\n\n".repeat(6) } });
+  await expect(jump).toBeVisible();
+  await expect(last).not.toHaveAttribute("aria-disabled");
+  await tap(last);
+  await expect(cards).toHaveCount(0);
+  await expect.poll(atEnd).toBeLessThan(2);
+  await expect(jump).toHaveCount(0);
+  await live({ message: { topic: "t4", text: long(903).repeat(2) } });
+  await expect(chat.getByText("Answer 903:")).toBeVisible();
   await expect.poll(atEnd).toBeLessThan(2);
 });
 

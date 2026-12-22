@@ -32,15 +32,34 @@ async function heldThenPressed({ user, presses }: Pick<Open, "user" | "presses">
   await poll(() => presses.length, (n) => expect(n).toBe(before + 1));
 }
 
-/** The chats that wait on every screen here: the one whose card stands higher is answered, and the other's moves up. */
+/** `button` just moved: the first press finds it so and answers nothing, and one after the moment does. */
+async function refusedThenPressed({ user, presses }: Pick<Open, "user" | "presses">, button: () => HTMLElement) {
+  const before = presses.length;
+  await user.click(button());
+  expect(button()).toHaveAttribute("aria-disabled", "true");
+  settle();
+  expect(button()).not.toHaveAttribute("aria-disabled");
+  expect(presses).toHaveLength(before);
+  await user.click(button());
+  await poll(() => presses.length, (n) => expect(n).toBe(before + 1));
+}
+
+/** The chats that wait on every screen here: the one whose card stands higher is answered, and the other's moves up. The
+ * page has no layout here, so each card stands as far down as its number among them. */
 async function lowerMovesUp({ user, presses }: Pick<Open, "user" | "presses">, cards: () => HTMLElement[]): Promise<() => HTMLElement> {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return new DOMRect(0, 100 * cards().findIndex((card) => card.contains(this)), 300, 30);
+  });
   const titles = ["Fix the HUD resize", "Release notes"];
   const titled = (title: string) => cards().find((card) => card.getAttribute("aria-label")?.startsWith(title));
   await waitFor(() => expect(titles.every(titled)).toBe(true));
   const [upper, lower] = titles.sort((a, b) => cards().indexOf(titled(a)!) - cards().indexOf(titled(b)!));
   const answer = (title: string) => within(titled(title)!).getAllByRole("button", { name: /^(Allow once|Top right)/ })[0];
-  settle();
-  expect(answer(lower)).not.toHaveAttribute("aria-disabled");
+  // A card drawn before the other's came moved then.
+  await waitFor(() => {
+    settle();
+    for (const title of titles) expect(answer(title)).not.toHaveAttribute("aria-disabled");
+  });
   await user.click(answer(upper));
   await poll(() => presses.length, (n) => expect(n).toBe(1));
   await waitFor(() => expect(titled(upper)).toBeUndefined());
@@ -66,7 +85,7 @@ test("Home: neither does a card's next question", async () => {
 
 test("Home: nor a card that moves up into another's place", async () => {
   const app = await open("#/");
-  await heldThenPressed(app, await lowerMovesUp(app, homeCards));
+  await refusedThenPressed(app, await lowerMovesUp(app, homeCards));
 });
 
 test("Overview: a card's next request takes no press at once", async () => {
@@ -82,14 +101,14 @@ test("Overview: a card's next request takes no press at once", async () => {
 
 test("Overview: nor does a card that moves up into another's place", async () => {
   const app = await open("#/p/dashboard/overview");
-  await heldThenPressed(app, await lowerMovesUp(app, () => all(".dash-lane:first-of-type .dash-card")));
+  await refusedThenPressed(app, await lowerMovesUp(app, () => all(".dash-lane:first-of-type .dash-card")));
 });
 
-test("Command mode: nor a card that moves up into another's place, by its button or by A", async () => {
+test("Command mode: nor a card that moves up into another's place, by its button", async () => {
   const app = await open("#/");
   act(() => app.store.enterCommand());
   const answers = await lowerMovesUp(app, () => all("[data-testid='priority-card']"));
-  await heldThenPressed(app, answers);
+  await refusedThenPressed(app, answers);
 });
 
 test("Command mode: A answers no approval that just took another's place", async () => {
