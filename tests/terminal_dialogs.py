@@ -7,9 +7,10 @@ as Codex does, and logs each prompt and pick it is given:
 
 - Just started, its trust question open: the owner's message is refused
   `terminal_prompt` and reaches nothing; a readiness check says the same; the
-  question is mirrored with its options; only the owner may answer it; their pick
-  types its digit, and the message goes.
-- The model picker opened over its composer: the same.
+  question is mirrored with its options; and once its owner takes it there, with
+  the Enter it asks for, the message goes.
+- The model picker opened over its composer: the same, but the owner answers its
+  card, and nobody else may; their pick types its digit.
 - Its terminal cannot be read: the message is refused `screen_unread`, nothing typed,
   and goes once it can.
 
@@ -78,7 +79,9 @@ while True:
         break
     for key in data.replace("\x1b[200~", "").replace("\x1b[201~", ""):
         if view != "composer":
-            if view == "trust" and key in "\r1":
+            if view == "trust" and key == "1":
+                pass  # Codex only highlights it: Enter takes it.
+            elif view == "trust" and key == "\r":
                 log(trusted=True)
                 # Its SessionStart hook runs only past the question.
                 subprocess.run([HOOK, "hook"], input=json.dumps({"session_id": "dialogs-session",
@@ -264,16 +267,21 @@ def check(terminal, env, log):
         assert receipt.get('submitted') is True, (receipt, terminal.text())
         wait(lambda: {'prompt': text} in logged(), lambda: f'{text!r} was not given: {logged()}', every=.05)
 
-    def answered(labels, label, title, entry):
+    def mirrored(labels, title):
         shown = wait(dialog, lambda: f'No dialog read:\n{terminal.text()}', every=.05)
         assert [o['label'] for o in shown['options']] == labels, shown
         assert title in shown['question'], shown
+        return shown
+
+    def answered(labels, label, title, entry):
+        shown = mirrored(labels, title)
+        before = logged()
         denied = owned_worker.call_without_terminal(env, 'answer_agent_dialog', pick(shown, label),
                                                     agent()['process_key'])
-        assert denied.get('error') is not None and entry not in logged(), denied
+        assert denied.get('error') is not None and logged() == before, (denied, logged())
         receipt = control.call('answer_agent_dialog', pick(shown, label))
         assert receipt.get('answered') is True, (receipt, terminal.text())
-        assert logged()[-1] == entry, logged()
+        assert logged() == [*before, entry], logged()
         assert dialog() is None, terminal.text()
 
     trust = ['Yes, continue', 'No, quit', 'Cancel (Esc)', 'Leave it']
@@ -283,10 +291,11 @@ def check(terminal, env, log):
     wait(lambda: (found := agent()) and found['state'] == 'idle' and found['pane'],
          lambda: f'Not listed idle in its terminal: {agent()}')
     refused('THE FIRST MESSAGE', 'terminal_prompt')
-    answered(trust, 'Yes, continue', 'Do you trust the contents', {'trusted': True})
+    mirrored(trust, 'Do you trust the contents')
+    terminal.type('\r')
     wait(lambda: 'Ask Codex' in terminal.text(), lambda: f'No composer:\n{terminal.text()}')
     reached('THE FIRST MESSAGE')
-    print('PASS the first message waits for the trust question, which the owner alone answers')
+    print('PASS the first message waits for the trust question, whose card shows its options')
 
     def open_picker():
         terminal.type('/model')
@@ -298,11 +307,11 @@ def check(terminal, env, log):
     refused('AFTER THE PICK', 'terminal_prompt')
     answered(models, 'beta-model', 'Select Model and Effort', {'picked': '2'})
     reached('AFTER THE PICK')
-    print('PASS a picker over the composer holds messages until its pick')
+    print('PASS a picker over the composer holds messages until its pick, which is the owner\'s alone')
 
     if isinstance(terminal, KittyWindow):
         open_picker()
-        terminal.scroll('30l-')
+        terminal.scroll('start')
         assert 'Select Model' not in terminal.text(), 'The window did not scroll back'
         refused('SCROLLED BACK', 'terminal_prompt')
         answered(models, 'alpha-model (default)', 'Select Model and Effort', {'picked': '1'})
