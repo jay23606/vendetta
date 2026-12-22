@@ -226,6 +226,8 @@ name, folder = sys.argv[2:]
 got = []
 def cut(number, _):
     got.append(number)
+    if number != got[0]:
+        print(name, 'again', flush=True)
     if len(got) == 1:
         print(name, 'cleaning', flush=True)
         open(f'{folder}/{name}').read()
@@ -297,6 +299,7 @@ def cut_off(directory, how, flags):
                 assert held(locks) == during != set(), (case, f'free while the {name} still ran')
                 if how == 'both' and name == 'command':
                     os.killpg(process.pid, signal.SIGTERM)
+                    assert next(lines) == ['command', 'again'], case
                 time.sleep(0.5)  # sleep-ok: no second signal may arrive in this window
                 (folder / name).write_text('')
             # tests/run.py's reaper ends what is left as well, and all of it when that was killed.
