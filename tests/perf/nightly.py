@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The nightly performance check: the server bench and the kit's benchmarks against baselines.
 
-    python3 tests/perf/nightly.py [--bin target/itest] [--runs 3] [--seconds 60] [--no-kit] [--no-bench]
+    tests/slot --integration --exclusive python3 tests/perf/nightly.py [--bin target/itest] [--runs 3]
+                                  [--seconds 60] [--no-kit] [--no-bench]
                                   [--out results.json] [--file-issues] [--update-baseline]
     python3 tests/perf/nightly.py --compare results.json [--file-issues] [--update-baseline]
     python3 tests/perf/nightly.py --self-test
@@ -399,6 +400,10 @@ counts per call overview: all=40  proc_stat=0  proc_other=0  stat=30  history_st
     assert moved[CALIBRATION]['value'] == 20 and moved['kit.a']['value'] == 5, moved
     first = updated(medians([{CALIBRATION: 40, 'kit.a': 10}]), {'metrics': {}})['metrics']
     assert first[CALIBRATION]['value'] == 40 and first['kit.a']['value'] == 10, first
+    # The bench starts workers, which run only in the folders tests/slot gives a check.
+    workflow = (REPO / '.github/workflows/perf.yml').read_text()
+    runs = [line.strip() for line in workflow.splitlines() if 'perf/nightly.py --out' in line]
+    assert len(runs) == 1 and 'tests/slot --integration --exclusive python3 ' in runs[0], runs
     print('nightly.py self-test passed')
 
 
