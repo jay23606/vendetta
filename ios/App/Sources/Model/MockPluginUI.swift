@@ -239,7 +239,7 @@ extension MockSocket {
 
     /// The chats put away, as the Overview's line and a project's row say them.
     private static func awayWords(_ agents: [JSON]) -> String {
-        let parts = ["snoozed", "settled"].map { why in (agents.count { putAway($0) == why }, why) }.filter { $0.0 > 0 }
+        let parts = ["snoozed", "settled"].map { (why: String) -> (Int, String) in (agents.count { putAway($0) == why }, why) }.filter { $0.0 > 0 }
         return parts.map { "\($0.0) \($0.1)" }.joined(separator: " and ") + (parts.reduce(0) { $0 + $1.0 } == 1 ? " chat" : " chats")
     }
 
