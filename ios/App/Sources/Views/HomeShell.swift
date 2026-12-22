@@ -165,6 +165,7 @@ struct StateHeader: View {
         Button(action: toggle) {
             ListLabel(group.title, count: group.topics.count, open: open)
                 .padding(.top, size.headerAbove)
+                .padding(.bottom, open ? size.headerReach : 0)
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain)
@@ -379,8 +380,8 @@ extension TabTitle where Trailing == EmptyView {
     init(_ title: String) { self.init(title) { EmptyView() } }
 }
 
-/// Keeps the tab bar out of a chat. The system now and then drops that change while it lays the tabs out, as when a
-/// notice opens a chat at launch, and the bar stood over the message box.
+/// Keeps the tab bar out of a chat, and brings back one it hid itself. The system now and then drops that change while it
+/// lays the tabs out, as when a notice opens a chat at launch, and the bar stood over the message box.
 private struct TabBarKeeper: UIViewControllerRepresentable {
     let hidden: Bool
 
@@ -392,23 +393,35 @@ private struct TabBarKeeper: UIViewControllerRepresentable {
 
     final class Keeper: UIViewController {
         var hidden = false { didSet { look() } }
+        /// Whether the bar is away by this keeper's hand: the system doesn't know, so it wouldn't bring it back.
+        private var hid = false
         private var looking: Task<Void, Never>?
 
         private func look() {
             looking?.cancel()
-            guard hidden else { return }
+            let hidden = hidden
+            guard hidden || hid else { return }
             looking = Task { [weak self] in
-                // Once the push is over, and once more after a slow launch.
-                for pause in [600, 1_500] {
+                // Once the push is over, and once more after a slow launch; back at once, and again once the pop is over.
+                for pause in hidden ? [600, 1_500] : [0, 600] {
                     try? await Task.sleep(for: .milliseconds(pause))
-                    guard !Task.isCancelled, let self, let tabs = tabBarController, shown(in: tabs) else { return }
-                    if #available(iOS 18, *) {
-                        if !tabs.isTabBarHidden { tabs.setTabBarHidden(true, animated: true) }
-                    } else {
-                        tabs.tabBar.isHidden = true
-                    }
+                    guard !Task.isCancelled, let self, let tabs = tabBarController, !hidden || shown(in: tabs) else { return }
+                    if set(hidden, in: tabs), hidden { hid = true }
                 }
+                if !hidden { self?.hid = false }
             }
+        }
+
+        /// Whether it had to change the bar.
+        private func set(_ hidden: Bool, in tabs: UITabBarController) -> Bool {
+            if #available(iOS 18, *) {
+                guard tabs.isTabBarHidden != hidden else { return false }
+                tabs.setTabBarHidden(hidden, animated: true)
+            } else {
+                guard tabs.tabBar.isHidden != hidden else { return false }
+                tabs.tabBar.isHidden = hidden
+            }
+            return true
         }
 
         /// Whether its tab is the one shown.
@@ -480,7 +493,7 @@ struct CompactTabs: View {
             }
             // On the stack itself: a chat opened by a link says it too late for the bar.
             .toolbar(inChat ? .hidden : .automatic, for: .tabBar)
-            .background(TabBarKeeper(hidden: inChat))
+            .background(TabBarKeeper(hidden: inChat && model.tab == .inbox))
             .tabItem { Label("Inbox", systemImage: "tray") }
             .badge(model.needsYou)
             .tag(HomeTabID.inbox)

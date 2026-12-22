@@ -29,12 +29,16 @@ struct ChatListRow: View {
     var inProject = false
     /// The hairline under it: none under a section's last row.
     var rule = true
+    /// The room above its lines that its section's header takes.
+    var lent: CGFloat = 0
     var stop: (Topic) -> Void
 
     var body: some View {
         // While choosing, a tap anywhere chooses: the team's fold is neither drawn nor tapped.
         let team = choice == nil ? team : nil
-        let row = TopicRow(topic: topic, title: title, depth: depth, inProject: inProject, folded: team?.folded, rule: rule).equatable()
+        let row = TopicRow(
+            topic: topic, title: title, depth: depth, inProject: inProject, folded: team?.folded, rule: rule, lent: lent
+        ).equatable()
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
             content(row)

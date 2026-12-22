@@ -379,6 +379,10 @@ enum RowSize: String, CaseIterable, Identifiable {
         case .large: return 14
         }
     }
+
+    /// How far a section's label takes taps under its words: towards 44 pt, in the room its first row lends it
+    /// above that row's own lines.
+    var headerReach: CGFloat { min(pad(), 44 - 26 - headerAbove) }
 }
 
 private struct RowSizeKey: EnvironmentKey {
