@@ -88,7 +88,10 @@ fn load_paths(
             .flatten();
         if !vendetta_protocol_rt::process::alive(hook.pid) {
             if clear {
-                if bridged.is_none() && !registry::capabilities(&hook.provider).has_mod {
+                if bridged.is_none()
+                    && !hook.shared
+                    && !registry::capabilities(&hook.provider).has_mod
+                {
                     observed.push(hook);
                 }
                 let _ = fs::remove_file(path);
@@ -114,7 +117,10 @@ fn load_paths(
         if registry::capabilities(&hook.provider).has_mod {
             continue;
         }
-        observed.push(hook.clone());
+        // Of the client that shows it, once that is known ([`shown`]).
+        if !hook.shared {
+            observed.push(hook.clone());
+        }
         hooks.entry(hook.pid).or_default().push(hook);
     }
     for ((pid, _), (mut hook, fresh)) in native {
@@ -132,22 +138,31 @@ fn load_paths(
     (hooks, observed)
 }
 
-/// The running agents' records of conversation `session_id`.
-pub(super) fn of_conversation(session_id: &str) -> Vec<HookRecord> {
-    let end = format!("-{session_id}.json");
-    let named = |path: &std::path::Path| {
-        path.file_name()
-            .is_some_and(|name| name.to_string_lossy().ends_with(&end))
+/// How long a record of a conversation a shared server runs is kept once no
+/// client shows it: the server may run for weeks.
+const SHARED_KEPT_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// `adopted` are the records servers keep of the conversations their clients
+/// show, each as that client's own: they go to the history as an agent's do.
+/// Among all `records`, a server's that no client showed for a day goes.
+pub(super) fn shown(records: &HashMap<u32, Vec<HookRecord>>, adopted: Vec<HookRecord>) {
+    if !vendetta_base::in_worker() {
+        return;
+    }
+    let old = chrono::Utc::now().timestamp_millis() - SHARED_KEPT_MS;
+    let left = |record: &&HookRecord| {
+        record.shared
+            && record.updated_ms < old
+            && !adopted
+                .iter()
+                .any(|shown| shown.session_id == record.session_id)
     };
-    vendetta_base::listing::list(&directory(), named)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|(path, _)| parsed(&path))
-        .filter(|hook| {
-            hook.session_id == session_id
-                && vendetta_protocol_rt::process::process_start(hook.pid) == hook.process_start
-        })
-        .collect()
+    for record in records.values().flatten().filter(left) {
+        let _ = fs::remove_file(record.file(&directory()));
+    }
+    if !adopted.is_empty() {
+        journal(adopted);
+    }
 }
 
 /// The record at `path`, parsed again only once the file is rewritten: by

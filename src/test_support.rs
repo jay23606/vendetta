@@ -55,6 +55,7 @@ pub(crate) fn master_pane() -> Pane {
         dead: false,
         program: None,
         title: "Master".into(),
+        title_fixed: false,
         cwd: vendetta_protocol_rt::master_directory()
             .to_string_lossy()
             .into_owned(),

@@ -404,7 +404,7 @@ impl Control {
         &self,
         plan: &vendetta_agents::agents::deletion::Deletion,
     ) -> Result<()> {
-        vendetta_agents::agents::deletion::carry_out(plan, &self.terminals, self.caller())
+        vendetta_agents::agents::deletion::carry_out(plan, &self.terminals, self.caller()).map(drop)
     }
 
     pub(crate) fn terminals(&self) -> &vendetta_agents::terminals::terminal::Terminals {

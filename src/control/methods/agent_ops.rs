@@ -2,8 +2,8 @@
 
 use super::{
     Agent, Arc, Context, Control, Duration, Identity, Input, InputBlockReason, Pane, Path, PathBuf,
-    Result, State, Terminal, ancestors, ensure, fs, history, io, process_key, recent_read,
-    serialized_key,
+    Result, State, Terminal, ancestors, discovery, ensure, fs, history, io, process_key,
+    recent_read, serialized_key,
 };
 use serde_json::{Value, json};
 
@@ -148,6 +148,8 @@ impl Control {
                 || (allow_running && agent.state == State::Running),
             if agent.state == State::Approval {
                 InputBlockReason::Approval
+            } else if discovery::conversation_unknown(agent.provider.as_str(), agent.pid) {
+                InputBlockReason::ConversationUnknown
             } else {
                 InputBlockReason::UnknownState
             }
@@ -372,6 +374,14 @@ impl Control {
         if self.shutdown_target(id, guard_state).is_err() {
             return Ok(rejected());
         }
+        let idle = matches!(agent.state, State::Idle | State::Input | State::Limited)
+            && agent.background.is_none();
+        let end = || {
+            discovery::end_conversation(agent.provider.as_str(), agent.pid)
+                .and_then(|ended| ended.continues(idle))
+                .map(str::to_owned)
+        };
+        let continues;
         // A declared agent the owner stops is paused; nobody else stops one.
         let keys = self.identity_keys(id)?;
         if vendetta_agents::agents::bindings::is_declared(&keys.0, &keys.1) {
@@ -386,6 +396,7 @@ impl Control {
                 });
             }
             let paused = vendetta_agents::agents::bindings::pause(&[&keys.0, &keys.1])?;
+            continues = end();
             // Not stopped after all: not paused either.
             if let Err(error) = process.terminate() {
                 let _ = vendetta_agents::agents::bindings::unpause(
@@ -395,6 +406,7 @@ impl Control {
                 return Err(error);
             }
         } else {
+            continues = end();
             process.terminate()?;
         }
         vendetta_agents::agents::stopping::record(&key, pid, &start);
@@ -402,11 +414,15 @@ impl Control {
         if !process.exited(vendetta_protocol::deadline("CLOSE_EXIT", CLOSE_EXIT))? {
             return Ok(Closed {
                 stopping: true,
+                continues,
                 ..closed(false)
             });
         }
         vendetta_agents::agents::stopping::forget(&key);
-        Ok(closed(true))
+        Ok(Closed {
+            continues,
+            ..closed(true)
+        })
     }
 
     /// Force stop: SIGKILL to the exact process a Stop did not end. Any other
@@ -759,6 +775,7 @@ impl Control {
             }
             None => Vec::new(),
         };
+        discovery::end_conversation(agent.provider.as_str(), agent.pid);
         if let Err(error) = process.terminate() {
             let _ = vendetta_agents::agents::bindings::idle_unstop(&marked);
             return Err(error);

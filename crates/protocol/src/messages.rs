@@ -227,6 +227,8 @@ pub enum InputBlockReason {
     AfterTurn,
     /// Another key sequence is already being typed into the agent's pane.
     Busy,
+    /// The agent's terminal may show another conversation than the one listed.
+    ConversationUnknown,
 }
 
 impl InputBlockReason {
@@ -276,6 +278,9 @@ impl InputBlockReason {
             }
             Self::Stopped => {
                 "Escape was pressed in this agent's terminal. It takes prompts from Vendetta again once something is typed there."
+            }
+            Self::ConversationUnknown => {
+                "Its terminal may show another conversation than this one; look at the terminal, or try again in a moment."
             }
             Self::Busy => {
                 "Another key sequence is being typed into the agent's pane; try again shortly."

@@ -209,6 +209,10 @@ pub struct Titles {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Watched {
+    /// The process is the background server that holds the transcript open
+    /// for the agents that show it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     pub pid: u32,
     pub start: String,
     pub path: PathBuf,
@@ -230,14 +234,41 @@ impl Process {
     }
 }
 
-/// The live processes of a harness that shares a server (`shared_server`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A terminal that may be a client of a shared server.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Viewer {
+    pub process: Process,
+    /// The title it set on its terminal, where that can be read: without what
+    /// `pane_title`'s steps take off, and each spinner frame as U+2800.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Which conversation each terminal shows, asked of one shared server
+/// (`shared_server`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientsQuery {
-    /// Its services: a shared server among them.
-    pub servers: Vec<Process>,
-    /// Its agents.
-    pub clients: Vec<Process>,
+    pub server: Process,
+    /// The harness's agents, whether that server's clients or not.
+    pub clients: Vec<Viewer>,
+}
+
+/// What a shared server's clients show.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clients {
+    /// The server's clients alone: an agent that runs its own conversation,
+    /// or is another server's client, is left out.
+    pub clients: Vec<Client>,
+    /// The server did not answer, so no client's conversation is known.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub silent: bool,
+    /// A folder that changes whenever the server takes up a conversation or
+    /// lets one go: asked again then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch: Option<PathBuf>,
 }
 
 /// A client of a shared server and what it shows.
@@ -250,16 +281,26 @@ pub struct Client {
     pub shows: Option<Shown>,
 }
 
-/// A conversation a shared server runs for a client.
+/// A conversation a shared server runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shown {
-    pub server: Process,
     pub session_id: String,
     /// Its transcript, once it has one: a new conversation has none before
     /// its first prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript: Option<PathBuf>,
+}
+
+/// A turn that a shared server runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedTurn {
+    pub server: Process,
+    pub session_id: String,
+    /// Everything the conversation runs ends too, its sub-agents and its
+    /// background commands, as when its terminal closes.
+    pub all: bool,
 }
 
 /// A model and an effort, each already checked against the declaration.

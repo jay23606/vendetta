@@ -1927,6 +1927,7 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
         pid: 1,
         command: "agy".into(),
         title: "agy".into(),
+        title_fixed: false,
         cwd: "/tmp".into(),
         dead: false,
         program: None,

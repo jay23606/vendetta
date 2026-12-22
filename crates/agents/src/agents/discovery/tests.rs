@@ -254,7 +254,7 @@ fn agents_are_discovered_before_any_pane_places_them() {
     let found = loop {
         // Tests may themselves run under an agent, which discover() omits.
         let found = Monitor::default()
-            .all_agents()
+            .all_agents(&[])
             .into_iter()
             .find(|found| found.agent.pid == pid);
         if found.is_some() || std::time::Instant::now() > deadline {
@@ -279,7 +279,7 @@ fn agents_are_discovered_before_any_pane_places_them() {
     let mut monitor = Monitor::default();
     for _ in 0..2 {
         let listed: Vec<u32> = monitor
-            .all_agents()
+            .all_agents(&[])
             .iter()
             .map(|found| found.agent.pid)
             .collect();
@@ -342,7 +342,7 @@ fn agents_in_another_pid_namespace_are_not_listed() {
     let find = || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
-            let found = Monitor::default().all_agents().into_iter().any(|found| {
+            let found = Monitor::default().all_agents(&[]).into_iter().any(|found| {
                 vendetta_protocol_rt::process::cwd(found.agent.pid)
                     .is_some_and(|cwd| cwd == dir.path().canonicalize().unwrap())
                     && found.agent.provider == "fixture"
@@ -388,24 +388,7 @@ fn agents_in_another_pid_namespace_are_not_listed() {
 fn agents_started_by_another_agent_are_not_listed() {
     let found = |pid: u32, ancestry: Vec<u32>| Discovered {
         ancestry,
-        ..Discovered::outside_tmux(Agent {
-            provider: "claude".parse().unwrap(),
-            title: String::new(),
-            pid,
-            session_id: String::new(),
-            state: State::Unknown,
-            question_pending: false,
-            detail: String::new(),
-            updated_ms: 0,
-            source: "process".into(),
-            cwd: "/project".into(),
-            bridge_stale_ms: None,
-            limit_resets_ms: None,
-            auth_failed: None,
-            background: None,
-            turn_started_ms: None,
-            permission_mode: None,
-        })
+        ..Discovered::outside_tmux(agent(pid))
     };
     // 30 runs `claude -p` (50) from a Bash tool shell (40); 60 is separate.
     let kept = without_nested(
@@ -543,7 +526,7 @@ fn a_status_record_counts_only_for_its_own_harness_process_and_start() {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             if let Some(found) = monitor
-                .all_agents()
+                .all_agents(&[])
                 .into_iter()
                 .find(|found| found.agent.pid == pid)
             {
@@ -691,7 +674,7 @@ fn orphan_titled(
     let mut monitor = Monitor::default();
     let mut scan = || {
         monitor
-            .all_agents()
+            .all_agents(&[])
             .into_iter()
             .find(|found| found.agent.pid == pid && found.agent.session_id == id)
     };
@@ -844,7 +827,7 @@ fn another_workers_agent_is_never_watched_so_no_record_of_it_lands_here() {
             std::time::Instant::now() < deadline,
             "our agent was never watched"
         );
-        monitor.all_agents();
+        monitor.all_agents(&[]);
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let leaked: Vec<_> = fs::read_dir(&state)
@@ -886,124 +869,270 @@ fn shared_agent(dir: &std::path::Path, server: bool) -> std::process::Child {
     child
 }
 
-/// Clients of one background server, as Codex 0.179's terminals are: each
-/// shows the conversation its harness says it does, and no other, whatever
-/// records name; one that is not certain shows none; the server is no agent.
-#[test]
-fn clients_of_one_server_each_show_their_own_conversation_or_none() {
-    use vendetta_harness::wire::Shown;
-    use vendetta_layers_testing::{SHARED, SHOWN};
-    vendetta_layers_testing::serve();
-    vendetta_base::serving();
-    let dir = vendetta_layers_testing::tempdir().unwrap();
-    let mut server = shared_agent(dir.path(), true);
-    let (mut first, mut second) = (
-        shared_agent(dir.path(), false),
-        shared_agent(dir.path(), false),
-    );
-    let (one, two) = (first.id(), second.id());
-    let shows = |session: &str, state: Option<&str>| {
-        let transcript = state.map(|state| {
-            let path = dir.path().join(format!("watched-{session}.jsonl"));
-            fs::write(
-                &path,
-                format!("{{\"id\":\"{session}\"}}\n{{\"state\":\"{state}\"}}\n"),
-            )
-            .unwrap();
-            path
+fn agent(pid: u32) -> Agent {
+    Agent {
+        provider: "claude".parse().unwrap(),
+        title: String::new(),
+        pid,
+        session_id: String::new(),
+        state: State::Unknown,
+        question_pending: false,
+        detail: String::new(),
+        updated_ms: 0,
+        source: "process".into(),
+        cwd: "/project".into(),
+        bridge_stale_ms: None,
+        limit_resets_ms: None,
+        auth_failed: None,
+        background: None,
+        turn_started_ms: None,
+        permission_mode: None,
+    }
+}
+
+/// A server and its clients, as Codex 0.179's terminals are, each in a pane
+/// of its own.
+struct Sharing {
+    dir: tempfile::TempDir,
+    server: std::process::Child,
+    clients: Vec<std::process::Child>,
+    panes: Vec<Pane>,
+    monitor: Monitor,
+}
+
+impl Drop for Sharing {
+    fn drop(&mut self) {
+        for child in self.clients.iter_mut().chain([&mut self.server]) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Sharing {
+    fn with(clients: usize) -> Self {
+        vendetta_layers_testing::serve();
+        vendetta_base::serving();
+        let dir = vendetta_layers_testing::tempdir().unwrap();
+        let server = shared_agent(dir.path(), true);
+        let clients: Vec<_> = (0..clients)
+            .map(|_| shared_agent(dir.path(), false))
+            .collect();
+        let pane = crate::terminals::terminal::tests::panes().remove(0);
+        let panes = clients.iter().map(|client| Pane {
+            pid: client.id(),
+            title: "New".into(),
+            agents: Vec::new(),
+            ..pane.clone()
         });
-        Some(Shown {
-            server: Process {
-                pid: server.id(),
-                start: process_start(server.id()),
-            },
+        Self {
+            panes: panes.collect(),
+            dir,
+            server,
+            clients,
+            monitor: Monitor::default(),
+        }
+    }
+
+    fn client(&self, index: usize) -> u32 {
+        self.clients[index].id()
+    }
+
+    /// Client `index` shows `session` from now on, whose transcript says
+    /// `state`; one with none before its first prompt. Its title says so.
+    fn show(&mut self, index: usize, session: Option<&str>, state: Option<&str>) {
+        let shown = session.map(|session| vendetta_harness::wire::Shown {
             session_id: session.into(),
-            transcript,
-        })
-    };
-    let mut monitor = Monitor::default();
-    let mut until = |what: &str, met: &dyn Fn(&Agent, &Agent) -> bool| {
+            transcript: state.map(|state| {
+                let path = self.dir.path().join(format!("watched-{session}.jsonl"));
+                let lines = format!("{{\"id\":\"{session}\"}}\n{{\"state\":\"{state}\"}}\n");
+                fs::write(&path, lines).unwrap();
+                path
+            }),
+        });
+        vendetta_layers_testing::SHOWN
+            .lock()
+            .unwrap()
+            .insert(self.client(index), shown);
+        self.panes[index].title = format!("Title {}", session.unwrap_or("unsaid"));
+    }
+
+    /// What a hook of conversation `session`, run by `pid`, last reported.
+    fn record(&self, pid: u32, shared: bool, session: &str, state: &str) {
+        let value = serde_json::json!({
+            "provider": vendetta_layers_testing::SHARED, "pid": pid, "shared": shared,
+            "process_start": process_start(pid), "session_id": session, "state": state,
+            "detail": "From its hook", "updated_ms": chrono::Utc::now().timestamp_millis(),
+        });
+        let state = crate::agents::hooks::directory();
+        fs::create_dir_all(&state).unwrap();
+        let path = state.join(format!("{pid}-{session}.json"));
+        fs::write(path, value.to_string()).unwrap();
+    }
+
+    fn found(&mut self) -> Vec<Agent> {
+        let found = self.monitor.discover(&self.panes);
+        let agent = |pid: u32| {
+            let mut its = found.iter().filter(|found| found.agent.pid == pid);
+            its.next().unwrap().agent.clone()
+        };
+        let agents = self.clients.iter().map(|client| agent(client.id()));
+        let agents: Vec<Agent> = agents.collect();
+        let server = self.server.id();
+        assert!(!found.iter().any(|found| found.agent.pid == server));
+        agents
+    }
+
+    /// Discovers until each client reads as `expected`.
+    fn until(&mut self, what: &str, expected: &[(&str, State)]) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
         loop {
-            let found: HashMap<u32, Agent> = monitor
-                .discover()
-                .into_iter()
-                .filter(|found| found.agent.provider == SHARED)
-                .map(|found| (found.agent.pid, found.agent))
+            let found = self.found();
+            let read: Vec<(&str, State)> = found
+                .iter()
+                .map(|agent| (agent.session_id.as_str(), agent.state))
                 .collect();
-            if let (Some(first), Some(second), 2) = (found.get(&one), found.get(&two), found.len())
-                && met(first, second)
-            {
+            if read == expected {
                 return;
             }
             assert!(std::time::Instant::now() < deadline, "{what}: {found:#?}");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-    };
-    let is = |agent: &Agent, session: &str, state: State| {
-        agent.session_id == session && agent.state == state
-    };
+    }
+}
 
-    // Two conversations in one folder, the second before its first prompt.
-    *SHOWN.lock().unwrap() = [(one, shows("a", Some("running"))), (two, shows("b", None))].into();
-    until("each its own", &|first, second| {
-        is(first, "a", State::Running) && is(second, "", State::Idle)
-    });
+/// Each client shows the conversation its harness says it does, and no other,
+/// whatever records name; one that is not certain shows none.
+#[test]
+fn clients_of_one_server_each_show_their_own_conversation_or_none() {
+    let mut sharing = Sharing::with(2);
+    let server = sharing.server.id();
+    sharing.show(0, Some("a"), Some("running"));
+    sharing.show(1, Some("b"), None);
+    sharing.until("each its own", &[("a", State::Running), ("", State::Idle)]);
 
-    // Records that name another conversation than the one a client shows,
-    // as of one it has left, say nothing of it, however new.
-    let state = crate::agents::hooks::directory();
-    let record = |pid: u32, session: &str| {
-        let value = serde_json::json!({
-            "provider": SHARED, "pid": pid, "process_start": process_start(pid),
-            "session_id": session, "state": "approval", "detail": "Permission requested",
-            "updated_ms": chrono::Utc::now().timestamp_millis(),
-        });
-        fs::write(
-            state.join(format!("{pid}-{session}.json")),
-            value.to_string(),
-        )
-        .unwrap();
-    };
-    record(one, "left");
-    record(two, "b");
-    until("the shown one's records", &|first, second| {
-        is(first, "a", State::Running) && is(second, "b", State::Approval)
-    });
+    // The server's records speak for whoever shows their conversation; one a
+    // client left says nothing of it, however new.
+    sharing.record(server, true, "left", "approval");
+    sharing.record(server, true, "b", "approval");
+    sharing.record(sharing.client(0), false, "older", "approval");
+    let mine = [("a", State::Running), ("b", State::Approval)];
+    sharing.until("the server's records", &mine);
+
+    // Switched to the other's conversation: both show it.
+    sharing.show(0, Some("b"), Some("running"));
+    let both = [("b", State::Approval), ("b", State::Approval)];
+    sharing.until("switched", &both);
 
     // Not certain any more: no conversation, and no state of one.
-    SHOWN.lock().unwrap().insert(two, None);
-    until("not certain", &|first, second| {
-        is(first, "a", State::Running) && is(second, "", State::Unknown)
-    });
+    sharing.show(1, None, None);
+    let unsure = [("b", State::Approval), ("", State::Unknown)];
+    sharing.until("not certain", &unsure);
 
-    // Its server gone, what a client showed is not known, and its last
-    // record never speaks for it again.
-    server.kill().unwrap();
-    server.wait().unwrap();
-    until("the server gone", &|first, _| is(first, "", State::Unknown));
+    // Its server gone, what a client showed is not known, and no record,
+    // its own of before among them, ever speaks for it again.
+    sharing.server.kill().unwrap();
+    sharing.server.wait().unwrap();
+    let gone = [("", State::Unknown), ("", State::Unknown)];
+    sharing.until("the server gone", &gone);
     for _ in 0..3 {
-        let found = Monitor::default().discover();
-        let left = found.iter().find(|found| found.agent.pid == one).unwrap();
-        assert!(is(&left.agent, "", State::Unknown), "{:?}", left.agent);
+        sharing.monitor = Monitor::default();
+        sharing.until("still gone", &gone);
     }
-    for child in [&mut first, &mut second] {
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
+}
+
+/// Before a prompt is typed: whether the terminal is still on the
+/// conversation it was listed with, as its server says now.
+#[test]
+fn a_client_that_switched_no_longer_shows_what_it_is_listed_with() {
+    let mut sharing = Sharing::with(2);
+    sharing.show(0, Some("a"), Some("idle"));
+    sharing.show(1, Some("b"), None);
+    sharing.until("each its own", &[("a", State::Idle), ("", State::Idle)]);
+    let shows = |pid: u32, session: &str| {
+        let title = || Some("Title".to_owned());
+        still_shows(vendetta_layers_testing::SHARED, pid, title, session)
+    };
+    let (first, second) = (sharing.client(0), sharing.client(1));
+    assert!(shows(first, "a"));
+    assert!(shows(second, ""), "before its first prompt");
+    sharing.show(0, Some("b"), Some("idle"));
+    sharing.show(1, Some("c"), None);
+    assert!(!shows(first, "a"));
+    assert!(!shows(second, ""));
+    sharing.show(0, None, None);
+    assert!(!shows(first, "a"));
+    // Any other agent is its own conversation's.
+    assert!(shows(std::process::id(), "a"));
+    assert!(still_shows("fixture", first, || None, "a"));
+}
+
+/// Closing a client ends its conversation's work in the server, unless
+/// another client shows it or may.
+#[test]
+fn a_closing_client_ends_only_what_nothing_else_shows() {
+    use vendetta_layers_testing::{ENDED, ENDLESS, SHARED};
+    let mut sharing = Sharing::with(2);
+    let (first, second) = (sharing.client(0), sharing.client(1));
+    sharing.show(0, Some("ended"), Some("running"));
+    sharing.show(1, Some(ENDLESS), Some("running"));
+    let each = [("ended", State::Running), (ENDLESS, State::Running)];
+    sharing.until("each its own", &each);
+    assert_eq!(end_conversation(SHARED, first), Some(Ended::Yes));
+    assert_eq!(end_conversation(SHARED, second), Some(Ended::Refused));
+    assert!(end_turn(SHARED, first).unwrap());
+    let ended: Vec<_> = ENDED
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|turn| turn.session_id == "ended")
+        .map(|turn| (turn.server.pid, turn.all))
+        .collect();
+    let server = sharing.server.id();
+    assert_eq!(ended, [(server, true), (server, false)]);
+
+    sharing.show(1, Some("ended"), Some("running"));
+    sharing.until("both", &[("ended", State::Running); 2]);
+    assert_eq!(end_conversation(SHARED, first), Some(Ended::ShownElsewhere));
+    sharing.show(1, None, None);
+    let unsure = [("ended", State::Running), ("", State::Unknown)];
+    sharing.until("one may", &unsure);
+    assert_eq!(end_conversation(SHARED, first), Some(Ended::ShownElsewhere));
+    assert_eq!(end_conversation(SHARED, second), Some(Ended::Unknown));
+    assert_eq!(end_conversation("fixture", first), None);
+}
+
+/// A harness whose title spins only while a turn works: the permission it was
+/// asked for is answered.
+#[test]
+fn a_permission_is_answered_once_the_title_spins() {
+    let title = vendetta_protocol::PaneTitle {
+        spins_only_working: true,
+        ..Default::default()
+    };
+    let read = |title: &vendetta_protocol::PaneTitle, terminal: &str, ago: i64, state: State| {
+        let mut agent = agent(1);
+        agent.state = state;
+        agent.updated_ms = chrono::Utc::now().timestamp_millis() - ago;
+        answered(&mut agent, title, terminal);
+        agent.state
+    };
+    let asked = State::Approval;
+    assert_eq!(read(&title, "⠙ Fix | app", 10_000, asked), State::Running);
+    assert_eq!(read(&title, "⠙ Fix | app", 500, asked), asked);
+    assert_eq!(read(&title, "[ ! ] Action | Fix", 10_000, asked), asked);
+    assert_eq!(read(&title, "⠙ Fix", 10_000, State::Idle), State::Idle);
+    let other = vendetta_protocol::PaneTitle::default();
+    assert_eq!(read(&other, "⠙ Fix | app", 10_000, asked), asked);
 }
 
 /// A tool of a conversation the server runs belongs to the client showing
 /// it, never to the client that happened to start the server.
 #[test]
 fn above_a_shared_server_stands_the_client_whose_conversation_asks() {
-    use vendetta_harness::wire::Shown;
-    use vendetta_layers_testing::{SHARED_SESSION, SHOWN};
-    vendetta_layers_testing::serve();
-    vendetta_base::serving();
+    use vendetta_layers_testing::SHARED_SESSION;
+    let mut sharing = Sharing::with(2);
     let dir = vendetta_layers_testing::tempdir().unwrap();
-    let mut server = shared_agent(dir.path(), true);
-    let mut client = shared_agent(dir.path(), false);
     let tool = |session: &str| {
         let child = idler(dir.path(), None)
             .env(SHARED_SESSION, session)
@@ -1013,54 +1142,32 @@ fn above_a_shared_server_stands_the_client_whose_conversation_asks() {
         child
     };
     let (mut asks, mut other) = (tool("a"), tool("b"));
-    let shown = Shown {
-        server: Process {
-            pid: server.id(),
-            start: process_start(server.id()),
-        },
-        session_id: "a".into(),
-        transcript: None,
-    };
-    *SHOWN.lock().unwrap() = [(client.id(), Some(shown))].into();
-    let above = |below: &[u32]| above_server(server.id(), "shared-agent", below);
-    let mut monitor = Monitor::default();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while above(&[asks.id()]) != Some(client.id()) {
-        assert!(std::time::Instant::now() < deadline, "never tied");
-        monitor.discover();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    // A conversation no client certainly shows, or none named: no agent's.
+    sharing.show(0, Some("a"), Some("running"));
+    sharing.show(1, Some("c"), Some("running"));
+    let each = [("a", State::Running), ("c", State::Running)];
+    sharing.until("each its own", &each);
+    let (server, client) = (sharing.server.id(), sharing.client(0));
+    let above = |below: &[u32]| above_server(server, "shared-agent", below);
+    assert_eq!(above(&[asks.id()]), Some(client));
+    // What a tool runs may name another conversation, as a Codex of its own
+    // does for its tools: the server gave the outer one its own.
+    assert_eq!(above(&[other.id(), asks.id()]), Some(client));
+    assert_eq!(above(&[asks.id(), other.id()]), Some(1));
+    // A conversation no client certainly shows, or none named: no agent's,
+    // whatever a client's own records say.
+    sharing.record(sharing.client(1), false, "b", "running");
     assert_eq!(above(&[other.id()]), Some(1));
     assert_eq!(above(&[]), Some(1));
-    // Another client, not asked about since it connected: its hooks said so.
-    let mut fresh = shared_agent(dir.path(), false);
-    let record = serde_json::json!({
-        "provider": "shared", "pid": fresh.id(), "process_start": process_start(fresh.id()),
-        "session_id": "b", "state": "running", "detail": "", "updated_ms": 1,
-    });
-    let state = crate::agents::hooks::directory();
-    std::fs::create_dir_all(&state).unwrap();
-    let path = state.join(format!("{}-b.json", fresh.id()));
-    std::fs::write(&path, record.to_string()).unwrap();
-    assert_eq!(above(&[other.id()]), Some(fresh.id()));
-    fresh.kill().unwrap();
-    fresh.wait().unwrap();
-    assert_eq!(above(&[other.id()]), Some(1), "it ended");
-    std::fs::remove_file(&path).unwrap();
     // Any other process keeps its own parent.
-    assert_eq!(
-        above_server(client.id(), "shared-agent", &[asks.id()]),
-        None
-    );
+    assert_eq!(above_server(client, "shared-agent", &[asks.id()]), None);
     // What runs under the server is an agent's, not the owner's.
     let table = HashMap::from([
-        (server.id(), (1, "shared-agent".to_owned())),
-        (asks.id(), (server.id(), "sh".to_owned())),
+        (server, (1, "shared-agent".to_owned())),
+        (asks.id(), (server, "sh".to_owned())),
     ]);
     let runs = crate::agents::owner::agent_among(asks.id(), &table);
-    assert_eq!(runs, Some((server.id(), "shared".to_owned())));
-    for child in [&mut asks, &mut other, &mut client, &mut server] {
+    assert_eq!(runs, Some((server, "shared".to_owned())));
+    for child in [&mut asks, &mut other] {
         child.kill().unwrap();
         child.wait().unwrap();
     }

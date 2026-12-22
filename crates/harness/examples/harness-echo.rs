@@ -68,6 +68,7 @@ fn write_statuses(id: &ProviderId, agents: &[Watched]) {
             provider: id.to_string(),
             pid: agent.pid,
             process_start: agent.start.clone(),
+            shared: agent.shared,
             session_id: session.into(),
             state,
             activity: None,

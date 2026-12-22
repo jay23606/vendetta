@@ -32,6 +32,7 @@ fn a_helper_is_the_roots_own_child_running_its_harness_binary() {
 fn record(dir: &Path, helper: u32, state: State, known: Option<Known>, heartbeat_ms: i64) {
     let record = NativeRecord {
         hook: HookRecord {
+            shared: false,
             provider: "bridged".into(),
             pid: 1,
             process_start: "1".into(),

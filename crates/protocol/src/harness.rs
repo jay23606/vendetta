@@ -311,6 +311,10 @@ pub struct PaneTitle {
     /// A title the steps leave empty stays the terminal's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub empty_keeps_terminal: bool,
+    /// The title starts with a braille spinner frame only while a turn works,
+    /// never while one asks: a permission it was asked for is then answered.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spins_only_working: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -368,6 +372,19 @@ impl TitleStep {
 }
 
 impl PaneTitle {
+    /// `terminal`, a pane's title, without what the harness adds.
+    pub fn stripped<'t>(&self, terminal: &'t str) -> &'t str {
+        self.steps
+            .iter()
+            .fold(terminal.trim(), |title, step| step.apply(title).trim())
+    }
+
+    /// Whether `terminal` says a turn works and asks nothing.
+    pub fn working(&self, terminal: &str) -> bool {
+        let frame = |c: char| ('\u{2800}'..='\u{28ff}').contains(&c);
+        self.spins_only_working && terminal.trim_start().starts_with(frame)
+    }
+
     /// The agent's title from its pane's `terminal` title, the
     /// conversation's own title, and the pane's project and working directory.
     pub fn apply(
@@ -377,10 +394,7 @@ impl PaneTitle {
         project: &str,
         cwd: &str,
     ) -> String {
-        let mut title = terminal.trim();
-        for step in &self.steps {
-            title = step.apply(title).trim();
-        }
+        let title = self.stripped(terminal);
         if title.is_empty() && self.empty_keeps_terminal {
             return terminal.trim().to_owned();
         }

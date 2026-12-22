@@ -228,8 +228,24 @@ fn send_once(
     Ok(serde_json::to_value(receipt)?)
 }
 
-/// Captures `before`, refuses without typing if it could not be, by its
-/// reason, or `Busy` if `typing_lock` was
+/// Whether `agent`'s terminal is still on the conversation it is listed with,
+/// for one whose harness runs it in a server its terminals share, where it may
+/// have been switched to another since the last scan.
+fn still_shown(agent: &Agent, host: &dyn vendetta_agents::terminals::terminal::Terminal) -> bool {
+    let title = || {
+        let panes = host.panes().ok()?;
+        let pids = vendetta_agents::agents::discovery::lineage(agent.pid);
+        let pane = pids
+            .iter()
+            .find_map(|pid| panes.iter().find(|pane| pane.pid == *pid))?;
+        (!pane.title_fixed).then(|| pane.title.clone())
+    };
+    discovery::still_shows(agent.provider.as_str(), agent.pid, title, &agent.session_id)
+}
+
+/// Refuses without typing when the agent's terminal shows another
+/// conversation by now. Captures `before`, refuses without typing if it could
+/// not be, by its reason, or `Busy` if `typing_lock` was
 /// preempted by an owner Stop right before `target.submit`, marks the active
 /// paste across `target.submit`, and confirms the typed input.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -241,6 +257,9 @@ pub(in crate::control::methods) fn submit_guarded(
     text: &str,
     typing_lock: Option<&vendetta_agents::agents::screen_input::TypingLock>,
 ) -> std::result::Result<Result<()>, InputBlockReason> {
+    if !still_shown(agent, host) {
+        return Err(InputBlockReason::ConversationUnknown);
+    }
     submit_guarded_with(
         || vendetta_agents::agents::screen_input::before(agent, pane, host, text),
         target,
@@ -611,7 +630,8 @@ pub(super) fn interrupt_agent(
         return reject(InputBlockReason::QuestionPending);
     }
     // A native bridge ends the turn as Escape does, with or without
-    // a terminal; others take Ctrl+C in their pinned pane.
+    // a terminal; a turn a shared server runs ends there; others take Ctrl+C
+    // in their pinned pane.
     if vendetta_agents::agents::harness::capabilities(agent.provider.as_str()).native_interaction {
         let start = &control
             .agents
@@ -667,7 +687,9 @@ pub(super) fn interrupt_agent(
                 return Err(error);
             }
         }
-    } else {
+    } else if !still_shown(&agent, &*control.terminals) {
+        return reject(InputBlockReason::ConversationUnknown);
+    } else if !discovery::end_turn(agent.provider.as_str(), agent.pid)? {
         let Some(pane) = pane else {
             return reject(InputBlockReason::NoTerminal);
         };
@@ -689,11 +711,13 @@ pub(super) fn interrupt_agent(
                 return reject(InputBlockReason::Unavailable);
             }
             Stop::Leaves => {
-                let input = control.terminals.pin(&pane)?;
-                let host = control.terminals.clone();
-                if screen_input::ctrl_c(&agent, &pane, host, input)? == Stop::Busy {
+                let Ok(_lock) = screen_input::stop_lock_pane(&pane) else {
                     return reject(InputBlockReason::Busy);
-                }
+                };
+                control
+                    .terminals
+                    .pin(&pane)?
+                    .key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?;
             }
         }
     }

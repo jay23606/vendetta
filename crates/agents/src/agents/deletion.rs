@@ -282,8 +282,13 @@ impl Carry for Deletion {
 }
 
 /// Rebuilds a confirmed plan from the current state and carries it out
-/// only if it is unchanged.
-pub fn carry_out(confirmed: &Deletion, terminals: &Terminals, chooser: u32) -> Result<()> {
+/// only if it is unchanged. Why what one of its conversations was doing goes
+/// on, when it does.
+pub fn carry_out(
+    confirmed: &Deletion,
+    terminals: &Terminals,
+    chooser: u32,
+) -> Result<Option<String>> {
     let server = terminals.server_key()?;
     let mut panes = terminals.panes()?;
     Monitor::default().refresh(&mut panes);
@@ -304,6 +309,17 @@ pub fn carry_out(confirmed: &Deletion, terminals: &Terminals, chooser: u32) -> R
         "Selected panes changed; review a fresh confirmation"
     );
     vendetta_protocol_rt::deletion::validate_members(&fresh, &panes)?;
+    let mut continues = None;
+    for (entry, _) in &fresh.entries {
+        let start = vendetta_protocol_rt::process::process_start(entry.pid);
+        if !entry.exited && !start.is_empty() && start == entry.process_start {
+            let ended = crate::agents::discovery::end_conversation(&entry.provider, entry.pid);
+            use crate::agents::discovery::State;
+            let idle = matches!(entry.state, State::Idle | State::Input | State::Limited);
+            let its = ended.and_then(|ended| ended.continues(idle));
+            continues = continues.or(its.map(str::to_owned));
+        }
+    }
     fresh.execute(terminals, chooser)?;
     let gone: Vec<String> = fresh
         .entries
@@ -319,7 +335,7 @@ pub fn carry_out(confirmed: &Deletion, terminals: &Terminals, chooser: u32) -> R
     if let Some(hook) = DELETED.get() {
         hook(&gone);
     }
-    Ok(())
+    Ok(continues)
 }
 
 /// Forgets what Vendetta holds of deleted conversations `gone`, run by

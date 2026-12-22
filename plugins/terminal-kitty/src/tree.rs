@@ -130,6 +130,9 @@ pub struct Window {
     pub pid: u32,
     #[serde(default)]
     pub title: String,
+    /// Its title was set over Kitty's control, which its program no longer changes.
+    #[serde(default)]
+    pub title_overridden: bool,
     #[serde(default)]
     pub cwd: String,
     #[serde(default)]
@@ -295,6 +298,7 @@ pub fn panes(server: &str, instance: u32, listing: &[OsWindow]) -> Vec<Pane> {
                     pid: window.pid,
                     command: window.command(),
                     title: window.title.clone(),
+                    title_fixed: window.title_overridden,
                     cwd: window.cwd.clone(),
                     dead: false,
                     program,

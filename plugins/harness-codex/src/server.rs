@@ -1,13 +1,15 @@
 //! The background server Codex's terminals share: which conversation each
-//! terminal shows. Such a terminal runs no conversation itself, but it hosts
-//! an MCP server for those it opens, on a loopback port of its own. The
-//! background server says which port each conversation was given, over its
-//! control socket, and the kernel which terminal listens there.
+//! terminal shows, and ending a turn it runs. Such a terminal runs no
+//! conversation itself, and the server does not say which terminal shows one.
+//! The terminal does: it titles itself with the name of the conversation that
+//! has its keyboard, which the server lists. One with no name yet is known by
+//! the terminal it was opened from: that terminal hosts an MCP server for it,
+//! on a loopback port of its own.
 
+use crate::shown::{self, Kind, Loaded, Setting};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet},
     ffi::OsString,
     io,
     os::unix::{ffi::OsStringExt, net::UnixStream},
@@ -16,10 +18,9 @@ use std::{
 };
 use tungstenite::{Message, WebSocket, protocol::WebSocketConfig};
 use vendetta_harness::{
-    detect, serving,
-    wire::{Client, ClientsQuery, Process, Shown},
+    serving,
+    wire::{Client, Clients, ClientsQuery, SharedTurn, Viewer},
 };
-use vendetta_protocol::Detect;
 use vendetta_protocol_rt::{
     bounded::{self, Within},
     process,
@@ -27,103 +28,98 @@ use vendetta_protocol_rt::{
 
 /// The server's control socket, under its `CODEX_HOME`.
 const SOCKET: &str = "app-server-control/app-server-control.sock";
+/// Holds a lock file for each saved conversation a Codex has loaded.
+const LOCKS: &str = "thread-writer-locks";
 /// The MCP server a terminal hosts for its conversations.
 const TERMINAL_MCP: &str = "codex_tui";
-/// How long all of one [`clients`] answer may take, below the call's deadline.
+/// How long one [`clients`] answer may take, below the call's deadline.
 const ANSWER_BY: Duration = Duration::from_secs(2);
-/// How long a hook, which its conversation waits on, may ask.
-const HOOK_BY: Duration = Duration::from_secs(1);
+/// How long a turn may take to end, below the call's deadline.
+const ENDS_BY: Duration = Duration::from_secs(4);
+/// How often a turn told to end is looked at.
+const ENDING: Duration = Duration::from_millis(50);
 /// The most loaded conversations asked about.
 const MAX_LOADED: usize = 512;
 /// The largest answer read.
 const MAX_ANSWER: usize = 8 * 1024 * 1024;
 
-/// A conversation the server has loaded.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Loaded {
-    id: String,
-    /// The port of the terminal it was opened from.
-    port: Option<u16>,
-    /// Its rollout, once it has one.
-    transcript: Option<PathBuf>,
-}
-
-/// What each terminal in `query` that is a client of one of its servers shows.
-pub(crate) fn clients(query: &ClientsQuery) -> Result<Vec<Client>> {
+/// What each terminal in `query` that is a client of its server shows. A
+/// server that does not answer leaves them all unknown.
+pub(crate) fn clients(query: &ClientsQuery) -> Result<Clients> {
     let deadline = Instant::now() + ANSWER_BY;
-    let terminals: Vec<(&Process, HashSet<u16>)> = query
-        .clients
-        .iter()
-        .filter(|client| client.alive() && !runs_its_own(client.pid))
-        .map(|client| (client, serving::ports(client.pid)))
-        // One that hosts nothing is an older Codex before its first prompt.
-        .filter(|(_, ports)| !ports.is_empty())
-        .collect();
-    if terminals.is_empty() {
-        return Ok(Vec::new());
+    let server = &query.server;
+    let Some(home) = server.alive().then(|| home(server.pid)).flatten() else {
+        return Ok(Clients::default());
+    };
+    let theirs = |viewer: &&Viewer| {
+        let pid = viewer.process.pid;
+        viewer.process.alive() && self::home(pid).as_ref() == Some(&home) && !runs_its_own(pid)
+    };
+    let mut viewers: Vec<&Viewer> = query.clients.iter().filter(theirs).collect();
+    let pids: Vec<u32> = viewers.iter().map(|viewer| viewer.process.pid).collect();
+    let ports = serving::ports(&pids);
+    // One that hosts nothing is an older Codex before its first prompt.
+    viewers.retain(|viewer| !ports[&viewer.process.pid].is_empty());
+    if viewers.is_empty() {
+        return Ok(Clients::default());
     }
-    let mut loaded = Vec::new();
-    for server in query.servers.iter().filter(|server| server.alive()) {
-        if let Some(stream) = connect(server.pid, deadline)? {
-            let mut asked = Asked::new(&stream, deadline)?;
-            loaded.extend(asked.loaded()?.into_iter().map(|one| (server, one)));
-        }
-    }
-    Ok(terminals
-        .into_iter()
-        .map(|(client, ports)| Client {
-            process: client.clone(),
-            shows: shown(&ports, &loaded),
-        })
-        .collect())
-}
-
-/// The one conversation opened from a terminal listening on `ports`. With
-/// several, as for a minute after `/new`, or none, as in a terminal that
-/// joined a conversation another one opened, which it shows is not known.
-fn shown(ports: &HashSet<u16>, loaded: &[(&Process, Loaded)]) -> Option<Shown> {
-    let mut opened = loaded
-        .iter()
-        .filter(|(_, one)| one.port.is_some_and(|port| ports.contains(&port)));
-    let (server, one) = opened.next()?;
-    opened.next().is_none().then(|| Shown {
-        server: (*server).clone(),
-        session_id: one.id.clone(),
-        transcript: one.transcript.clone(),
+    let answer = connect(server.pid, &home, deadline).and_then(|stream| {
+        let Some(stream) = stream else {
+            return Ok(None);
+        };
+        let mut asked = Asked::new(&stream, deadline, false)?;
+        Ok(Some((asked.loaded()?, asked.setting()?)))
+    });
+    let (loaded, setting, silent) = match answer {
+        Ok(Some((loaded, setting))) => (loaded, setting, false),
+        // No shared server, such as an editor's own.
+        Ok(None) => return Ok(Clients::default()),
+        Err(_) => (Vec::new(), Setting::Silent, true),
+    };
+    let client = |viewer: &Viewer| Client {
+        process: viewer.process.clone(),
+        shows: shown::shown(
+            viewer.title.as_deref(),
+            &ports[&viewer.process.pid],
+            &loaded,
+            setting,
+        ),
+    };
+    Ok(Clients {
+        clients: viewers.into_iter().map(client).collect(),
+        silent,
+        watch: Some(home.join(LOCKS)),
     })
 }
 
-/// The terminal among `processes` that server `server` runs conversation
-/// `session_id` for.
-pub(crate) fn conversation_client(
-    server: u32,
-    session_id: &str,
-    processes: &HashMap<u32, (u32, String)>,
-    agents: &Detect,
-) -> Result<Option<u32>> {
-    let deadline = Instant::now() + HOOK_BY;
-    let Some(stream) = connect(server, deadline)? else {
-        return Ok(None);
-    };
-    let Read::Root(Loaded {
-        port: Some(port), ..
-    }) = Asked::new(&stream, deadline)?.read(session_id)?
-    else {
-        return Ok(None);
-    };
-    let uid = process::uid();
-    Ok(processes
-        .iter()
-        .filter(|(_, (_, name))| agents.names.contains(name))
-        .map(|(pid, (_, name))| (*pid, name))
-        .filter(|(pid, name)| {
-            let command_line = process::command_line(*pid).unwrap_or_default();
-            detect::identifies(agents, name, &command_line)
-                && process::owner(*pid) == Some(uid)
-                && serving::ports(*pid).contains(&port)
-        })
-        .map(|(pid, _)| pid)
-        .next())
+/// Ends the turn `turn` names, and returns once it has ended.
+pub(crate) fn end_turn(turn: &SharedTurn) -> Result<()> {
+    let deadline = Instant::now() + ENDS_BY;
+    let pid = turn.server.pid;
+    let gone = "The Codex server is gone";
+    ensure!(turn.server.alive(), gone);
+    let home = home(pid).context(gone)?;
+    let stream = connect(pid, &home, deadline)?.context(gone)?;
+    // Ending background commands is not in its stable API.
+    let mut asked = Asked::new(&stream, deadline, turn.all)?;
+    let mut ends = vec![turn.session_id.clone()];
+    if turn.all {
+        ends.extend(asked.descendants(&turn.session_id)?);
+        for id in &ends {
+            asked.call("thread/backgroundTerminals/clean", json!({"threadId": id}))?;
+        }
+    }
+    for id in &ends {
+        // No turn named: whichever runs.
+        asked.call("turn/interrupt", json!({"threadId": id, "turnId": ""}))?;
+    }
+    for id in &ends {
+        while asked.runs(id)? {
+            ensure!(Instant::now() + ENDING < deadline, "The turn did not end");
+            std::thread::sleep(ENDING);
+        }
+    }
+    Ok(())
 }
 
 /// Whether process `pid` runs a conversation itself: it holds a rollout or
@@ -135,16 +131,13 @@ fn runs_its_own(pid: u32) -> bool {
                 .is_some_and(|name| matches(&name.to_string_lossy()))
         };
         named(Some(path), |name| name.starts_with("rollout-"))
-            || named(path.parent(), |folder| folder == "thread-writer-locks")
+            || named(path.parent(), |folder| folder == LOCKS)
     })
 }
 
-/// A connection to the control socket process `server` listens on; none when
-/// it is no shared server, such as an editor's own.
-fn connect(server: u32, deadline: Instant) -> Result<Option<UnixStream>> {
-    let Some(home) = home(server) else {
-        return Ok(None);
-    };
+/// A connection to the control socket under `home` that process `server`
+/// listens on; none when it is no shared server, such as an editor's own.
+fn connect(server: u32, home: &Path, deadline: Instant) -> Result<Option<UnixStream>> {
     // A link: the folder it names keeps the path short enough for a socket.
     let Ok(socket) = home.join(SOCKET).canonicalize() else {
         return Ok(None);
@@ -165,7 +158,7 @@ fn connect(server: u32, deadline: Instant) -> Result<Option<UnixStream>> {
     Ok((pid == server && uid == process::uid()).then_some(stream))
 }
 
-/// Process `pid`'s `CODEX_HOME`, or `~/.codex`.
+/// Process `pid`'s `CODEX_HOME`, or `~/.codex`, its links followed.
 fn home(pid: u32) -> Option<PathBuf> {
     let environment = process::environment(pid)?;
     let variable = |name: &str| {
@@ -175,17 +168,8 @@ fn home(pid: u32) -> Option<PathBuf> {
             .filter(|value| !value.is_empty())
             .map(|value| PathBuf::from(OsString::from_vec(value.to_vec())))
     };
-    variable("CODEX_HOME").or_else(|| Some(variable("HOME")?.join(".codex")))
-}
-
-/// What the server says of one conversation.
-enum Read {
-    /// A conversation of a terminal's own.
-    Root(Loaded),
-    /// A sub-agent's, or one kept nowhere, such as the one that writes a title.
-    Other,
-    /// It refused, as for one it no longer has loaded.
-    Refused,
+    let home = variable("CODEX_HOME").or_else(|| Some(variable("HOME")?.join(".codex")))?;
+    Some(home.canonicalize().unwrap_or(home))
 }
 
 /// One connection's requests to a server, all answered by one deadline.
@@ -195,7 +179,7 @@ struct Asked<'a> {
 }
 
 impl<'a> Asked<'a> {
-    fn new(stream: &'a UnixStream, deadline: Instant) -> Result<Self> {
+    fn new(stream: &'a UnixStream, deadline: Instant, experimental: bool) -> Result<Self> {
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_ANSWER))
             .max_frame_size(Some(MAX_ANSWER));
@@ -211,7 +195,7 @@ impl<'a> Asked<'a> {
                 "initialize",
                 json!({
                     "clientInfo": {"name": "vendetta", "version": env!("CARGO_PKG_VERSION")},
-                    "capabilities": {"experimentalApi": false},
+                    "capabilities": {"experimentalApi": experimental},
                 }),
             )?
             .context("The Codex server refused to initialize")?;
@@ -241,15 +225,14 @@ impl<'a> Asked<'a> {
         }
     }
 
-    /// The terminals' conversations it has loaded.
+    /// The conversations it has loaded.
     fn loaded(&mut self) -> Result<Vec<Loaded>> {
         let mut loaded = Vec::new();
         let mut refused = Vec::new();
         for id in self.ids()? {
             match self.read(&id)? {
-                Read::Root(one) => loaded.push(one),
-                Read::Other => {}
-                Read::Refused => refused.push(id),
+                Some(one) => loaded.push(one),
+                None => refused.push(id),
             }
         }
         // One let go while asked is gone; one still there is not known, and
@@ -262,6 +245,44 @@ impl<'a> Asked<'a> {
             );
         }
         Ok(loaded)
+    }
+
+    /// The conversations it has loaded that `id` started, at any depth.
+    fn descendants(&mut self, id: &str) -> Result<Vec<String>> {
+        let mut parents = Vec::new();
+        for child in self.ids()? {
+            if let Some(thread) = self.thread(&child)?
+                && let Some(parent) = thread["parentThreadId"].as_str()
+            {
+                parents.push((child, parent.to_owned()));
+            }
+        }
+        let mut found = vec![id.to_owned()];
+        let mut next = 0;
+        while let Some(of) = found.get(next).cloned() {
+            next += 1;
+            let children = parents.iter().filter(|(_, parent)| *parent == of);
+            for (child, _) in children {
+                if !found.contains(child) {
+                    found.push(child.clone());
+                }
+            }
+        }
+        Ok(found.split_off(1))
+    }
+
+    /// Whether conversation `id` has a turn running; one let go has none.
+    fn runs(&mut self, id: &str) -> Result<bool> {
+        let thread = self.thread(id)?;
+        Ok(thread.is_some_and(|thread| thread["status"]["type"] == "active"))
+    }
+
+    /// What the terminals' titles name.
+    fn setting(&mut self) -> Result<Setting> {
+        let answer = self
+            .call("config/read", json!({"includeLayers": false}))?
+            .context("The Codex server does not say its settings")?;
+        Ok(Setting::of(&answer["config"]["tui"]["terminal_title"]))
     }
 
     fn ids(&mut self) -> Result<Vec<String>> {
@@ -283,20 +304,23 @@ impl<'a> Asked<'a> {
         }
     }
 
-    fn read(&mut self, id: &str) -> Result<Read> {
-        let Some(answer) = self.call("thread/read", json!({"threadId": id}))? else {
-            return Ok(Read::Refused);
+    /// What it says of conversation `id`, none when it refuses.
+    fn thread(&mut self, id: &str) -> Result<Option<Value>> {
+        let answer = self.call("thread/read", json!({"threadId": id}))?;
+        Ok(answer.map(|mut answer| answer["thread"].take()))
+    }
+
+    /// The conversation `id` it has loaded, none when it refuses to say.
+    fn read(&mut self, id: &str) -> Result<Option<Loaded>> {
+        let Some(thread) = self.thread(id)? else {
+            return Ok(None);
         };
-        let thread = &answer["thread"];
-        if thread["ephemeral"] == true || !thread["parentThreadId"].is_null() {
-            return Ok(Read::Other);
-        }
         let status = self.call(
             "mcpServerStatus/list",
             json!({"threadId": id, "serverName": TERMINAL_MCP, "detail": "toolsAndAuthOnly"}),
         )?;
         let Some(status) = status else {
-            return Ok(Read::Refused);
+            return Ok(None);
         };
         let port = status["data"]
             .as_array()
@@ -304,13 +328,30 @@ impl<'a> Asked<'a> {
             .flatten()
             .find(|server| server["name"] == TERMINAL_MCP)
             .and_then(|server| loopback_port(server["httpUrl"].as_str()?));
-        Ok(Read::Root(Loaded {
+        let text = |value: &Value| {
+            let text = value.as_str().unwrap_or_default().trim();
+            (!text.is_empty()).then(|| text.to_owned())
+        };
+        let kind = if thread["threadSource"] == "tui_side_chat" {
+            Kind::Side {
+                of: text(&thread["forkedFromId"]),
+            }
+        } else if thread["ephemeral"] == true || !thread["parentThreadId"].is_null() {
+            Kind::Inner
+        } else {
+            Kind::Terminal
+        };
+        Ok(Some(Loaded {
             id: id.to_owned(),
+            name: text(&thread["name"]),
+            first_prompt: text(&thread["preview"]),
             port,
+            folder: thread["cwd"].as_str().unwrap_or_default().into(),
             transcript: thread["path"]
                 .as_str()
                 .map(PathBuf::from)
                 .filter(|path| path.is_file()),
+            kind,
         }))
     }
 }

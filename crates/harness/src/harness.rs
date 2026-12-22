@@ -114,10 +114,15 @@ pub trait Harness: Send + Sync {
     fn watch(&self, _agents: &[Watched]) -> Result<()> {
         unsupported("watch")
     }
-    /// What each of `query.clients` that is a client of a shared server
-    /// shows; one that runs its own conversation is left out.
-    fn clients(&self, _query: &ClientsQuery) -> Result<Vec<Client>> {
+    /// What each of `query.clients` that is a client of shared server
+    /// `query.server` shows.
+    fn clients(&self, _query: &ClientsQuery) -> Result<Clients> {
         unsupported("clients")
+    }
+    /// Ends the turn of a conversation a shared server runs; done once it
+    /// has ended, or none was running.
+    fn end_turn(&self, _turn: &SharedTurn) -> Result<()> {
+        unsupported("end_turn")
     }
 
     // Launch.

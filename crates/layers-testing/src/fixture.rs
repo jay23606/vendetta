@@ -127,6 +127,7 @@ impl Plugin for Fixture {
                 ],
                 generic: None,
                 empty_keeps_terminal: false,
+                spins_only_working: false,
             },
         }
     }

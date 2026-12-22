@@ -4,16 +4,20 @@
 
 use super::*;
 use std::{
+    fs,
     io::{BufRead, BufReader, Write},
     os::unix::net::UnixListener,
     process::{Child, Stdio},
 };
+use vendetta_harness::wire::{Process, Shown};
 
 /// What a stand-in process is: `server`, `terminal`, or `quiet`.
 const ROLE: &str = "VENDETTA_TEST_CODEX";
 /// The file the stand-in server reads its loaded conversations from, for
 /// each request.
 const THREADS: &str = "threads.json";
+/// What the stand-in server was told to end, a line each.
+const ENDED: &str = "ended";
 
 /// Not a test: a stand-in Codex process, until its standard input ends.
 #[test]
@@ -28,7 +32,7 @@ fn stand_in() {
             let listener = UnixListener::bind(home.join(SOCKET)).unwrap();
             std::thread::spawn(move || {
                 for stream in listener.incoming() {
-                    let _ = serve(stream.unwrap(), &home.join(THREADS));
+                    let _ = serve(stream.unwrap(), &home);
                 }
             });
             None
@@ -45,13 +49,14 @@ fn stand_in() {
     let _ = std::io::stdin().read_line(&mut String::new());
 }
 
-/// Answers one connection as 0.179 does, from the conversations in `threads`.
-fn serve(stream: UnixStream, threads: &Path) -> Result<()> {
+/// Answers one connection as 0.179 does, from the conversations under `home`.
+fn serve(stream: UnixStream, home: &Path) -> Result<()> {
     let mut socket = tungstenite::accept(stream).map_err(|_| anyhow::anyhow!("no handshake"))?;
     // It says this unasked.
     let unasked =
         json!({"method": "remoteControl/status/changed", "params": {"status": "disabled"}});
     socket_send(&mut socket, &unasked)?;
+    let mut experimental = false;
     loop {
         let Message::Text(text) = socket.read()? else {
             continue;
@@ -60,11 +65,39 @@ fn serve(stream: UnixStream, threads: &Path) -> Result<()> {
         if request.get("id").is_none() {
             continue;
         }
-        let known: Vec<Value> = serde_json::from_slice(&std::fs::read(threads)?)?;
-        let asked = &request["params"]["threadId"];
-        let thread = known.iter().find(|thread| thread["id"] == *asked);
-        let result = match request["method"].as_str().unwrap() {
-            "initialize" => Some(json!({"userAgent": "codex-tui/0.179.0"})),
+        let mut known: Vec<Value> = serde_json::from_slice(&fs::read(home.join(THREADS))?)?;
+        let asked = request["params"]["threadId"].clone();
+        let method = request["method"].as_str().unwrap();
+        if matches!(
+            method,
+            "turn/interrupt" | "thread/backgroundTerminals/clean"
+        ) {
+            let mut ended = fs::File::options()
+                .append(true)
+                .create(true)
+                .open(home.join(ENDED))?;
+            writeln!(ended, "{method} {}", asked.as_str().unwrap())?;
+            for thread in &mut known {
+                if thread["id"] == asked && thread["endless"] != true && method == "turn/interrupt"
+                {
+                    thread["runs"] = false.into();
+                }
+            }
+            load(home, &known);
+        }
+        let thread = known.iter().find(|thread| thread["id"] == asked);
+        let result = match method {
+            "initialize" => {
+                experimental = request["params"]["capabilities"]["experimentalApi"] == true;
+                Some(json!({"userAgent": "codex-tui/0.179.0"}))
+            }
+            "turn/interrupt" => thread.map(|_| json!({})),
+            "thread/backgroundTerminals/clean" => {
+                thread.filter(|_| experimental).map(|_| json!({}))
+            }
+            "config/read" => Some(json!({
+                "config": {"model": "m", "tui": {"terminal_title": null}}, "origins": {}, "layers": null,
+            })),
             "thread/loaded/list" => Some(json!({
                 "data": known.iter().map(|thread| &thread["id"]).collect::<Vec<_>>(),
                 "nextCursor": null,
@@ -73,10 +106,18 @@ fn serve(stream: UnixStream, threads: &Path) -> Result<()> {
                 .filter(|thread| thread["refused"] != true)
                 .map(|thread| {
                     json!({"thread": {
-                        "id": thread["id"], "sessionId": thread["id"], "preview": "",
+                        "id": thread["id"], "sessionId": thread["id"], "name": thread["name"],
+                        "preview": thread["preview"].as_str().unwrap_or_default(),
                         "ephemeral": thread["ephemeral"] == true,
-                        "parentThreadId": thread["parent"], "source": "vscode",
-                        "status": {"type": "idle"}, "path": thread["path"], "turns": [],
+                        "parentThreadId": thread["parent"], "forkedFromId": thread["of"],
+                        "source": "vscode",
+                        "threadSource": if thread["of"].is_null() { "user" } else { "tui_side_chat" },
+                        "status": if thread["runs"] == true {
+                            json!({"type": "active", "activeFlags": []})
+                        } else {
+                            json!({"type": "idle"})
+                        },
+                        "cwd": "/src/app", "path": thread["path"], "turns": [],
                     }})
                 }),
             "mcpServerStatus/list" => thread.map(|thread| {
@@ -104,6 +145,13 @@ fn serve(stream: UnixStream, threads: &Path) -> Result<()> {
 
 fn socket_send(socket: &mut WebSocket<UnixStream>, value: &Value) -> Result<()> {
     Ok(socket.send(Message::text(value.to_string()))?)
+}
+
+/// Has the server under `home` hold `threads` from now on.
+fn load(home: &Path, threads: &[Value]) {
+    let next = home.join("next.json");
+    fs::write(&next, serde_json::to_vec(threads).unwrap()).unwrap();
+    fs::rename(next, home.join(THREADS)).unwrap();
 }
 
 /// A stand-in process, ended when dropped.
@@ -137,9 +185,11 @@ impl Home {
 
     /// The conversations the server has loaded from now on.
     fn load(&self, threads: &[Value]) {
-        let next = self.dir.path().join("next.json");
-        std::fs::write(&next, serde_json::to_vec(threads).unwrap()).unwrap();
-        std::fs::rename(next, self.dir.path().join(THREADS)).unwrap();
+        load(self.dir.path(), threads);
+    }
+
+    fn ended(&self) -> String {
+        fs::read_to_string(self.dir.path().join(ENDED)).unwrap_or_default()
     }
 
     fn start(&self, role: &str) -> Standing {
@@ -202,33 +252,39 @@ impl Home {
     }
 }
 
+/// Conversation `id`, named so too.
 fn thread(id: &str, port: Option<u16>, path: &Path) -> Value {
-    json!({"id": id, "port": port, "path": path})
+    json!({"id": id, "name": id, "port": port, "path": path})
 }
 
-fn ask(server: &Standing, terminals: &[&Standing]) -> Result<Vec<(u32, Option<Shown>)>> {
-    let query = ClientsQuery {
-        servers: vec![server.process.clone()],
-        clients: terminals.iter().map(|one| one.process.clone()).collect(),
+/// What each of `terminals`, by its title, shows.
+fn ask(server: &Standing, terminals: &[(&Standing, &str)]) -> Clients {
+    let viewer = |(one, title): &(&Standing, &str)| Viewer {
+        process: one.process.clone(),
+        title: Some((*title).to_owned()),
     };
-    Ok(clients(&query)?
-        .into_iter()
-        .map(|client| (client.process.pid, client.shows))
-        .collect())
-}
-
-fn shows(
-    server: &Standing,
-    terminal: &Standing,
-    id: &str,
-    path: Option<&Path>,
-) -> (u32, Option<Shown>) {
-    let shown = Shown {
+    clients(&ClientsQuery {
         server: server.process.clone(),
-        session_id: id.into(),
-        transcript: path.map(Path::to_owned),
-    };
-    (terminal.process.pid, Some(shown))
+        clients: terminals.iter().map(viewer).collect(),
+    })
+    .unwrap()
+}
+
+fn shows(terminal: &Standing, id: &str, path: Option<&Path>) -> Client {
+    Client {
+        process: terminal.process.clone(),
+        shows: Some(Shown {
+            session_id: id.into(),
+            transcript: path.map(Path::to_owned),
+        }),
+    }
+}
+
+fn unknown(terminal: &Standing) -> Client {
+    Client {
+        process: terminal.process.clone(),
+        shows: None,
+    }
 }
 
 #[test]
@@ -242,7 +298,7 @@ fn two_terminals_on_one_server_each_show_their_own_conversation() {
     let written = home.rollout("a");
     let unwritten = home.dir.path().join("rollout-b.jsonl");
     home.load(&[
-        thread("b", second.port, &unwritten),
+        json!({"id": "b", "port": second.port, "path": unwritten}),
         thread("a", first.port, &written),
         // A sub-agent of the first's, and the conversation that titles it.
         json!({"id": "c", "port": first.port, "parent": "a", "path": null}),
@@ -250,43 +306,41 @@ fn two_terminals_on_one_server_each_show_their_own_conversation() {
         // Another client's, opened from no terminal.
         thread("e", None, &written),
     ]);
+    let answer = ask(&server, &[(&first, "a | app"), (&second, "app")]);
     assert_eq!(
-        ask(&server, &[&first, &second]).unwrap(),
+        answer.clients,
         [
-            shows(&server, &first, "a", Some(&written)),
+            shows(&first, "a", Some(&written)),
             // Before its first prompt.
-            shows(&server, &second, "b", None),
+            shows(&second, "b", None),
         ]
     );
+    assert!(!answer.silent);
+    let watched = home.dir.path().canonicalize().unwrap().join(LOCKS);
+    assert_eq!(answer.watch, Some(watched));
 }
 
-/// After `/new` the last conversation stays loaded a minute; a terminal that
-/// joined another's conversation opened none.
+/// `/resume` in the first of a conversation the second opened: the server
+/// keeps saying it is the second's, and the first's own stays loaded.
 #[test]
-fn a_terminal_whose_conversation_is_not_certain_shows_none() {
+fn a_terminal_that_switched_shows_what_its_title_says_not_what_it_opened() {
     let home = Home::new();
-    let (server, first, joined) = (
+    let (server, first, second) = (
         home.start("server"),
         home.start("terminal"),
         home.start("terminal"),
     );
-    let (old, new) = (home.rollout("old"), home.rollout("new"));
-    home.load(&[
-        thread("old", first.port, &old),
-        thread("new", first.port, &new),
-    ]);
+    let (a, b) = (home.rollout("a"), home.rollout("b"));
+    home.load(&[thread("a", first.port, &a), thread("b", second.port, &b)]);
+    let both = ask(&server, &[(&first, "b | app"), (&second, "b | app")]);
     assert_eq!(
-        ask(&server, &[&first, &joined]).unwrap(),
-        [(first.process.pid, None), (joined.process.pid, None)]
+        both.clients,
+        [shows(&first, "b", Some(&b)), shows(&second, "b", Some(&b))]
     );
-    home.load(&[thread("new", first.port, &new)]);
-    assert_eq!(
-        ask(&server, &[&first, &joined]).unwrap(),
-        [
-            shows(&server, &first, "new", Some(&new)),
-            (joined.process.pid, None)
-        ]
-    );
+    // Opened by a terminal that has quit since.
+    home.load(&[thread("b", Some(1), &b)]);
+    let resumed = ask(&server, &[(&first, "b | app")]);
+    assert_eq!(resumed.clients, [shows(&first, "b", Some(&b))]);
 }
 
 /// `--no-daemon`, and a Codex from before the server.
@@ -296,45 +350,43 @@ fn a_terminal_that_runs_its_own_conversation_is_left_out() {
     let server = home.start("server");
     let rollout = home.rollout("own");
     let own = home.start_holding("terminal", Some(&rollout));
-    let locks = home.dir.path().join("thread-writer-locks");
-    std::fs::create_dir(&locks).unwrap();
+    let locks = home.dir.path().join(LOCKS);
+    fs::create_dir(&locks).unwrap();
     let starting = home.start_holding("terminal", Some(&locks.join("own.lock")));
     let older = home.start("quiet");
     home.load(&[thread("a", None, &rollout)]);
-    assert_eq!(ask(&server, &[&own, &starting, &older]).unwrap(), []);
+    let asked = [
+        (&own, "a | app"),
+        (&starting, "a | app"),
+        (&older, "a | app"),
+    ];
+    assert_eq!(ask(&server, &asked), Clients::default());
 }
 
 #[test]
-fn a_pid_used_again_and_a_server_that_is_not_the_homes_show_nothing() {
+fn a_pid_used_again_a_server_that_ended_and_another_homes_have_no_clients() {
     let home = Home::new();
-    let (server, terminal) = (home.start("server"), home.start("terminal"));
+    let (mut server, terminal) = (home.start("server"), home.start("terminal"));
     let rollout = home.rollout("a");
     home.load(&[thread("a", terminal.port, &rollout)]);
     // An editor's own server under the same home answers on no socket.
     let editors = home.start("quiet");
-    assert_eq!(
-        ask(&editors, &[&terminal]).unwrap(),
-        [(terminal.process.pid, None)]
-    );
-    let later = |process: &Process| Process {
-        start: format!("{}0", process.start),
-        ..process.clone()
-    };
-    let query = |servers: Process, clients: Process| ClientsQuery {
-        servers: vec![servers],
-        clients: vec![clients],
-    };
-    assert_eq!(
-        clients(&query(server.process.clone(), later(&terminal.process))).unwrap(),
-        []
-    );
-    let answer = clients(&query(later(&server.process), terminal.process.clone())).unwrap();
-    assert_eq!(answer[0].shows, None);
+    assert_eq!(ask(&editors, &[(&terminal, "a | app")]), Clients::default());
+    let other = Home::new();
+    let others = other.start("server");
+    other.load(&[thread("a", terminal.port, &rollout)]);
+    assert_eq!(ask(&others, &[(&terminal, "a | app")]), Clients::default());
+
+    let mut reused = home.start("terminal");
+    reused.process.start.push('0');
+    assert_eq!(ask(&server, &[(&reused, "a | app")]), Clients::default());
+    server.process.start.push('0');
+    assert_eq!(ask(&server, &[(&terminal, "a | app")]), Clients::default());
 }
 
 /// A conversation the server has but will not describe may be any terminal's.
 #[test]
-fn a_conversation_the_server_does_not_describe_fails_the_whole_answer() {
+fn a_server_that_does_not_say_all_it_runs_leaves_its_terminals_unknown() {
     let home = Home::new();
     let (server, terminal) = (home.start("server"), home.start("terminal"));
     let rollout = home.rollout("a");
@@ -342,39 +394,59 @@ fn a_conversation_the_server_does_not_describe_fails_the_whole_answer() {
         thread("a", terminal.port, &rollout),
         json!({"id": "b", "refused": true, "path": null}),
     ]);
-    assert!(ask(&server, &[&terminal]).is_err());
+    let answer = ask(&server, &[(&terminal, "a | app")]);
+    assert!(answer.silent);
+    assert_eq!(answer.clients, [unknown(&terminal)]);
+}
+
+fn end(server: &Standing, id: &str, all: bool) -> Result<()> {
+    end_turn(&SharedTurn {
+        server: server.process.clone(),
+        session_id: id.into(),
+        all,
+    })
 }
 
 #[test]
-fn a_hook_is_the_terminals_whose_conversation_fired_it() {
+fn ending_a_turn_waits_until_it_ended_and_leaves_the_others_running() {
     let home = Home::new();
-    let (server, first, second) = (
-        home.start("server"),
-        home.start("terminal"),
-        home.start("terminal"),
-    );
+    let server = home.start("server");
     let rollout = home.rollout("a");
-    home.load(&[
-        thread("a", first.port, &rollout),
-        thread("b", second.port, &rollout),
-        json!({"id": "sub", "port": second.port, "parent": "b", "path": null}),
-        // Its terminal has quit, and nothing listens on its port.
-        thread("gone", Some(1), &rollout),
-    ]);
-    // Whichever name the stand-ins have, they are Codex's here.
-    let processes = process::table();
-    let name = processes[&first.process.pid].1.clone();
-    let agents = Detect {
-        names: vec![name],
-        ..Detect::default()
-    };
-    let client =
-        |id: &str| conversation_client(server.process.pid, id, &processes, &agents).unwrap();
-    assert_eq!(client("a"), Some(first.process.pid));
-    assert_eq!(client("b"), Some(second.process.pid));
-    for none in ["sub", "gone", "unknown"] {
-        assert_eq!(client(none), None, "{none}");
-    }
+    let running = |id: &str, parent: Value| json!({"id": id, "name": id, "runs": true, "parent": parent, "path": rollout});
+    let threads = [
+        running("a", Value::Null),
+        running("sub", "a".into()),
+        running("subsub", "sub".into()),
+        running("b", Value::Null),
+    ];
+    home.load(&threads);
+    end(&server, "a", false).unwrap();
+    assert_eq!(home.ended(), "turn/interrupt a\n");
+    end(&server, "a", true).unwrap();
+    let ended = home.ended();
+    let ended: Vec<&str> = ended.lines().skip(1).collect();
+    assert_eq!(
+        ended,
+        [
+            "thread/backgroundTerminals/clean a",
+            "thread/backgroundTerminals/clean sub",
+            "thread/backgroundTerminals/clean subsub",
+            "turn/interrupt a",
+            "turn/interrupt sub",
+            "turn/interrupt subsub",
+        ]
+    );
+}
+
+#[test]
+fn a_turn_that_does_not_end_is_an_error() {
+    let home = Home::new();
+    let mut server = home.start("server");
+    home.load(&[json!({"id": "a", "runs": true, "endless": true, "path": null})]);
+    let error = end(&server, "a", true).unwrap_err();
+    assert!(error.to_string().contains("did not end"), "{error}");
+    server.process.start.push('0');
+    assert!(end(&server, "a", true).is_err());
 }
 
 #[test]

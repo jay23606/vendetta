@@ -414,6 +414,10 @@ pub struct Closed {
     pub rejected: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Why what its conversation was doing goes on, or may, in the background
+    /// server its harness's terminals share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
 }
 
 /// Force stop: SIGKILL to the exact process a Stop's SIGTERM did not end

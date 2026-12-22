@@ -57,6 +57,10 @@ pub struct Pane<A = ()> {
     pub pid: u32,
     pub command: String,
     pub title: String,
+    /// The host keeps this title whatever the pane's program sets, as after
+    /// it was renamed there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub title_fixed: bool,
     pub cwd: String,
     pub dead: bool,
     /// What the program in front reports of itself with OSC 7501, when it does.
@@ -142,6 +146,7 @@ impl<A> Pane<A> {
             pid: self.pid,
             command: self.command,
             title: self.title,
+            title_fixed: self.title_fixed,
             cwd: self.cwd,
             dead: self.dead,
             program: self.program,

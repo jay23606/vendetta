@@ -181,19 +181,23 @@ impl Harness for Echo {
     fn watch(&self, _agents: &[Watched]) -> Result<()> {
         Ok(())
     }
-    fn clients(&self, query: &crate::wire::ClientsQuery) -> Result<Vec<crate::wire::Client>> {
-        let shown = query.servers.first().map(|server| crate::wire::Shown {
-            server: server.clone(),
-            session_id: "s1".into(),
-            transcript: Some("/t/s1.jsonl".into()),
+    fn clients(&self, query: &crate::wire::ClientsQuery) -> Result<crate::wire::Clients> {
+        let clients = query.clients.iter().map(|client| crate::wire::Client {
+            process: client.process.clone(),
+            shows: client.title.as_ref().map(|title| crate::wire::Shown {
+                session_id: title.clone(),
+                transcript: Some("/t/s1.jsonl".into()),
+            }),
         });
-        let clients = query.clients.iter().enumerate();
-        Ok(clients
-            .map(|(at, client)| crate::wire::Client {
-                process: client.clone(),
-                shows: shown.clone().filter(|_| at == 0),
-            })
-            .collect())
+        Ok(crate::wire::Clients {
+            clients: clients.collect(),
+            silent: false,
+            watch: Some("/t/locks".into()),
+        })
+    }
+    fn end_turn(&self, turn: &crate::wire::SharedTurn) -> Result<()> {
+        ensure!(turn.session_id == "s1" && turn.all, "It does not run it");
+        Ok(())
     }
     fn launch(&self, launch: &LaunchRequest) -> Result<Arguments> {
         Ok(Arguments {
@@ -396,6 +400,7 @@ fn every_call_answers_over_the_socket_as_in_process() {
         path: Some("/t/a.jsonl".into()),
     }];
     let watched = [Watched {
+        shared: false,
         pid: 7,
         start: "8".into(),
         path: "/t/a.jsonl".into(),
@@ -483,13 +488,25 @@ fn every_call_answers_over_the_socket_as_in_process() {
             pid,
             start: format!("{pid}00"),
         };
+        let viewer = |pid, title: Option<&str>| crate::wire::Viewer {
+            process: process(pid),
+            title: title.map(str::to_owned),
+        };
         let clients = crate::wire::ClientsQuery {
-            servers: vec![process(1)],
-            clients: vec![process(2), process(3)],
+            server: process(1),
+            clients: vec![viewer(2, Some("s1")), viewer(3, None)],
         };
         let shown = harness.clients(&clients).unwrap();
         assert_eq!(shown, local.clients(&clients).unwrap());
-        assert!(shown[0].shows.is_some() && shown[1].shows.is_none());
+        assert!(shown.clients[0].shows.is_some() && shown.clients[1].shows.is_none());
+        let turn = |id: &str| crate::wire::SharedTurn {
+            server: process(1),
+            session_id: id.into(),
+            all: true,
+        };
+        harness.end_turn(&turn("s1")).unwrap();
+        let error = harness.end_turn(&turn("s2")).unwrap_err();
+        assert_eq!(error_text(error), "It does not run it");
         assert_eq!(
             harness.launch(&launch).unwrap(),
             local.launch(&launch).unwrap()
@@ -630,11 +647,17 @@ fn requests_past_their_caps_are_refused_on_both_sides() {
     };
     let error = remote
         .clients(&crate::wire::ClientsQuery {
-            servers: vec![process.clone()],
-            clients: vec![process; MAX_WATCHED],
+            server: process.clone(),
+            clients: vec![
+                crate::wire::Viewer {
+                    process,
+                    title: None
+                };
+                MAX_WATCHED + 1
+            ],
         })
         .unwrap_err();
-    assert!(error_text(error).starts_with("invalid: more than 256 servers and clients"));
+    assert!(error_text(error).starts_with("invalid: more than 256 terminals"));
 
     let long_hint = format!(
         "{{\"method\":\"locate\",\"params\":{{\"session_id\":\"s\",\"hint\":\"/{}\"}}}}\n",

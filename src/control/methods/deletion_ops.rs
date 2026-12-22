@@ -72,7 +72,7 @@ impl Control {
             deleted: false,
             rejected: true,
             reason: Some(reason.to_owned()),
-            topics: None,
+            ..Default::default()
         };
         let caller = match self.owner_check() {
             Ok(()) => None,
@@ -188,14 +188,15 @@ impl Control {
             .filter(|agent| agent["conversation_key"] == conversation.as_str())
             .cloned()
             .collect();
-        let topics = match self.stop_and_delete(&conversation, &running, true)? {
-            Ok(topics) => topics,
+        let (topics, continues) = match self.stop_and_delete(&conversation, &running, true)? {
+            Ok(deleted) => deleted,
             Err(reason) => return Ok(rejected(reason)),
         };
         Ok(vendetta_protocol::rpc::teams::AgentDeleted {
             agent: conversation,
             deleted: true,
             topics: Some(topics),
+            continues,
             ..Default::default()
         })
     }
@@ -208,14 +209,15 @@ impl Control {
     /// refuses, is closed regardless. One that never took a prompt, which
     /// the history never records, leaves only Vendetta's own state, its
     /// teams and mutes among it, to forget; one whose history entry is gone
-    /// leaves that and its chats. The number of chats and topics;
-    /// why, when it left the conversation alone.
+    /// leaves that and its chats. The number of chats and topics, and
+    /// why what it was doing goes on; why, when it left the conversation alone.
     pub(crate) fn stop_and_delete(
         &mut self,
         conversation: &str,
         running: &[Value],
         settled: bool,
-    ) -> Result<std::result::Result<usize, &'static str>> {
+    ) -> Result<std::result::Result<(usize, Option<String>), &'static str>> {
+        let mut continues = None;
         for agent in running {
             let state = agent["state"].as_str();
             let idle = matches!(state, Some("idle" | "input" | "limited"));
@@ -230,6 +232,7 @@ impl Control {
             if !closed.terminated && stuck {
                 closed = self.close_agent(id, false)?;
             }
+            continues = continues.or(closed.continues.take());
             if closed.stopping {
                 return Ok(Err(
                     "It did not exit after Stop; force stop it, then delete it",
@@ -267,7 +270,7 @@ impl Control {
                     // chats are still bound to it: they go as an exited
                     // conversation's do.
                     if let Some(topics) = self.delete_orphaned_chats(conversation)? {
-                        return Ok(Ok(topics));
+                        return Ok(Ok((topics, continues)));
                     }
                     let processes: Vec<String> = running
                         .iter()
@@ -278,7 +281,7 @@ impl Control {
                         &[conversation.to_owned()],
                         &processes,
                     );
-                    return Ok(Ok(0));
+                    return Ok(Ok((0, continues)));
                 }
                 if recorded.iter().all(|entry| entry.exited) {
                     found = recorded.into_iter().next();
@@ -297,7 +300,7 @@ impl Control {
         let plan = vendetta_agents::agents::deletion::exited(&self.terminals.server_key()?, entry)?;
         let topics = plan.entries[0].1.len();
         vendetta_agents::agents::deletion::carry_out(&plan, &self.terminals, self.caller())?;
-        Ok(Ok(topics))
+        Ok(Ok((topics, continues)))
     }
 
     /// Deletes the chats still bound to `conversation`, which no live agent

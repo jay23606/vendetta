@@ -15,10 +15,12 @@ test = false
 anyhow.workspace = true
 base64.workspace = true
 chrono.workspace = true
+pulldown-cmark.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
 toml_edit.workspace = true
 tungstenite.workspace = true
+unicode-segmentation.workspace = true
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 vendetta-harness = { path = "../../crates/harness" }

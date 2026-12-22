@@ -114,6 +114,15 @@ impl Served {
         served
     }
 
+    fn shares_server(&self) -> Result<()> {
+        ensure!(
+            self.kit.declaration().detect.shared_server.is_some(),
+            "unsupported: {} shares no server",
+            self.kit.id
+        );
+        Ok(())
+    }
+
     pub fn new(plugin: &'static dyn Plugin) -> Self {
         let declaration = plugin.declaration();
         Self {
@@ -382,13 +391,14 @@ impl Harness for Served {
         central::import(&self.kit, request)
     }
 
-    fn clients(&self, query: &ClientsQuery) -> Result<Vec<Client>> {
-        ensure!(
-            self.kit.declaration().detect.shared_server.is_some(),
-            "unsupported: {} shares no server",
-            self.kit.id
-        );
+    fn clients(&self, query: &ClientsQuery) -> Result<Clients> {
+        self.shares_server()?;
         self.kit.clients(query)
+    }
+
+    fn end_turn(&self, turn: &SharedTurn) -> Result<()> {
+        self.shares_server()?;
+        self.kit.end_turn(turn)
     }
 
     fn watch(&self, agents: &[Watched]) -> Result<()> {

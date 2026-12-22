@@ -42,6 +42,7 @@ toml_edit = "0.25"
 jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
 yaml-edit = "0.3"
 tui-term = "0.3.4"
+unicode-segmentation = "1"
 unicode-width = "0.2"
 vt100 = "0.16"
 schemars = "1"

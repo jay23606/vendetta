@@ -6,6 +6,7 @@ mod commands;
 mod hooks;
 mod models;
 mod server;
+mod shown;
 mod status;
 mod subagents;
 mod tools;
@@ -63,11 +64,6 @@ impl Plugin for Codex {
         Some(hooks::SETTINGS)
     }
 
-    fn interrupt_step(&self, screen: &str) -> Option<vendetta_harness::native::InterruptStep> {
-        blocker::cancels_task(screen)
-            .then(|| vendetta_harness::native::InterruptStep::Key { key: "1".into() })
-    }
-
     fn blocker(&self, screen: &str) -> Option<vendetta_harness::native::Blocker> {
         blocker::blocker(screen)
     }
@@ -80,19 +76,12 @@ impl Plugin for Codex {
     fn clients(
         &self,
         query: &vendetta_harness::wire::ClientsQuery,
-    ) -> Result<Vec<vendetta_harness::wire::Client>> {
+    ) -> Result<vendetta_harness::wire::Clients> {
         server::clients(query)
     }
 
-    fn conversation_client(
-        &self,
-        server: u32,
-        session_id: &str,
-        processes: &std::collections::HashMap<u32, (u32, String)>,
-    ) -> Result<Option<u32>> {
-        let agents =
-            vendetta_harness::detect::own(self).unwrap_or_else(|| self.declaration().detect);
-        server::conversation_client(server, session_id, processes, &agents)
+    fn end_turn(&self, turn: &vendetta_harness::wire::SharedTurn) -> Result<()> {
+        server::end_turn(turn)
     }
 
     fn declaration(&self) -> Declaration {
@@ -159,9 +148,26 @@ impl Plugin for Codex {
             open_transcript_prefix: Some("rollout-".into()),
             // A spinner over a generic name is no title: the conversation's is.
             pane_title: PaneTitle {
-                steps: vec![TitleStep::Spinner],
+                steps: vec![
+                    // While it listens, then while it asks.
+                    TitleStep::Leading {
+                        chars: "●".into(),
+                        space: true,
+                        repeat: false,
+                    },
+                    TitleStep::Prefix {
+                        any: vendetta_harness::owned(&[
+                            "[ ! ] Action Required | ",
+                            "[ . ] Action Required | ",
+                            "[ ! ] Action Required",
+                            "[ . ] Action Required",
+                        ]),
+                    },
+                    TitleStep::Spinner,
+                ],
                 generic: Some(vendetta_harness::owned(&["codex", "omp"])),
                 empty_keeps_terminal: false,
+                spins_only_working: true,
             },
         }
     }

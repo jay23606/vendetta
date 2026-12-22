@@ -74,6 +74,7 @@ both! {
     let _held = std::fs::File::open(&path).unwrap();
     let pid = std::process::id();
     let agent = Watched {
+        shared: false,
         pid,
         start: vendetta_protocol_rt::process::process_start(pid),
         path: path.clone(),
@@ -107,6 +108,7 @@ both! {
     let _held = std::fs::File::open(&path).unwrap();
     let pid = std::process::id();
     let agent = Watched {
+        shared: false,
         pid,
         start: vendetta_protocol_rt::process::process_start(pid),
         path: path.clone(),
@@ -142,6 +144,7 @@ both! {
     let _held = std::fs::File::open(&path).unwrap();
     let pid = std::process::id();
     let agent = Watched {
+        shared: false,
         pid,
         start: vendetta_protocol_rt::process::process_start(pid),
         path: path.clone(),

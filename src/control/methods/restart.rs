@@ -147,6 +147,7 @@ impl Control {
         } else {
             Vec::new()
         };
+        discovery::end_conversation(agent.provider.as_str(), agent.pid);
         if let Err(error) = process.terminate() {
             let _ = vendetta_agents::agents::bindings::unpause(
                 &paused,

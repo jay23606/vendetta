@@ -646,7 +646,7 @@ pub(super) fn pass(
             crate::agents::deletion::carry_out(&plan, control.terminals(), std::process::id())
         });
         match result {
-            Ok(()) => {
+            Ok(_) => {
                 eprintln!("Auto-delete: deleted {conversation}");
                 deleted.push(conversation);
             }

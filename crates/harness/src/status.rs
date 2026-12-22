@@ -12,6 +12,10 @@ pub struct HookRecord {
     pub provider: String,
     pub pid: u32,
     pub process_start: String,
+    /// `pid` is the background server that runs the conversation, for
+    /// whichever agents show it (`shared_server`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     pub session_id: String,
     pub state: State,
     #[serde(default)]
@@ -146,6 +150,18 @@ pub fn shown_state(state: State, question: bool, detail: &str, background: &[Bac
     }
 }
 
+/// Where process `pid` runs, as its record says it: its working directory and
+/// terminal variables. A shared server is nowhere: it has its first client's.
+pub(crate) fn place(pid: u32, shared: bool) -> (String, Vec<String>) {
+    if shared {
+        return Default::default();
+    }
+    let cwd = vendetta_protocol_rt::process::cwd(pid)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    (cwd, vendetta_protocol_rt::process::terminal_variables(pid))
+}
+
 impl HookRecord {
     /// Whether `directory` holds a record of the same agent and conversation
     /// that says something later, as a hook's of an approval asked for after
@@ -159,7 +175,8 @@ impl HookRecord {
             })
     }
 
-    fn file(&self, directory: &Path) -> std::path::PathBuf {
+    /// Its file in `directory`.
+    pub fn file(&self, directory: &Path) -> std::path::PathBuf {
         directory.join(format!("{}-{}.json", self.pid, self.session_id))
     }
 
@@ -293,6 +310,7 @@ mod tests {
             provider: "omp".into(),
             pid: 1,
             process_start: "1".into(),
+            shared: false,
             session_id: "s".into(),
             state: State::Input,
             activity: Some(Activity::Completed),
@@ -335,6 +353,7 @@ mod tests {
             provider: "codex".into(),
             pid: 7,
             process_start: start.into(),
+            shared: false,
             session_id: "s".into(),
             state: State::Running,
             activity: None,

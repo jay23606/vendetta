@@ -69,34 +69,29 @@ pub fn observe(plugin: &dyn Plugin, raw: &[u8]) -> Result<Option<HookRecord>> {
         let detect = detect::own(plugin)?;
         holder(std::process::id(), &tree, plugin, &detect)
     });
-    let pid = match holder {
-        Some(Holder::Agent(pid)) => pid,
-        // Above the server is whichever client started it, not the one whose
-        // conversation this is.
-        Some(Holder::Server(server)) => {
-            match plugin.conversation_client(server, session_id, &tree)? {
-                Some(pid) => pid,
-                None => return Ok(None),
-            }
-        }
+    // Which client shows a shared server's conversation is not the hook's to
+    // say: its record is the server's, for whichever does.
+    let (pid, shared) = match holder {
+        Some(Holder::Agent(pid)) => (pid, false),
+        Some(Holder::Server(pid)) => (pid, true),
         None => return Ok(None),
     };
     let start = vendetta_protocol_rt::process::process_start(pid);
     ensure!(!start.is_empty(), "Missing process start time");
+    let (cwd, terminal) = crate::status::place(pid, shared);
     Ok(Some(HookRecord {
         provider: declaration.id.to_string(),
         pid,
         process_start: start,
+        shared,
         session_id: session_id.into(),
         state: status.state,
         activity: Some(status.activity),
         question_pending: Some(status.activity == Activity::Input),
         detail: status.detail,
         updated_ms: chrono::Utc::now().timestamp_millis(),
-        cwd: vendetta_protocol_rt::process::cwd(pid)
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        terminal: vendetta_protocol_rt::process::terminal_variables(pid),
+        cwd,
+        terminal,
         heartbeat_ms: 0,
         stale: false,
         background: Vec::new(),

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, Once};
 use vendetta_harness::{
     Plugin,
-    wire::{Client, ClientsQuery, Shown},
+    wire::{Client, Clients, ClientsQuery, SharedTurn, Shown},
 };
 use vendetta_protocol::Declaration;
 
@@ -63,6 +63,11 @@ pub const SHARED_SESSION: &str = "FIXTURE_SHARED_SESSION";
 /// By pid, what each client of [`SHARED`]'s server shows, none where that is
 /// not certain.
 pub static SHOWN: Mutex<BTreeMap<u32, Option<Shown>>> = Mutex::new(BTreeMap::new());
+
+/// The turns [`SHARED`]'s server was told to end, in order; one of
+/// conversation [`ENDLESS`] never does.
+pub static ENDED: Mutex<Vec<SharedTurn>> = Mutex::new(Vec::new());
+pub const ENDLESS: &str = "endless";
 
 /// Makes this a test process serving the fixture harnesses
 /// (`vendetta_base::harnesses::serve_in_process`). Every test that reaches a
@@ -330,18 +335,24 @@ impl Plugin for Shared {
     fn status_records(&self) -> Option<Box<dyn vendetta_harness::StatusRecords>> {
         Some(Box::new(WatchedRecords(None)))
     }
-    fn clients(&self, query: &ClientsQuery) -> anyhow::Result<Vec<Client>> {
+    fn clients(&self, query: &ClientsQuery) -> anyhow::Result<Clients> {
         let shown = SHOWN.lock().unwrap();
-        Ok(query
-            .clients
-            .iter()
-            .filter_map(|client| {
-                Some(Client {
-                    process: client.clone(),
-                    shows: shown.get(&client.pid)?.clone(),
-                })
+        let clients = query.clients.iter().filter_map(|client| {
+            Some(Client {
+                process: client.process.clone(),
+                shows: shown.get(&client.process.pid)?.clone(),
             })
-            .collect())
+        });
+        Ok(Clients {
+            clients: clients.collect(),
+            silent: false,
+            watch: None,
+        })
+    }
+    fn end_turn(&self, turn: &SharedTurn) -> anyhow::Result<()> {
+        anyhow::ensure!(turn.session_id != ENDLESS, "The turn did not end");
+        ENDED.lock().unwrap().push(turn.clone());
+        Ok(())
     }
 }
 

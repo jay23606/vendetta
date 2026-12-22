@@ -36,8 +36,6 @@ const POST_PASTE_GRACE: Duration = Duration::from_secs(1);
 const INTERRUPT_WAIT: Duration = Duration::from_secs(20);
 /// How long one key's effect may take to show.
 const STEP_WAIT: Duration = Duration::from_secs(3);
-/// How long Ctrl+C has to open a question of its own ([`ctrl_c`]).
-const OPENS_WAIT: Duration = Duration::from_secs(1);
 /// How long a typed prompt may take to show where it went.
 const TYPED_WAIT: Duration = Duration::from_secs(8);
 /// How long a prompt may sit unsent in the prompt box before Enter again.
@@ -463,68 +461,6 @@ fn interrupt_locked(
     Ok(Stop::Sent)
 }
 
-/// Interrupts `agent` with Ctrl+C, then answers what the key opens instead of
-/// ending the turn, as Codex asks what to do with a task its shared server
-/// runs; one already open is answered in its place. Like [`interrupt`], only
-/// the first key is typed before this returns.
-pub fn ctrl_c(
-    agent: &Agent,
-    pane: &Pane,
-    host: std::sync::Arc<dyn Terminal>,
-    input: Box<dyn Input>,
-) -> Result<Stop> {
-    let Ok(lock) = stop_lock_pane(pane) else {
-        return Ok(Stop::Busy);
-    };
-    let provider = agent.provider.as_str();
-    let Some(link) = crate::agents::harness::detect::has_shared_server(provider)
-        .then(|| crate::agents::harness_link::link(provider).ok())
-        .flatten()
-    else {
-        input.key(KeyPress::ctrl('c'))?;
-        return Ok(Stop::Sent);
-    };
-    let pane = pane.clone();
-    ctrl_c_locked(
-        lock,
-        move || host.capture(&pane, 0),
-        move |screen| link.get().interrupt_step(screen).ok().flatten(),
-        input,
-        (OPENS_WAIT, POLL),
-    )
-}
-
-fn ctrl_c_locked(
-    lock: TypingLock,
-    capture: impl Fn() -> Result<String> + Send + 'static,
-    step_of: impl Fn(&str) -> Option<InterruptStep> + Send + 'static,
-    input: Box<dyn Input>,
-    (total, poll): (Duration, Duration),
-) -> Result<Stop> {
-    if let Some(step @ InterruptStep::Key { .. }) = capture().ok().and_then(|now| step_of(&now)) {
-        type_step(&*input, &step)?;
-        return Ok(Stop::Sent);
-    }
-    input.key(KeyPress::ctrl('c'))?;
-    let deadline = Instant::now() + total;
-    vendetta_instance::Builder::new()
-        .name("screen-interrupt".into())
-        .spawn(move || {
-            let _lock = lock;
-            while Instant::now() < deadline {
-                std::thread::sleep(poll);
-                let Ok(screen) = capture() else { return };
-                if let Some(step @ InterruptStep::Key { .. }) = step_of(&screen) {
-                    if let Err(error) = type_step(&*input, &step) {
-                        eprintln!("vendetta: an interrupt's question stays open: {error:#}");
-                    }
-                    return;
-                }
-            }
-        })?;
-    Ok(Stop::Sent)
-}
-
 fn type_step(input: &dyn Input, step: &InterruptStep) -> Result<()> {
     match step {
         InterruptStep::Key { key } => input.key(press(key)),
@@ -901,6 +837,7 @@ mod tests {
             pid: 42,
             command: "agy".into(),
             title: "agy".into(),
+            title_fixed: false,
             cwd: "/tmp".into(),
             dead: false,
             program: None,
@@ -1031,40 +968,6 @@ mod tests {
             );
             // Once both finish, the lock is free again.
             assert!(try_lock_pane(&pane_a).is_some());
-        });
-    }
-
-    /// Codex opens a menu over a turn its background server runs.
-    #[test]
-    fn what_ctrl_c_opens_is_answered_once_and_nothing_else_is_typed() {
-        within_deadline(|| {
-            use std::sync::{
-                Arc,
-                atomic::{AtomicUsize, Ordering},
-            };
-            let pane = test_pane("/tmp/t.sock,1,1,boot", "%7");
-            for (screens, typed) in [
-                (["turn", "menu", "stopped"], &["key:c", "key:1"][..]),
-                (["turn", "stopped", "stopped"], &["key:c"][..]),
-                (["menu", "stopped", "stopped"], &["key:1"][..]),
-            ] {
-                let (stage, log) = (Arc::new(AtomicUsize::new(0)), Arc::default());
-                let shown = stage.clone();
-                let stop = ctrl_c_locked(
-                    try_lock_pane(&pane).unwrap(),
-                    move || Ok(screens[shown.load(Ordering::SeqCst).min(2)].into()),
-                    |screen| (screen == "menu").then(|| key("1")),
-                    Box::new(LogInput {
-                        log: Arc::clone(&log),
-                        stage,
-                    }),
-                    (Duration::from_millis(50), Duration::from_millis(1)),
-                );
-                assert_eq!(stop.unwrap(), Stop::Sent);
-                // Held until it is through.
-                drop(lock_pane(&pane).unwrap());
-                assert_eq!(*log.lock().unwrap(), typed);
-            }
         });
     }
 

@@ -31,9 +31,9 @@ pub fn listeners(pid: u32) -> HashSet<u64> {
     imp::listeners(pid)
 }
 
-/// The TCP ports process `pid` itself listens on.
-pub fn ports(pid: u32) -> HashSet<u16> {
-    imp::ports(pid)
+/// The TCP ports each of `pids` itself listens on.
+pub fn ports(pids: &[u32]) -> HashMap<u32, HashSet<u16>> {
+    imp::ports(pids)
 }
 
 /// The child processes of `pid`.
@@ -162,6 +162,7 @@ mod imp {
     use super::{MAX_DESCRIPTORS, tree};
     use std::collections::{HashMap, HashSet};
     use std::fs;
+    use std::path::PathBuf;
 
     /// The most threads of one process whose children are read.
     const MAX_THREADS: usize = 256;
@@ -228,23 +229,31 @@ mod imp {
         held
     }
 
-    pub fn ports(pid: u32) -> HashSet<u16> {
-        let held = sockets(&[pid]);
-        if held.is_empty() {
-            return HashSet::new();
-        }
-        listening(pid)
-            .into_iter()
-            .filter(|(inode, _)| held.contains(inode))
-            .map(|(_, port)| port)
-            .collect()
+    pub fn ports(pids: &[u32]) -> HashMap<u32, HashSet<u16>> {
+        // One read of a namespace's tables, thousands of rows, answers for all
+        // of its processes.
+        let mut tables: HashMap<PathBuf, HashMap<u64, u16>> = HashMap::new();
+        let mut ports = |pid: u32| {
+            let held = sockets(&[pid]);
+            if held.is_empty() {
+                return HashSet::new();
+            }
+            let Ok(namespace) = fs::read_link(format!("/proc/{pid}/ns/net")) else {
+                return HashSet::new();
+            };
+            let listening = tables.entry(namespace).or_insert_with(|| listening(pid));
+            held.iter()
+                .filter_map(|inode| listening.get(inode).copied())
+                .collect()
+        };
+        pids.iter().map(|pid| (*pid, ports(*pid))).collect()
     }
 }
 
 #[cfg(target_os = "macos")]
 mod imp {
     use super::{MAX_DESCRIPTORS, MAX_PROCESSES, listening_tcp, tree};
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::ffi::c_int;
     use std::{mem, ptr};
 
@@ -386,27 +395,27 @@ mod imp {
         held
     }
 
-    pub fn ports(pid: u32) -> HashSet<u16> {
-        socket_fds(pid, MAX_DESCRIPTORS)
-            .1
-            .into_iter()
-            .filter_map(|fd| listening(pid, fd))
-            .map(|(_, port)| port)
-            .collect()
+    pub fn ports(pids: &[u32]) -> HashMap<u32, HashSet<u16>> {
+        let ports = |pid: u32| {
+            let (_, sockets) = socket_fds(pid, MAX_DESCRIPTORS);
+            let listening = sockets.into_iter().filter_map(|fd| listening(pid, fd));
+            listening.map(|(_, port)| port).collect()
+        };
+        pids.iter().map(|pid| (*pid, ports(*pid))).collect()
     }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod imp {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     pub fn children(_pid: u32) -> Vec<u32> {
         Vec::new()
     }
     pub fn listeners(_pid: u32) -> HashSet<u64> {
         HashSet::new()
     }
-    pub fn ports(_pid: u32) -> HashSet<u16> {
-        HashSet::new()
+    pub fn ports(_pids: &[u32]) -> HashMap<u32, HashSet<u16>> {
+        HashMap::new()
     }
 }
 
@@ -418,10 +427,12 @@ mod tests {
     fn a_process_listens_on_its_own_ports_alone() {
         let first = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = first.local_addr().unwrap().port();
-        assert!(ports(std::process::id()).contains(&port));
-        assert!(!ports(std::os::unix::process::parent_id()).contains(&port));
+        let (own, parent) = (std::process::id(), std::os::unix::process::parent_id());
+        let listening = ports(&[parent, own]);
+        assert!(listening[&own].contains(&port));
+        assert!(!listening[&parent].contains(&port));
         drop(first);
-        assert!(!ports(std::process::id()).contains(&port));
+        assert!(!ports(&[own])[&own].contains(&port));
     }
 
     #[test]

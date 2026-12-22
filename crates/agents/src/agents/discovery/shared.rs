@@ -1,31 +1,36 @@
 //! Which conversation each client of a harness's shared background server
-//! shows (`shared_server`), as its harness says. The harness is asked on the
-//! `harness-calls` thread, never by the scan, which uses the last answer; a
+//! shows (`shared_server`), as its harness says. Each server is asked about on
+//! a thread of its own, never by the scan, which uses the last answer; a
 //! client not known for certain is shown with no conversation.
 
-use crate::agents::{harness::detect, harness_link, harness_plugins, hooks};
+use crate::agents::{harness::detect, harness_link, harness_plugins};
+use anyhow::Result;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
+    path::PathBuf,
     sync::Mutex,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use vendetta_harness::{
     status::HookRecord,
-    wire::{Client, ClientsQuery, Process, Shown},
+    wire::{Clients, ClientsQuery, Process, SharedTurn, Shown, Viewer},
 };
 
-/// How often a client that shows one certain conversation is asked about: it
-/// may have been switched to another.
-const SETTLED: Duration = Duration::from_secs(5);
-/// How often one is that shows none yet, or none for certain.
-const UNSETTLED: Duration = Duration::from_secs(2);
-/// The shortest time between two asks, whatever changed.
+/// The shortest time between two asks of one server, whatever changed.
 const AGAIN: Duration = Duration::from_millis(500);
-/// How long an answer stands while its harness does not answer again.
-const STANDS: Duration = Duration::from_secs(15);
+/// The shortest while records say something of a conversation no client is
+/// known to show.
+const RECORDED: Duration = Duration::from_secs(2);
+/// How often a client left unknown is asked about again after something
+/// changed, twice as long after each time.
+const RETRIES: u32 = 3;
+/// How long after a failed ask the next one goes, twice as long after each
+/// time, and the longest.
+const FAILED: Duration = Duration::from_secs(2);
+const FAILING: Duration = Duration::from_secs(60);
 
 /// The detail of a client whose conversation is not known.
-pub(super) const UNSURE: &str = "Which conversation it shows is not known yet";
+pub(super) const UNSURE: &str = "Which conversation it shows is not known";
 
 /// What a scan knows of an agent's conversation from its harness.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,60 +39,60 @@ pub(super) enum Tie {
     Own,
     /// Not asked yet: its own only when no server runs.
     Unasked,
-    /// A client that shows this conversation.
-    Shows(Shown),
+    /// A client that shows this conversation, which the server runs.
+    Shows(Process, Shown),
     /// A client whose conversation is not certain.
     Unsure,
 }
 
-impl Tie {
-    /// Whether a status record may speak for the agent.
-    pub(super) fn admits(&self, record: &HookRecord) -> bool {
-        match self {
-            Self::Own | Self::Unasked => true,
-            Self::Shows(shown) => record.session_id == shown.session_id,
-            Self::Unsure => false,
-        }
-    }
-}
+/// A client's title, none where it cannot be read.
+type Title = Option<String>;
 
-/// What one harness last said, and of whom.
+/// What is known of one server's clients.
 #[derive(Default)]
-struct Known {
-    query: ClientsQuery,
-    /// By client; one of `query.clients` left out runs its own conversation.
-    clients: HashMap<Process, Option<Shown>>,
-    /// When it answered.
-    answered: Option<Instant>,
+struct Server {
+    /// Every agent it was last asked about, with the title it had.
+    asked_of: HashMap<Process, Title>,
+    /// What its clients show, and by which title.
+    shows: HashMap<Process, (Title, Option<Shown>)>,
+    /// The folder whose change asks again, as it was before the last ask.
+    watch: Option<(PathBuf, Option<SystemTime>)>,
     asking: bool,
     /// When it was last asked, and that in the records' time.
     asked: Option<Instant>,
     asked_ms: i64,
+    /// Asks for clients left unknown since something changed.
+    retries: u32,
+    /// Asks that failed one after the other.
+    failures: u32,
 }
 
-impl Known {
-    fn tie(&self, client: &Process, now: Instant, alive: impl Fn(&Process) -> bool) -> Tie {
-        let stands = self
-            .answered
-            .is_some_and(|at| now.saturating_duration_since(at) < STANDS);
-        match self.clients.get(client) {
-            Some(Some(shown)) if alive(&shown.server) => {
-                if stands {
-                    Tie::Shows(shown.clone())
-                } else {
-                    Tie::Unasked
-                }
-            }
-            // A client never comes to run its conversation itself.
-            Some(_) => Tie::Unsure,
-            None if stands && self.query.clients.contains(client) => Tie::Own,
-            None => Tie::Unasked,
-        }
+/// What a scan saw of one server's agents.
+struct Seen {
+    titles: HashMap<Process, Title>,
+    /// When the newest record was written of a conversation no client is
+    /// known to show, with its transcript.
+    recorded_ms: i64,
+    /// When the watched folder last changed.
+    changed: Option<SystemTime>,
+}
+
+impl Server {
+    /// Whether something changed since it was last asked.
+    fn changed(&self, seen: &Seen) -> bool {
+        self.asked.is_none()
+            || self
+                .watch
+                .as_ref()
+                .is_some_and(|(_, was)| *was != seen.changed)
+            || seen
+                .titles
+                .iter()
+                .any(|(client, title)| self.asked_of.get(client) != Some(title))
     }
 
-    /// Whether to ask at `now` about `query`, whose clients' newest records
-    /// were written at `recorded_ms`, for a conversation not known to be theirs.
-    fn due(&self, query: &ClientsQuery, recorded_ms: i64, now: Instant) -> bool {
+    /// Whether to ask it at `now`.
+    fn due(&self, seen: &Seen, now: Instant) -> bool {
         let Some(asked) = self.asked else {
             return true;
         };
@@ -95,50 +100,120 @@ impl Known {
         if self.asking || since < AGAIN {
             return false;
         }
-        // With no server there is nothing new to learn until a record says so.
-        if query.servers.is_empty() {
-            return recorded_ms > self.asked_ms;
+        if self.failures > 0 {
+            return since >= (FAILED * (1 << (self.failures - 1).min(8))).min(FAILING);
         }
-        let settled = self.answered.is_some_and(|at| at >= asked)
-            && self.clients.values().all(|shows| {
-                shows
-                    .as_ref()
-                    .is_some_and(|shown| shown.transcript.is_some())
-            });
-        *query != self.query
-            || recorded_ms > self.asked_ms
-            || since >= if settled { SETTLED } else { UNSETTLED }
+        if self.changed(seen) {
+            return true;
+        }
+        let mut shows = self.shows.values().map(|(_, shown)| shown.as_ref());
+        let unknown = shows.clone().any(|shown| shown.is_none());
+        let unwritten = shows.any(|shown| shown.is_some_and(|shown| shown.transcript.is_none()));
+        (unknown && self.retries < RETRIES && since >= Duration::from_secs(1 << self.retries))
+            || ((unknown || unwritten) && seen.recorded_ms > self.asked_ms && since >= RECORDED)
     }
 
-    fn answered(&mut self, query: ClientsQuery, clients: Vec<Client>, now: Instant) {
-        self.query = query;
-        self.clients = clients
-            .into_iter()
-            .map(|client| (client.process, client.shows))
-            .collect();
-        self.answered = Some(now);
+    /// Takes `answer` about the agents and titles in `asked_of`. While it
+    /// does not answer, a client shows what it did as long as it says so.
+    fn answered(&mut self, asked_of: HashMap<Process, Title>, answer: Result<Clients>) {
+        self.asking = false;
+        let answer = match answer {
+            Ok(answer) if !answer.silent => {
+                self.failures = 0;
+                self.shows = answer
+                    .clients
+                    .into_iter()
+                    .map(|client| {
+                        let title = asked_of.get(&client.process).cloned().flatten();
+                        (client.process, (title, client.shows))
+                    })
+                    .collect();
+                // A folder first named now may have changed since: asked once more.
+                let was = self.watch.take();
+                self.watch = answer.watch.map(|path| {
+                    let was = was.filter(|(known, _)| *known == path);
+                    let stamp = was.and_then(|(_, stamp)| stamp);
+                    (path, stamp)
+                });
+                self.asked_of = asked_of;
+                return;
+            }
+            Ok(silent) => {
+                self.asked_of = asked_of.clone();
+                silent
+            }
+            Err(_) => Clients::default(),
+        };
+        self.failures += 1;
+        for client in answer.clients {
+            self.shows.entry(client.process).or_default();
+        }
+        self.unsay(&asked_of);
+    }
+
+    /// Forgets what a client showed that is titled otherwise in `titles`.
+    fn unsay(&mut self, titles: &HashMap<Process, Title>) {
+        for (client, (by, shown)) in &mut self.shows {
+            if titles.get(client).is_some_and(|title| title != by) {
+                *shown = None;
+            }
+        }
+    }
+}
+
+/// Every server known, by its harness and its process.
+#[derive(Default)]
+struct Known {
+    servers: BTreeMap<(String, Process), Server>,
+    /// Every process that ever was a client: it never comes to run its
+    /// conversation itself.
+    clients: HashSet<Process>,
+}
+
+impl Known {
+    fn of<'k>(&'k self, id: &'k str) -> impl Iterator<Item = (&'k Process, &'k Server)> {
+        self.servers
+            .iter()
+            .filter(move |((harness, _), _)| harness == id)
+            .map(|((_, server), known)| (server, known))
+    }
+
+    fn tie(&self, id: &str, client: &Process, alive: impl Fn(&Process) -> bool) -> Tie {
+        for (server, known) in self.of(id) {
+            if let Some((_, shown)) = known.shows.get(client) {
+                return match shown {
+                    Some(shown) if alive(server) => Tie::Shows(server.clone(), shown.clone()),
+                    _ => Tie::Unsure,
+                };
+            }
+        }
+        if self.clients.contains(client) {
+            return Tie::Unsure;
+        }
+        let mut servers = self.of(id).peekable();
+        let asked = |known: &Server| known.asked_of.contains_key(client);
+        if servers.peek().is_some() && servers.all(|(_, known)| asked(known)) {
+            Tie::Own
+        } else {
+            Tie::Unasked
+        }
     }
 }
 
 vendetta_instance::instance_local! {
-    static KNOWN: Mutex<BTreeMap<String, Known>> = Mutex::new(BTreeMap::new());
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 }
 
-fn known<T>(read: impl FnOnce(&mut BTreeMap<String, Known>) -> T) -> T {
-    read(
-        &mut KNOWN
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()),
-    )
+fn known<T>(read: impl FnOnce(&mut Known) -> T) -> T {
+    let mut known = KNOWN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    read(known.get_or_insert_with(Known::default))
 }
 
-/// What `client`, an agent of harness `id`, shows, by its last answer.
+/// What `client`, an agent of harness `id`, shows, by its server's last answer.
 pub(super) fn tie(id: &str, client: &Process) -> Tie {
-    known(|known| {
-        known.get(id).map_or(Tie::Unasked, |known| {
-            known.tie(client, Instant::now(), Process::alive)
-        })
-    })
+    known(|known| known.tie(id, client, Process::alive))
 }
 
 /// What stands above `pid`, process `name`, when it is a shared server: the
@@ -152,110 +227,346 @@ pub fn above_server(pid: u32, name: &str, below: &[u32]) -> Option<u32> {
     let harness = detect::shared_server(name, &command_line)?;
     let server = harness.declaration.detect.shared_server.as_ref()?;
     let assigned = format!("{}=", server.session_variable);
-    let session = below.iter().find_map(|pid| {
+    // The server gave it to the process it started; what that one runs may
+    // name any other. One that replaced itself with such a command cannot be
+    // told: nothing else the server gives a process names its conversation.
+    let session = below.iter().rev().find_map(|pid| {
         vendetta_protocol_rt::process::environment(*pid)?
             .split(|byte| *byte == 0)
             .find_map(|entry| entry.strip_prefix(assigned.as_bytes()))
             .and_then(|id| std::str::from_utf8(id).ok())
             .map(str::to_owned)
     });
-    let client = session.and_then(|session| client_of(harness.id().as_str(), &session));
+    let client = session.and_then(|session| {
+        let shown_by = clients_of(harness.id().as_str(), &session);
+        shown_by.into_iter().map(|client| client.pid).min()
+    });
     Some(client.unwrap_or(1))
 }
 
-/// The client that shows conversation `session_id` of harness `id`: as its
-/// harness last said, or for one not asked about since it connected, as its
-/// own hooks recorded.
-fn client_of(id: &str, session_id: &str) -> Option<u32> {
-    let clients: Vec<Process> = known(|known| {
+/// The clients of harness `id` that show conversation `session_id`.
+fn clients_of(id: &str, session_id: &str) -> Vec<Process> {
+    let shows = |(_, shown): &(Title, Option<Shown>)| {
+        shown
+            .as_ref()
+            .is_some_and(|shown| shown.session_id == session_id)
+    };
+    known(|known| {
         known
-            .get(id)
-            .into_iter()
-            .flat_map(|known| known.query.clients.clone())
+            .of(id)
+            .flat_map(|(_, server)| &server.shows)
+            .filter(|(client, shown)| shows(shown) && client.alive())
+            .map(|(client, _)| client.clone())
             .collect()
-    });
-    clients
-        .into_iter()
-        .filter(|client| client.alive())
-        .find(
-            |client| matches!(tie(id, client), Tie::Shows(shown) if shown.session_id == session_id),
-        )
-        .map(|client| client.pid)
-        .or_else(|| {
-            hooks::of_conversation(session_id)
-                .into_iter()
-                .filter(|hook| {
-                    let client = Process {
-                        pid: hook.pid,
-                        start: hook.process_start.clone(),
-                    };
-                    hook.provider == id && tie(id, &client).admits(hook)
-                })
-                .max_by_key(|hook| hook.updated_ms)
-                .map(|hook| hook.pid)
-        })
+    })
 }
 
-/// Whether agent `pid` of harness `id` is a client whose conversation is not certain.
-pub(super) fn unsure(id: &str, pid: u32) -> bool {
+/// Agent `pid`, running now.
+fn running(pid: u32) -> Process {
     let start = vendetta_protocol_rt::process::process_start(pid);
-    tie(id, &Process { pid, start }) == Tie::Unsure
+    Process { pid, start }
 }
 
-/// A scan's shared servers and clients of one harness.
+/// Whether agent `pid` of harness `id` is a client whose conversation is not
+/// certain.
+pub fn conversation_unknown(id: &str, pid: u32) -> bool {
+    shares(id) && tie(id, &running(pid)) == Tie::Unsure
+}
+
+/// Whether harness `id`'s agents may share a server.
+fn shares(id: &str) -> bool {
+    vendetta_base::harnesses::get(id)
+        .is_some_and(|harness| harness.declaration.detect.shared_server.is_some())
+}
+
+/// Whether agent `pid` of harness `id`, whose pane's title `terminal` reads,
+/// still shows conversation `session_id` (empty: one with no transcript yet),
+/// asked of its server now. An agent that is no server's client always does.
+pub fn still_shows(
+    id: &str,
+    pid: u32,
+    terminal: impl FnOnce() -> Option<String>,
+    session_id: &str,
+) -> bool {
+    if !shares(id) {
+        return true;
+    }
+    let client = running(pid);
+    let (servers, tie) = known(|known| {
+        let its = |(_, server): &(&Process, &Server)| server.shows.contains_key(&client);
+        let its: Vec<Process> = known
+            .of(id)
+            .filter(its)
+            .map(|(one, _)| one.clone())
+            .collect();
+        let all = || known.of(id).map(|(one, _)| one.clone()).collect();
+        let servers = if its.is_empty() { all() } else { its };
+        (servers, known.tie(id, &client, Process::alive))
+    });
+    let was = match &tie {
+        Tie::Own => return true,
+        Tie::Shows(_, shown) if session_id.is_empty() => &shown.session_id,
+        _ => session_id,
+    };
+    let title = (!servers.is_empty())
+        .then(terminal)
+        .flatten()
+        .and_then(|terminal| steady(id, &terminal));
+    for server in servers {
+        let query = ClientsQuery {
+            server,
+            clients: vec![Viewer {
+                process: client.clone(),
+                title: title.clone(),
+            }],
+        };
+        let answer = harness_link::link(id).and_then(|link| link.get().clients(&query));
+        let Ok(answer) = answer else {
+            return false;
+        };
+        if let Some(its) = answer.clients.into_iter().next() {
+            return its.shows.is_some_and(|shown| shown.session_id == was);
+        }
+    }
+    // No server's client, or its server is gone.
+    tie == Tie::Unasked
+}
+
+/// The title a harness's program set on a pane titled `terminal`, without
+/// what its declaration takes off and with one spinner frame for all; none
+/// while it has set none.
+pub(super) fn steady(id: &str, terminal: &str) -> Option<String> {
+    let title = crate::agents::titles::terminal(terminal);
+    let steps = &vendetta_base::harnesses::get(id)?.declaration.pane_title;
+    let title = steps.stripped(title);
+    let frame = |c: char| ('\u{2800}'..='\u{28ff}').contains(&c);
+    (!title.is_empty()).then(|| title.replace(frame, "\u{2800}"))
+}
+
+/// How the turn of a closing agent goes on in the server it shares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// It ended, or none ran.
+    Yes,
+    /// Another terminal shows the conversation, which goes on there.
+    ShownElsewhere,
+    /// Which conversation the agent showed is not known.
+    Unknown,
+    /// The server did not end it.
+    Refused,
+}
+
+impl Ended {
+    /// What the owner is told of work that goes on, or may, after the agent,
+    /// which was not `idle`.
+    pub fn continues(self, idle: bool) -> Option<&'static str> {
+        match self {
+            Self::Yes => None,
+            Self::ShownElsewhere if idle => None,
+            Self::ShownElsewhere => Some(
+                "Another terminal has this conversation open, or may have, so its turn goes on there.",
+            ),
+            Self::Unknown => Some(
+                "Which conversation it showed is not known, so a turn it left running goes on in the background.",
+            ),
+            Self::Refused => Some(
+                "Its background server did not end its turn, which may go on in the background.",
+            ),
+        }
+    }
+}
+
+/// Ends what the conversation agent `pid` of harness `id` shows runs in the
+/// server it shares, before the agent is stopped, unless another client shows
+/// it. None for an agent that runs its own.
+pub fn end_conversation(id: &str, pid: u32) -> Option<Ended> {
+    if !shares(id) {
+        return None;
+    }
+    let client = running(pid);
+    let (server, shown) = match tie(id, &client) {
+        Tie::Own => return None,
+        Tie::Unasked => return known(|known| known.of(id).next().map(|_| Ended::Unknown)),
+        Tie::Unsure => return Some(Ended::Unknown),
+        Tie::Shows(server, shown) => (server, shown),
+    };
+    let others = |shown: &dyn Fn(&Option<Shown>) -> bool| {
+        known(|known| {
+            known
+                .of(id)
+                .filter(|(of, _)| **of == server)
+                .flat_map(|(_, one)| &one.shows)
+                .any(|(other, (_, shows))| *other != client && shown(shows) && other.alive())
+        })
+    };
+    let same = |shows: &Option<Shown>| {
+        shows
+            .as_ref()
+            .is_none_or(|other| other.session_id == shown.session_id)
+    };
+    // One not known may show it too.
+    if others(&same) {
+        return Some(Ended::ShownElsewhere);
+    }
+    Some(match end(id, server, shown.session_id, true) {
+        Ok(()) => Ended::Yes,
+        Err(error) => {
+            eprintln!("vendetta: ending a turn of {id} {pid} failed: {error:#}");
+            Ended::Refused
+        }
+    })
+}
+
+/// Ends the turn of the conversation agent `pid` of harness `id` shows, in
+/// the server it shares; false for an agent that runs its own.
+pub fn end_turn(id: &str, pid: u32) -> Result<bool> {
+    match shares(id).then(|| tie(id, &running(pid))) {
+        Some(Tie::Shows(server, shown)) => end(id, server, shown.session_id, false).map(|()| true),
+        _ => Ok(false),
+    }
+}
+
+fn end(id: &str, server: Process, session_id: String, all: bool) -> Result<()> {
+    harness_link::link(id)?.get().end_turn(&SharedTurn {
+        server,
+        session_id,
+        all,
+    })
+}
+
+/// A scan's shared servers and agents of one harness.
 #[derive(Default)]
 pub(super) struct Scanned {
-    pub(super) query: ClientsQuery,
-    /// When the newest record was written of a conversation its agent is
-    /// neither known to show nor holds open.
-    pub(super) recorded_ms: i64,
+    pub(super) servers: Vec<Process>,
+    /// Its agents, each with its pane's title; none for one in no pane read.
+    pub(super) agents: Vec<(Process, Option<Title>)>,
 }
 
-/// Asks each harness what its clients show, when it is time to, while it has
-/// a server running or an agent that a server may have left behind; forgets
-/// any other.
-pub(super) fn ask(scanned: BTreeMap<String, Scanned>) {
+/// Asks each harness what the clients of each of its servers show, when
+/// something changed; forgets the servers that ended.
+pub(super) fn ask(scanned: BTreeMap<String, Scanned>, records: &HashMap<u32, Vec<HookRecord>>) {
     if !vendetta_base::in_worker() {
         return;
     }
     let now = Instant::now();
     known(|known| {
-        let shared = |scan: &Scanned| !scan.query.servers.is_empty() || scan.recorded_ms > 0;
-        known.retain(|id, _| scanned.get(id).is_some_and(shared));
-        for (id, mut scan) in scanned {
-            if !shared(&scan) || scan.query.clients.is_empty() {
-                continue;
+        known
+            .servers
+            .retain(|(_, server), known| known.asking || server.alive());
+        let seen: HashSet<&Process> = scanned
+            .values()
+            .flat_map(|scan| scan.agents.iter().map(|(agent, _)| agent))
+            .collect();
+        known
+            .clients
+            .retain(|client| seen.contains(client) || client.alive());
+        for (id, scan) in &scanned {
+            for server in &scan.servers {
+                // Another server's client is not this one's.
+                let anothers: HashSet<Process> = known
+                    .of(id)
+                    .filter(|(other, _)| *other != server)
+                    .flat_map(|(_, other)| other.shows.keys().cloned())
+                    .collect();
+                let entry = known
+                    .servers
+                    .entry((id.clone(), server.clone()))
+                    .or_default();
+                let titles: HashMap<Process, Title> = scan
+                    .agents
+                    .iter()
+                    .filter(|(agent, _)| !anothers.contains(agent))
+                    .map(|(agent, title)| {
+                        let title = title
+                            .clone()
+                            .unwrap_or_else(|| entry.asked_of.get(agent).cloned().flatten());
+                        (agent.clone(), title)
+                    })
+                    .collect();
+                if titles.is_empty() {
+                    continue;
+                }
+                entry
+                    .shows
+                    .retain(|client, _| titles.contains_key(client) || client.alive());
+                let written: HashSet<String> = entry
+                    .shows
+                    .values()
+                    .filter_map(|(_, shown)| shown.as_ref())
+                    .filter(|shown| shown.transcript.is_some())
+                    .map(|shown| shown.session_id.clone())
+                    .collect();
+                let seen = Seen {
+                    recorded_ms: records
+                        .get(&server.pid)
+                        .into_iter()
+                        .flatten()
+                        .filter(|record| record.shared && !written.contains(&record.session_id))
+                        .map(|record| record.updated_ms)
+                        .max()
+                        .unwrap_or(0),
+                    changed: entry.watch.as_ref().and_then(|(path, _)| changed(path)),
+                    titles,
+                };
+                if entry.failures > 0 {
+                    entry.unsay(&seen.titles);
+                }
+                if !entry.due(&seen, now) {
+                    continue;
+                }
+                harness_plugins::wake(id);
+                entry.retries = if entry.changed(&seen) {
+                    0
+                } else {
+                    entry.retries + 1
+                };
+                if let Some((_, was)) = &mut entry.watch {
+                    *was = seen.changed;
+                }
+                entry.asked = Some(now);
+                entry.asked_ms = chrono::Utc::now().timestamp_millis();
+                let (id, server) = (id.clone(), server.clone());
+                entry.asking =
+                    harness_link::aside("harness-clients", move || answer(id, server, seen.titles));
+                if !entry.asking {
+                    entry.asked = None;
+                }
             }
-            scan.query.servers.sort();
-            scan.query.clients.sort();
-            let entry = known.entry(id.clone()).or_default();
-            if !entry.due(&scan.query, scan.recorded_ms, now) {
-                continue;
-            }
-            harness_plugins::wake(&id);
-            entry.asked = Some(now);
-            entry.asked_ms = chrono::Utc::now().timestamp_millis();
-            entry.asking = harness_link::later(move || answer(&id, scan.query));
         }
     });
 }
 
-fn answer(id: &str, query: ClientsQuery) {
-    let answer = harness_link::link(id).and_then(|link| link.get().clients(&query));
+fn changed(folder: &std::path::Path) -> Option<SystemTime> {
+    std::fs::metadata(folder).ok()?.modified().ok()
+}
+
+fn answer(id: String, server: Process, titles: HashMap<Process, Title>) {
+    let query = ClientsQuery {
+        server: server.clone(),
+        clients: titles
+            .iter()
+            .map(|(process, title)| Viewer {
+                process: process.clone(),
+                title: title.clone(),
+            })
+            .collect(),
+    };
+    let answer = harness_link::link(&id).and_then(|link| link.get().clients(&query));
     known(|known| {
-        let Some(known) = known.get_mut(id) else {
+        let Some(entry) = known.servers.get_mut(&(id, server)) else {
             return;
         };
-        known.asking = false;
-        if let Ok(clients) = answer {
-            known.answered(query, clients, Instant::now());
-        }
+        entry.answered(titles, answer);
+        known.clients.extend(entry.shows.keys().cloned());
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vendetta_harness::wire::Client;
+
+    const FOLDER: &str = "/home/locks";
 
     fn process(pid: u32) -> Process {
         Process {
@@ -266,97 +577,162 @@ mod tests {
 
     fn shown(session_id: &str, transcript: bool) -> Shown {
         Shown {
-            server: process(1),
             session_id: session_id.into(),
             transcript: transcript.then(|| format!("/t/rollout-{session_id}.jsonl").into()),
         }
     }
 
-    fn query() -> ClientsQuery {
-        ClientsQuery {
-            servers: vec![process(1)],
-            clients: vec![process(2), process(3), process(4)],
+    fn titles(of: &[(u32, &str)]) -> HashMap<Process, Title> {
+        of.iter()
+            .map(|(pid, title)| (process(*pid), Some((*title).to_owned())))
+            .collect()
+    }
+
+    fn seen(of: &[(u32, &str)]) -> Seen {
+        Seen {
+            titles: titles(of),
+            recorded_ms: 0,
+            changed: None,
         }
     }
 
-    /// Clients 2 and 3 of server 1, and 4, which runs its own conversation.
-    fn known(now: Instant) -> Known {
-        let mut known = Known {
+    const SEEN: [(u32, &str); 3] = [(2, "a"), (3, "b"), (4, "own")];
+
+    fn answers(of: &[(u32, Option<Shown>)], silent: bool) -> Result<Clients> {
+        Ok(Clients {
+            clients: of
+                .iter()
+                .map(|(pid, shows)| Client {
+                    process: process(*pid),
+                    shows: shows.clone(),
+                })
+                .collect(),
+            silent,
+            watch: (!silent).then(|| FOLDER.into()),
+        })
+    }
+
+    /// Server 1, asked at `now`: clients 2 and 3, and 4, which is none.
+    fn server(now: Instant, second: Option<Shown>) -> Server {
+        let mut server = Server {
             asked: Some(now),
             asked_ms: 1000,
-            ..Known::default()
+            ..Server::default()
         };
-        let client = |pid, shows| Client {
-            process: process(pid),
-            shows,
-        };
-        let clients = vec![client(2, Some(shown("a", true))), client(3, None)];
-        known.answered(query(), clients, now);
-        known
+        let shows = [(2, Some(shown("a", true))), (3, second)];
+        server.answered(titles(&SEEN), answers(&shows, false));
+        server
+    }
+
+    fn known(server: Server) -> Known {
+        Known {
+            clients: server.shows.keys().cloned().collect(),
+            servers: [(("h".to_owned(), process(1)), server)].into(),
+        }
     }
 
     #[test]
     fn a_client_shows_its_own_conversation_and_never_a_guess() {
-        let now = Instant::now();
-        let known = known(now);
-        let tie = |pid| known.tie(&process(pid), now, |_| true);
-        assert_eq!(tie(2), Tie::Shows(shown("a", true)));
+        let known = known(server(Instant::now(), None));
+        let tie = |pid| known.tie("h", &process(pid), |_| true);
+        assert_eq!(tie(2), Tie::Shows(process(1), shown("a", true)));
         assert_eq!(tie(3), Tie::Unsure);
         assert_eq!(tie(4), Tie::Own);
         assert_eq!(tie(5), Tie::Unasked, "started since");
     }
 
-    /// A pid used again, a server that ended, and a harness that stopped
-    /// answering leave no conversation behind.
+    /// A pid used again and a server that ended leave no conversation behind,
+    /// and what was a client never counts as running its own.
     #[test]
-    fn a_tie_ends_with_its_client_its_server_and_its_answer() {
-        let now = Instant::now();
-        let known = known(now);
+    fn a_tie_ends_with_its_client_and_its_server() {
+        let mut known = known(server(Instant::now(), None));
         let reused = Process {
             pid: 2,
             start: "later".into(),
         };
-        assert_eq!(known.tie(&reused, now, |_| true), Tie::Unasked);
-        let later = now + STANDS;
-        for at in [now, later] {
-            assert_eq!(known.tie(&process(2), at, |_| false), Tie::Unsure);
-            assert_eq!(known.tie(&process(3), at, |_| true), Tie::Unsure);
+        assert_eq!(known.tie("h", &reused, |_| true), Tie::Unasked);
+        assert_eq!(known.tie("h", &process(2), |_| false), Tie::Unsure);
+        known.servers.clear();
+        assert_eq!(known.tie("h", &process(2), |_| true), Tie::Unsure);
+        assert_eq!(known.tie("h", &process(4), |_| true), Tie::Unasked);
+        known
+            .servers
+            .insert(("h".to_owned(), process(9)), Server::default());
+        assert_eq!(known.tie("h", &process(2), |_| true), Tie::Unsure);
+    }
+
+    /// While the server does not answer, a client shows what it did only as
+    /// long as its terminal says the same.
+    #[test]
+    fn a_server_that_stops_answering_never_brings_back_a_conversation() {
+        for failed in [
+            answers(&[(2, None), (3, None)], true),
+            Err(anyhow::anyhow!("no answer")),
+        ] {
+            let mut server = server(Instant::now(), Some(shown("b", true)));
+            let retitled = titles(&[(2, "a"), (3, "new"), (4, "own")]);
+            server.answered(retitled, failed);
+            let mut known = known(server);
+            let shows = |known: &Known, pid| known.tie("h", &process(pid), |_| true);
+            assert_eq!(shows(&known, 2), Tie::Shows(process(1), shown("a", true)));
+            assert_eq!(shows(&known, 3), Tie::Unsure);
+            let server = known.servers.values_mut().next().unwrap();
+            server.unsay(&titles(&[(2, "new")]));
+            server.unsay(&titles(&SEEN));
+            assert_eq!(shows(&known, 2), Tie::Unsure, "it had left it");
         }
-        assert_eq!(known.tie(&process(2), later, |_| true), Tie::Unasked);
-        assert_eq!(known.tie(&process(4), later, |_| true), Tie::Unasked);
     }
 
     #[test]
-    fn a_harness_is_asked_when_something_changed_and_seldom_otherwise() {
+    fn a_server_is_asked_when_something_changed_and_not_otherwise() {
         let now = Instant::now();
-        let mut known = known(now);
-        assert!(!known.due(&query(), 0, now + UNSETTLED - AGAIN));
+        let mut server = server(now, Some(shown("b", true)));
+        let long = now + Duration::from_secs(3600);
+        assert!(!server.due(&seen(&SEEN), long), "nothing changed");
+        assert!(server.due(&seen(&[(2, "a"), (3, "c"), (4, "own")]), now + AGAIN));
+        assert!(!server.due(&seen(&[(3, "c")]), now), "just asked");
         assert!(
-            known.due(&query(), 0, now + UNSETTLED),
-            "one is not certain"
+            server.due(&seen(&[(2, "a"), (5, "")]), now + AGAIN),
+            "one more"
         );
-        known.clients.remove(&process(3));
-        assert!(!known.due(&query(), 0, now + UNSETTLED));
-        assert!(
-            known.due(&query(), 0, now + SETTLED),
-            "a switch in a client"
-        );
-        assert!(!known.due(&query(), 1000, now + AGAIN));
-        assert!(
-            known.due(&query(), 1001, now + AGAIN),
-            "a record of a conversation not known"
-        );
-        let mut started = query();
-        started.clients.push(process(9));
-        assert!(!known.due(&started, 0, now), "just asked");
-        assert!(known.due(&started, 0, now + AGAIN));
-        let left = ClientsQuery {
-            servers: Vec::new(),
-            ..query()
-        };
-        assert!(!known.due(&left, 1000, now + SETTLED), "its server ended");
-        assert!(known.due(&left, 1001, now + AGAIN));
-        known.asking = true;
-        assert!(!known.due(&started, 1001, now + SETTLED));
+        assert!(!server.due(&seen(&[(2, "a")]), long), "one less");
+        let mut loaded = seen(&SEEN);
+        loaded.changed = Some(SystemTime::UNIX_EPOCH);
+        assert!(server.due(&loaded, now + AGAIN), "a conversation loaded");
+        let mut recorded = seen(&SEEN);
+        recorded.recorded_ms = 1001;
+        assert!(!server.due(&recorded, long), "each shows a certain one");
+        server.shows.get_mut(&process(3)).unwrap().1 = Some(shown("b", false));
+        assert!(server.due(&recorded, now + RECORDED), "its first prompt");
+        assert!(!server.due(&seen(&SEEN), long), "waiting for one");
+        server.asking = true;
+        assert!(!server.due(&loaded, long));
+    }
+
+    #[test]
+    fn a_client_left_unknown_is_asked_about_a_few_times_more() {
+        let now = Instant::now();
+        let mut server = server(now, None);
+        for wait in [1, 2, 4] {
+            let wait = Duration::from_secs(wait);
+            assert!(!server.due(&seen(&SEEN), now + wait - AGAIN / 2));
+            assert!(server.due(&seen(&SEEN), now + wait));
+            server.retries += 1;
+        }
+        assert!(!server.due(&seen(&SEEN), now + Duration::from_secs(3600)));
+    }
+
+    #[test]
+    fn a_server_that_does_not_answer_is_asked_less_and_less() {
+        let now = Instant::now();
+        let mut server = server(now, None);
+        for wait in [2, 4, 8, 16, 32, 60, 60] {
+            server.answered(titles(&SEEN), answers(&[(2, None)], true));
+            let retitled = seen(&[(2, "new")]);
+            assert!(!server.due(&retitled, now + Duration::from_secs(wait) - AGAIN));
+            assert!(server.due(&retitled, now + Duration::from_secs(wait)));
+        }
+        server.answered(titles(&SEEN), answers(&[(2, None)], false));
+        assert!(server.due(&seen(&[(2, "new")]), now + AGAIN));
     }
 }
