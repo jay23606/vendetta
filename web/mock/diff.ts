@@ -794,7 +794,7 @@ function deletedNodes(gone: number, there: number): { list: J; close: J } {
   const all = gone + there;
   const only = { chat: ["gone", "there"] };
   const choice = (label: string, close: string) => ({ label, on: { action: "close_deleted", args: { close } } });
-  const text = [...(gone ? [`Branch gone: ${plural(gone, "change")}.`] : []), ...(there ? [`Branch still there: ${plural(there, "change")}, which may hold work that is not merged.`] : [])];
+  const text = [...(gone ? [`Branch gone: ${plural(gone, "change")}.`] : []), ...(there ? [`Branch still there, or not known: ${plural(there, "change")}, which may hold work that is not merged.`] : [])];
   return {
     list: { kind: "button", label: `${all} from deleted chats`, style: "secondary", on: { filter: { state: ["open"], ...only, project: [], agent: [] } } },
     close: {
@@ -855,7 +855,7 @@ function listPage(): J {
     nodes["deleted-list"] = list;
     nodes[key] = close;
     nodes.top.children.splice(2, 0, "deleted");
-    nodes.filters.facets.push({ id: "chat", label: "Deleted chat", style: "menu", options: [{ value: "gone", label: "Branch gone" }, { value: "there", label: "Branch still there" }] });
+    nodes.filters.facets.push({ id: "chat", label: "Deleted chat", style: "menu", options: [{ value: "gone", label: "Branch gone" }, { value: "there", label: "Branch still there, or not known" }] });
   }
   return { title: "Changes", root: "top", nodes };
 }

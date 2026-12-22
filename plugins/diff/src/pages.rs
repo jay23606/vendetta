@@ -156,7 +156,7 @@ impl<'a> OfDeleted<'a> {
         }
         if there > 0 {
             text.push(format!(
-                "Branch still there: {}, which may hold work that is not merged.",
+                "Branch still there, or not known: {}, which may hold work that is not merged.",
                 changes(there)
             ));
         }
@@ -289,7 +289,7 @@ pub fn changes(all: &BTreeMap<String, Change>, context: &Context) -> Value {
     if deleted.count() > 0 {
         facets.push(
             json!({"id": CHAT, "label": "Deleted chat", "style": "menu", "options": [
-            {"value": GONE, "label": "Branch gone"}, {"value": THERE, "label": "Branch still there"}]}),
+            {"value": GONE, "label": "Branch gone"}, {"value": THERE, "label": "Branch still there, or not known"}]}),
         );
     }
     nodes.insert(

@@ -194,8 +194,10 @@ fn a_change_whose_commits_another_branch_still_holds_is_not_gone() {
     // The owner's action counts them the same.
     let (_, button) = rig.close_button().unwrap();
     let text = button["ask"]["text"].as_str().unwrap();
-    assert!(text.starts_with("Branch still there"), "{text}");
-    assert!(text.contains(": 3 changes"), "{text}");
+    assert!(
+        text.starts_with("Branch still there, or not known: 3 changes"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -423,7 +425,7 @@ fn the_owner_closes_the_open_changes_of_deleted_chats_together() {
     let ask = &button["ask"];
     assert_eq!(
         ask["text"],
-        "Branch gone: 2 changes. Branch still there: 1 change, which may hold work that is not merged."
+        "Branch gone: 2 changes. Branch still there, or not known: 1 change, which may hold work that is not merged."
     );
     let note = ask["note"].as_str().unwrap();
     assert!(

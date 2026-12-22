@@ -532,12 +532,12 @@ extension MockSocket {
             nodes["close:\(all)"] = [
                 "kind": "button", "label": .string(all == 1 ? "Close 1 change…" : "Close \(all) changes…"), "style": "secondary", "only": only,
                 "ask": ["title": .string("Close \(all == 1 ? "1 change" : "\(all) changes") from deleted chats?"),
-                        "text": .string((all == 2 ? "Branch gone: 1 change. " : "") + "Branch still there: 1 change, which may hold work that is not merged."),
+                        "text": .string((all == 2 ? "Branch gone: 1 change. " : "") + "Branch still there, or not known: 1 change, which may hold work that is not merged."),
                         "note": "This counts every project. No branch, work tree or commit is deleted. A closed change can't be opened again; it stays listed under Closed.",
                         "cancel": "Cancel", "choices": .array(all == 2 ? [gone, every] : [every])],
             ]
             facets.append(["id": "chat", "label": "Deleted chat", "style": "menu", "options": [
-                ["value": "gone", "label": "Branch gone"], ["value": "there", "label": "Branch still there"]]])
+                ["value": "gone", "label": "Branch gone"], ["value": "there", "label": "Branch still there, or not known"]]])
             top.insert("deleted", at: 2)
         }
         nodes["filters"] = ["kind": "filter_bar", "facets": .array(facets)]

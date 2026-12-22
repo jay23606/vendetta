@@ -80,7 +80,7 @@ test("deleted chats' open changes are listed and closed together", async ({ page
   await expect(changeRows(page).first()).toContainText("Chat deleted");
   await close.click();
   const ask = page.getByRole("dialog", { name: "Close 3 changes from deleted chats?" });
-  await expect(ask).toContainText("Branch gone: 2 changes. Branch still there: 1 change, which may hold work that is not merged.");
+  await expect(ask).toContainText("Branch gone: 2 changes. Branch still there, or not known: 1 change, which may hold work that is not merged.");
   await expect(ask).toContainText("No branch, work tree or commit is deleted. A closed change can't be opened again");
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(changeRows(page)).toHaveCount(3);

@@ -120,7 +120,7 @@ absence from a listing, which an ended chat or a worker out of reach has too.
 - The owner closes the rest on the `changes` page: `close_deleted {set, close}`, `set`
   naming exactly the changes shown, refused to any caller but the owner. Closing only
   those with no branch reads the branches again first. A fixed range
-  counts as "branch still there".
+  counts as "branch still there, or not known", as does a repo that can't be read.
 - No journal here tells of a deletion made by an agent inside a sandbox, or of another
   worker's chat with no chat bound here: their changes stay open.
 
