@@ -185,6 +185,8 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     public var builtIn: Bool { didSet { look() } }
     /// A shared project may have an own one's name.
     public var id: String { group ?? name }
+    /// As lists title it: a shared one with its sharer.
+    public var title: String { ProjectGroup.title(name, sharedBy: sharedBy) }
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(id)
@@ -279,9 +281,12 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     }
 
     /// The projects a new agent can start in: Chats first, then the server's,
-    /// as a fresh Vendetta has none of the first until an agent starts in one.
-    public static func launchable(_ projects: [ProjectSession]) -> [ProjectSession] {
-        [projects.first(where: \.isChats) ?? chats] + projects.filter { !$0.isChats }
+    /// as a fresh Vendetta has none of the first until an agent starts in one,
+    /// then those of `groups` other people share while their Vendetta answers, by title.
+    public static func launchable(_ projects: [ProjectSession], groups: some Sequence<ProjectGroup> = []) -> [ProjectSession] {
+        let shared = groups.filter { $0.sharedBy != nil && $0.startsAgents }.sorted { ($0.title, $0.id) < ($1.title, $1.id) }
+        return [projects.first(where: \.isChats) ?? chats] + projects.filter { !$0.isChats }
+            + shared.map { ProjectSession(name: $0.name, cwd: "", group: $0.id, sharedBy: $0.sharedBy) }
     }
 
     /// The projects matching `query` in their name or folder, ignoring case

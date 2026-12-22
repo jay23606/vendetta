@@ -73,7 +73,7 @@ struct HistoryList: View {
                 Button("Resume") { Task { await model.resume(entry) } }
             }
         } message: {
-            Text(model.resumeWording(resuming?.project))
+            Text(model.resumeWording(resuming?.projectTitle))
         }
         .confirmationDialog(
             deleting.map { AgentDeletion.question([$0]) } ?? "",
@@ -473,10 +473,10 @@ struct NewAgentSheet: View {
         let found: [ProjectSession] = {
             let found = search.found
             // From a project: that one alone, unless the owner looks further.
-            if !otherProjects, query.isEmpty, let project, let named = found.first(where: { $0.name == project }) {
+            if !otherProjects, query.isEmpty, let project, let named = found.first(where: { $0.title == project }) {
                 return [named]
             }
-            guard query.isEmpty, let project, let named = found.firstIndex(where: { $0.name == project }) else { return found }
+            guard query.isEmpty, let project, let named = found.firstIndex(where: { $0.title == project }) else { return found }
             var ordered = found
             ordered.insert(ordered.remove(at: named), at: 0)
             return ordered
@@ -529,14 +529,14 @@ struct NewAgentSheet: View {
                                 .lineLimit(refused == nil ? 1 : nil)
                         }
                         Spacer(minLength: 4)
-                        if let count = live[session.name], count > 0 {
+                        if let count = live[session.title], count > 0 {
                             Text(count == 1 ? "1 agent" : "\(count) agents")
                                 .font(Quiet.Fonts.time)
                                 .foregroundStyle(Quiet.ink2)
                         }
                         if starting == session.id && !managing {
                             ProgressView()
-                        } else if here && !managing && session.name == project && !session.offersPlaces && refused == nil {
+                        } else if here && !managing && session.title == project && !session.offersPlaces && refused == nil {
                             Text("Start").font(Quiet.Fonts.rowTitleUnread).foregroundStyle(Quiet.ink)
                         } else if chosen {
                             Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Quiet.ink)
@@ -773,7 +773,7 @@ struct TeamChoicesSheet: View {
             List {
                 if editor.saved != nil, let options = model.launchOptions {
                     // Its project's workflows decide Default.
-                    let project = model.state.topics[topic]?.group.flatMap { model.state.groups[$0]?.name }
+                    let project = model.state.topics[topic]?.group.flatMap { model.state.groups[$0] }.flatMap { $0.sharedBy == nil ? $0.name : nil }
                     ForEach(options.providers, id: \.provider) { choices in
                         provider(
                             choices, team: options.team(choices, in: project),

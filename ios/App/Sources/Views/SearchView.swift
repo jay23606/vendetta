@@ -166,7 +166,7 @@ struct SearchSheet: View {
                 }
             }
         } message: {
-            Text(model.resumeWording(resuming?.project))
+            Text(model.resumeWording(resuming?.projectTitle))
         }
     }
 

@@ -186,7 +186,7 @@ struct PluginPageScreen: View {
                     Button("Resume") { Task { await model.resume(entry) } }
                 }
             } message: {
-                Text(model.resumeWording(resuming?.project))
+                Text(model.resumeWording(resuming?.projectTitle))
             }
             .onAppear { model.openUiPage(plugin, page) }
             .onDisappear { model.closeUiPage(plugin, page) }

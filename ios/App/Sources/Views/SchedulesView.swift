@@ -808,7 +808,7 @@ struct ScheduleEditor: View {
                 TextField("Project (tmux session)", text: $tmuxSession)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                let projects = Set(model.listing.groups.values.map(\.name) + model.projects.map(\.name)).sorted()
+                let projects = Set(ownProjects + model.projects.map(\.name)).sorted()
                 if !projects.isEmpty && !pinned {
                     Menu {
                         ForEach(projects, id: \.self) { name in Button(name) { tmuxSession = name } }
@@ -946,6 +946,9 @@ struct ScheduleEditor: View {
         return nil
     }
 
+    /// Another person's shared projects run no schedules of this one's.
+    private var ownProjects: [String] { model.listing.groups.values.filter { $0.sharedBy == nil }.map(\.name) }
+
     /// The chosen project's folder, while the folder is one the form filled in.
     private func fillFolder() {
         let name = tmuxSession.trimmingCharacters(in: .whitespaces)
@@ -956,7 +959,7 @@ struct ScheduleEditor: View {
     private func load() {
         guard let original else {
             filled = true
-            if tmuxSession.isEmpty, let first = project ?? model.listing.groups.values.map(\.name).sorted().first {
+            if tmuxSession.isEmpty, let first = project ?? ownProjects.sorted().first {
                 tmuxSession = first
             }
             if model.projects.isEmpty {
