@@ -30,7 +30,7 @@ public struct NewAgentForm: Equatable, Sendable {
     }
 
     public private(set) var known = Known()
-    /// The project it starts in: the one picked, as it was once it is no longer listed, else the one it opened from, else Chats.
+    /// The project it starts in: the one picked, else the one it opened from, each as it was once it is no longer listed, else Chats.
     public private(set) var project: ProjectSession?
     /// What the form shows for the picks.
     public private(set) var shown: KitNewAgent
@@ -56,6 +56,8 @@ public struct NewAgentForm: Equatable, Sendable {
     private var opened: String?
     private var elseChats: Bool
     private var picked: ProjectSession?
+    /// The project it opened from, as last listed.
+    private var from: ProjectSession?
     private var chosen: String?
     private var seen: WireProjectPlace?
     private var provider = ""
@@ -107,7 +109,7 @@ public struct NewAgentForm: Equatable, Sendable {
     /// Starts in `project`, by its title, instead, listed already or not, on its default place.
     public mutating func open(from project: String) {
         opened = project
-        (picked, chosen, seen) = (nil, nil, nil)
+        (picked, from, chosen, seen) = (nil, nil, nil, nil)
         read()
     }
 
@@ -216,7 +218,10 @@ public struct NewAgentForm: Equatable, Sendable {
             project = now ?? picked
             self.picked = project
         } else {
-            project = Self.first(known.projects, opened: opened, elseChats: elseChats)
+            let now = Self.first(known.projects, opened: opened, elseChats: elseChats)
+            if opened != nil, let now { from = now }
+            gone = known.listed && now == nil && from != nil
+            project = now ?? from
         }
         let listed = chosen.flatMap { name in project?.places.first { $0.place == name } }
         if let listed { seen = listed }

@@ -13,10 +13,19 @@ const choiceOf = (p: { model: string | null; effort: string | null }): Choice =>
 const same = (a: Choice, b: Choice) => a.model === b.model && a.effort === b.effort;
 
 /** The project picked, as now listed; once it no longer is, as it was, gone. */
-export function heldProject(projects: readonly LaunchProject[] | undefined, picked: LaunchProject | undefined): LaunchProject | undefined {
+function heldProject(projects: readonly LaunchProject[] | undefined, picked: LaunchProject | undefined): LaunchProject | undefined {
   if (!picked) return undefined;
   const key = launchKey(picked);
   return projects?.find((p) => launchKey(p) === key) ?? (projects ? { ...picked, gone: true } : picked);
+}
+
+/** The project the form starts in: the one picked, else the `first` it opened on, held as `picked` is when it opened `from` one. */
+export function useChosenProject(projects: readonly LaunchProject[] | undefined, picked: LaunchProject | undefined, first: LaunchProject | undefined, from: boolean): LaunchProject | undefined {
+  const [seen, setSeen] = useState<LaunchProject>();
+  useEffect(() => {
+    if (from && first) setSeen(first);
+  }, [from, first]);
+  return heldProject(projects, picked) ?? first ?? heldProject(projects, seen);
 }
 
 /** Whether one's own project's chats run in a sandbox; a shared one's do, at its sharer's. */

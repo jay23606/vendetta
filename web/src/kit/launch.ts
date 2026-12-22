@@ -262,7 +262,7 @@ export const shortPath = (path: string): string => kit.launchShortPath(path);
  * (most recently used first). Every project, in that order, without a search.
  */
 export function rankProjects<P extends ProjectSession>(projects: readonly P[], query: string): P[] {
-  return [...kit.launchSearch(JSON.stringify(projects.map((p) => [p.name, p.cwd])), query)].map((i) => projects[i]);
+  return [...kit.launchSearch(JSON.stringify(projects.map((p: LaunchProject) => [launchTitle(p), p.cwd])), query)].map((i) => projects[i]);
 }
 
 /** The projects a new agent can start in: Chats first, then the server's, then those others share. */

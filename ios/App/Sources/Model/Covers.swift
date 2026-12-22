@@ -33,6 +33,8 @@ final class FormDrafts {
     /// The newest last.
     private var kept: [Kept] = []
     private var sending: Set<UUID> = []
+    /// A link's screens are moving: what goes from the screen now goes with it.
+    private(set) var moving = false
 
     func opened(_ id: UUID, _ form: String, closing: @escaping () -> Bool = { false }, _ draft: @escaping () -> Any?) {
         let sent = open[id].map { $0.form == form && $0.sent } ?? false
@@ -43,11 +45,18 @@ final class FormDrafts {
 
     /// Keeps what the open forms hold.
     func keep() {
+        moving = true
         for (id, form) in open where !form.sent && !form.closing() {
             guard let draft = form.draft() else { continue }
             kept.removeAll { $0.id == id }
             kept.append(Kept(id: id, form: form.form, draft: draft))
         }
+    }
+
+    /// The link's screens stand. Forgets what it kept of the forms still on screen, which hold it themselves.
+    func letStanding() {
+        moving = false
+        kept.removeAll { open[$0.id]?.closing() == false }
     }
 
     func keep(_ draft: Any, for form: String) { kept.append(Kept(form: form, draft: draft)) }
@@ -210,11 +219,13 @@ extension AppModel {
         coverings += 1
         let turn = coverings
         let covers = UIApplication.shared.coveredRoots.compactMap(\.presentedViewController)
+        // A page of the chats' own stack may go too, as the link shows another.
+        forms.keep()
         guard !covers.isEmpty else {
             run?()
+            letStandingForms(turn)
             return
         }
-        forms.keep()
         searchOpen = false
         inspection = nil
         newAgentAsk = nil
@@ -232,6 +243,15 @@ extension AppModel {
                 try? await Task.sleep(for: .milliseconds(50))
             }
             if turn == coverings { run?() }
+            letStandingForms(turn)
+        }
+    }
+
+    /// Once the link's screens have moved, and no later one's move.
+    private func letStandingForms(_ turn: Int) {
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if turn == coverings { forms.letStanding() }
         }
     }
 

@@ -560,6 +560,68 @@ final class VendettaUITests: XCTestCase {
         startNewAgent(app)
         XCTAssertTrue(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 5))
         screenshot(app, "link-voice-note-back")
+        app.buttons["new-chat-cancel"].tap()
+        // One recorded in a chat's message box, small or full, waits there unsent.
+        for full in [false, true] {
+            openChat(app, "topic-t-coach")
+            if full {
+                // Two lines offer the full composer; emptied, it takes a voice note.
+                app.textViews["composer"].tap()
+                app.textViews["composer"].typeText("a\nb")
+                XCTAssertTrue(app.buttons["expand-composer"].waitForExistence(timeout: 5))
+                app.buttons["expand-composer"].tap()
+                let words = app.textViews["full-composer"]
+                XCTAssertTrue(words.waitForExistence(timeout: 5))
+                words.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+            }
+            let record = full ? app.buttons["Record a voice message"] : app.buttons["record"]
+            XCTAssertTrue(record.waitForExistence(timeout: 5))
+            let at = record.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            at.press(forDuration: 1, thenDragTo: at.withOffset(CGVector(dx: 0, dy: -160)))
+            XCTAssertTrue(app.buttons["Send voice message"].waitForExistence(timeout: 5))
+            if !full {
+                // A link to the chat it is recorded in leaves it going.
+                XCUIDevice.shared.system.open(URL(string: "vendetta://topic/t-coach")!)
+                if ask.waitForExistence(timeout: 2) { ask.tap() }
+                XCTAssertFalse(app.buttons["Send voice message"].waitForNonExistence(timeout: 3))
+            }
+            XCUIDevice.shared.system.open(URL(string: "vendetta://topic/t-lead")!)
+            if ask.waitForExistence(timeout: 2) { ask.tap() }
+            XCTAssertTrue(app.buttons["Send voice message"].waitForNonExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+            openChat(app, "topic-t-coach")
+            let unsent = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'a link opened while you recorded it'"))
+            XCTAssertTrue(unsent.firstMatch.waitForExistence(timeout: 5))
+            if full { XCTAssertEqual(unsent.count, 2) }
+            screenshot(app, "link-voice-note-unsent")
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
+    /// A note half written on a change's line is there when the change is opened again after a link.
+    func testALinkKeepsANoteOnAChange() {
+        let app = launch()
+        func open(_ link: String) {
+            XCUIDevice.shared.system.open(URL(string: link)!)
+            let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+            if ask.waitForExistence(timeout: 2) { ask.tap() }
+        }
+        open("vendetta://page/diff/change-c7f3a")
+        let line = app.buttons["diff-line-h:0:0-4"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !line.isHittable { app.swipeUp(velocity: .slow) }
+        line.tap()
+        let note = app.descendants(matching: .any).matching(identifier: "page-note").firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        note.typeText("Why twice?")
+        open("vendetta://topic/t-coach")
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 10))
+        open("vendetta://page/diff/change-c7f3a")
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !note.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertEqual(note.value as? String, "Why twice?")
+        screenshot(app, "link-note-back")
     }
 
     /// A link opened from outside closes what stands over the chats; the form it closed has its words again.
@@ -825,6 +887,37 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["attachment-0"].firstMatch.waitForExistence(timeout: 5))
         screenshot(app, "shared-file-new-agent")
+    }
+
+    /// Projects another person shares are listed after one's own, each under its owner; New agent on
+    /// such a project's screen starts in that one.
+    func testAProjectSomeoneSharedStartsAnAgentInTheirs() {
+        let app = launch("paired", ["-UITestSharing"])
+        startNewAgent(app)
+        let project = app.buttons["new-chat-project"]
+        XCTAssertTrue(project.waitForExistence(timeout: 5))
+        project.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("recipes")
+        let shared = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Shared by Ana'")).firstMatch
+        XCTAssertTrue(shared.waitForExistence(timeout: 5))
+        screenshot(app, "new-agent-shared-projects")
+        shared.tap()
+        XCTAssertEqual(project.value as? String, "recipes")
+        let host = app.descendants(matching: .any)["new-chat-place"].firstMatch
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        XCTAssertTrue((host.value as? String ?? "").contains("Ana"), "\(host.value ?? "")")
+        screenshot(app, "new-agent-shared-project")
+        app.buttons["new-chat-cancel"].tap()
+        app.open(URL(string: "vendetta://project/recipes%20%C2%B7%20Ana")!)
+        let new = app.buttons["project-new-agent"]
+        XCTAssertTrue(new.waitForExistence(timeout: 10))
+        screenshot(app, "shared-project")
+        new.tap()
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        XCTAssertTrue((host.value as? String ?? "").contains("Ana"), "\(host.value ?? "")")
     }
 
     func testANewAgentInAProjectStartsThere() {

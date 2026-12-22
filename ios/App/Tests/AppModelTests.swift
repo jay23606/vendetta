@@ -2257,8 +2257,11 @@ final class AppModelTests: XCTestCase {
             MockSocket.created = []
             MockSocket.newGroups = [:]
             MockSocket.startScale = nil
+            MockSocket.startScenario = nil
         }
-        MockSocket.startScale = 0.05
+        // It stays at the terminal's question until this test answers it.
+        MockSocket.startScale = 0.5
+        MockSocket.startScenario = "needs_you"
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
@@ -2295,6 +2298,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(again)
         XCTAssertFalse(model.state.messages[id]?.contains { $0.text.contains("/read") || $0.text.hasPrefix(AppModel.terminalPrefix) } ?? false)
         model.inspection = nil
+        MockSocket.live?.playStart(id, [MockSocket.StartStep(after: 0, phase: "ready")])
         let ready = await wait(10) { model.state.topics[id]?.start == nil && model.state.topics[id]?.state == .running }
         XCTAssertTrue(ready)
         let taken = await wait { model.state.messages[id]?.first { $0.from == .owner }?.receipt == .read }

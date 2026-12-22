@@ -8,6 +8,7 @@ import { type HistoryEntry, type ProjectSession, RESUME_WAIT, parseHistory, pars
 import { type PictureChoice, avatarArgs } from "../../kit/avatar";
 import { type Mention, agentMention, mentionedAgents, taskMention } from "../../kit/mentions";
 import { type Choice as LaunchPick, type LaunchProvider, type Login, choiceArgs, choiceSummary, namingFrom, parseChoiceChange, parseLaunchOptions, parseTeamChoices, teamChoiceArgs } from "../../kit/launch";
+import { groupTitle } from "../../kit/sharing";
 import { selectable } from "../../kit/teams";
 import { parseColors, recolored } from "../../kit/colors";
 import { type ProjectFile, changedRefusal, parseProjectFiles } from "../../kit/projectFiles";
@@ -70,7 +71,7 @@ export class AgentsSlice {
       const topic = topics[id];
       if (!topic) continue;
       const master = id === list.master;
-      const project = master ? undefined : ((topic.group && groups[topic.group]?.name) || "Other");
+      const project = master ? undefined : (topic.group && groups[topic.group] ? groupTitle(groups[topic.group]) : "Other");
       found.push(agentMention(id, master ? "Master" : displayName(this.state, id), project, entries.get(id)?.provider));
     }
     for (const task of this.tasks?.tasks ?? []) if (task.status !== "done" && task.status !== "canceled") found.push(taskMention(task));
@@ -237,10 +238,9 @@ export class AgentsSlice {
     if (args.model) payload.model = args.model;
     if (args.effort) payload.effort = args.effort;
     if (args.login) payload.login = args.login;
-    // Its first message: photos and files with the text as their caption, or a voice note alone,
-    // which is all a manager takes: its transcript the request.
+    // Its first message, a manager's request: photos and files with the text as their caption, or a voice note alone.
     const prompt = args.prompt?.trim();
-    const files: Outgoing[] = args.voice ? [{ kind: "voice", mime: args.voice.mime, data: args.voice.data, fileName: args.voice.fileName, duration: args.voice.duration }] : args.manager ? [] : (args.attachments ?? []);
+    const files: Outgoing[] = args.voice ? [{ kind: "voice", mime: args.voice.mime, data: args.voice.data, fileName: args.voice.fileName, duration: args.voice.duration }] : (args.attachments ?? []);
     if (files.some(uploaded)) {
       // Videos and large files upload first; the request names them.
       try {

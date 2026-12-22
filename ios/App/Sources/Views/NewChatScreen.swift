@@ -61,6 +61,9 @@ struct NewChatScreen: View {
     @MainActor @Observable
     fileprivate final class Carried {
         var attachments: [OutgoingAttachment] = []
+        /// How many more are being prepared.
+        var preparing = 0
+        var isEmpty: Bool { attachments.isEmpty && preparing == 0 }
     }
 
     private var attachments: [OutgoingAttachment] {
@@ -87,7 +90,7 @@ struct NewChatScreen: View {
 
     var body: some View {
         FullEditor(
-            text: $text, attachments: Bindable(carried).attachments,
+            text: $text, attachments: Bindable(carried).attachments, preparing: Bindable(carried).preparing,
             placeholder: managing ? "What should the team get done?" : "What should it do?",
             voice: { spoken in
                 // Kept until its start is taken, so a refusal loses nothing.
@@ -208,8 +211,10 @@ struct NewChatScreen: View {
         }
         .keepsDraft(Draft.form) {
             // What a page wrote is not the owner's until they change it.
-            note != nil || !attachments.isEmpty || model.preparing > 0 || typed && text != draft
-                ? Draft(text: text, carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened) : nil
+            let words = text != draft && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return words || note != nil || !carried.isEmpty
+                ? Draft(
+                    text: words ? text : "", carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened) : nil
         }
         .onChange(of: model.shared != nil) { if model.forms.takes(Draft.form) { takeShared() } }
         .task {
@@ -255,7 +260,7 @@ struct NewChatScreen: View {
         if let caption = model.sharedCaption { text = text.isEmpty ? caption : text + "\n" + caption }
         if let project = model.sharedProject { form.open(from: project) }
         (model.shared, model.sharedCaption, model.sharedProject) = (nil, nil, nil)
-        let room = max(0, 10 - attachments.count)
+        let room = max(0, 10 - attachments.count - carried.preparing)
         attachments += files.prefix(room)
         if files.count > room { model.toast = AttachButton.tooMany }
     }

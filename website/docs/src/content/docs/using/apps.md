@@ -216,7 +216,8 @@ place, and the button down to the end shows there is more.
 **New agent** opens a message box: what you write is the agent's first message, with photos, files,
 videos, or a voice note. Under it are the choices, each its own menu, in the order they matter:
 
-- the project: Chats, or the project you came from;
+- the project: Chats, or the project you came from. Projects others share with you are listed under
+  your own, each with who shares it; a manager starts only in your own;
 - the host it starts on, by its computer's name, with its sandbox if it runs in one
   ([places](/using/projects/#starting-an-agent)). It always shows, as plain words when there is only one;
 - the harness, and its login where it has several ("Claude on desk", "Codex on the coordinator",
@@ -226,7 +227,7 @@ videos, or a voice note. Under it are the choices, each its own menu, in the ord
 A harness or login the host's [placement rules](/running/configuration/#placement) refuse shows grayed, and
 a line under the choices says why ("Codex can't start here: …"); picking another host moves off a
 refused one. The same line says when a host is unreachable, or that the project is cloned there first.
-A host, sandbox or shared project you picked that goes away stays picked, and **Start** waits until it is back
+A host, sandbox or shared project the form is on that goes away stays there, and **Start** waits until it is back
 or you pick another. A project none of whose places takes the harness you picked shows grayed, with why.
 
 **Start** starts it. A voice note sent where the start is refused stays, to be sent again or removed. **To Master** sends the text to the Master's chat instead. Its title's menu makes
