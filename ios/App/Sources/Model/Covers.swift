@@ -31,6 +31,8 @@ final class FormDrafts {
     /// The newest last.
     private var kept: [Kept] = []
     private var sending: Set<UUID> = []
+    /// A link's screens are moving: what goes from the screen now goes with it.
+    private(set) var moving = false
 
     func opened(_ id: UUID, _ form: String, closing: @escaping () -> Bool = { false }, _ draft: @escaping () -> Any?) {
         let sent = open[id].map { $0.form == form && $0.sent } ?? false
@@ -41,6 +43,7 @@ final class FormDrafts {
 
     /// Keeps what the open forms hold.
     func keep() {
+        moving = true
         for (id, form) in open where !form.sent && !form.closing() {
             guard let draft = form.draft() else { continue }
             kept.removeAll { $0.id == id }
@@ -48,8 +51,11 @@ final class FormDrafts {
         }
     }
 
-    /// Forgets what it kept of the forms still on screen, which hold it themselves.
-    func letStanding() { kept.removeAll { open[$0.id]?.closing() == false } }
+    /// The link's screens stand. Forgets what it kept of the forms still on screen, which hold it themselves.
+    func letStanding() {
+        moving = false
+        kept.removeAll { open[$0.id]?.closing() == false }
+    }
 
     func keep(_ draft: Any, for form: String) { kept.append(Kept(form: form, draft: draft)) }
 

@@ -61,6 +61,9 @@ struct NewChatScreen: View {
     @MainActor @Observable
     fileprivate final class Carried {
         var attachments: [OutgoingAttachment] = []
+        /// How many more are being prepared.
+        var preparing = 0
+        var isEmpty: Bool { attachments.isEmpty && preparing == 0 }
     }
 
     private var attachments: [OutgoingAttachment] {
@@ -90,7 +93,7 @@ struct NewChatScreen: View {
 
     var body: some View {
         FullEditor(
-            text: $text, attachments: Bindable(carried).attachments,
+            text: $text, attachments: Bindable(carried).attachments, preparing: Bindable(carried).preparing,
             placeholder: managing ? "What should the team get done?" : "What should it do?",
             attaches: !managing,
             voice: { spoken in
@@ -210,7 +213,7 @@ struct NewChatScreen: View {
         .keepsDraft(Draft.form) {
             // What a page wrote is not the owner's until they change it.
             let words = text != draft && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            return words || note != nil || !attachments.isEmpty || model.preparing > 0
+            return words || note != nil || !carried.isEmpty
                 ? Draft(
                     text: words ? text : "", carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened) : nil
         }
@@ -262,8 +265,6 @@ struct NewChatScreen: View {
         guard let kept else { return }
         carried = kept.carried
         note = note ?? kept.note
-        // What was being prepared as it closed was another screen's, or is not ready yet.
-        guard !kept.text.isEmpty || note != nil || !attachments.isEmpty else { return }
         // Opened with a page's words, or from elsewhere, it starts as that says.
         if draft == nil { (ephemeral, kind) = (kept.ephemeral, kept.kind) }
         if kept.opened == opened { form = kept.form }

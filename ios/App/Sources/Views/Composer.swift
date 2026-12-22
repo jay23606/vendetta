@@ -214,8 +214,11 @@ struct Composer: View {
         .animation(.quietMotion, value: replyItem)
         .animation(.quietMotion, value: attachments.count)
         .animation(.quietMotion, value: note != nil)
-        .onDisappear { _ = recorder.finish(cancel: true) }
-        .asLinkCloses { if recorder.active, let note = recorder.finish() { keepVoice(note) } }
+        .onDisappear {
+            // A link to this chat leaves the recording going; one that takes the chat away keeps it.
+            if model.forms.moving, recorder.active, let note = recorder.finish() { keepVoice(note) }
+            _ = recorder.finish(cancel: true)
+        }
         .fullScreenCover(isPresented: $expanded) {
             ExpandedComposer(
                 text: $text, attachments: $attachments, placeholder: placeholder,

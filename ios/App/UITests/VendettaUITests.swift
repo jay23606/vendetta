@@ -522,6 +522,12 @@ final class VendettaUITests: XCTestCase {
             let at = record.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             at.press(forDuration: 1, thenDragTo: at.withOffset(CGVector(dx: 0, dy: -160)))
             XCTAssertTrue(app.buttons["Send voice message"].waitForExistence(timeout: 5))
+            if !full {
+                // A link to the chat it is recorded in leaves it going.
+                XCUIDevice.shared.system.open(URL(string: "vendetta://topic/t-coach")!)
+                if ask.waitForExistence(timeout: 2) { ask.tap() }
+                XCTAssertFalse(app.buttons["Send voice message"].waitForNonExistence(timeout: 3))
+            }
             XCUIDevice.shared.system.open(URL(string: "vendetta://topic/t-lead")!)
             if ask.waitForExistence(timeout: 2) { ask.tap() }
             XCTAssertTrue(app.buttons["Send voice message"].waitForNonExistence(timeout: 5))
