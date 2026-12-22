@@ -141,6 +141,11 @@
 }
 /* MARK: Secret requests: who asks for what, the agent's words set apart, a save's vault, and the ways to allow */
 
+.secret-card__left {
+  margin-left: 3px;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
 .secret-card__headline {
   margin: 0;
   font-size: var(--text-body);
