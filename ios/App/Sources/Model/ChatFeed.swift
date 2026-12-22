@@ -52,6 +52,8 @@ final class ChatFeed {
     private(set) var words = RowWords()
     /// The line on its message box's top edge; nil while its agent is simply ready.
     private(set) var strip: StripLine?
+    /// The same without the step in hand, as its info sheet leads.
+    private(set) var headline: StripLine?
     /// What those are worded from (`AppModel.refreshWords`).
     struct Said: Equatable {
         var place: PlacePart.Facts
@@ -76,6 +78,11 @@ final class ChatFeed {
         if old?.strip != next.strip {
             let strip = StripLine.of(next.strip)
             if self.strip != strip { self.strip = strip }
+            let facts = next.strip.withoutStep
+            if old?.strip.withoutStep != facts {
+                let headline = facts == next.strip ? strip : StripLine.of(facts)
+                if self.headline != headline { self.headline = headline }
+            }
         }
     }
 
@@ -355,5 +362,15 @@ struct StopShown: Equatable {
         acts = control.action != nil
         destructive = control.destructive
         symbol = StopControlSymbol.of(control)
+    }
+}
+
+private extension StripLine.Facts {
+    /// What holds whichever step or call it is at.
+    var withoutStep: Self {
+        var facts = self
+        facts.step = nil
+        facts.call = nil
+        return facts
     }
 }
