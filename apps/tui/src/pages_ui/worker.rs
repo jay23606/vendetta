@@ -169,6 +169,13 @@ pub(super) fn watch(
                 .call(method, params)
                 .map_err(|error| format!("{error:#}"))
         };
+        let send = |read: Read| {
+            let sent = sender.send(read).is_ok();
+            if let Some(wake) = wake {
+                let _ = wake.try_send(());
+            }
+            sent
+        };
         let mut read = Read::default();
         let mut shown = wanted.lock().unwrap().clone();
         if held.as_ref().map(|(at, _)| at) != shown.as_ref() {
@@ -184,11 +191,8 @@ pub(super) fn watch(
             // With no page chosen yet, the contributions choose one: they go
             // at once, and the page comes before the rest.
             if shown.is_none() && read.contributions.is_some() {
-                if sender.send(std::mem::take(&mut read)).is_err() {
+                if !send(std::mem::take(&mut read)) {
                     return;
-                }
-                if let Some(wake) = wake {
-                    let _ = wake.try_send(());
                 }
                 if refresh.recv_timeout(Duration::from_millis(250)).is_ok() {
                     shown = wanted.lock().unwrap().clone();
@@ -211,6 +215,11 @@ pub(super) fn watch(
         }
         if colors {
             colors = false;
+            // A worker just started may answer them later than the page.
+            let first = read.contributions.is_some() || read.page.is_some();
+            if first && !send(std::mem::take(&mut read)) {
+                return;
+            }
             read.colors = call("project_colors", json!({})).ok();
         }
         if teams && last_teams.elapsed() >= Duration::from_secs(1) {
@@ -234,13 +243,8 @@ pub(super) fn watch(
             || read.teams.is_some()
             || read.secrets.is_some()
             || read.error.is_some();
-        if sent {
-            if sender.send(read).is_err() {
-                return;
-            }
-            if let Some(wake) = wake {
-                let _ = wake.try_send(());
-            }
+        if sent && !send(read) {
+            return;
         }
         // Waits for a change.
         let deadline = Instant::now() + Duration::from_secs(10);

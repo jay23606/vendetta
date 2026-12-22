@@ -21,6 +21,7 @@ use vendetta_protocol::secrets::{
     DESCRIBE, DescribeArgs, Described, ErrorCode, Item, ItemUrls, MAX_REFERENCES, MAX_SEARCH,
     MAX_VALUE, ProviderState, ProviderStatus, REVEAL, RevealArgs, Revealed, SAVE, SEARCH, STATUS,
     SaveArgs, Saved, SearchArgs, SearchResult, SecretValue, URLS, UrlsArgs, Vault, VaultName,
+    login_takes_field,
 };
 use zeroize::Zeroize;
 use zeroize::Zeroizing;
@@ -32,10 +33,6 @@ pub const KEPT: Duration = Duration::from_secs(5 * 60);
 const LIST_LIMIT: usize = 16 * 1024 * 1024;
 /// A share role's permission bit for creating items (pass-cli's `Create`).
 const CREATE: u64 = 1 << 2;
-/// Field names a saved login keeps for itself.
-const RESERVED: [&str; 8] = [
-    "title", "note", "username", "email", "url", "urls", "totp", "totp_uri",
-];
 const MAX_URLS: usize = 16;
 const UNKNOWN_SAVE: Fault =
     Fault::failed("the save's outcome is unknown; search before saving again");
@@ -758,7 +755,7 @@ impl Provider {
         let mut password = None;
         let mut extra = Vec::new();
         for (name, value) in fields {
-            if !plain(name) || name.contains('.') {
+            if !plain(name) {
                 return Err(Fault::failed("a field's name is not plain text"));
             }
             if value.expose().len() > MAX_VALUE {
@@ -767,12 +764,11 @@ impl Provider {
             if value.expose().is_empty() {
                 return Err(Fault::failed("a field has no value"));
             }
-            let lower = name.to_lowercase();
-            if lower == "password" {
+            if name.eq_ignore_ascii_case("password") {
                 password = Some(value.expose());
-            } else if RESERVED.contains(&lower.as_str()) {
+            } else if !login_takes_field(name) {
                 return Err(Fault::failed(
-                    "a field's name is one the login keeps for itself",
+                    "a field's name has a '.' or is one the login keeps for itself",
                 ));
             } else {
                 extra.push(Extra {

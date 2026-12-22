@@ -16,6 +16,8 @@ pub trait Handle: vendetta_agents::agents::handle::Handle {
     /// Who a shared agent's prompts are from, for a peer's calls.
     fn speak_for(&mut self, person: Option<vendetta_agents::agents::prompts::Origin>);
     fn require_not_agent(&self, name: &str) -> Result<()>;
+    /// Whether the owner calls; an error while a worker just started cannot tell.
+    fn is_owner(&self) -> Result<bool>;
     fn require_owner(&self, name: &str) -> Result<()>;
     fn require_owner_or_worker(&self, name: &str) -> Result<()>;
     /// As `require_owner_or_worker`, and the schedule worker too.

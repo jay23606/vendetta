@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::secrets::{
-    Described, GrantedBy, SecretRef, SecretRequest, SecretValue, VaultName,
+    Actor, Described, GrantedBy, SecretRef, SecretRequest, SecretValue, VaultName,
 };
 
 use vendetta_protocol::secrets::ANSWER_KEPT_MS;
@@ -37,7 +37,8 @@ impl Resolved {
 }
 
 /// A save's values, held while the owner decides: memory only, dropped
-/// when the request ends. `SecretValue`'s `Debug` shows only lengths.
+/// when the request ends. No fields: the owner decides ahead of the command
+/// that mints them. `SecretValue`'s `Debug` shows only lengths.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Held {
     pub fields: Fields<String, SecretValue>,
@@ -71,15 +72,129 @@ pub(crate) struct Open {
     pub waiting: usize,
     /// A once decision was used.
     pub used: bool,
+    /// The request whose failed save's values this card took.
+    pub from: Option<String>,
+}
+
+/// How many failed saves' values are kept for one requester, a sandbox's agents
+/// together: which of them asks is the sandbox's word.
+pub(crate) const KEPT_MOST: usize = 16;
+/// How many are kept in all, each within a save's bounds: some 9 MiB.
+pub(crate) const KEPT_TOTAL: usize = 64;
+
+/// A failed save's values, for whoever asked to save them.
+struct Unsaved {
+    requester: Actor,
+    /// `None` while a call saves them again: the place is theirs meanwhile.
+    held: Option<Held>,
+    expires_ms: u64,
+}
+
+/// Whether `a` and `b` share one limit of kept values.
+fn together(a: &Actor, b: &Actor) -> bool {
+    match (a, b) {
+        (Actor::Agent(a), Actor::Agent(b)) if a.sandbox.is_some() => a.sandbox == b.sandbox,
+        (Actor::Agent(a), Actor::Agent(b)) => a.conversation_key == b.conversation_key,
+        (a, b) => a == b,
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct Requests {
     open: Mutex<BTreeMap<String, Open>>,
     changed: Condvar,
+    /// Values whose save failed, by the request that saves them: memory only.
+    unsaved: Mutex<BTreeMap<String, Unsaved>>,
 }
 
 impl Requests {
+    /// Keeps a failed save's values for `requester` as `id`, as long as a
+    /// request lives; false when it has too many kept already.
+    pub(crate) fn keep(&self, id: &str, requester: Actor, held: Held, now_ms: u64) -> bool {
+        let mut unsaved = self.unsaved.lock().unwrap();
+        unsaved.retain(|_, kept| kept.expires_ms > now_ms);
+        let theirs = unsaved
+            .values()
+            .filter(|kept| together(&requester, &kept.requester));
+        if !unsaved.contains_key(id) && (theirs.count() >= KEPT_MOST || unsaved.len() >= KEPT_TOTAL)
+        {
+            return false;
+        }
+        unsaved.insert(
+            id.to_owned(),
+            Unsaved {
+                requester,
+                held: Some(held),
+                expires_ms: now_ms + KEPT_MS,
+            },
+        );
+        true
+    }
+
+    /// Who the values kept as `id` are for, and their fields' names, if any are.
+    pub(crate) fn kept_for(&self, id: &str, now_ms: u64) -> Option<(Actor, Vec<String>)> {
+        let unsaved = self.unsaved.lock().unwrap();
+        let kept = unsaved.get(id).filter(|kept| kept.expires_ms > now_ms)?;
+        let held = kept.held.as_ref()?;
+        Some((
+            kept.requester.clone(),
+            held.fields.keys().cloned().collect(),
+        ))
+    }
+
+    /// The values kept as `id`, taken to be saved again: [`Self::keep`] puts them
+    /// back, [`Self::forget_kept`] ends them.
+    pub(crate) fn take_kept(&self, id: &str, now_ms: u64) -> Option<Held> {
+        let mut unsaved = self.unsaved.lock().unwrap();
+        let kept = unsaved.get_mut(id)?;
+        kept.expires_ms = now_ms + KEPT_MS;
+        kept.held.take()
+    }
+
+    /// The values kept as `from` are on the card `to` now.
+    pub(crate) fn moved(&self, from: String, to: &str) {
+        if let Some(open) = self.open.lock().unwrap().get_mut(to) {
+            open.from = Some(from);
+        }
+    }
+
+    /// The card that took the values once kept as `id`.
+    pub(crate) fn moved_to(&self, id: &str) -> Option<SecretRequest> {
+        let open = self.open.lock().unwrap();
+        let mut cards = open.values();
+        let card = cards.find(|open| open.from.as_deref() == Some(id))?;
+        Some(card.request.clone())
+    }
+
+    pub(crate) fn forget_kept(&self, id: &str) {
+        self.unsaved.lock().unwrap().remove(id);
+    }
+
+    /// Agents whose provider named their conversation keep their requests and their
+    /// failed saves' values; whether any request moved.
+    pub(crate) fn rename(&self, pairs: &[(String, String)]) -> bool {
+        let moved = |requester: &mut Actor| {
+            let Actor::Agent(agent) = requester else {
+                return false;
+            };
+            let to = pairs
+                .iter()
+                .find(|(from, to)| *from == agent.conversation_key && from != to);
+            if let Some((_, to)) = to {
+                agent.conversation_key.clone_from(to);
+            }
+            to.is_some()
+        };
+        for kept in self.unsaved.lock().unwrap().values_mut() {
+            moved(&mut kept.requester);
+        }
+        let mut any = false;
+        for open in self.open.lock().unwrap().values_mut() {
+            any |= moved(&mut open.request.requester);
+        }
+        any
+    }
+
     pub(crate) fn add(&self, open: Open) {
         self.open
             .lock()
@@ -105,6 +220,18 @@ impl Requests {
             .filter(|open| open.decision.is_none())
             .cloned()
             .collect();
+        open.sort_by_key(|open| (open.request.at_ms, open.request.id.clone()));
+        open
+    }
+
+    /// The saves whose values wait on their card, oldest first: undecided, or
+    /// allowed and not taken yet.
+    pub(crate) fn holding(&self, now_ms: u64) -> Vec<Open> {
+        let mut open: Vec<Open> = self.open.lock().unwrap().values().cloned().collect();
+        open.retain(|open| {
+            let held = open.held.as_ref();
+            held.is_some_and(|held| !held.fields.is_empty()) && open.request.expires_ms > now_ms
+        });
         open.sort_by_key(|open| (open.request.at_ms, open.request.id.clone()));
         open
     }
@@ -166,6 +293,10 @@ impl Requests {
     /// Expires the undecided ones past their time and forgets the settled
     /// ones kept long enough: the ones that expired now.
     pub(crate) fn expire(&self, now_ms: u64) -> Vec<Open> {
+        self.unsaved
+            .lock()
+            .unwrap()
+            .retain(|_, kept| kept.expires_ms > now_ms);
         let mut open = self.open.lock().unwrap();
         let mut expired = Vec::new();
         for request in open.values_mut() {
@@ -179,9 +310,13 @@ impl Requests {
         }
         open.retain(|_, request| request.settled_ms.is_none_or(|at| at + KEPT_MS > now_ms));
         // An allowed save nobody came back for keeps its values no longer
-        // than the request would have lived.
+        // than the request would have lived; its grant ends one asked ahead.
         for request in open.values_mut() {
-            if request.request.expires_ms <= now_ms {
+            let valued = request
+                .held
+                .as_ref()
+                .is_some_and(|held| !held.fields.is_empty());
+            if valued && request.request.expires_ms <= now_ms {
                 request.held = None;
             }
             if request
@@ -243,7 +378,7 @@ impl Requests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vendetta_protocol::secrets::{Access, Actor, Scope};
+    use vendetta_protocol::secrets::{Access, Scope};
 
     fn open(id: &str, at_ms: u64) -> Open {
         Open {
@@ -269,6 +404,7 @@ mod tests {
             answer: None,
             waiting: 0,
             used: false,
+            from: None,
         }
     }
 

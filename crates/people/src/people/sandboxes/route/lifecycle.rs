@@ -204,7 +204,7 @@ pub(super) fn create(
     // and effort, as one it starts on the host does: the host relays its turns.
     // A manager of the sandbox's own leads it there; one on another worker
     // leads it from the teams this host shares.
-    let caller = control.creator();
+    let caller = control.creator()?;
     let manager = match control.create_manager(args)? {
         Some(manager)
             if host_key(&manager) || vendetta_protocol::worker_identity(&manager).is_some() =>

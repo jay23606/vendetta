@@ -305,7 +305,8 @@ fn plan_keys(identity: &Identity) -> (String, String) {
 /// The calling agent's listing handle; refused for any other caller.
 fn calling_handle(control: &mut Control) -> Result<(String, String)> {
     let entry = control
-        .calling_agent()
+        .launcher()?
+        .and_then(|_| control.calling_agent())
         .context("Only an agent has a plan of its own; the caller is not one")?;
     let id = entry["id"].as_str().context("Agent handle unavailable")?;
     let conversation = entry["conversation_key"]
