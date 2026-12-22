@@ -30,11 +30,12 @@ struct ProjectView: View {
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
 
     var body: some View {
+        let whole = whole
         let section = whole.map { $0.matching(query) }
         let files = model.projectFiles.files(in: project)
         let topics = section?.topics ?? []
         let allRows = section?.rows ?? []
-        let chats = Set(topics.map(\.id))
+        let chats = Set((whole?.topics ?? []).map(\.id))
         // Exited conversations without a chat here, ready to resume.
         let resumable = model.history.filter { entry in
             entry.exited && entry.projectTitle == project && !(entry.topic.map(chats.contains) ?? false)
@@ -54,7 +55,7 @@ struct ProjectView: View {
                 .quietListRows()
             }
             Group {
-                if query.isEmpty {
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section {
                         places(more: !files.isEmpty)
                         ForEach(files) { ProjectFileRow(file: $0, folder: files.count > 1, rule: $0.id != files.last?.id) }

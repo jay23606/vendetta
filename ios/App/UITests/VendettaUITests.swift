@@ -899,7 +899,7 @@ final class VendettaUITests: XCTestCase {
         let search = app.searchFields.firstMatch
         if !search.waitForExistence(timeout: 2) { app.swipeDown() }
         search.tap()
-        search.typeText("token")
+        search.typeText("flaky")
         XCTAssertTrue(app.buttons["topic-t-running"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["topic-t-lead"].exists)
         screenshot(app, "project-search-folded")

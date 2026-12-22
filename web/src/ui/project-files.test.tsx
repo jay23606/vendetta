@@ -328,3 +328,19 @@ test("a declared agent out of reach or in a stopped sandbox reads as unknown", a
   await mock("/fleet?vm=unreachable");
   await waitFor(() => expect(mark()).toBe("Unknown"));
 });
+
+test("a project's search opens the folded team that holds the match, with nothing to fold there", async () => {
+  const { user } = await open("#/project/billing", { foldedTeams: JSON.stringify(["t16"]) });
+  const main = within(screen.getByRole("main", { name: "billing" }));
+  const agents = () => main.getByRole("region", { name: "Agents" });
+  const found = () => all(".row__title", agents()).map(norm);
+  await waitFor(() => expect(found()).toContain("Billing lead"));
+  expect(found()).not.toContain("Ledger tests");
+  expect(all(".team-fold:enabled", agents())).not.toHaveLength(0);
+  const search = main.getByRole("searchbox", { name: "Search billing" });
+  await user.type(search, "ledger");
+  await waitFor(() => expect(found()).toEqual(["Billing lead", "Ledger tests"]));
+  expect(all(".team-fold:enabled", agents())).toHaveLength(0);
+  await user.clear(search);
+  await waitFor(() => expect(found()).not.toContain("Ledger tests"));
+});

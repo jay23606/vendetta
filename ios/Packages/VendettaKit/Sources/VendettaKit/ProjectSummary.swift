@@ -68,20 +68,25 @@ public struct ProjectSummary: Equatable, Sendable, Identifiable {
     }
 }
 
+extension Topic {
+    /// What a project's search reads: its name, then a declared agent's id.
+    fileprivate var searched: String { declared.map { title + "\n" + $0.id } ?? title }
+}
+
 extension TreeSection {
     /// Whether `title` holds `query`, whatever the case, or there is none.
     public static func matches(_ title: String, _ query: String) -> Bool {
         treeTitleMatches(title: title, query: query)
     }
 
-    /// The agents whose names hold `query`, as a project's screen searches
-    /// them: a manager that matches keeps its team, one that does not shows
+    /// The agents whose names, or ids in the project's file, hold `query`, as a
+    /// project's screen searches them: a manager that matches keeps its team, one that does not shows
     /// with those of its members that do, at any depth.
     public func matching(_ query: String) -> TreeSection {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return self }
         let (rows, topics, managers) = kit
         var section = self
-        section.rows = Self.nested(treeMatching(rows: rows, titles: topics.map(\.title), query: query), topics: topics, managers: managers)
+        section.rows = Self.nested(treeMatching(rows: rows, titles: topics.map(\.searched), query: query), topics: topics, managers: managers)
         return Self.withTeams([section])[0]
     }
 }

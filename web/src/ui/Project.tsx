@@ -82,8 +82,9 @@ export function Project({ project }: { project: string }) {
   const loadingHistory = !history && !historyError;
   const pinned = pins.projects.includes(project);
   const selected = route.kind === "topic" ? route.topic : undefined;
-  // Folded teams show only their managers, as in the chat list.
-  const shownAll = foldTeams(byId.length ? [...rows, ...byId] : rows, dragging ? [...foldedTeams, dragging] : foldedTeams);
+  // Folded teams show only their managers, as in the chat list, but a search shows every match.
+  const folds = searching ? [] : foldedTeams;
+  const shownAll = foldTeams(byId.length ? [...rows, ...byId] : rows, dragging ? [...folds, dragging] : folds);
   // Declared agents no chat shows yet sit among the agents, in their declared teams, as on iOS.
   const chatOfKey = useMemo(() => new Map((history ?? []).flatMap((e) => (e.topic ? [[e.conversationKey, e.topic] as [string, string]] : []))), [history]);
   const placed = placeDeclared(shownAll.rows, files, chatOfKey, all.map((r) => r.topic)).filter((p) => p.kind === "chat" || nameMatches(p.agent.name ?? p.agent.id, query) || nameMatches(p.agent.id, query));
@@ -103,7 +104,7 @@ export function Project({ project }: { project: string }) {
           depth={depth}
           siblings={!searching ? siblingsOf(list, list.indexOf(r)) : undefined}
           heading={project}
-          {...teamProps(teams.get(topic.id), true)}
+          {...teamProps(teams.get(topic.id), !searching)}
         />
       );
     };
