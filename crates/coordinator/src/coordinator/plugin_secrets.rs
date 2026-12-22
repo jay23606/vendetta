@@ -628,6 +628,56 @@ mod tests {
         );
     }
 
+    /// Rule 7: what the owner confirmed outlives a restart with no worker up, and
+    /// the file keeps hashes alone, never a reference or a value.
+    #[test]
+    fn a_confirmation_still_named_so_outlives_a_restart_as_a_hash_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        let reference = SecretRef::parse("local://MCP/brave").unwrap();
+        state.declared.lock().unwrap().insert(
+            "tools".into(),
+            vec![PluginReference {
+                reference: reference.clone(),
+                owner: "mcp:brave".into(),
+            }],
+        );
+        let commands: BTreeMap<String, Vec<String>> = [(
+            "coordinator-tools".to_owned(),
+            vec!["/opt/tools".to_owned()],
+        )]
+        .into();
+        let known = hash(&state.references(&commands), &commands, "tools", &reference);
+        state.confirmed.lock().unwrap().insert(known.clone());
+        vendetta_protocol_rt::write_private(
+            &state.declared_file,
+            &serde_json::to_vec(&*state.declared.lock().unwrap()).unwrap(),
+        )
+        .unwrap();
+        vendetta_protocol_rt::write_private(
+            &state.confirmed_file,
+            &serde_json::to_vec(&*state.confirmed.lock().unwrap()).unwrap(),
+        )
+        .unwrap();
+        drop(state);
+
+        let again = State::open(dir.path()).unwrap();
+        again
+            .prune(&again.references(&commands), &commands)
+            .unwrap();
+        // The key a lookup makes from what the restarted state declares.
+        let key = hash(&again.references(&commands), &commands, "tools", &reference);
+        assert!(again.confirmed.lock().unwrap().contains(&key));
+        let kept: Vec<String> =
+            serde_json::from_slice(&std::fs::read(&again.confirmed_file).unwrap()).unwrap();
+        assert_eq!(kept, vec![known.clone()]);
+        assert!(
+            kept.iter()
+                .all(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())),
+            "{kept:?}"
+        );
+    }
+
     /// The coordinator's password manager is asked only as shipped: another
     /// command or `systemd_creds` in coordinator.toml is refused.
     #[test]
