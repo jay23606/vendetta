@@ -41,8 +41,9 @@ struct VendettaLiveActivity: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     if kind != .command {
-                        // "Nothing running" is wider than the room beside the camera.
-                        LiveExpandedLeading(kind: kind, content: content).dynamicIsland(verticalPlacement: .belowIfTooWide)
+                        // "Nothing running" is wider than the room beside the camera, and has room beneath it.
+                        LiveExpandedLeading(kind: kind, content: content)
+                            .dynamicIsland(verticalPlacement: presentation.isQuiet ? .belowIfTooWide : .default)
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) { if kind != .command { LiveExpandedTrailing(kind: kind, content: content) } }

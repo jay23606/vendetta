@@ -269,6 +269,9 @@ worker and the iOS widget can go in parallel once the schema is committed.
 - A plan's bar is blue-grey, amber from 70% used, red from 90%. From 90%, with nothing needing the
   owner, the compact island and minimal show a gauge (the clock at 100%) and the percent instead
   of the count.
+- The gallery draws the views in the app, so it misses what only the system does: the island's corners
+  clip, its camera takes the middle of the top line, and a text in one of iOS 18's live formats blanks
+  everything after it. Check those with a real activity on a simulator.
 - Text is shortened at a word with "…" (`LiveWords`), on the server too.
 
 ## Answering from the lock screen

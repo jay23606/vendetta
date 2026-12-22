@@ -20,7 +20,7 @@ public enum LiveStyle {
     /// iOS clips a lock-screen activity at 160 pt.
     static let lockHeight: CGFloat = 160 - 2 * vertical
     /// What the expanded island has left beneath the camera.
-    static let islandHeight: CGFloat = 104
+    static let islandHeight: CGFloat = 100
 }
 
 /// What a presentation shows, decided once for all of them.
@@ -75,6 +75,9 @@ public struct LivePresentation {
         secondary = content.subtitle ?? (counters.isEmpty ? nil : counters)
     }
 
+    /// The status activity with nothing running.
+    public var isQuiet: Bool { fleet?.state == .quiet }
+
     /// Whether the bar shows sets: few enough to count.
     var segmented: Bool { (progress?.total ?? 0) <= 12 }
 }
@@ -123,7 +126,7 @@ public struct LiveAnswerLabel: View {
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(ink)
         .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: island ? 28 : 30)
+        .frame(maxWidth: .infinity, minHeight: island ? 26 : 30)
         .background(
             ink.opacity(primary ? LiveStyle.primaryFill : LiveStyle.buttonFill),
             in: RoundedRectangle(cornerRadius: LiveStyle.radius, style: .continuous))
@@ -152,12 +155,14 @@ struct LiveHeadline: View {
     let island: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: island ? 7 : 8) {
             LiveStateIcon(state: fleet.state, size: LiveStyle.icon, island: island)
-            Text(fleet.headline).font(.headline).monospacedDigit().lineLimit(1)
+            // In the island it stays beside the camera, a little smaller where that is narrow.
+            Text(fleet.headline).font(island ? .callout.weight(.semibold) : .headline).monospacedDigit().lineLimit(1)
+                .minimumScaleFactor(island ? 0.8 : 1)
                 .foregroundStyle(LiveTone.text(island: island))
         }
-        .fixedSize()
+        .fixedSize(horizontal: !island, vertical: true)
         .accessibilityElement(children: .combine)
     }
 }
@@ -208,7 +213,7 @@ struct LiveStatusBody: View {
     }
 
     private func stack(@ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: island ? 6 : LiveStyle.gap) {
+        VStack(alignment: .leading, spacing: island ? 5 : LiveStyle.gap) {
             if let failure = presentation.failure {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.footnote).frame(width: LiveStyle.icon)
@@ -251,7 +256,8 @@ struct LiveStatusBody: View {
                 LiveAskRow(ask: asks[0], lines: 1, island: island)
                 if asks[0].options?.isEmpty == false { LiveAnswers(ask: asks[0], island: island) }
             }
-            LiveAskLine(ask: asks[1], island: island)
+            // Clear of the island's rounded corner.
+            LiveAskLine(ask: asks[1], island: island).padding(.trailing, 5)
         }
     }
 }
@@ -353,28 +359,16 @@ struct LiveLink<Content: View>: View {
     }
 }
 
-/// How long an ask has waited, "44m" or "2h", counted by the system; before
-/// iOS 18 a running clock.
+/// How long an ask has waited, a running clock. The system draws nothing in the
+/// widget after a text with one of the newer live formats ("44m"), so none is used.
 struct LiveWait: View {
     let since: Int64
     let island: Bool
 
     var body: some View {
-        Group {
-            if #available(iOS 18.0, *) {
-                Text("00m").hidden().overlay(alignment: .trailing) {
-                    Text(
-                        .durationOffset(to: Date(timeIntervalSince1970: Double(since) / 1000)),
-                        format: .units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1)
-                    )
-                    .multilineTextAlignment(.trailing).lineLimit(1).fixedSize()
-                }
-            } else {
-                LiveClock(.init(starts: since), alignment: .trailing)
-            }
-        }
-        .font(.footnote.monospacedDigit())
-        .foregroundStyle(LiveTone.faint(island: island))
+        LiveClock(.init(starts: since), alignment: .trailing)
+            .font(.footnote)
+            .foregroundStyle(LiveTone.faint(island: island))
     }
 }
 
@@ -540,7 +534,8 @@ public struct LiveClock: View {
                 }
             }
         } else if let starts = timer.starts {
-            frame(now.timeIntervalSince(Self.date(starts)) >= 3000 ? "0:00:00" : "00:00") {
+            let gone = now.timeIntervalSince(Self.date(starts))
+            frame(gone >= 9.5 * 3600 ? "00:00:00" : gone >= 3000 ? "0:00:00" : "00:00") {
                 Text(Self.date(starts), style: .timer)
             }
         }
@@ -757,7 +752,9 @@ public struct LiveExpandedBottom: View {
                     progress: progress, segmented: presentation.segmented,
                     tint: LiveTone.color(presentation.tone, island: true), track: LiveTone.track(island: true)
                 )
-                .padding(.top, 8)
+                // Clear of the island's rounded corners.
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
             }
         }
         .padding(.horizontal, 6)
