@@ -294,7 +294,7 @@ struct UiToggleRowView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("\(id)-spans")
             }
-            if busy { ProgressView().controlSize(.mini) }
+            if busy { ProgressView().controlSize(.mini).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 } }
         }
         .fixedSize()
     }
