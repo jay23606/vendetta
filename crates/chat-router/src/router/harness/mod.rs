@@ -323,6 +323,8 @@ pub struct Harness {
     pub fail_delete: bool,
     pub fail_close: bool,
     pub reject_close: bool,
+    /// A closed agent does not exit in time.
+    pub close_stopping: bool,
     /// Why a closed agent's turn goes on without it.
     pub close_continues: Option<String>,
     pub lifecycle: Vec<&'static str>,

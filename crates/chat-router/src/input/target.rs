@@ -295,21 +295,26 @@ impl Router {
             return done(self.confirm_delete(index, update.sequence));
         }
         if command == Some("/stop") && self.transport.capabilities().owner_chat {
-            if let reset::Terminated::Exited { continues } =
-                self.terminate_topic(index, update.sequence, true)?
-            {
-                let dropped = self.drop_held(&key)?;
-                self.archive(index)?;
-                if let Some(dropped) = dropped {
-                    self.notice(&update.destination, &dropped)?;
+            let (said, continues) = match self.terminate_topic(index, update.sequence, true)? {
+                reset::Terminated::Refused => return Ok(None),
+                reset::Terminated::Exited { continues } => {
+                    let dropped = self.drop_held(&key)?;
+                    self.archive(index)?;
+                    if let Some(dropped) = dropped {
+                        self.notice(&update.destination, &dropped)?;
+                    }
+                    (
+                        "Agent exit confirmed. The conversation and topic are preserved; send a new prompt here to restore it.",
+                        continues,
+                    )
                 }
-                let mut said = "Agent exit confirmed. The conversation and topic are preserved; send a new prompt here to restore it.".to_owned();
-                if let Some(why) = continues {
-                    said += &format!(" {why}");
-                }
-                return done(self.notice(&update.destination, &said));
-            }
-            return Ok(None);
+                reset::Terminated::Stopping { continues } => (
+                    "The agent was told to stop and is still stopping; it is not told again. The conversation and topic are preserved, and this chat is paused for up to 15 minutes.",
+                    continues,
+                ),
+            };
+            let why = continues.map_or(String::new(), |why| format!(" {why}"));
+            return done(self.notice(&update.destination, &format!("{said}{why}")));
         }
         Ok(Some(Target {
             root,

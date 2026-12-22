@@ -598,11 +598,16 @@ impl Router {
                 self.notice(&destination, "Agent shutdown was rejected because its exact target could not be safely controlled. The conversation and topic were preserved.")?;
                 return Ok(Terminated::Refused);
             }
+            continues = receipt["continues"].as_str().map(str::to_owned);
+            // Signaled, and not seen to exit: the topic stays blocked, as
+            // after any uncertain stop, but its owner knows what happened.
+            if stop && receipt["id"] == agent.id && receipt["stopping"] == true {
+                return Ok(Terminated::Stopping { continues });
+            }
             ensure!(
                 receipt["id"] == agent.id && receipt["terminated"] == true,
                 "Agent termination outcome is uncertain; the conversation and topic were preserved"
             );
-            continues = receipt["continues"].as_str().map(str::to_owned);
             self.state.topics[index].pending = None;
             self.save()?;
         } else {
@@ -745,6 +750,9 @@ pub(super) enum Terminated {
     Refused,
     /// It exited; `continues` is why what it was doing goes on without it.
     Exited { continues: Option<String> },
+    /// The owner's `/stop` signaled it and it still runs; its topic stays
+    /// blocked. `continues` as for an exit.
+    Stopping { continues: Option<String> },
 }
 
 /// The conversations no chat may be made for: each with a deletion still under

@@ -159,6 +159,43 @@ fn stop_says_why_the_agents_turn_goes_on() {
 }
 
 #[test]
+fn stop_says_an_agent_is_still_stopping_and_why_its_turn_goes_on() {
+    for why in [None, Some("Its turn may go on.")] {
+        let (_directory, harness, mut router) = platform_fixture("running", true);
+        router.tick().unwrap();
+        harness.lock().close_stopping = true;
+        harness.lock().close_continues = why.map(str::to_owned);
+        update(&mut router, &harness, 1, "/stop", false);
+        router.tick().unwrap();
+        let sent = sent_text(&harness);
+        let said = sent
+            .iter()
+            .find(|text| text.contains("is still stopping"))
+            .unwrap_or_else(|| panic!("{sent:?}"));
+        match why {
+            Some(why) => assert!(said.ends_with(&format!("15 minutes. {why}")), "{said}"),
+            None => assert!(said.ends_with("15 minutes."), "{said}"),
+        }
+        assert!(
+            !sent
+                .iter()
+                .any(|text| text.contains("could not be completed")),
+            "{sent:?}"
+        );
+        // Its exit is not confirmed: the topic waits, and nothing signals it again.
+        assert!(matches!(
+            router.state.topics[0].pending,
+            Some(Pending::Terminate { .. })
+        ));
+        update(&mut router, &harness, 2, "/stop", false);
+        let _ = router.tick();
+        let closes = harness.lock().calls.clone();
+        let closes = closes.iter().filter(|(name, _)| name == "close_agent");
+        assert_eq!(closes.count(), 1);
+    }
+}
+
+#[test]
 fn telegram_stop_blocks_approval_questions_and_uncertain_retry() {
     for blocked in [
         "approval",
