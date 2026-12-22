@@ -108,7 +108,7 @@ extension AppModel {
     ) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty else { return false }
-        guard !refusedUnreachable(topic) else { return false }
+        guard held || !refusedUnreachable(topic) else { return false }
         guard OutgoingAttachment.uploadBytes(attachments) <= OutgoingAttachment.maxUploadBytes else {
             toast = AttachButton.tooLarge
             return false
