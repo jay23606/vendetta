@@ -357,9 +357,12 @@ extension ChatScroll {
 
     /// The row the reader opens or closes grows or shrinks below what shows, and below the `line` they tapped in it;
     /// a chat that followed goes on only where it still stands at its rest, as the row settled
-    /// or once it does again (`resume`). What a turn adds after the row settled takes it off no more.
+    /// or once it does again (`resume`). What a turn adds after the row settled takes it off no more, nor from the next
+    /// row the reader folds while this one holds the chat.
     func holdPlace(under line: RowLine? = nil) {
         let height = layout.collectionViewContentSize.height
+        // How far a turn's words took a chat that stood at its rest off it, while the row before this one held it there.
+        let written = held && stood && (following || resumes) ? max(rest - (view?.contentOffset.y ?? rest), 0) : 0
         stood = false
         heldUntil = .now.addingTimeInterval(1)
         growing = (line, heldUntil)
@@ -376,7 +379,7 @@ extension ChatScroll {
                 let decides = !view.isDragging && !view.isDecelerating && (self.following || self.resumes)
                 // A row that folded has its height at once; one that opened may take until its animation ends.
                 if decides, hold == self.holds, !self.stood, delay != 0.05 || self.layout.collectionViewContentSize.height < height {
-                    self.stood = self.atRest()
+                    self.stood = self.atRest() || written > 0 && view.contentOffset.y + written >= self.rest - Self.pinned
                 }
                 guard last || Date.now >= self.heldUntil else { return }
                 if decides {

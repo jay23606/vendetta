@@ -1374,6 +1374,44 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
+    /// Rows folded one after another within a second, a reply growing in between, leave a chat at its end following. One
+    /// opened past the end still stops it, and a reader who scrolled up stays where they read.
+    func testRowsFoldedOneAfterAnotherAsAReplyGrowsKeepTheFollowing() {
+        enum Then: CaseIterable { case folds, foldsThrice, opens, scrolledUp }
+        for then in Then.allCases {
+            let chat = Chat(rows: 40)
+            for _ in 0..<3 { chat.append(1, height: 250) }
+            chat.append(1, height: 60)
+            XCTAssertTrue(chat.scroll.following)
+            chat.scroll.holdPlace()
+            chat.resize("n40", to: 60)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            // More than the second fold takes away.
+            chat.resize("n43", to: 500)
+            if then == .scrolledUp { chat.drag(up: 300) }
+            let read = chat.screenY("n41")!
+            chat.scroll.holdPlace()
+            chat.resize("n41", to: then == .opens ? 1500 : 60)
+            if then == .foldsThrice {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+                chat.resize("n43", to: 900)
+                chat.scroll.holdPlace()
+                chat.resize("n42", to: 60)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+            chat.settle()
+            let follows = then == .folds || then == .foldsThrice
+            XCTAssertEqual(chat.scroll.following, follows, "\(then)")
+            if follows {
+                XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "\(then)")
+                chat.append(1, height: 400)
+                XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "\(then)")
+            } else {
+                XCTAssertEqual(chat.screenY("n41")!, read, accuracy: 0.5, "\(then)")
+            }
+        }
+    }
+
     /// A tool call opened at the end shows "Loading", then its answer, within the second its tap held the place or long
     /// after: a tall one grows down from where its line stands, a short one leaves the chat following.
     func testAnAnswerThatComesAfterItsRowOpenedLeavesTheRowInPlace() {
