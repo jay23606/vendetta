@@ -9,9 +9,9 @@ pictures a second at 3x, so a clip shows true states, not the app's own motion.
 In a script, `state SECONDS` takes a frame and holds it that long; `mark NAME [+S]` names the time reached
 so far (plus S), for the manifest; `{id N MIN}` is a world message's ID; other lines are play.py's commands.
 Output: $S/clips/<slug>.mp4, <slug>.jpg (the poster) and <slug>.json (length and marks)."""
-import glob, json, os, re, subprocess, sys, time
+import glob, json, os, re, shutil, subprocess, sys, time
 
-from play import play
+from play import morning, perform
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 S = os.environ.get("S", os.path.expanduser("~/.cache/vendetta-site-ios"))
@@ -52,15 +52,18 @@ def record(name):
     for old in glob.glob(os.path.join(frames, "*.png")):
         os.remove(old)
     base, script, holds, marks = plan(name)
-    env = dict(os.environ, MUX_BASE=str(base), MUX_PICTURES="1", WORLD=spec["world"], ISIM_SHOT_SCALE="1" if DRAFT else "3", **spec["env"])
-    out, bad = play(script, env, dark=spec["dark"])
+    env = dict(os.environ, TZ=morning(), MUX_BASE=str(base), MUX_PICTURES="1", WORLD=spec["world"], ISIM_SHOT_SCALE="1" if DRAFT else "3", **spec["env"])
+    out, bad = perform(script, env, "dark" if spec["dark"] else "light")
     missing = sorted(set(re.findall(r"SF Symbol '([^']+)' has no substitute", out)))
     with open(os.path.join(S, "placeholders.log"), "a") as f:
         f.write(f"clip {name}: {' '.join(missing)}\n")
     if bad:
         print(f"FAILED {name}:", *bad, sep="\n  ", flush=True)
         return
-    join(name)
+    if shutil.which("ffmpeg") and shutil.which("magick"):
+        join(name)
+    else:
+        print(f"{name}: {len(holds)} states in {frames}; join them where ffmpeg and magick are", flush=True)
 
 
 def join(name):

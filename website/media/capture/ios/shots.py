@@ -8,6 +8,8 @@ In a script, `shot SLUG` saves a capture, `{id N MIN}` is the ID of a world mess
 numbers them), and other lines are play.py's commands. DRAFT=DIR saves 1x pictures there instead."""
 import os, re, subprocess, sys, time
 
+from play import morning, perform
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 S = os.environ.get("S", os.path.expanduser("~/.cache/vendetta-site-ios"))
 ASSETS = os.path.join(HERE, "worlds", "assets")
@@ -38,19 +40,9 @@ def expand(lines, theme, base):
 def run(name, theme):
     spec = SHOTS[name]
     base = int(time.time() * 1000) - 600_000
-    env = dict(os.environ, MUX_BASE=str(base), MUX_PICTURES="1", WORLD=spec["world"], ISIM_SHOT_SCALE="1" if DRAFT else "3", **spec["env"])
+    env = dict(os.environ, TZ=morning(), MUX_BASE=str(base), MUX_PICTURES="1", WORLD=spec["world"], ISIM_SHOT_SCALE="1" if DRAFT else "3", **spec["env"])
     script = expand(spec["script"], theme, base)
-    if sys.platform == "darwin":
-        # The Mac's Simulator (mac/mac.py); the app gets the shot's own settings and its world.
-        sys.path.insert(0, os.path.join(HERE, "mac"))
-        import mac
-        app_env = {k: v for k, v in env.items() if k.startswith(("MUX_", "CAPTURE_"))}
-        app_env["MUX_WORLD"] = os.path.join(HERE, "worlds", spec["world"] + ".json")
-        out = mac.run("\n".join(script + ["quit"]), theme, app_env)
-        bad = [l for l in out.splitlines() if "FATAL" in l or "MOCK world" in l]
-    else:
-        from play import play
-        out, bad = play(script, env, dark=theme == "dark")
+    out, bad = perform(script, env, theme)
     saved = re.findall(r"screenshot (\S+) \((\d+x\d+) px\)", out)
     missing = sorted(set(re.findall(r"SF Symbol '([^']+)' has no substitute", out)))
     with open(os.path.join(S, "placeholders.log"), "a") as f:
@@ -107,7 +99,7 @@ wait 10
 openurl vendetta://topic/t-review
 until Webhook retries
 wait 1
-holdid message-{id 9 2.5} 1
+holdid message-{id 9 2.5} 2
 until Listen
 tapat Listen
 until listen-bar
@@ -187,7 +179,7 @@ until viewer-mark
 tapid viewer-mark
 until marks-send
 wait 2
-drag 100 324 300 430 1
+drag 100 324 300 440 1
 until Is this the fork
 wait 2
 shot marks-photo-ios
@@ -211,7 +203,7 @@ shot cue-sheet
 tapid marks-cues-toggle
 wait 3
 tap 319 600
-wait 4
+wait 12
 drag 150 280 352 322 1
 until Wrong logo here
 tap 170 600

@@ -47,10 +47,10 @@
    "group": "g-api",
    "checkout": {
     "place": "host",
-    "path": "/home/mara/projects/atlas-api-wt/drop-old-tables",
-    "name": "drop-old-tables",
-    "branch": "drop-old-tables",
-    "cwd": "~/projects/atlas-api-wt/drop-old-tables"
+    "path": "/home/mara/projects/atlas-api-wt/rate-limits",
+    "name": "rate-limits",
+    "branch": "rate-limits",
+    "cwd": "~/projects/atlas-api-wt/rate-limits"
    },
    "read": "9000000000000000000"
   },
@@ -645,7 +645,7 @@
   ],
   "connect": [
    {
-    "after": 14,
+    "after": 45,
     "show": {
      "n": 7,
      "min": 9.9

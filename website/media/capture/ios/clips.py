@@ -47,7 +47,7 @@ openurl vendetta://topic/t-review
 until Webhook retries
 wait 2
 state 2.0
-holdid message-{id 9 2.5} 1
+holdid message-{id 9 2.5} 2
 until Listen
 wait 1
 state 1.5
@@ -76,7 +76,7 @@ tapid marks-cues-toggle
 wait 3
 state 1.2
 tap 319 600
-wait 4
+wait 12
 state 1.2
 drag 150 280 352 322 1
 until Wrong logo here

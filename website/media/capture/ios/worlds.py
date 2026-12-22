@@ -389,14 +389,14 @@ company = {
 }
 
 # The developer world a moment earlier, for clips: the cleanup agent is still working, and asks 14 seconds in.
-def asking(world, title, messages, card, token, header, prompt, choice, then, tool):
-    """`world` with t-question working on `messages`; its `card` arrives 14 s after the app connects."""
+def asking(world, title, branch, messages, card, token, header, prompt, choice, then, tool):
+    """`world` with t-question working on `messages`; its `card` arrives 45 s after the app connects."""
     out = dict(world)
-    out["topics"] = [dict(t, title=title, state="running", read=READ) if t["id"] == "t-question" else t for t in world["topics"]]
+    out["topics"] = [dict(t, title=title, state="running", read=READ, checkout=checkout("atlas-api", branch)) if t["id"] == "t-question" else t for t in world["topics"]]
     out["messages"] = [m for m in world["messages"] if m["topic"] != "t-question"] + messages + [dict(card, hidden=True)]
     out["tools"] = dict(world["tools"], **{"t-question": [tool]})
     out["on"] = dict(world["on"])
-    out["on"]["connect"] = [{"after": 14, "show": {"n": card["n"], "min": card["min"]}, "state": {"t-question": "question"}}]
+    out["on"]["connect"] = [{"after": 45, "show": {"n": card["n"], "min": card["min"]}, "state": {"t-question": "question"}}]
     out["on"][f"press:q:{token}:0:pick-0:0"] = [
         {"cleared": {"n": card["n"], "min": card["min"]}},
         {"message": answered("t-question", header, prompt, choice)},
@@ -407,7 +407,7 @@ def asking(world, title, messages, card, token, header, prompt, choice, then, to
 
 
 dev_ask = asking(
-    dev, "Clean up old tables", [m for m in dev["messages"] if m["topic"] == "t-question" and m["n"] != 7],
+    dev, "Clean up old tables", "drop-old-tables", [m for m in dev["messages"] if m["topic"] == "t-question" and m["n"] != 7],
     question(7, "t-question", 9.9, "demo", DROP[0], DROP[1],
              [("Drop it", "Removes the table and the unused foreign key"), ("Keep it", "Leave it for the next cleanup")]),
     "demo", DROP[0], DROP[1], "Drop it",
@@ -416,7 +416,7 @@ dev_ask = asking(
 # The hero film's take, in the web take's words (media/worlds/dev-hero.ts).
 RATE = "Where should the limiter keep its counters?"
 dev_hero = asking(
-    dev, "Add rate limiting", [
+    dev, "Add rate limiting", "rate-limits", [
         msg(5, "t-question", "owner", 4, "Add rate limiting to the public API, per API key."),
         msg(6, "t-question", "agent", 5, "The API runs as three replicas, so a limit kept in memory would be three times the configured rate."),
     ],

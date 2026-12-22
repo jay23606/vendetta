@@ -16,9 +16,9 @@ python3 shots.py --all         # every still, dark and light, into ~/.cache/vend
 python3 publish.py --all --still  # stills into site/public/media, media/manifest, docs/images, and the README's
 ```
 
-`shots.py` plays each script through `mac/CaptureTests.swift`, an XCUITest copied into the scratch app, on
+`shots.py` plays each script through `mac/CaptureTests.swift`, an XCUITest added to the scratch app, on
 a simulator of its own ("Vendetta Capture", an iPhone 17 Pro, US English, status bar at 9:41). It needs
-Xcode, `xcodegen`, ImageMagick, `pngquant` (`publish.py` cuts each still to the screen's rounded corners
+Xcode, ImageMagick, `pngquant` (`publish.py` cuts each still to the screen's rounded corners
 and quantizes it under the 500 KiB a tracked file may have), and `worlds/assets` (`node scripts/media.mjs
 pull media/` in `website/`, or `make_assets.sh` where ffmpeg has `drawtext`). `tree` in a script prints the
 screen's elements.

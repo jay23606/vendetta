@@ -4,12 +4,18 @@ Commands are isim's own (wait, tap X Y, tapid ID, taptext TEXT, holdid ID S, dra
   until WHAT     goes on once WHAT is on screen: an element's identifier, or part of a text
   gone WHAT      goes on once it is not
   tapat WHAT     taps the middle of the element or text WHAT, where isim's tapid finds none"""
-import os, re, signal, subprocess, time
+import os, re, signal, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 S = os.environ.get("S", os.path.expanduser("~/.cache/vendetta-site-ios"))
 LIMIT = float(os.environ.get("CAPTURE_WAIT", "90"))
 ROW = re.compile(r"^( *)\S+ \((-?[\d.]+) (-?[\d.]+); (-?[\d.]+) x (-?[\d.]+)\)(.*)$")
+
+
+def morning():
+    """A time zone where it is between 9 and 10 now, for the app's TZ: the captures' status bar says 9:41."""
+    ahead = (9 - time.gmtime().tm_hour + 12) % 24 - 12
+    return f"Etc/GMT{-ahead:+d}" if ahead else "Etc/GMT"
 
 
 def find(views, what):
@@ -38,6 +44,18 @@ def find(views, what):
         if what in rest.partition("text=")[2]:
             texts = frame
     return named or texts
+
+
+def perform(lines, env, theme):
+    """Plays LINES here: on a Mac in its Simulator (mac/mac.py), elsewhere in isim. ENV's WORLD names the demo world."""
+    if sys.platform != "darwin":
+        return play(lines, env, dark=theme == "dark")
+    sys.path.insert(0, os.path.join(HERE, "mac"))
+    import mac
+    app = {k: v for k, v in env.items() if k.startswith(("MUX_", "CAPTURE_")) or k == "TZ"}
+    app["MUX_WORLD"] = os.path.join(HERE, "worlds", env["WORLD"] + ".json")
+    out = mac.run("\n".join(lines + ["quit"]), theme, app)
+    return out, [l for l in out.splitlines() if "FATAL" in l or "MOCK world" in l]
 
 
 def play(lines, env, dark=False):

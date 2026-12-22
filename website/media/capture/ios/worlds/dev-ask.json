@@ -636,7 +636,7 @@
   ],
   "connect": [
    {
-    "after": 14,
+    "after": 45,
     "show": {
      "n": 7,
      "min": 9.9

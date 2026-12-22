@@ -1,7 +1,7 @@
 import XCTest
 
-/// Plays one capture script (shots.py's language) on the Mac's Simulator. Copied into the scratch
-/// app's UI tests by mac.py, never into the repository's. The runner gets, through xcodebuild's
+/// Plays one capture script (shots.py's language) on the Mac's Simulator. Added to the scratch
+/// app's UI tests by mac.py, never to the repository's. The runner gets, through xcodebuild's
 /// TEST_RUNNER_ variables, CAPTURE_SCRIPT (one command a line) and CAPTURE_APP_ENV (a JSON object,
 /// the app's environment). Commands: wait S, tap X Y, tapid ID, holdid ID S, drag X1 Y1 X2 Y2 S,
 /// taptext LABEL, until WHAT, gone WHAT, tapat WHAT, type TEXT, openurl URL, shot PATH, tree (prints the screen's elements), quit. Coordinates are points, as isim takes them.
@@ -40,12 +40,12 @@ final class CaptureTests: XCTestCase {
                 XCTAssertTrue(button.waitForExistence(timeout: 10), "no button \(rest)")
                 button.tap()
             case "until":
-                XCTAssertTrue(shown(app, rest).waitForExistence(timeout: 30), "never showed: \(rest)")
+                XCTAssertTrue(shown(app, rest).waitForExistence(timeout: 90), "never showed: \(rest)")
             case "gone":
-                XCTAssertTrue(shown(app, rest).waitForNonExistence(timeout: 30), "never went: \(rest)")
+                XCTAssertTrue(shown(app, rest).waitForNonExistence(timeout: 90), "never went: \(rest)")
             case "tapat":
                 let target = shown(app, rest)
-                XCTAssertTrue(target.waitForExistence(timeout: 30), "never showed: \(rest)")
+                XCTAssertTrue(target.waitForExistence(timeout: 90), "never showed: \(rest)")
                 target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             case "tree":
                 print("== UI tree\n\(app.debugDescription)\n== end of UI tree")
@@ -79,7 +79,7 @@ final class CaptureTests: XCTestCase {
     /// What play.py's `until` waits for: an element's identifier, or part of a text.
     private func shown(_ app: XCUIApplication, _ what: String) -> XCUIElement {
         app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier == %@ OR label CONTAINS %@ OR value CONTAINS %@", what, what, what)).firstMatch
+            .matching(NSPredicate(format: "identifier == %@ OR identifier BEGINSWITH %@ OR label CONTAINS %@ OR value CONTAINS %@", what, what + "~", what, what)).firstMatch
     }
 
     /// A system alert's button by its label, if one is up.

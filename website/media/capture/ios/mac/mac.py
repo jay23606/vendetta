@@ -4,10 +4,10 @@
   mac.py build [--kit]     the scratch app (scratch_patch.py without symbol swaps) and its UI tests
   mac.py device            the capture simulator's UDID, made and booted if needed
 
-Each shot runs CaptureTests (copied into the scratch app's UI tests) through xcodebuild
+Each shot runs CaptureTests (added to the scratch app's UI tests) through xcodebuild
 test-without-building, on a simulator of its own ("Vendetta Capture", an iPhone 17 Pro), with the
 status bar at 9:41 and the theme set through simctl. Everything is written under $S."""
-import json, os, re, shutil, subprocess, sys
+import json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAPTURE = os.path.dirname(HERE)
@@ -58,8 +58,9 @@ def build(kit=False):
     sh("rsync", "-a", "--delete", "--exclude", "DerivedData", "--exclude", "build", "--exclude", "ci-out", "--exclude", ".build",
        ios + "/", APP + "/")
     sh(sys.executable, os.path.join(CAPTURE, "scratch_patch.py"), APP, "--no-swaps")
-    shutil.copy(os.path.join(HERE, "CaptureTests.swift"), os.path.join(APP, "App/UITests/CaptureTests.swift"))
-    sh("xcodegen", "generate", "--quiet", cwd=APP)
+    # Into a file the project already builds, so it needs no new project.
+    with open(os.path.join(APP, "App/UITests/VendettaUITests.swift"), "a") as tests, open(os.path.join(HERE, "CaptureTests.swift")) as own:
+        tests.write("\n" + own.read())
     log = os.path.join(S, "mac-build.log")
     with open(log, "w") as out:
         code = subprocess.run(["xcodebuild", "build-for-testing", "-project", "Vendetta.xcodeproj", "-scheme", "Vendetta",

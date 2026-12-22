@@ -6,6 +6,7 @@ import { mkdirSync, rmSync, writeFileSync, existsSync, statSync, readFileSync, r
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { connect } from "node:net";
 import { join, resolve } from "node:path";
+import { shifted } from "./daytime";
 
 export const WEB = process.env.VENDETTA_WEB ?? resolve(import.meta.dir, "../../../../web");
 const MOCK_PORT = Number(process.env.MEDIA_MOCK_PORT ?? 8851);
@@ -27,6 +28,15 @@ const { chromium } = require("@playwright/test");
 
 export type Page = any;
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * The worlds tell of a working day, so the captures show an afternoon whenever they are taken: from
+ * 18:00 to 10:00 the mock's clock and the page's run from 15:10 of the day.
+ */
+const SHIFT = (() => {
+  const [h, m] = new Date().toLocaleTimeString("en-GB", { timeZone: "Europe/Berlin" }).split(":").map(Number);
+  return h >= 10 && h < 18 ? 0 : (15 * 60 + 10 - (h * 60 + m)) * 60_000;
+})();
 
 // MARK: Servers
 
@@ -74,7 +84,7 @@ export async function up(world: string, env: Record<string, string> = {}) {
     process.kill(Number(pid), "SIGTERM");
     await until(MOCK_PORT, false);
   }
-  mock = nice("bun", ["mock/server.ts", "--port", String(MOCK_PORT)], { TZ: "Europe/Berlin", MOCK_DEMO: "1", MOCK_QUIET: "1", MOCK_WORLD: join(WORLDS, `${world}.ts`), ...env });
+  mock = nice("bun", ["--preload", join(import.meta.dir, "daytime.ts"), "mock/server.ts", "--port", String(MOCK_PORT)], { TZ: "Europe/Berlin", CAPTURE_SHIFT: String(SHIFT), MOCK_DEMO: "1", MOCK_QUIET: "1", MOCK_WORLD: join(WORLDS, `${world}.ts`), ...env });
   await until(MOCK_PORT, true);
   if (!(await listening(WEB_PORT))) {
     nice("bunx", ["vite", "--port", String(WEB_PORT), "--strictPort"], { VENDETTA_APP: `ws://127.0.0.1:${MOCK_PORT}`, __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: HOST.split(":")[0] });
@@ -158,6 +168,7 @@ export async function open(browser: any, o: OpenOptions = {}): Promise<Page> {
     timezoneId: "Europe/Berlin",
     permissions: ["microphone", "notifications", "clipboard-read", "clipboard-write"],
   });
+  if (SHIFT && !o.clock) await ctx.addInitScript(`(${shifted})(${SHIFT})`);
   const page = await ctx.newPage();
   if (cold) {
     cold = false;
@@ -170,7 +181,7 @@ export async function open(browser: any, o: OpenOptions = {}): Promise<Page> {
     localStorage.setItem("vendetta.credentials", JSON.stringify({ server: `ws://${location.host}/v1`, token: "mock-token" }));
     for (const [k, v] of Object.entries({ simple: "false", ...prefs })) localStorage.setItem(`vendetta.${k}`, v);
   }, o.prefs ?? {});
-  if (o.clock) await page.clock.install();
+  if (o.clock) await page.clock.install({ time: Date.now() + SHIFT });
   await page.goto(BASE + (o.route ?? "#/"));
   await page.reload();
   await page.evaluate(() => (document as any).fonts.ready);
