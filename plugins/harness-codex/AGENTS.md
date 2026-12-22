@@ -16,9 +16,8 @@ The owner's rules: change them only when asked; add new ones here.
   fail, since a PreToolUse hook that exits 2 blocks the call.
 - While the composer does not show, nothing is typed into Codex's pane: typed input is
   refused `terminal_prompt` and the owner sees the screen as a card. `blocker` names
-  only views Codex is known to draw (a numbered picker over "Press enter to", the `/resume`
-  list); any other screen holds nothing.
+  only views Codex draws (a numbered picker over "Press enter to", the `/resume` list).
 
 ## Validation
 
-Not in the gate, run by hand: `tests/codex_unblock.py`, `tests/codex_server.py`.
+By hand, not in the gate: `tests/codex_unblock.py`, `tests/codex_server.py`.
