@@ -910,6 +910,12 @@ impl Drop for Sharing {
     }
 }
 
+impl Looks for Sharing {
+    fn panes(&self) -> Vec<Pane> {
+        self.panes.clone()
+    }
+}
+
 impl Sharing {
     fn with(clients: usize) -> Self {
         vendetta_layers_testing::serve();
@@ -1050,22 +1056,36 @@ fn a_client_that_switched_no_longer_shows_what_it_is_listed_with() {
     sharing.show(0, Some("a"), Some("idle"));
     sharing.show(1, Some("b"), None);
     sharing.until("each its own", &[("a", State::Idle), ("", State::Idle)]);
-    let shows = |pid: u32, session: &str| {
-        let title = || Some("Title".to_owned());
-        still_shows(vendetta_layers_testing::SHARED, pid, title, session)
+    let shows = |sharing: &Sharing, pid: u32, session: &str| {
+        still_shows(vendetta_layers_testing::SHARED, pid, sharing, session)
     };
     let (first, second) = (sharing.client(0), sharing.client(1));
-    assert!(shows(first, "a"));
-    assert!(shows(second, ""), "before its first prompt");
+    let server = sharing.server.id();
+    let runs = |session: &str| {
+        Some(Runs::Shared {
+            server: Process {
+                pid: server,
+                start: process_start(server),
+            },
+            session_id: session.into(),
+        })
+    };
+    assert_eq!(shows(&sharing, first, "a"), runs("a"));
+    assert_eq!(
+        shows(&sharing, second, ""),
+        runs("b"),
+        "before its first prompt"
+    );
     sharing.show(0, Some("b"), Some("idle"));
     sharing.show(1, Some("c"), None);
-    assert!(!shows(first, "a"));
-    assert!(!shows(second, ""));
+    assert_eq!(shows(&sharing, first, "a"), None);
+    assert_eq!(shows(&sharing, second, ""), None);
     sharing.show(0, None, None);
-    assert!(!shows(first, "a"));
+    assert_eq!(shows(&sharing, first, "a"), None);
     // Any other agent is its own conversation's.
-    assert!(shows(std::process::id(), "a"));
-    assert!(still_shows("fixture", first, || None, "a"));
+    let own = Some(Runs::Itself);
+    assert_eq!(shows(&sharing, std::process::id(), "a"), own);
+    assert_eq!(still_shows("fixture", first, &sharing, "a"), own);
 }
 
 /// Closing a client ends its conversation's work in the server, unless

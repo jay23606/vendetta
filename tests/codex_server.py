@@ -15,7 +15,9 @@ keeps the ones terminals left.
   descends from the first and has its environment, and whichever conversation
   what the tool runs names, as a Codex of its own does.
 - After `/new` a terminal shows the new conversation, and after `/resume` of the
-  other's that one: a message for the one it left is refused.
+  other's that one: a message for the one it left is refused, and one sent
+  just as it leaves goes to its conversation. A command, which the terminal
+  runs, is never said to be sent when the terminal switched meanwhile.
 - A permission answered in the terminal reads so before the command ends.
 - One of two terminals on a conversation closed leaves its turn running, and
   the reply says so; the last one closed ends it, as deleting does.
@@ -50,11 +52,12 @@ for key in ('TMUX', 'TMUX_PANE', 'NO_COLOR', 'CODEX_HOME', 'CODEX_THREAD_ID'):
 # A terminal: hosts its MCP port, starts the server when there is none, titles
 # itself with the conversation it shows, and passes on what is typed.
 TERMINAL = r'''
-import json, os, socket, subprocess, sys, threading, time
+import json, os, socket, subprocess, sys, termios, threading, time
 HOME = os.environ["CODEX_HOME"]
 mcp = socket.create_server(("127.0.0.1", 0))
 port = mcp.getsockname()[1]
-shows = None
+# The conversation that has the keyboard, and the one drawn and in the title.
+shows = drawn = None
 
 def ask(**request):
     with socket.socket(socket.AF_UNIX) as peer:
@@ -62,12 +65,12 @@ def ask(**request):
         peer.sendall((json.dumps({"port": port, **request}) + "\n").encode())
         return json.loads(peer.makefile().readline())
 
-def title():
-    """As the server says, over the project's name."""
+def draw():
+    """The title and the screen, as the server says."""
     said = None
     while True:
         try:
-            view = ask(view=shows)
+            view = ask(view=drawn)
         except OSError:
             return
         parts = [view["name"], os.path.basename(os.getcwd())]
@@ -76,8 +79,17 @@ def title():
         text = ("⠙ " if view["runs"] and not view["asks"] else "") + " | ".join(filter(None, parts))
         if text != said:
             said = text
-            print("\x1b]0;" + text + "\x07", end="", flush=True)
+            footer = " · ".join(filter(None, ["  gpt-6", "~/project", view["name"]]))
+            print("\x1b]0;" + text + "\x07\x1b[H\x1b[2J>_ OpenAI Codex (v0.179.0)\n\n› Ask Codex to do anything\n\n" + footer, flush=True)
         time.sleep(.03)
+
+def switch(to):
+    """What is typed goes to `to` at once; the title and screen follow, after
+    the seconds in the file `lag`."""
+    global shows, drawn
+    shows = to
+    time.sleep(float(open(HOME + "/lag").read()))
+    drawn = to
 
 try:
     shows = ask(open=True)["id"]
@@ -89,14 +101,17 @@ except OSError:
     while not os.path.exists(HOME + "/ready"):
         time.sleep(.02)
     shows = ask(open=True)["id"]
-threading.Thread(target=title, daemon=True).start()
+drawn = shows
+raw = termios.tcgetattr(0)
+raw[3] &= ~termios.ECHO
+termios.tcsetattr(0, termios.TCSANOW, raw)
+threading.Thread(target=draw, daemon=True).start()
 while True:
-    print("\x1b[H\x1b[2J>_ OpenAI Codex (v0.179.0)\n\n› Ask Codex to do anything\n\n  gpt-6 · ~/project", flush=True)
     typed = sys.stdin.readline().strip()
     if typed == "/new":
-        shows = ask(open=True)["id"]
+        shows = drawn = ask(open=True)["id"]
     elif typed.startswith("/resume "):
-        shows = ask(named=typed.split(" ", 1)[1])["id"]
+        threading.Thread(target=switch, args=(ask(named=typed.split(" ", 1)[1])["id"],)).start()
     elif typed == "y":
         ask(view=shows, allow=True)
     elif typed:
@@ -215,6 +230,9 @@ def result(method, params):
                            "ephemeral": False, "parentThreadId": None, "forkedFromId": None, "source": "vscode",
                            "threadSource": "user", "cwd": PROJECT, "path": thread.path, "turns": [],
                            "status": {"type": "active", "activeFlags": []} if thread.runs else {"type": "idle"}}}
+    if method == "turn/start":
+        thread.prompt("".join(item["text"] for item in params["input"]))
+        return {"turn": {"id": thread.turn, "status": "inProgress", "items": []}}
     if method in ("turn/interrupt", "thread/backgroundTerminals/clean"):
         if method == "turn/interrupt":
             thread.interrupt()
@@ -301,6 +319,8 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
     home, other, project, scripts = temp / 'codex', temp / 'other', temp / 'project', temp / 'bin'
     for folder in (home, other, project, scripts):
         folder.mkdir()
+    for folder in (home, other):
+        (folder / 'lag').write_text('.3')
     ENV.update(XDG_STATE_HOME=str(temp / 'state'), XDG_RUNTIME_DIR=str(temp / 'runtime'),
                CODEX_HOME=str(home), TEST_HOOK=str(HOOK), TEST_PROJECT=str(project))
     (temp / 'runtime').mkdir(mode=0o700)
@@ -417,18 +437,42 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
             left = reads('first', 'running', 'GAMMA')
             print('PASS a new conversation shows while the server keeps the one before')
 
+            def send(to, text):
+                try:
+                    return control.call('send_message', {'id': to['id'], 'text': text})
+                except AssertionError as refused:
+                    return {'submitted': False, 'message': str(refused)}
+
+            def got(name, text):
+                return text in Path(ask(name)['path']).read_text()
+
             say('first', '/resume BETA')
+            sent = send(left, 'FOR GAMMA')
+            assert sent['submitted'], sent
             titled('first', 'BETA | project')
-            try:
-                sent = control.call('send_message', {'id': left['id'], 'text': 'FOR GAMMA'})
-            except AssertionError as refused:
-                sent = {'submitted': False, 'message': str(refused)}
-            assert not sent['submitted'], sent
+            assert not send(left, 'LATE')['submitted']
             reads('first', 'running', 'BETA')
             reads('second', 'running', 'BETA')
-            for name in ('GAMMA', 'BETA'):
-                assert 'FOR GAMMA' not in Path(ask(name)['path']).read_text(), f'{name} got it'
-            print('PASS a message never goes to the conversation a terminal switched to')
+            assert got('GAMMA', 'FOR GAMMA') and not got('BETA', 'FOR GAMMA'), shown()
+            assert not got('GAMMA', 'LATE') and not got('BETA', 'LATE'), shown()
+            print('PASS a message goes to its conversation as the terminal leaves it, and to none after')
+
+            say('first', '/resume GAMMA')
+            left = reads('first', 'running', 'GAMMA')
+            sent = send(left, '/compact')
+            assert sent['submitted'] and got('GAMMA', '/compact'), sent
+            say('first', '/resume BETA')
+            assert not send(left, '/early')['submitted'] and not got('BETA', '/early'), shown()
+            say('first', '/resume GAMMA')
+            left = reads('first', 'running', 'GAMMA')
+            (home / 'lag').write_text('1.5')
+            say('first', '/resume BETA')
+            sent = send(left, '/late')
+            assert not sent['submitted'] and 'not known' in sent['message'], sent
+            assert got('BETA', '/late'), 'the command was to land in the other conversation'
+            (home / 'lag').write_text('.3')
+            reads('first', 'running', 'BETA')
+            print('PASS a command typed as the terminal switches is never said to be sent')
 
             mark = project / 'shared'
             ask('BETA', finish=True)

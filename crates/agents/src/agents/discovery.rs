@@ -932,7 +932,9 @@ mod turns;
 
 pub use live::rewatch;
 pub(crate) use shared::end_conversation;
-pub use shared::{Ended, above_server, conversation_unknown, end_turn, still_shows};
+pub use shared::{
+    Ended, Looks, Runs, above_server, conversation_unknown, end_turn, prompt, still_shows,
+};
 pub use turns::failed as failed_turn;
 
 /// Whether open file `path` is a live transcript named by `prefix`: the

@@ -63,6 +63,7 @@ pub enum Request {
     Watch { agents: Vec<Watched> },
     Clients(ClientsQuery),
     EndTurn(SharedTurn),
+    Prompt(SharedPrompt),
     Launch(LaunchRequest),
     VerifyResume { target: ResumeTarget },
     Resume { target: ResumeTarget },
@@ -113,6 +114,7 @@ impl Request {
             Self::Watch { .. } => "watch",
             Self::Clients(_) => "clients",
             Self::EndTurn(_) => "end_turn",
+            Self::Prompt(_) => "prompt",
             Self::Launch(_) => "launch",
             Self::VerifyResume { .. } => "verify_resume",
             Self::Resume { .. } => "resume",
@@ -161,6 +163,7 @@ impl Request {
             Self::Watch { .. } => limits(256 * KIB, 64, 2),
             Self::Clients(_) => limits(256 * KIB, 256 * KIB, 3),
             Self::EndTurn(_) => limits(8 * KIB, 64, 5),
+            Self::Prompt(_) => limits(MIB, 8 * KIB, 5),
             Self::Launch(_)
             | Self::VerifyResume { .. }
             | Self::Resume { .. }
@@ -394,6 +397,7 @@ pub fn answer(harness: &dyn Harness, request: Request) -> Result<Value> {
         Request::Watch { agents } => json(harness.watch(&agents)?),
         Request::Clients(query) => json(harness.clients(&query)?),
         Request::EndTurn(turn) => json(harness.end_turn(&turn)?),
+        Request::Prompt(prompt) => json(harness.prompt(&prompt)?),
         Request::Launch(launch) => json(harness.launch(&launch)?),
         Request::VerifyResume { target } => json(harness.verify_resume(&target)?),
         Request::Resume { target } => json(harness.resume(&target)?),
@@ -635,6 +639,9 @@ macro_rules! by_requests {
         }
         fn end_turn(&self, turn: &SharedTurn) -> Result<()> {
             self.call(&Request::EndTurn(turn.clone()))
+        }
+        fn prompt(&self, prompt: &SharedPrompt) -> Result<Took> {
+            self.call(&Request::Prompt(prompt.clone()))
         }
         fn launch(&self, launch: &LaunchRequest) -> Result<Arguments> {
             self.call(&Request::Launch(launch.clone()))

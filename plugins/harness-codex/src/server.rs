@@ -1,5 +1,5 @@
 //! The background server Codex's terminals share: which conversation each
-//! terminal shows, and ending a turn it runs. Such a terminal runs no
+//! terminal shows, giving it a prompt, and ending a turn. Such a terminal runs no
 //! conversation itself, and the server does not say which terminal shows one.
 //! The terminal does: it titles itself with the name of the conversation that
 //! has its keyboard, which the server lists. One with no name yet is known by
@@ -19,7 +19,7 @@ use std::{
 use tungstenite::{Message, WebSocket, protocol::WebSocketConfig};
 use vendetta_harness::{
     serving,
-    wire::{Client, Clients, ClientsQuery, SharedTurn, Viewer},
+    wire::{Client, Clients, ClientsQuery, SharedPrompt, SharedTurn, Took, Viewer},
 };
 use vendetta_protocol_rt::{
     bounded::{self, Within},
@@ -37,6 +37,29 @@ const ANSWER_BY: Duration = Duration::from_secs(2);
 /// How long a turn may take to end, below the call's deadline;
 /// `VENDETTA_TEST_TURN_ENDS_MS` in a test.
 const ENDS_BY: Duration = Duration::from_secs(4);
+/// How long a prompt may take to be taken, below the call's deadline.
+const TAKEN_BY: Duration = Duration::from_secs(4);
+/// The commands that may leave their terminal on another conversation, or end it.
+const SWITCHES: &[&str] = &[
+    "agents",
+    "archive",
+    "btw",
+    "cd",
+    "clear",
+    "daemon",
+    "delete",
+    "dot",
+    "exit",
+    "fork",
+    "import",
+    "logout",
+    "new",
+    "quit",
+    "resume",
+    "side",
+    "subagents",
+    "worktree",
+];
 /// How often a turn told to end is looked at.
 const ENDING: Duration = Duration::from_millis(50);
 /// The most loaded conversations asked about.
@@ -124,6 +147,49 @@ pub(crate) fn end_turn(turn: &SharedTurn) -> Result<()> {
     Ok(())
 }
 
+/// Gives `prompt` to its conversation as a terminal's Enter does: it starts a
+/// turn, or joins the running one. Codex's terminals run its commands and
+/// `!` shell lines themselves.
+pub(crate) fn prompt(prompt: &SharedPrompt) -> Result<Took> {
+    if let Some(switches) = terminals_own(&prompt.text) {
+        return Ok(Took::Typed { switches });
+    }
+    let deadline = Instant::now() + TAKEN_BY;
+    let gone = "The Codex server is gone";
+    let stream = (prompt.server.alive().then(|| home(prompt.server.pid)))
+        .flatten()
+        .context(gone)
+        .and_then(|home| connect(prompt.server.pid, &home, deadline)?.context(gone));
+    let asked = stream
+        .as_ref()
+        .map(|stream| Asked::new(stream, deadline, false));
+    let mut asked = match asked {
+        Ok(Ok(asked)) => asked,
+        Ok(Err(error)) => return Ok(Took::Refused(format!("{error:#}"))),
+        Err(error) => return Ok(Took::Refused(format!("{error:#}"))),
+    };
+    // Nothing else named: its model, permissions, and folder stay as they are.
+    let input = json!([{"type": "text", "text": prompt.text}]);
+    let turn = json!({"threadId": prompt.session_id, "input": input});
+    Ok(match asked.answer("turn/start", turn)? {
+        Ok(_) => Took::Taken,
+        Err(why) => Took::Refused(why),
+    })
+}
+
+/// Whether `text` is one of the terminal's own, a command or a shell line,
+/// and then whether it may leave the terminal on another conversation.
+fn terminals_own(text: &str) -> Option<bool> {
+    let text = text.trim_start();
+    if text.starts_with('!') {
+        return Some(false);
+    }
+    let command = text.strip_prefix('/')?;
+    let name = command.split_whitespace().next().unwrap_or_default();
+    // A path is no command.
+    (!name.contains('/')).then(|| SWITCHES.contains(&name))
+}
+
 /// Whether process `pid` runs a conversation itself: it holds a rollout or
 /// a conversation's writer lock open.
 fn runs_its_own(pid: u32) -> bool {
@@ -209,9 +275,14 @@ impl<'a> Asked<'a> {
         Ok(self.socket.send(Message::text(message.to_string()))?)
     }
 
-    /// The result of `method`, or none when the server answers an error. What
-    /// it sends unasked is passed over.
+    /// The result of `method`, or none when the server answers an error.
     fn call(&mut self, method: &str, params: Value) -> Result<Option<Value>> {
+        Ok(self.answer(method, params)?.ok())
+    }
+
+    /// The result of `method`, or the server's words why not. What it sends
+    /// unasked is passed over.
+    fn answer(&mut self, method: &str, params: Value) -> Result<Result<Value, String>> {
         self.last += 1;
         self.send(&json!({"id": self.last, "method": method, "params": params}))?;
         loop {
@@ -222,7 +293,16 @@ impl<'a> Asked<'a> {
             };
             let mut answer: Value = serde_json::from_str(&text)?;
             if answer["id"] == self.last && answer.get("method").is_none() {
-                return Ok(answer.get_mut("result").map(Value::take));
+                let result = answer.get_mut("result").map(Value::take);
+                return Ok(result.ok_or_else(|| {
+                    let why = answer["error"]["message"]
+                        .as_str()
+                        .unwrap_or("no reason given");
+                    format!(
+                        "Codex refused it: {}",
+                        why.chars().take(300).collect::<String>()
+                    )
+                }));
             }
         }
     }

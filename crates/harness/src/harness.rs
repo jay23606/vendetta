@@ -124,6 +124,12 @@ pub trait Harness: Send + Sync {
     fn end_turn(&self, _turn: &SharedTurn) -> Result<()> {
         unsupported("end_turn")
     }
+    /// Gives a prompt to a conversation a shared server runs, whichever its
+    /// terminals show. An error after which the server may have it leaves
+    /// that uncertain; one it never got is [`Took::Refused`].
+    fn prompt(&self, _prompt: &SharedPrompt) -> Result<Took> {
+        unsupported("prompt")
+    }
 
     // Launch.
 

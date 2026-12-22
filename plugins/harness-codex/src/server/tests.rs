@@ -18,6 +18,8 @@ const ROLE: &str = "VENDETTA_TEST_CODEX";
 const THREADS: &str = "threads.json";
 /// What the stand-in server was told to end, a line each.
 const ENDED: &str = "ended";
+/// The prompts it took, a line each.
+const TAKEN: &str = "taken";
 
 /// Not a test: a stand-in Codex process, until its standard input ends.
 #[test]
@@ -92,6 +94,16 @@ fn serve(stream: UnixStream, home: &Path) -> Result<()> {
                 Some(json!({"userAgent": "codex-tui/0.179.0"}))
             }
             "turn/interrupt" => thread.map(|_| json!({})),
+            "turn/start" => {
+                if thread.is_some() {
+                    let mut taken = fs::File::options()
+                        .append(true)
+                        .create(true)
+                        .open(home.join(TAKEN))?;
+                    writeln!(taken, "{}", request["params"])?;
+                }
+                thread.map(|_| json!({"turn": {"id": "t", "status": "inProgress"}}))
+            }
             "thread/backgroundTerminals/clean" => {
                 thread.filter(|_| experimental).map(|_| json!({}))
             }
@@ -449,6 +461,46 @@ fn a_turn_that_does_not_end_is_an_error() {
     assert!(error.to_string().contains("did not end"), "{error}");
     server.process.start.push('0');
     assert!(end(&server, "a", true).is_err());
+}
+
+/// A prompt goes to its conversation alone, naming nothing of its settings;
+/// what only a terminal runs is left to be typed.
+#[test]
+fn a_prompt_goes_to_the_conversation_named_and_a_command_to_its_terminal() {
+    let home = Home::new();
+    let mut server = home.start("server");
+    home.load(&[thread("a", None, &home.rollout("a"))]);
+    let give = |server: &Standing, id: &str, text: &str| {
+        prompt(&SharedPrompt {
+            server: server.process.clone(),
+            session_id: id.into(),
+            text: text.into(),
+        })
+        .unwrap()
+    };
+    let path = "/etc/hosts\u{20}reads wrong";
+    for text in ["Fix it", path] {
+        assert_eq!(give(&server, "a", text), Took::Taken);
+    }
+    let refused = give(&server, "b", "Fix it");
+    assert!(matches!(&refused, Took::Refused(why) if why.contains("thread not loaded")));
+    for (text, switches) in [
+        ("/compact", false),
+        ("  !ls", false),
+        ("/new", true),
+        ("/resume a", true),
+    ] {
+        assert_eq!(give(&server, "a", text), Took::Typed { switches });
+    }
+    let taken = fs::read_to_string(home.dir.path().join(TAKEN)).unwrap();
+    let taken: Vec<Value> = taken
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let whole = |text| json!({"threadId": "a", "input": [{"type": "text", "text": text}]});
+    assert_eq!(taken, [whole("Fix it"), whole(path)]);
+    server.process.start.push('0');
+    assert!(matches!(give(&server, "a", "Fix it"), Took::Refused(_)));
 }
 
 #[test]

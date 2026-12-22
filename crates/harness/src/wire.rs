@@ -303,6 +303,30 @@ pub struct SharedTurn {
     pub all: bool,
 }
 
+/// A prompt for a conversation that a shared server runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedPrompt {
+    pub server: Process,
+    pub session_id: String,
+    pub text: String,
+}
+
+/// What became of a [`SharedPrompt`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Took {
+    /// The conversation has it.
+    Taken,
+    /// The server refused it, for this reason, or was never reached.
+    Refused(String),
+    /// Only a terminal runs it, such as a command: it is still to be typed.
+    Typed {
+        /// It may leave the terminal on another conversation.
+        switches: bool,
+    },
+}
+
 /// A model and an effort, each already checked against the declaration.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

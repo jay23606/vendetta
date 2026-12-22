@@ -4,6 +4,7 @@
 //! client not known for certain is shown with no conversation.
 
 use crate::agents::{harness::detect, harness_link, harness_plugins, hooks, stopping};
+use crate::terminals::terminal::{Pane, Terminal};
 use anyhow::Result;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -13,7 +14,7 @@ use std::{
 };
 use vendetta_harness::{
     status::HookRecord,
-    wire::{Clients, ClientsQuery, Process, SharedTurn, Shown, Viewer},
+    wire::{Clients, ClientsQuery, Process, SharedPrompt, SharedTurn, Shown, Took, Viewer},
 };
 
 /// The shortest time between two asks of one server, whatever changed.
@@ -295,17 +296,37 @@ fn shares(id: &str) -> bool {
         .is_some_and(|harness| harness.declaration.detect.shared_server.is_some())
 }
 
-/// Whether agent `pid` of harness `id`, whose pane's title `terminal` reads,
-/// still shows conversation `session_id` (empty: one with no transcript yet),
-/// asked of its server now. An agent that is no server's client always does.
+/// What is read of the terminals that show agents.
+pub trait Looks {
+    fn panes(&self) -> Vec<Pane>;
+}
+
+impl<T: Terminal + ?Sized> Looks for T {
+    fn panes(&self) -> Vec<Pane> {
+        Terminal::panes(self).unwrap_or_default()
+    }
+}
+
+/// Where the conversation an agent shows runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Runs {
+    /// In the agent's own process.
+    Itself,
+    /// In a server its harness's terminals share, as `session_id`.
+    Shared { server: Process, session_id: String },
+}
+
+/// Where conversation `session_id` (empty: one with no transcript yet) of
+/// agent `pid` of harness `id` runs, while the agent's terminal in `host`
+/// still shows it, asked of its server now; none once it may show another.
 pub fn still_shows(
     id: &str,
     pid: u32,
-    terminal: impl FnOnce() -> Option<String>,
+    host: &(impl Looks + ?Sized),
     session_id: &str,
-) -> bool {
+) -> Option<Runs> {
     if !shares(id) {
-        return true;
+        return Some(Runs::Itself);
     }
     let client = running(pid);
     let (servers, tie) = known(|known| {
@@ -320,32 +341,50 @@ pub fn still_shows(
         (servers, known.tie(id, &client, Process::alive))
     });
     let was = match &tie {
-        Tie::Own => return true,
+        Tie::Own => return Some(Runs::Itself),
         Tie::Shows(_, shown) if session_id.is_empty() => &shown.session_id,
         _ => session_id,
     };
     let title = (!servers.is_empty())
-        .then(terminal)
-        .flatten()
-        .and_then(|terminal| steady(id, &terminal));
+        .then(|| title(id, pid, &host.panes()))
+        .flatten();
     for server in servers {
         let query = ClientsQuery {
-            server,
+            server: server.clone(),
             clients: vec![Viewer {
                 process: client.clone(),
                 title: title.clone(),
             }],
         };
         let answer = harness_link::link(id).and_then(|link| link.get().clients(&query));
-        let Ok(answer) = answer else {
-            return false;
-        };
-        if let Some(its) = answer.clients.into_iter().next() {
-            return its.shows.is_some_and(|shown| shown.session_id == was);
+        if let Some(its) = answer.ok()?.clients.into_iter().next() {
+            let session_id = its.shows?.session_id;
+            return (session_id == was).then_some(Runs::Shared { server, session_id });
         }
     }
     // No server's client, or its server is gone.
-    tie == Tie::Unasked
+    (tie == Tie::Unasked).then_some(Runs::Itself)
+}
+
+/// The title agent `pid` of harness `id` set on the one of `panes` it runs
+/// in, none where that cannot be read.
+fn title(id: &str, pid: u32, panes: &[Pane]) -> Title {
+    let pane = super::lineage(pid)
+        .iter()
+        .find_map(|pid| panes.iter().find(|pane| pane.pid == *pid))?;
+    (!pane.title_fixed)
+        .then(|| steady(id, &pane.title))
+        .flatten()
+}
+
+/// Gives `text` to conversation `session_id` of harness `id`, which its
+/// shared `server` runs, whatever its terminals show by now.
+pub fn prompt(id: &str, server: &Process, session_id: &str, text: &str) -> Result<Took> {
+    harness_link::link(id)?.get().prompt(&SharedPrompt {
+        server: server.clone(),
+        session_id: session_id.into(),
+        text: text.into(),
+    })
 }
 
 /// The title a harness's program set on a pane titled `terminal`, without

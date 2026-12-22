@@ -199,6 +199,13 @@ impl Harness for Echo {
         ensure!(turn.session_id == "s1" && turn.all, "It does not run it");
         Ok(())
     }
+    fn prompt(&self, prompt: &crate::wire::SharedPrompt) -> Result<crate::wire::Took> {
+        Ok(match prompt.text.as_str() {
+            "/new" => crate::wire::Took::Typed { switches: true },
+            _ if prompt.session_id == "s1" => crate::wire::Took::Taken,
+            _ => crate::wire::Took::Refused("It does not run it".into()),
+        })
+    }
     fn launch(&self, launch: &LaunchRequest) -> Result<Arguments> {
         Ok(Arguments {
             arguments: launch
@@ -506,6 +513,15 @@ fn every_call_answers_over_the_socket_as_in_process() {
         };
         harness.end_turn(&turn("s1")).unwrap();
         let error = harness.end_turn(&turn("s2")).unwrap_err();
+        for (id, text) in [("s1", "hi"), ("s2", "hi"), ("s1", "/new")] {
+            let prompt = crate::wire::SharedPrompt {
+                server: process(1),
+                session_id: id.into(),
+                text: text.into(),
+            };
+            let took = harness.prompt(&prompt).unwrap();
+            assert_eq!(took, local.prompt(&prompt).unwrap());
+        }
         assert_eq!(error_text(error), "It does not run it");
         assert_eq!(
             harness.launch(&launch).unwrap(),

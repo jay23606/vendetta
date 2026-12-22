@@ -1,6 +1,7 @@
 //! Prompt delivery, model/effort switching, interrupts, prompt tracking, and caller identity.
 
 use super::super::*;
+use vendetta_harness::wire::Took;
 use vendetta_protocol::rpc::control::{
     AgentPlace, Caller, CallerIdentity, Flagged, NotifyReply, WorkTree,
 };
@@ -196,22 +197,50 @@ fn send_once(
             Err(error) => Err(error),
         };
     };
-    // A harness that shows where typed text went confirms it was taken.
-    match submit_guarded(
-        &agent,
-        pane.as_ref(),
-        &*control.terminals,
-        &*target,
-        &args.text,
-        typing_lock.as_ref(),
-    ) {
-        Err(reason) => {
+    let Some(runs) = still_shown(&agent, &*control.terminals) else {
+        return Ok(serde_json::to_value(Sent {
+            reason: Some(SendRefusal::Blocked(InputBlockReason::ConversationUnknown)),
+            ..Sent::refused(&args.id)
+        })?);
+    };
+    // One a shared server runs gets its prompt there, wherever its terminal
+    // goes meanwhile; what only the terminal runs is typed.
+    let took = match &runs {
+        discovery::Runs::Itself => Took::Typed { switches: false },
+        discovery::Runs::Shared { server, session_id } => {
+            discovery::prompt(agent.provider.as_str(), server, session_id, &args.text)?
+        }
+    };
+    let switches = match took {
+        Took::Taken => None,
+        Took::Typed { switches } => Some(switches),
+        Took::Refused(why) => {
             return Ok(serde_json::to_value(Sent {
-                reason: Some(SendRefusal::Blocked(reason)),
+                reason: Some(SendRefusal::Blocked(InputBlockReason::Unavailable)),
+                message: Some(why),
                 ..Sent::refused(&args.id)
             })?);
         }
-        Ok(result) => result?,
+    };
+    if let Some(switches) = switches {
+        // A harness that shows where typed text went confirms it was taken.
+        match submit_guarded(
+            &agent,
+            pane.as_ref(),
+            &*control.terminals,
+            &*target,
+            &args.text,
+            typing_lock.as_ref(),
+            (&runs, switches),
+        ) {
+            Err(reason) => {
+                return Ok(serde_json::to_value(Sent {
+                    reason: Some(SendRefusal::Blocked(reason)),
+                    ..Sent::refused(&args.id)
+                })?);
+            }
+            Ok(result) => result?,
+        }
     }
     control.prompted(&args.id, control.schedule_sent(&args).as_deref());
     control.named(named, &agent.provider);
@@ -228,27 +257,32 @@ fn send_once(
     Ok(serde_json::to_value(receipt)?)
 }
 
-/// Whether `agent`'s terminal is still on the conversation it is listed with,
-/// for one whose harness runs it in a server its terminals share, where it may
-/// have been switched to another since the last scan.
-fn still_shown(agent: &Agent, host: &dyn vendetta_agents::terminals::terminal::Terminal) -> bool {
-    let title = || {
-        let panes = host.panes().ok()?;
-        let pids = vendetta_agents::agents::discovery::lineage(agent.pid);
-        let pane = pids
-            .iter()
-            .find_map(|pid| panes.iter().find(|pane| pane.pid == *pid))?;
-        (!pane.title_fixed).then(|| pane.title.clone())
-    };
-    discovery::still_shows(agent.provider.as_str(), agent.pid, title, &agent.session_id)
+/// Where the conversation `agent` is listed with runs, while its terminal
+/// still shows it: one whose terminals share a server may have been switched
+/// to another since the last scan.
+fn still_shown(
+    agent: &Agent,
+    host: &dyn vendetta_agents::terminals::terminal::Terminal,
+) -> Option<discovery::Runs> {
+    discovery::still_shows(agent.provider.as_str(), agent.pid, host, &agent.session_id)
 }
 
-/// Refuses without typing when the agent's terminal shows another
-/// conversation by now. Captures `before`, refuses without typing if it could
-/// not be, by its reason, or `Busy` if `typing_lock` was
-/// preempted by an owner Stop right before `target.submit`, marks the active
-/// paste across `target.submit`, and confirms the typed input.
-#[cfg_attr(not(test), allow(dead_code))]
+/// How long after the key that switches a terminal to another conversation
+/// its title may still name the one before.
+const SWITCHING: Duration = Duration::from_millis(500);
+/// How long a terminal may take to draw what a typed command did, and then to
+/// say which conversation it shows.
+const DRAWN: Duration = Duration::from_secs(3);
+const NAMED: Duration = Duration::from_secs(2);
+const LOOKS: Duration = Duration::from_millis(50);
+
+/// Types `text` into the agent's terminal, whose conversation `runs` there, and
+/// which `switches` to another when `text` tells it to. For one that a server
+/// runs, refuses without typing while the terminal may be switching, and errs
+/// when it drew nothing or was on another afterwards. Captures `before`,
+/// refuses `Busy` without typing if `typing_lock` was preempted by an owner
+/// Stop right before `target.submit`, marks the active paste across
+/// `target.submit`, and confirms the typed input.
 pub(in crate::control::methods) fn submit_guarded(
     agent: &Agent,
     pane: Option<&vendetta_agents::terminals::terminal::Pane>,
@@ -256,11 +290,19 @@ pub(in crate::control::methods) fn submit_guarded(
     target: &dyn vendetta_agents::terminals::terminal::Input,
     text: &str,
     typing_lock: Option<&vendetta_agents::agents::screen_input::TypingLock>,
+    (runs, switches): (&discovery::Runs, bool),
 ) -> std::result::Result<Result<()>, InputBlockReason> {
-    if !still_shown(agent, host) {
-        return Err(InputBlockReason::ConversationUnknown);
+    let shared = matches!(runs, discovery::Runs::Shared { .. });
+    let shows = || still_shown(agent, host).as_ref() == Some(runs);
+    if shared {
+        std::thread::sleep(SWITCHING);
+        if !shows() {
+            return Err(InputBlockReason::ConversationUnknown);
+        }
     }
-    submit_guarded_with(
+    let screen = || pane.and_then(|pane| host.capture(pane, 0).ok());
+    let was = shared.then(screen).flatten();
+    let typed = submit_guarded_with(
         || vendetta_agents::agents::screen_input::before(agent, pane, host, text),
         target,
         text,
@@ -276,7 +318,37 @@ pub(in crate::control::methods) fn submit_guarded(
                 typing_lock,
             )
         },
-    )
+    );
+    if !shared || !matches!(typed, Ok(Ok(()))) {
+        return typed;
+    }
+    // A terminal still switching draws nothing of it until it has.
+    if was.is_some() && !within(DRAWN, || screen() != was) {
+        return Ok(Err(anyhow::anyhow!(
+            "The terminal showed nothing of what was typed, so whether it ran is not known; look at the terminal"
+        )));
+    }
+    if !switches {
+        std::thread::sleep(SWITCHING);
+        if !within(NAMED, shows) {
+            return Ok(Err(anyhow::anyhow!(
+                "The terminal may have switched to another conversation as this was typed, so which one took it is not known; look at the terminal"
+            )));
+        }
+    }
+    typed
+}
+
+/// Whether `done` comes true by `limit`.
+fn within(limit: Duration, done: impl Fn() -> bool) -> bool {
+    let end = std::time::Instant::now() + limit;
+    while !done() {
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(LOOKS);
+    }
+    true
 }
 
 pub(in crate::control::methods) fn submit_guarded_with(
@@ -394,6 +466,13 @@ pub(super) fn set_agent_choice(
             Err(reason) => return reject(reason),
         };
         let (pane, current) = control.resolve(&id)?;
+        let runs = match &target {
+            Some(_) => still_shown(&current, &*control.terminals),
+            None => Some(discovery::Runs::Itself),
+        };
+        let Some(runs) = runs else {
+            return reject(InputBlockReason::ConversationUnknown);
+        };
         let start = control
             .agents
             .get(&id)
@@ -411,6 +490,7 @@ pub(super) fn set_agent_choice(
                     &*target,
                     command,
                     typing_lock.as_ref(),
+                    (&runs, false),
                 ) {
                     Err(reason) => return reject(reason),
                     Ok(result) => result?,
@@ -687,7 +767,7 @@ pub(super) fn interrupt_agent(
                 return Err(error);
             }
         }
-    } else if !still_shown(&agent, &*control.terminals) {
+    } else if still_shown(&agent, &*control.terminals).is_none() {
         return reject(InputBlockReason::ConversationUnknown);
     } else if !discovery::end_turn(agent.provider.as_str(), agent.pid)? {
         let Some(pane) = pane else {

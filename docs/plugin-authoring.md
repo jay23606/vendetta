@@ -487,9 +487,12 @@ listed as an agent. The worker asks `clients` what each of a server's terminals 
 giving their titles: when a title or the folder named in `watch` changed, and again right
 before it types. One not known for certain is answered with none, shown with none, and
 typed nothing. A hook under the server records the conversation as the server's
-(`HookRecord::shared`), for whichever terminals show it. `end_turn` ends a turn there, and
-with `all` everything the conversation runs, as when its terminal is stopped. A harness that declares `completes` gives `complete_command`: the command that answers one prompt
-headless and prints the answer as plain text as it is written; narration runs it. One
+(`HookRecord::shared`), for whichever terminals show it. `prompt` gives a message to a
+conversation there, or answers that only a terminal runs it, as a command, which is then
+typed. `end_turn` ends a turn there, and with `all` everything the conversation runs, as
+when its terminal is stopped. A harness that declares `completes` gives `complete_command`:
+the command that answers one prompt headless and prints the answer as plain text as it is
+written; narration runs it. One
 that declares `talks` gives `talk_command`: a voice call's model process, warm for the
 call, that reads turns and writes text and ends as JSON lines (`wire::TalkCommand`); the
 voice brain runs it. One

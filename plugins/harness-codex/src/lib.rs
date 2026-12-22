@@ -84,6 +84,13 @@ impl Plugin for Codex {
         server::end_turn(turn)
     }
 
+    fn prompt(
+        &self,
+        prompt: &vendetta_harness::wire::SharedPrompt,
+    ) -> Result<vendetta_harness::wire::Took> {
+        server::prompt(prompt)
+    }
+
     fn declaration(&self) -> Declaration {
         use Capability::*;
         Declaration {

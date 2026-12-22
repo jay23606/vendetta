@@ -401,6 +401,11 @@ impl Harness for Served {
         self.kit.end_turn(turn)
     }
 
+    fn prompt(&self, prompt: &SharedPrompt) -> Result<Took> {
+        self.shares_server()?;
+        self.kit.prompt(prompt)
+    }
+
     fn watch(&self, agents: &[Watched]) -> Result<()> {
         ensure!(
             self.kit.capabilities.transcript_status,

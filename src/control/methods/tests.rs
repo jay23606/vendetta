@@ -1975,6 +1975,7 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
         &target,
         "hello",
         Some(&lock),
+        (&vendetta_agents::agents::discovery::Runs::Itself, false),
     );
     assert_eq!(via_guarded.unwrap_err(), InputBlockReason::Busy);
     assert!(!submitted.load(Ordering::SeqCst));

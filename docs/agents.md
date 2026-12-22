@@ -26,6 +26,9 @@ apps, and the Master all use the same launcher, unless you ask for a
     either;
   - while several are open and `/title` leaves out the conversation's name, or Vendetta
     cannot read the terminal's title: outside tmux and Kitty, or renamed in Kitty.
+- A message goes to its conversation through the server, even as the terminal switches to
+  another. A `/command` or `!` line is typed: when the terminal switched meanwhile, the
+  reply says that which conversation took it is not known.
 - Stopping such an agent ends its turn in the server too, unless another terminal has the
   conversation open; the reply says when work goes on.
 - Background launches never take your focus. A missing project session is created.

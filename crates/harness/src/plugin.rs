@@ -458,6 +458,13 @@ pub trait Plugin: Send + Sync {
         bail!("unsupported: it ends no turn of a shared server")
     }
 
+    /// Gives `prompt` to a conversation that a server `shared_server` declares
+    /// runs; `Typed` leaves it to the terminal. Bounded below the call's
+    /// deadline.
+    fn prompt(&self, _prompt: &crate::wire::SharedPrompt) -> Result<crate::wire::Took> {
+        Ok(crate::wire::Took::Typed { switches: false })
+    }
+
     /// Its slash commands, and whether they came from the running agent.
     fn commands(
         &self,
