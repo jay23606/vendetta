@@ -420,38 +420,52 @@ fn strings(values: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_live_choice_replaces_the_launch_own_flags_in_place() {
+    let flags = || ChoiceFlags::written(&strings(&["--model=x", "--effort=low"]), &[]);
     // Both forms of a flag go, the new ones taking the first one's place.
     assert_eq!(
         rechosen(
             &strings(&["--verbose", "--model=opus", "--effort", "high"]),
             &strings(&["--model=sonnet", "--effort=max"]),
+            flags(),
         ),
         strings(&["--verbose", "--model=sonnet", "--effort=max"])
     );
     // Only the part changed is replaced; a launch without it gets it first.
     assert_eq!(
-        rechosen(&strings(&["--model=x"]), &strings(&["--thinking=low"])),
-        strings(&["--thinking=low", "--model=x"])
+        rechosen(
+            &strings(&["--model=x"]),
+            &strings(&["--effort=low"]),
+            flags()
+        ),
+        strings(&["--effort=low", "--model=x"])
+    );
+    // A model's name may hold a `=`.
+    assert_eq!(
+        rechosen(
+            &strings(&["--model=old"]),
+            &strings(&["--model=a=b"]),
+            flags()
+        ),
+        strings(&["--model=a=b"])
     );
 }
 
 #[test]
 fn a_pick_stands_in_for_the_same_configured_flag_in_any_form() {
-    let flags = || {
-        ChoiceFlags::written(&strings(&[
-            "--model=x",
-            "--config=model_reasoning_effort=\"high\"",
-        ]))
-    };
+    let written = strings(&["--model=x", "--config=model_reasoning_effort=\"high\""]);
+    let flags = || ChoiceFlags::written(&written, &strings(&["-c", "-m"]));
     let configured = strings(&[
         "--search",
         "--model",
         "a",
         "-m",
         "b",
+        "-mb",
+        "-m=b",
         "--model=c",
         "-c",
         "model_reasoning_effort=low",
+        "-cmodel_reasoning_effort=low",
         "--config=model_reasoning_effort=low",
         "-c",
         "tools.web=true",
@@ -472,7 +486,16 @@ fn a_pick_stands_in_for_the_same_configured_flag_in_any_form() {
             &strings(&["--config=model_reasoning_effort=\"high\""])
         ),
         [
-            &["--search", "--model", "a", "-m", "b", "--model=c"][..],
+            &[
+                "--search",
+                "--model",
+                "a",
+                "-m",
+                "b",
+                "-mb",
+                "-m=b",
+                "--model=c"
+            ][..],
             &others
         ]
         .concat()
@@ -503,7 +526,7 @@ fn a_resume_takes_the_configured_flags_and_variables_as_they_are_now() {
         environment: strings(&["NEW=1"]),
     };
     let program = strings(&["/opt/new/fixture", "agent.js"]);
-    let flags = ChoiceFlags::written(&strings(&["--model=x", "--thinking=low"]));
+    let flags = ChoiceFlags::written(&strings(&["--model=x", "--thinking=low"]), &[]);
     let resumed = |saved: SavedLaunch| {
         let own = saved.own(&policy.arguments, &flags, &[]);
         saved.repeated_with(&policy, &program, own).0
