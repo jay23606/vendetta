@@ -188,15 +188,18 @@ An answered question is one line, "You answered …", that opens to the answers.
 question numbers its options: **1–9** answers, **Ctrl+Enter** answers the recommended one and goes to
 the next chat that needs you.
 
-A Claude Code or omp agent's permission dialog shows as a card naming the call: the
-command or edit, the file, and why it asks, with **Allow once** and **Deny**. Allowed, the
-call runs once; denied, it is refused. Other providers' approvals, a Claude subagent's, and
-omp's while it has more than one open, wait in the terminal. A card that can no longer be answered loses its buttons and says
-why: the agent exited, the dialog closed or changed in the terminal, or Vendetta can no
-longer reach the session.
+A Claude Code or omp agent's permission dialog shows as a card with the whole call: the
+command or edit, the file, every other argument, and why it asks, with **Allow once** and
+**Deny**. Allowed, the call runs once; denied, it is refused. A call too long to show whole
+says so, and allowing it asks first. Outside the chat **Allow** stands only beside a request
+you can read whole; **Open** takes you to any other. Other providers' approvals, a Claude
+subagent's, and omp's while it has more than one open, wait in the terminal. A card that can no
+longer be answered loses its buttons and says why: the agent exited, the dialog closed or
+changed in the terminal, or Vendetta can no longer reach the session.
 
 Answers take no press for the first 0.6 seconds after they appear or move, so a press meant for one
-request never answers the next.
+request never answers the next. While a request waits in sight, what comes below it leaves it in
+place, and the button down to the end shows there is more.
 
 ## New agent
 

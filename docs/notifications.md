@@ -117,7 +117,7 @@ leads with its name, the machine it runs on, and since when it waits ("since 09:
 it asks (only with `preview` on), up to two answer buttons and Open. When several wait it leads with
 "3 need you", with "12 working" beside it, then the two longest waits; tap a row to open its chat, or hold
 the island to answer there. An approval's answers are Allow and Deny, both behind Face ID, and they show only
-where all it asks can be read; in the island a second approval offers Allow alone. An answer sends what the chat's card sends, and one
+where all it asks can be read, so an edit is opened instead; in the island a second approval offers Allow alone. An answer sends what the chat's card sends, and one
 that does not go through says so on the activity. When nobody waits it says "12 working" or
 "Nothing running", with a row per plan: how much is used and when it resets. The bar turns amber
 at 80% used and red at 95%. Only a question, an approval, or an alert makes a

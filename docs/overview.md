@@ -37,7 +37,7 @@ column.
 | ←/→, h/l | The same place in the next lane that has cards |
 | Home / End, PageUp / PageDown | The lane's first or last card / five cards on |
 | Enter | Open the agent's pane; restore an ended agent; open a notice's schedule or project |
-| 1–9 | Answer the selected card's question by its option; on an approval, 1 approves and 2 denies |
+| 1–9 | Answer the selected card's question by its option; on an approval, 1 approves (one its card cuts is shown whole first) and 2 denies |
 | / | Search; Enter keeps it, Esc clears it |
 | f | The filters: Enter or Space picks, Ctrl+u clears all |
 | t | Hide muted or Show muted |
