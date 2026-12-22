@@ -352,7 +352,7 @@ struct VideoTile: View {
         ZStack {
             // A button, so a tap and assistive technologies both reach it.
             Button(action: tap) {
-                Color(uiColor: .secondarySystemBackground)
+                Quiet.paper3
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay {
                         if let playback, playback.phase != .loading || playback.playing {
@@ -399,7 +399,7 @@ struct VideoTile: View {
     @ViewBuilder
     private var overlay: some View {
         if blob.isGone || gone {
-            Label("No longer kept", systemImage: "video.slash").font(.caption).foregroundStyle(.secondary)
+            Label("No longer kept", systemImage: "video.slash").font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
                 .allowsHitTesting(false)
         } else if let playback {
             ZStack(alignment: .topTrailing) {

@@ -72,7 +72,7 @@ struct ChatListRow: View {
                         .foregroundStyle(choice.selected ? Quiet.ready : Quiet.faint)
                     row
                 }
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(Quiet.ink)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -150,7 +150,7 @@ struct RowReorder: ViewModifier {
                 .opacity(dragged ? 0.5 : 1)
                 .overlay(alignment: side == .after ? .bottom : .top) {
                     if side != nil {
-                        Rectangle().fill(Color.accentColor).frame(height: 2).allowsHitTesting(false)
+                        Rectangle().fill(Color.app).frame(height: 2).allowsHitTesting(false)
                     }
                 }
                 .background {
@@ -324,7 +324,7 @@ struct RouteLink<Label: View>: View {
                 model.push(route)
             } label: {
                 label
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(Quiet.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -336,7 +336,7 @@ struct RouteLink<Label: View>: View {
                 model.selection = route
             } label: {
                 label
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(Quiet.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }

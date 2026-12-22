@@ -103,7 +103,7 @@ struct AppPageScreen: View {
             }
             BlobLoader(blob: ref.loadable) { url, finished in
                 ZStack {
-                    Color(uiColor: .systemBackground)
+                    Quiet.paper
                     if let url, let html = try? String(contentsOf: url, encoding: .utf8) {
                         PageWebView(html: html, topic: chat, page: ref, preview: view.preview)
                     } else if finished {

@@ -44,7 +44,7 @@ struct VoiceButton: View {
     var body: some View {
         let base = min(base, 56)
         let big = min(base * 2.6, 96)
-        let tint = cancelling ? Color.red : Color.app
+        let tint = cancelling ? Quiet.alarm : Color.app
         // While held, the large button and the lock draw beyond the small one's bounds.
         ZStack {
             if holding {
@@ -267,9 +267,9 @@ struct RecordingBar: View {
                 .opacity(recorder.phase == .recording && Int(recorder.elapsed * 2) % 2 == 0 ? 1 : 0.35)
             Text(Duration.seconds(recorder.elapsed), format: .time(pattern: .minuteSecond))
                 .font(.body.monospacedDigit())
-                .foregroundStyle(.primary)
+                .foregroundStyle(Quiet.ink)
             TimeLeft(recorder: recorder)
-            Waveform(levels: recorder.levels, tint: cancelling ? .red : .app)
+            Waveform(levels: recorder.levels, tint: cancelling ? Quiet.alarm : .app)
                 .frame(maxWidth: .infinity)
             if !recorder.locked {
                 // Slides with the finger and fades out as it nears cancelling.
@@ -403,7 +403,7 @@ struct SlideToCancel: View {
             Text("Slide to cancel")
                 .font(.footnote.weight(.medium))
         }
-        .foregroundStyle(cancelling ? Color.red : Color.secondary)
+        .foregroundStyle(cancelling ? Quiet.alarmInk : Quiet.ink2)
         .fixedSize()
         .onAppear {
             withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { nudge = true }
