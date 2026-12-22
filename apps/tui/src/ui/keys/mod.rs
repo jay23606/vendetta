@@ -492,7 +492,7 @@ pub(super) fn new_agent_in(
         return new_agent(app, launch_terminal, draft);
     }
     if !own {
-        app.error = format!("{project} is no longer listed.");
+        app.error = app.teams.unlisted(&project, None);
         return Ok(());
     }
     // Listed, with no row in the tree as it is filtered.
@@ -547,7 +547,7 @@ pub(super) fn new_agent(
             person: shared.person.clone(),
             project: sandbox.sharer_project.clone(),
             by: shared.by.clone(),
-            gone: shared.state == vendetta_protocol::SharedState::Unreachable,
+            gone: crate::launch_ui::ShareGone::of(shared.state),
         };
         new_shared_agent(app, shared, draft);
         return Ok(());

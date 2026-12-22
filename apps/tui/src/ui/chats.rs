@@ -429,10 +429,7 @@ impl App {
                         keys::new_shared_agent(self, shared, None);
                         self.chats_launch = true;
                     }
-                    None => {
-                        self.error =
-                            format!("{project} is not shared with you by {by}, or no longer.")
-                    }
+                    None => self.error = self.teams.unlisted(&project, Some(&by)),
                 }
             }
             Outcome::NewAgent { project, cwd } => {

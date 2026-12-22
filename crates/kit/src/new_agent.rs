@@ -257,6 +257,7 @@ fn ruled(shown: Option<&ProjectPlace>, sandbox: bool) -> Option<&str> {
 /// Why a project no longer listed starts nothing.
 fn gone(project: &LaunchProject) -> Option<String> {
     project.gone.then(|| match shared_by(project) {
+        Some(_) if project.unshared => format!("{} is no longer shared with you", project.name),
         Some(by) => format!("{by}'s Vendetta is unreachable"),
         None => format!("{} is no longer listed", project.name),
     })

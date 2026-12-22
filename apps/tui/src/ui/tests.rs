@@ -4429,12 +4429,20 @@ fn shared_agents_list_apart_and_refuse_what_their_sharer_keeps() {
     ]))
     .unwrap();
     let theirs = app.teams.shared_project("project · Georgi").unwrap();
-    assert_eq!((theirs.person.as_str(), theirs.gone), ("georgi", true));
+    assert_eq!(
+        (theirs.person.as_str(), theirs.gone),
+        ("georgi", Some(crate::launch_ui::ShareGone::Unreachable))
+    );
     assert!(app.teams.shared_project("project").is_none());
     keys::new_agent_in(&mut app, &None, "project · Georgi".into(), None).unwrap();
     let dialog = app.launch_dialog.take().unwrap();
     assert_eq!(dialog.sharer(), Some(("georgi", "project")));
     // One no longer listed starts nothing anywhere else.
+    app.teams.shares_read = false;
+    keys::new_agent_in(&mut app, &None, "gone · Georgi".into(), None).unwrap();
+    assert!(app.launch_dialog.is_none());
+    assert!(app.error.contains("is still being read"), "{}", app.error);
+    app.teams.shares_read = true;
     keys::new_agent_in(&mut app, &None, "gone · Georgi".into(), None).unwrap();
     assert!(app.launch_dialog.is_none());
     assert_eq!(app.error, "gone · Georgi is no longer listed.");
@@ -4521,7 +4529,7 @@ fn shared_agents_list_apart_and_refuse_what_their_sharer_keeps() {
             person: shared.person.clone(),
             project: agent.sharer_project.clone(),
             by: shared.by.clone(),
-            gone: false,
+            gone: None,
         }
     });
     app.launch_dialog = Some(dialog);
@@ -4543,7 +4551,7 @@ fn shared_agents_list_apart_and_refuse_what_their_sharer_keeps() {
     assert!(!rendered(&mut app, 120, 40).contains("Vendetta is unreachable"));
     app.teams.shares_read = true;
     app.relist_launch();
-    assert!(rendered(&mut app, 120, 40).contains("Vendetta is unreachable"));
+    assert!(rendered(&mut app, 120, 40).contains("is no longer shared with you"));
     app.teams.sandboxes = shared;
     app.launch_dialog = None;
 

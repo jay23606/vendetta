@@ -98,6 +98,17 @@ impl Teams {
                 .any(|project| project.name == name)
     }
 
+    /// What to say of the project `title`, of `by`'s if someone's, that nothing lists.
+    pub(super) fn unlisted(&self, title: &str, by: Option<&str>) -> String {
+        match by {
+            _ if !self.shares_read => {
+                "What others share with you is still being read. Try again in a moment.".into()
+            }
+            Some(by) => format!("{title} is not shared with you by {by}, or no longer."),
+            None => format!("{title} is no longer listed."),
+        }
+    }
+
     /// The project another person shares that lists call `title`.
     pub(super) fn shared_project(&self, title: &str) -> Option<crate::launch_ui::SharedProject> {
         let share = self.received.iter().find(|share| {
@@ -107,7 +118,7 @@ impl Teams {
             person: share.person.clone(),
             project: share.project.clone(),
             by: share.by.clone(),
-            gone: share.state == vendetta_protocol::SharedState::Unreachable,
+            gone: crate::launch_ui::ShareGone::of(share.state),
         })
     }
 

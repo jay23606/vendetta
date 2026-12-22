@@ -278,8 +278,8 @@ extension AppModel {
     var newAgentKnown: NewAgentForm.Known {
         NewAgentForm.Known(
             projects: offeredProjects, listed: projectsLoaded,
-            sandboxed: Set(listing.groups.values.filter { $0.sharedBy == nil && $0.sandbox != nil }.map(\.name)), options: launchOptions, harnesses: harnesses,
-            own: ownWorkerName)
+            sandboxed: Set(listing.groups.values.filter { $0.sharedBy == nil && $0.sandbox != nil }.map(\.name)),
+            away: Set(listing.groups.values.filter { !$0.startsAgents }.map(\.id)), options: launchOptions, harnesses: harnesses, own: ownWorkerName)
     }
 
     /// Starts an agent as its form says: `launch` is `NewAgentForm.create`, the project, place, harness, login, model,

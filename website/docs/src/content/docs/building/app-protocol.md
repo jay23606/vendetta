@@ -1,7 +1,7 @@
 ---
 title: "Native app protocol"
 description: "The app messaging transport serves one WebSocket endpoint, /v1, on a loopback address."
-lastUpdated: 2026-12-22
+lastUpdated: 2026-12-23
 lead: false
 ---
 
@@ -1645,7 +1645,7 @@ start there clones one first, else `refused` (`project_no_checkout`, `project_un
 `place_unknown`, `project_unknown`, `worker_unreachable`: another worker of the
 coordinator's that does not answer now) and `reason` in words; `checkouts` its checkouts and
 worktrees, `gone` once its folder is), `project_set {id, name?, color?, default_place?}`
-(`project_set`: sets each field given, `color` 0 to 11, `default_place` one of its
+(`project_set`: sets each field given, `name` without ` · `, `color` 0 to 11, `default_place` one of its
 `places`; replies `{}`, and a `projects` event and the group's `group` event follow),
 `options` (`launch_options`, replied as
 `{default_provider, ephemeral_after_ms, providers:[{provider, models:[{id, name, login?, source?}], team:{model?, effort?}, logins?:[{provider, source, label}], default_login?:{provider, source}}], project_teams?, placement?}`:

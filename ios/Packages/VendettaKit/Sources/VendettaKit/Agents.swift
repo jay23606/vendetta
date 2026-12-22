@@ -221,11 +221,12 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
         picksPlace = view.picksPlace
     }
 
-    /// The project as the kit's launch reads it; `sandbox`: its chats run in one, and `gone`: picked, no longer listed.
-    func launch(sandbox: Bool = false, gone: Bool = false) -> LaunchProjectJSON {
+    /// The project as the kit's launch reads it; `sandbox`: its chats run in one, `gone`: picked, no longer listed,
+    /// and `unshared`: its sharer shares it no more.
+    func launch(sandbox: Bool = false, gone: Bool = false, unshared: Bool = false) -> LaunchProjectJSON {
         LaunchProjectJSON(
             name: name, cwd: cwd, record: record, group: group, by: sharedBy, default_place: defaultPlace, places: places, chats: isChats,
-            sandbox: sandbox, gone: gone)
+            sandbox: sandbox, gone: gone, unshared: unshared)
     }
 
     private var kitJSON: String {
@@ -304,7 +305,7 @@ struct LaunchProjectJSON: Encodable {
     var record, group, by: String?
     var default_place: String
     var places: [WireProjectPlace]
-    var chats, sandbox, gone: Bool
+    var chats, sandbox, gone, unshared: Bool
 }
 
 /// A project search: the kit finds the projects as the query or the

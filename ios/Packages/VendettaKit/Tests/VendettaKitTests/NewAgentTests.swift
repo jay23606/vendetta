@@ -236,9 +236,12 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(form.rows["g1"]?.line, "Shared by Ana, in their sandbox")
         XCTAssertNil(form.shown.refused)
         // Ana's Vendetta goes away: the form stays on her project and waits.
-        form.know(NewAgentForm.Known(projects: Array(offered.prefix(2)), listed: true, sandboxed: ["shop"]))
+        form.know(NewAgentForm.Known(projects: Array(offered.prefix(2)), listed: true, sandboxed: ["shop"], away: ["g1"]))
         XCTAssertEqual(form.project?.group, "g1")
         XCTAssertEqual(form.shown.refused, "Ana's Vendetta is unreachable")
+        // She shares it no more: nothing to wait for.
+        form.know(NewAgentForm.Known(projects: Array(offered.prefix(2)), listed: true, sandboxed: ["shop"]))
+        XCTAssertEqual(form.shown.refused, "shop is no longer shared with you")
         form.know(NewAgentForm.Known(projects: offered, listed: true, sandboxed: ["shop"]))
         XCTAssertNil(form.shown.refused)
         form.open(from: "shop")
