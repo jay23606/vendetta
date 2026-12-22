@@ -229,7 +229,7 @@ extension AppModel {
     /// by when it has no name for it yet; the coordinator's list's name, else none known.
     static func displayName(_ worker: WireTopicWorker, names: [String: String]) -> String {
         if worker.name != worker.id && !worker.name.isEmpty { return worker.name }
-        return names[worker.id] ?? "another worker"
+        return names[worker.id] ?? "another host"
     }
 
     /// Whether the chats run on more than one worker, one naming none counting as one.
@@ -527,12 +527,6 @@ extension AppModel {
         } else if !changes.topics.isEmpty {
             carryNamed()
             openPendingPush()
-        }
-        // The Overview's counts, for the home screen's bar.
-        if let counts = events.last(where: { $0["type"] == "lanes" }) {
-            lanes = HomeStatus.Lanes(
-                asking: counts["asking"].int ?? 0, approvals: counts["approvals"].int ?? 0,
-                working: counts["working"].int ?? 0)
         }
         // Read here or anywhere, or answered: those notifications are done.
         cleared.note(events)

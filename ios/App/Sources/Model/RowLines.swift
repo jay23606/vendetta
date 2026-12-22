@@ -19,19 +19,11 @@ struct RowLines: Equatable {
     }
 
     private static func line(_ message: Message?, state: AgentState, tool: CurrentTool?, preview: String?) -> String {
-        if let message {
-            if state == .approval, let card = Approvals.card(message) {
-                // The whole command on one line: a continued one is not cut at its first.
-                let command = (card.code ?? "").split(whereSeparator: \.isNewline)
-                    .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
-                return oneLine(command.isEmpty ? card.title : command)
-            }
-            if state == .question, let card = QuestionCard(message: message) {
-                // The card's own heading is its first line; the question is the last.
-                let lines = card.prompt.split(whereSeparator: \.isNewline).map(String.init)
-                let question = oneLine(lines.last ?? "")
-                if !question.isEmpty { return question }
-            }
+        if state == .approval, let message, let card = Approvals.card(message) {
+            // The whole command on one line: a continued one is not cut at its first.
+            let command = (card.code ?? "").split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+            return oneLine(command.isEmpty ? card.title : command)
         }
         if state == .running || state == .teamWorking, let call = tool?.call, !call.done {
             return oneLine([call.name, call.detail].compactMap { $0 }.joined(separator: " · "))

@@ -340,7 +340,7 @@ extension AppModel {
     func ensureLiveStatus() {
         guard foreground, liveSupported, !VendettaApp.testing else { return }
         liveActivities.ensureStatus(
-            LiveActivities.status(chat.topics.values.map { $0 }))
+            LiveActivities.status(Array(chat.topics.values)) { feed($0.id).lines.sinceMs ?? $0.createdMs })
     }
 
     func open(topic: String?) {

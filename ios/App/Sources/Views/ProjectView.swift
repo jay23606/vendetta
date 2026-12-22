@@ -13,14 +13,23 @@ struct ProjectView: View {
     @State private var settings = false
     /// Filters the project's agents by name.
     @State private var query = ""
+    /// How its agents stand, whatever is searched for: worked out as chats change, never while drawing.
+    @State private var standing = ""
+
+    private struct Standing: Equatable {
+        var listing: Listing, groups: [StateGroup], resuming: Set<String>, placed: TreeSection?
+    }
+
+    /// Declared agents with no chat yet show from the project's file, in their teams.
+    private var whole: TreeSection? {
+        model.placed[project]
+            ?? model.listing.tree(starting: model.resumingTopics, project: project).sections.first { $0.title == project }
+    }
     /// Managers whose teams are folded, as the chat list keeps them.
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
 
     var body: some View {
-        // Declared agents with no chat yet show from the project's file, in their teams.
-        let section = (model.placed[project]
-            ?? model.listing.tree(starting: model.resumingTopics, project: project).sections.first { $0.title == project })
-            .map { $0.matching(query) }
+        let section = whole.map { $0.matching(query) }
         let files = model.projectFiles.files(in: project)
         let topics = section?.topics ?? []
         let allRows = section?.rows ?? []
@@ -46,8 +55,8 @@ struct ProjectView: View {
             Group {
                 if query.isEmpty {
                     Section {
-                        ForEach(files) { ProjectFileRow(file: $0, folder: files.count > 1) }
-                        places
+                        places(more: !files.isEmpty)
+                        ForEach(files) { ProjectFileRow(file: $0, folder: files.count > 1, rule: $0.id != files.last?.id) }
                     }
                 }
                 // All project chats in one unified list (live and exited together), each moved by dragging it among its siblings.
@@ -55,7 +64,7 @@ struct ProjectView: View {
                     Section {
                         // A dragged manager's team folds until the drop.
                         let folds = FoldedTeams(foldedRaw + (model.rowDrag.flatMap { $0.shown ? "\n\($0.id)" : nil } ?? ""))
-                        let lines = allRows.flatMap { $0.lines(folded: folds, searching: false) }
+                        let lines = allRows.flatMap { $0.lines(folded: folds) }
                         let moves = query.trimmingCharacters(in: .whitespaces).isEmpty
                         ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
                             // A declared agent with no chat yet has no place in the order.
@@ -65,7 +74,10 @@ struct ProjectView: View {
                             } : nil)
                         }
                     } header: {
-                        ListLabel("Agents", count: allRows.flatMap { [$0.topic] + $0.members }.once.count)
+                        ListLabel("Agents", count: allRows.flatMap { [$0.topic] + $0.members }.once.count) {
+                            Text(standing).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
+                                .accessibilityIdentifier("project-standing")
+                        }
                             .modifier(QuietHeader())
                             .accessibilityIdentifier("project-agents")
                     }
@@ -127,13 +139,17 @@ struct ProjectView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
-            // Pin, Mark as read, and its settings or colour.
             ToolbarItem(placement: .primaryAction) {
+                Button(pinned ? "Unpin project" : "Pin project", systemImage: pinned ? "pin.slash" : "pin") {
+                    Haptics.select()
+                    Task { await model.setPinned(project: project, !pinned) }
+                }
+                .accessibilityIdentifier("project-pin")
+            }
+            // Mark as read, and its settings or colour.
+            if model.hasUnread(projects: [project]) || hasRecord || colorTarget != nil {
+                ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button(pinned ? "Unpin project" : "Pin project", systemImage: pinned ? "pin.slash" : "pin") {
-                            Task { await model.setPinned(project: project, !pinned) }
-                        }
-                        .accessibilityIdentifier("project-pin")
                         if model.hasUnread(projects: [project]) {
                             Button("Mark as read", systemImage: "envelope.open") { model.markRead(projects: [project]) }
                                 .accessibilityIdentifier("project-read")
@@ -149,6 +165,7 @@ struct ProjectView: View {
                     }
                     .accessibilityLabel("Project actions")
                     .accessibilityIdentifier("project-actions")
+                }
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("New agent", systemImage: "square.and.pencil") { newAgent = true }
@@ -178,11 +195,16 @@ struct ProjectView: View {
         } message: {
             Text(model.resumeWording(project))
         }
+        .onChange(
+            of: Standing(listing: model.listing, groups: model.liveGroups, resuming: model.resumingTopics, placed: model.placed[project]), initial: true
+        ) {
+            standing = model.standing(Set((whole?.rows ?? []).flatMap { [$0.topic.id] + $0.members.map(\.id) }))
+        }
         .refreshable { await model.refreshHistory() }
         .task { await model.refreshHistory() }
         .animation(.quietMotion, value: topics.map(\.id))
         .modifier(ChatModalHost())
-        // A container: on iOS 27 an identifier on a group replaces its parts' own (project-menu).
+        // A container: on iOS 27 an identifier on a group replaces its parts' own.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-view")
     }
@@ -223,17 +245,17 @@ struct ProjectView: View {
         return sharedWith(chats.flatMap(\.shares).filter { seen.insert($0.id).inserted })
     }
 
-    /// The project's own tasks and schedules, each a row with how many it has.
-    @ViewBuilder private var places: some View {
+    /// The project's own tasks and schedules, each a row with how many it has; `more` rows follow.
+    @ViewBuilder private func places(more: Bool) -> some View {
         if model.listing.personalHub {
-            place("Tasks", symbol: "checklist", count: model.tasks?.count(in: project) ?? 0, identifier: "project-tasks", rule: group?.sharedBy == nil) {
+            place("Tasks", symbol: "checklist", count: model.tasks?.count(in: project) ?? 0, identifier: "project-tasks", rule: group?.sharedBy == nil || more) {
                 model.push(.projectTasks(project))
             }
         }
         // Schedules stay with their owner.
         if group?.sharedBy == nil {
             let schedules = model.schedules?.schedules.filter { $0.tmuxSession == project }.count ?? 0
-            place("Schedules", symbol: "clock", count: schedules, identifier: "project-schedules", rule: false) {
+            place("Schedules", symbol: "clock", count: schedules, identifier: "project-schedules", rule: more) {
                 model.push(.projectSchedules(project))
             }
         }
@@ -375,11 +397,12 @@ struct ProjectFileRow: View {
     var file: ProjectFile
     /// Names its folder, where a project has several files.
     var folder: Bool
+    var rule = true
     @State private var info = false
 
     var body: some View {
         Button { info = true } label: {
-            IconRow("vendetta.toml", symbol: "doc.text") {
+            IconRow("vendetta.toml", symbol: "doc.text", rule: rule) {
                 HStack(spacing: 8) {
                     if folder {
                         Text(ProjectPlace.shortPath(file.folder))
@@ -486,7 +509,7 @@ struct ProjectFileInfo: View {
                 }
                 if let error = file.error {
                     Text(error)
-                        .secondFont().monospacedDigit()
+                        .font(Quiet.Fonts.code)
                         .foregroundStyle(Quiet.alarmInk)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -611,15 +634,16 @@ struct ProjectSettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Group {
                 if !project.isChats {
-                    Section("Name") {
+                    Section(label: "Name") {
                         TextField("Name", text: $name)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
                             .accessibilityIdentifier("project-settings-name")
                     }
                 }
-                Section("Color") {
+                Section(label: "Color") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
                         ForEach(ProjectColor.all, id: \.self) { option in
                             Button {
@@ -631,7 +655,8 @@ struct ProjectSettingsSheet: View {
                                     .frame(width: 32, height: 32)
                                     .overlay {
                                         if option == color {
-                                            Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                                            Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
+                                                .foregroundStyle(Quiet.onProject(option))
                                         }
                                     }
                                     .frame(minWidth: 44, minHeight: 44)
@@ -657,12 +682,15 @@ struct ProjectSettingsSheet: View {
                             .accessibilityIdentifier("project-settings-place-\(option.place)")
                         }
                     } header: {
-                        Text("Default place")
+                        ListLabel("Default place")
                     } footer: {
-                        Text("New agents start here unless you pick another place.")
+                        Text("New agents start here unless you pick another place.").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                     }
                 }
+                }
+                .quietFormRows()
             }
+            .quietForm()
             .navigationTitle(project.isChats ? project.name : "Project settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

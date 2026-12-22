@@ -119,6 +119,12 @@ export interface WordFacts {
   /** The states of everyone in its team, at any depth. */
   team?: AgentState[];
   subagents?: number;
+  master?: boolean;
+  unread?: boolean;
+  /** Its agent is starting, or failed to. */
+  starting?: boolean;
+  /** Settled, or snoozed until later. */
+  putAway?: boolean;
 }
 
 export interface RowWords {
@@ -128,6 +134,10 @@ export interface RowWords {
   team?: { text: string; tone: string } | null;
   /** "3 subagents". */
   subagents?: string | null;
+  /** A finished chat's last words, while they are unread. */
+  last?: string;
+  /** Put away or over: its name alone. */
+  rests?: boolean;
 }
 
 /** What a row says beside its title. */

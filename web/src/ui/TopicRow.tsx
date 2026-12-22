@@ -9,7 +9,7 @@ import { store, useApp } from "../model/store";
 import { ChatPicture, type Confirmation, MutedMark, PlaceLine, Spinner, UnreadBadge, cx, usePlace, TopicGlyph } from "./common";
 import { rowRight } from "../kit/lists";
 import { useMinute } from "./minute";
-import { useRowWords, useSays } from "./rowWords";
+import { useRowWords } from "./rowWords";
 import { groupTitle } from "../kit/sharing";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
@@ -156,10 +156,10 @@ export const TopicRow = memo(function TopicRow({
   const right = useMemo(() => rowRight(waited || undefined, Date.now(), topic.git), [waited, topic.git, minute]);
   const project = useApp((s) => (topic.group && s.state.groups[topic.group] ? groupTitle(s.state.groups[topic.group]) : undefined));
   const place = usePlace(topic, heading !== undefined && heading === project ? UNDER_HEADING : ELSEWHERE);
-  const words = useRowWords(topic, look.state);
-  const says = useSays(topic, words, look.unread);
+  const words = useRowWords(topic, look.state, look.unread);
+  const says = words.ask ?? words.last;
   const manager = useApp((s) => (depth === 0 && !topic.master ? s.managerNameOf(topic.id) : undefined));
-  const over = !query.trim() && (topic.state === "exited" || !!topic.settled || (topic.snoozedUntilMs ?? 0) > Date.now()) && !topic.start && !topic.master;
+  const over = !!words.rests && !query.trim();
   // Put away or over, its title is enough, but where a search found it, or it folds its team on its second line.
   const brief = over && team === undefined;
   const body = (

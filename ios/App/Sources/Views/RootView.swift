@@ -462,7 +462,7 @@ struct ConnectionBanner: View {
             Button {
                 model.reconnectNow()
             } label: {
-                banner("Offline · reconnecting", icon: "wifi.slash")
+                banner(AppModel.offline, icon: "wifi.slash")
             }
             .buttonStyle(.plain)
             .accessibilityHint("Tries again now")
@@ -482,9 +482,14 @@ struct ConnectionBanner: View {
         .padding(.horizontal, Quiet.Metrics.side)
         .padding(.vertical, 6)
         .background(Quiet.paper)
-        .contentShape(Rectangle())
+        .tapArea(above: 8, below: 8)
         .accessibilityIdentifier(id)
     }
+}
+
+extension AppModel {
+    /// No connection, wherever it is said.
+    static let offline = "Offline · reconnecting"
 }
 
 /// Voice mode while you are elsewhere in the app: its state, a tap to pause or

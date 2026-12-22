@@ -107,6 +107,34 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertGreaterThan(height(280, .accessibility3, need: .invalid), bare * 1.5, "the largest text")
     }
 
+    /// Folded, a heading also says how many work, the number only above one.
+    func testAFoldedProjectSaysHowManyWork() async throws {
+        let model = await synced()
+        let section = TreeSection(id: "g", title: "vendetta", topics: [Topic(id: "t", title: "t", state: .running, group: "g")])
+        func width(_ working: Int, folded: Bool) -> CGFloat {
+            let summary = ProjectSummary(name: "vendetta", counts: [.init(state: .running, count: working)], exited: 0, chats: [])
+            let host = UIHostingController(rootView: ProjectHeader(section: section, summary: summary, folded: folded).fixedSize().environment(model))
+            return host.sizeThatFits(in: CGSize(width: 1000, height: 100)).width
+        }
+        XCTAssertEqual(width(3, folded: false), width(1, folded: false))
+        XCTAssertGreaterThan(width(1, folded: true), width(1, folded: false) + 14)
+        XCTAssertGreaterThan(width(3, folded: true), width(1, folded: true) + 3)
+    }
+
+    /// A schedule's row says its zone only where that zone's clock reads otherwise than the viewer's now.
+    func testAScheduleOnAnotherClockSaysItsZone() throws {
+        let zone = { TimeZone(identifier: $0)! }
+        let winter = Date(timeIntervalSince1970: 1_798_000_000), summer = Date(timeIntervalSince1970: 1_782_000_000)
+        XCTAssertFalse(ScheduleText.otherClock("Europe/Athens", now: winter, viewer: zone("Europe/Helsinki")))
+        XCTAssertFalse(ScheduleText.otherClock("UTC", now: winter, viewer: zone("Europe/London")))
+        XCTAssertTrue(ScheduleText.otherClock("UTC", now: summer, viewer: zone("Europe/London")))
+        XCTAssertTrue(ScheduleText.otherClock("Nowhere/None", now: winter, viewer: zone("UTC")))
+        var nightly = Schedule(id: "n", cron: "30 7 * * *", timezone: "Europe/Athens")
+        nightly.description = "Daily at 07:30"
+        XCTAssertEqual(ScheduleText.rule(nightly, now: winter, viewer: zone("Europe/Helsinki")), "Daily at 07:30")
+        XCTAssertEqual(ScheduleText.rule(nightly, now: winter, viewer: zone("Europe/London")), "Daily at 07:30, Europe/Athens")
+    }
+
     func testTheTabBarHasNoRuleAndNumbersThatRead() {
         let bar = Quiet.tabBar()
         XCTAssertEqual(bar.shadowColor ?? .clear, .clear)
@@ -159,5 +187,79 @@ final class ScreenRowTests: XCTestCase {
         NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
         for _ in 0..<20 where !clock.twelve { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         XCTAssertGreaterThan(clock.column, narrow)
+    }
+
+    /// A project's heading holds its tasks and schedules while its name leaves them room, and leaves them to its menu
+    /// before the name loses any.
+    func testAProjectsHeadingDropsItsTasksAndSchedulesBeforeItsName() async throws {
+        let model = await synced()
+        model.refreshSchedules()
+        model.refreshTasks()
+        for _ in 0..<200 where model.tasks == nil || model.schedules == nil { try? await Task.sleep(nanoseconds: 25_000_000) }
+        let tasks = try XCTUnwrap(model.tasks), schedules = try XCTUnwrap(model.schedules)
+        let section = try XCTUnwrap(model.homeListing.tree(exited: true).sections.first { $0.title == "vendetta" })
+        XCTAssertGreaterThan(tasks.count(in: "vendetta"), 0)
+        func heading(_ width: CGFloat?, links: Bool) -> CGSize {
+            model.tasks = links ? tasks : nil
+            model.schedules = links ? schedules : nil
+            let heading = ProjectHeading(section: section, folded: false, fold: {}, open: {}, newAgent: {}).environment(model)
+            let host = UIHostingController(rootView: heading.fixedSize(horizontal: width == nil, vertical: true))
+            return host.sizeThatFits(in: CGSize(width: width ?? 2000, height: 400))
+        }
+        let whole = heading(nil, links: true).width, bare = heading(nil, links: false).width
+        XCTAssertGreaterThanOrEqual(whole, bare + 88, "each a tap's room")
+        // A line too short for them is as high as without them: the name's marks stay beside it.
+        XCTAssertEqual(heading(bare + 10, links: true).height, heading(bare + 10, links: false).height)
+        XCTAssertEqual(heading(whole + 10, links: true).height, heading(whole + 10, links: false).height)
+    }
+
+    private func entry(deletes: Int64? = nil, muted: Bool = false) throws -> HistoryEntry {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let wire: [String: Any] = [
+            "id": "h1", "title": "A conversation with a long name", "provider": "claude", "project": "p", "state": "exited",
+            "updated_ms": now - 7_200_000, "conversation_key": "none", "muted": muted, "kept": false, "ephemeral": false,
+        ].merging(deletes.map { ["deletes_ms": now + $0] } ?? [:]) { $1 }
+        return HistoryEntry(wire: try JSONDecoder().decode(WireHistoryEntry.self, from: JSONSerialization.data(withJSONObject: wire)))
+    }
+
+    /// History's row ends its name's line with the age alone: when it is deleted stands on the second line, a mark by the name.
+    func testAHistoryRowsFirstLineEndsWithItsAge() async throws {
+        let model = await synced()
+        func width(_ entry: HistoryEntry) -> CGFloat {
+            UIHostingController(rootView: HistoryRow(entry: entry).environment(model).fixedSize())
+                .sizeThatFits(in: CGSize(width: 2000, height: 200)).width
+        }
+        let plain = width(try entry())
+        XCTAssertEqual(width(try entry(deletes: 2 * 86_400_000)), plain, accuracy: 0.5)
+        XCTAssertGreaterThan(width(try entry(muted: true)), plain + 10)
+    }
+
+    /// At the accessibility sizes a row's time and marks take a line of their own, and the name keeps the row's width.
+    func testRowsStackAtTheAccessibilitySizes() async throws {
+        let model = await synced()
+        func height(_ view: some View, _ size: DynamicTypeSize) -> CGFloat {
+            UIHostingController(
+                rootView: view.environment(model).environment(AudioPlayback()).environment(\.dynamicTypeSize, size).frame(width: 370)
+            ).sizeThatFits(in: CGSize(width: 370, height: 2000)).height
+        }
+        func lines(_ view: some View, _ size: DynamicTypeSize) -> CGFloat {
+            height(view, size) / height(Text("A").font(Quiet.Fonts.rowTitle), size)
+        }
+        let history = HistoryRow(entry: try entry(deletes: 2 * 86_400_000))
+        XCTAssertGreaterThan(lines(history, .accessibility3), lines(history, .large) + 0.3)
+        let topic = try XCTUnwrap(model.listing.topics["t-running"])
+        let row = TopicRow(topic: topic, title: topic.title)
+        XCTAssertGreaterThan(lines(row, .accessibility3), lines(row, .large) + 0.3)
+    }
+
+    /// Schedules with no time ahead: those run on demand apart from those whose hours never come.
+    func testSchedulesWithNoTimeAheadSayWhy() {
+        let hand = Schedule(id: "hand", onDemand: true)
+        let never = Schedule(id: "never", cron: "0 0 30 2 *", timezone: "UTC")
+        var timed = Schedule(id: "timed", cron: "0 9 * * *", timezone: "UTC")
+        timed.nextRun = Date()
+        XCTAssertEqual(ScheduleAgenda.untimed([never, timed, hand]).map(\.title), ["On demand", "No next run"])
+        XCTAssertEqual(ScheduleAgenda.untimed([never, timed]).map(\.title), ["No next run"])
+        XCTAssertTrue(ScheduleAgenda.untimed([timed]).isEmpty)
     }
 }

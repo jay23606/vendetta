@@ -80,7 +80,7 @@ struct CommandLink: View {
             Text(title)
                 .secondFont(weight)
                 .foregroundStyle(Quiet.ink)
-                .frame(minHeight: 32)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -127,7 +127,7 @@ struct CommandCallView: View {
             Spacer(minLength: 0)
             if let reply {
                 Text(reply.text.isEmpty ? "The Master named these agents." : reply.text)
-                    .font(.system(size: 26, weight: .semibold))
+                    .largeWords(26)
                     .foregroundStyle(Quiet.ink)
                     .lineLimit(8)
                     .minimumScaleFactor(0.6)
@@ -137,7 +137,7 @@ struct CommandCallView: View {
                     .foregroundStyle(Quiet.muted)
             } else {
                 Text("Say what you need. The Master answers aloud and tells you what your agents do.")
-                    .font(.system(size: 22, weight: .semibold))
+                    .largeWords(22)
                     .foregroundStyle(Quiet.ink2)
                     .accessibilityIdentifier("command-empty")
             }
@@ -253,15 +253,12 @@ struct CommandCardView: View {
                 CommandLink(title: "Back to call", id: "command-later") { command.setCardsAside() }
             }
             Spacer(minLength: 0)
-            Text(headline)
-                .font(.system(size: 26, weight: .semibold))
+            Text(card.headline)
+                .largeWords(26)
                 .foregroundStyle(Quiet.ink)
                 .lineLimit(6)
                 .minimumScaleFactor(0.6)
                 .accessibilityIdentifier("command-card")
-            if card.kind == .approval, !card.text.isEmpty, card.text != card.tool {
-                Text(card.text).font(.title3).foregroundStyle(Quiet.ink2).lineLimit(3)
-            }
             if let code = card.code {
                 Text(code)
                     .font(Quiet.Fonts.code)
@@ -283,10 +280,6 @@ struct CommandCardView: View {
             answers
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-
-    private var headline: String {
-        card.kind == .approval ? "\(card.title) asks to run \(card.tool ?? "a tool")" : "\(card.title) asks: \(card.text)"
     }
 
     @ViewBuilder private var answers: some View {

@@ -93,7 +93,7 @@ final class ProjectFilesTests: XCTestCase {
         XCTAssertTrue(team[0].topic.manager)
         XCTAssertEqual(team[0].team.map(\.topic.title), ["docs"])
         XCTAssertEqual(team[0].team[0].topic.managers, [team[0].topic.id])
-        let lines = placed.rows[0].lines(folded: FoldedTeams(), searching: false)
+        let lines = placed.rows[0].lines(folded: FoldedTeams())
         XCTAssertEqual(lines.map(\.depth), [0, 1, 2, 1])
         // A superseded agent runs on as an ordinary chat: no placeholder.
         XCTAssertFalse(placed.topics.contains { $0.title == "old" })

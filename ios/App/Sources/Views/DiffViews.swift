@@ -211,7 +211,7 @@ private struct DocNotices: View {
                     let notice = scope.node(key)
                     let line = HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(notice["kicker"].string ?? "").font(Quiet.Fonts.meta.weight(.semibold))
-                            .foregroundStyle(UiTone.color(notice["tone"].string) ?? Quiet.ask)
+                            .foregroundStyle(UiTone.color(notice["tone"].string) ?? Quiet.askInk)
                         Text(notice["text"].string ?? "").font(Quiet.Fonts.meta).monospacedDigit().foregroundStyle(Quiet.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)

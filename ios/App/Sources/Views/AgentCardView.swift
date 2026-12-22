@@ -76,7 +76,7 @@ struct DashboardCardView: View {
         CardBody(
             agent: agent, ended: ended, now: now,
             active: chat.map { model.listing.lastActive($0) } ?? agent.updated_ms,
-            place: feed?.place ?? PlacePart.of(sandbox: agent.sandbox, project: agent.project),
+            place: feed?.place ?? PlacePart.of(sandbox: agent.sandbox, project: agent.project, shared: agent.shared),
             words: feed?.words ?? RowWords(),
             doing: feed?.strip.flatMap { $0.state == .running && $0.text != AgentState.running.label ? $0.text : nil },
             picture: chat?.picture,
@@ -315,10 +315,13 @@ struct CardBody: View, Equatable {
     }
 
     private func toggle(_ closed: String, _ open: String) -> some View {
-        Button(replyExpanded ? open : closed, action: onToggleReply)
-            .font(Quiet.Fonts.meta)
-            .foregroundStyle(Quiet.muted)
-            .buttonStyle(.plain)
+        Button(action: onToggleReply) {
+            Text(replyExpanded ? open : closed)
+                .font(Quiet.Fonts.meta)
+                .foregroundStyle(Quiet.muted)
+                .tapArea(above: 14, below: 14, sides: 8)
+        }
+        .buttonStyle(.plain)
     }
 
     /// The whole reply, drawn as its chat draws it.

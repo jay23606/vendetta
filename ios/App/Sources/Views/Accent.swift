@@ -180,7 +180,7 @@ struct AccentPicker: View {
             .frame(width: 26, height: 26)
             .overlay {
                 if selected {
-                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(check)
+                    Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(check)
                 }
             }
             .padding(3)

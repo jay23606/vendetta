@@ -2,51 +2,6 @@ import VendettaKit
 import SwiftUI
 import UIKit
 
-/// How many agents ask, wait for an approval, and run, and how many tasks are due, from
-/// counts the app already has: the Inbox tab's badge counts the first two.
-enum HomeStatus {
-    struct Counts: Equatable {
-        var asking = 0, approvals = 0, running = 0, due = 0
-        var any: Bool { asking + approvals + running + due > 0 }
-    }
-
-    /// The Overview's Needs you lane, split, and its Working lane, as the
-    /// server counts them for the Overview and the status Live Activity.
-    struct Lanes: Equatable {
-        var asking: Int, approvals: Int, working: Int
-    }
-
-    @MainActor static func counts(_ model: AppModel) -> Counts {
-        counts(
-            lanes: model.homeLanes, states: model.homeListing.topics.values.map(\.state),
-            due: model.homeListing.personalHub ? due(model.tasks) : 0)
-    }
-
-    /// From the Overview's lanes when the server sends them, so the bar agrees
-    /// with the Overview and the status Live Activity; until then from the
-    /// chats' states, starting agents working as the Overview counts them.
-    static func counts(lanes: Lanes?, states: [AgentState], due: Int) -> Counts {
-        if let lanes {
-            return Counts(asking: lanes.asking, approvals: lanes.approvals, running: lanes.working, due: due)
-        }
-        return Counts(
-            asking: states.filter { $0 == .question }.count,
-            approvals: states.filter { $0 == .approval }.count,
-            running: states.filter(\.working).count,
-            due: due)
-    }
-
-    /// Open tasks whose deadline is today or has passed.
-    static func due(_ tasks: TaskList?, now: Date = .now) -> Int {
-        guard let tasks, tasks.available else { return 0 }
-        let calendar = Calendar.current
-        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) else { return 0 }
-        return tasks.tasks.filter { task in
-            task.status != .done && task.status != .canceled && (task.deadline?.end.map { $0 < tomorrow } ?? false)
-        }.count
-    }
-}
-
 /// Vendetta's activity history, like the TUI's: live agents first, then exited
 /// conversations newest first, and the muted agents below them in the same
 /// order. Live ones open their chat; exited ones resume.
@@ -55,11 +10,16 @@ struct HistoryList: View {
     var query: String
     @State private var resuming: HistoryEntry?
     @State private var deleting: AgentDeletion?
+    /// The unmuted on top; the muted below, as the owner cares less how they go. Nil until worked out.
+    @State private var sections: HistorySections?
+
+    /// What the sections are worked out from: again when any changes, never while drawing.
+    private struct From: Equatable {
+        var history: [HistoryEntry], listing: Listing, resuming: Set<String>, query: String
+    }
 
     var body: some View {
-        let entries = model.history.filter { $0.matches(query) }.map(model.shown)
-        // The unmuted on top; the muted below, as the owner cares less how they go.
-        let (live, exited, muted) = HistoryEntry.sections(entries)
+        let live = sections?.live ?? [], exited = sections?.ended ?? [], muted = sections?.muted ?? []
         let projects = Array(Set((live + muted.filter { !$0.exited }).map(\.project))).sorted()
         List {
             if !model.historyLoaded && model.history.isEmpty {
@@ -67,9 +27,9 @@ struct HistoryList: View {
             } else if let error = model.historyError, model.history.isEmpty {
                 ContentUnavailableView("History unavailable", systemImage: "clock.badge.exclamationmark", description: Text(error))
                     .quietListRows()
-            } else if entries.isEmpty && !query.isEmpty {
+            } else if let sections, sections.isEmpty, !model.history.isEmpty {
                 ContentUnavailableView.search(text: query).quietListRows()
-            } else if entries.isEmpty {
+            } else if model.history.isEmpty {
                 ContentUnavailableView(
                     "No history yet", systemImage: "clock",
                     description: Text("Conversations appear here once Vendetta sees them."))
@@ -95,6 +55,9 @@ struct HistoryList: View {
         .listSectionSpacing(0)
         .environment(\.defaultMinListHeaderHeight, 0)
         .environment(\.defaultMinListRowHeight, 0)
+        .onChange(of: From(history: model.history, listing: model.listing, resuming: model.resumingConversations, query: query), initial: true) {
+            sections = model.historySections(query)
+        }
         .refreshable {
             await model.refreshHistory()
         }
@@ -206,29 +169,27 @@ struct HistoryRow: View {
         let entry = model.shown(entry)
         let topic = entry.topic.flatMap { model.listing.topics[$0] }
         AgentRow(
-            topic: topic, title: entry.title, state: state, picture: entry.picture, place: PlacePart.of(sandbox: entry.sandbox, project: entry.project), provider: entry.provider
+            topic: topic, title: entry.title, state: state, picture: entry.picture, place: entry.place, provider: entry.provider
         ) {
+            if entry.muted { MutedMark() }
             KeptMark(kept: entry.kept, ephemeral: entry.ephemeral)
             if model.keeping.contains(model.keepKey(entry)) {
-                Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
+                Spinner(color: Quiet.muted, lineWidth: 1.5).symbolFrame(11)
                     .accessibilityLabel(RowLook.words.keeping(kept: entry.kept))
             }
-            if entry.muted { MutedMark() }
-            // Its chat's activity, as the list counts it; without a chat, what history gives. One still starting has none yet.
-            let active = topic.map { Date(timeIntervalSince1970: Double(model.listing.lastActive($0)) / 1000) } ?? entry.updated
+        } trailing: {
+            // One still starting has none yet.
+            let active = model.active(entry)
             if active.timeIntervalSince1970 > 0 {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     Text(Spans.ago(active, now: context.date))
                         .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).fixedSize()
                 }
             }
-            if entry.deletesMs != nil {
-                Text("·").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).accessibilityHidden(true)
-                DeletesIn(deletesMs: entry.deletesMs, font: Quiet.Fonts.time)
-            }
         } detail: {
+            DeletesIn(deletesMs: entry.deletesMs, font: Quiet.Fonts.time)
             if model.deletingAgents.contains(entry.id) {
-                Spinner(color: Quiet.alarm, lineWidth: 1.5).frame(width: 13, height: 13)
+                Spinner(color: Quiet.alarm, lineWidth: 1.5).symbolFrame(13)
                     .accessibilityLabel(RowLook.words.deleting)
             } else if exited {
                 Text("Resume").fontWeight(.medium).foregroundStyle(Quiet.ink2)

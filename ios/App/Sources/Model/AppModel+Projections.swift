@@ -24,8 +24,9 @@ extension AppModel {
         listing = Listing(chat, list: heldList)
     }
 
-    /// What the chat lists show, set only when it changes: not as an agent's
-    /// reply streams or its tool calls change.
+    /// What a row reads of the kit once for each value, its harness's name and a
+    /// manager's colour, and the listing's tree a manager's header counts its team
+    /// in, asked as the listing, history, harnesses or colours change: never as a
     /// row first draws.
     func warmRows() {
         listing.warm()
@@ -34,25 +35,26 @@ extension AppModel {
             if let provider = topic.provider { _ = KnownHarnesses.name(provider) }
             _ = managerColor(topic)
         }
-        for entry in history { _ = KnownHarnesses.name(entry.provider) }
+        for entry in history {
+            _ = KnownHarnesses.name(entry.provider)
+            _ = entry.place
+        }
     }
-    /// The home list's snapshot: held still while covered on a phone so background
-    /// chat traffic never invalidates the hidden home rows, while `listing` stays live
-    /// for pushed screens (`ProjectView`, `ChatTitle`).
     /// Groups the list again when the next snooze ends, so the chat comes back to its section.
     func wakeSnoozed() {
         snoozeWake?.cancel()
         snoozeWake = nil
         let now = Date().timeIntervalSince1970 * 1000
-        guard let next = homeListing.topics.values.compactMap(\.snoozedUntilMs).map(Double.init).filter({ $0 > now }).min() else { return }
+        guard let next = listing.topics.values.compactMap(\.snoozedUntilMs).map(Double.init).filter({ $0 > now }).min() else { return }
+        let snoozed = listing.topics.values.filter { $0.snoozedUntilMs != nil }.map(\.id)
         snoozeWake = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(max(0, next - now) * 1_000_000) + 500_000_000)
             guard !Task.isCancelled else { return }
             self?.summarize()
             self?.regroup()
+            self?.refreshWords(snoozed)
         }
     }
-    func setStateGroups(_ groups: [StateGroup]) { stateGroups = groups }
     /// Every chat's right column worded again, as each minute passes, and when a limit resets.
     func refreshRights() {
         for feed in feeds.values { feed.refreshRight(force: true) }
@@ -232,10 +234,14 @@ extension AppModel {
             place.away = away != nil
             place.sandbox = topic.sandbox?.name
             place.sandboxDown = topic.sandbox?.stateLabel
-            place.project = topic.group.flatMap { listing.groups[$0]?.name }
+            place.project = topic.group.flatMap { listing.groups[$0]?.title }
             place.branch = topic.checkout?.branch
             place.manager = topic.managers.lazy.compactMap { [listing] in listing.topics[$0]?.title }.first
-            var words = RowWords.Facts(state: state)
+            var words = RowWords.Facts(state: feed.look.state)
+            words.master = topic.master
+            words.unread = feed.look.unread
+            words.starting = topic.starting || topic.declared?.failed != nil
+            words.putAway = topic.settled != nil || (topic.snoozedUntilMs ?? 0) > Int64(Date().timeIntervalSince1970 * 1000)
             words.preview = feed.lines.subtitle
             let held = state == .approval ? feed.latest?.approval : nil
             words.call = held.map { .init(name: $0.tool, detail: $0.code ?? $0.path) }

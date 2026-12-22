@@ -40,10 +40,9 @@ struct SchedulesView: View {
                         ListLabel(ScheduleText.day(day.date)).padding(.top, Quiet.Metrics.labelAbove)
                         ForEach(day.schedules) { ScheduleLink(schedule: $0) }
                     }
-                    let untimed = active.filter { $0.nextRun == nil }
-                    if !untimed.isEmpty {
-                        ListLabel(untimed.allSatisfy(\.onDemand) ? "On demand" : "No next run", count: untimed.count).padding(.top, Quiet.Metrics.labelAbove)
-                        ForEach(untimed) { ScheduleLink(schedule: $0) }
+                    ForEach(ScheduleAgenda.untimed(active), id: \.title) { group in
+                        ListLabel(group.title, count: group.schedules.count).padding(.top, Quiet.Metrics.labelAbove)
+                        ForEach(group.schedules) { ScheduleLink(schedule: $0) }
                     }
                     if !off.isEmpty {
                         ListLabel("Off", count: off.count).padding(.top, Quiet.Metrics.labelAbove)
@@ -66,7 +65,7 @@ struct SchedulesView: View {
             .padding(.bottom, 24)
         }
         .background(Quiet.paper)
-        .navigationTitle(project ?? "Schedules")
+        .navigationTitle(project.map { "\($0) schedules" } ?? "Schedules")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -117,6 +116,12 @@ enum ScheduleAgenda {
         var date: Date
         var schedules: [Schedule]
         var id: Date { date }
+    }
+
+    /// Those with no time ahead: the ones run by hand or a webhook, then any whose hours never come.
+    static func untimed(_ schedules: [Schedule]) -> [(title: String, schedules: [Schedule])] {
+        let untimed = schedules.filter { $0.nextRun == nil }
+        return [("On demand", untimed.filter(\.onDemand)), ("No next run", untimed.filter { !$0.onDemand })].filter { !$0.1.isEmpty }
     }
 
     static func days(_ schedules: [Schedule], calendar: Calendar = .current) -> [Day] {
@@ -198,7 +203,7 @@ struct ScheduleRow: View {
     }
 
     private var facts: [String?] {
-        [ScheduleText.timing(schedule), schedule.target == .reuse ? "Same agent" : nil, schedule.tmuxSession,
+        [ScheduleText.rule(schedule), schedule.target == .reuse ? "Same agent" : nil, schedule.tmuxSession,
          schedule.file == nil ? nil : "vendetta.toml"]
     }
 }
@@ -241,6 +246,18 @@ enum ScheduleText {
     /// The zone a repeating schedule's hours are in.
     static func zone(_ schedule: Schedule) -> String? {
         schedule.cron == nil ? nil : schedule.timezone ?? "UTC"
+    }
+
+    /// When it runs, as its row says it: beside a time on the viewer's clock, hours on another one say whose.
+    static func rule(_ schedule: Schedule, now: Date = .now, viewer: TimeZone = .current) -> String {
+        guard let zone = zone(schedule), otherClock(zone, now: now, viewer: viewer) else { return timing(schedule) }
+        return "\(timing(schedule)), \(zone)"
+    }
+
+    /// Whether clocks in this zone read otherwise than the viewer's now.
+    static func otherClock(_ zone: String, now: Date = .now, viewer: TimeZone = .current) -> Bool {
+        guard let there = TimeZone(identifier: zone) else { return true }
+        return there.secondsFromGMT(for: now) != viewer.secondsFromGMT(for: now)
     }
 
     /// A day's heading: "Today · Tue, 22 Dec".
@@ -467,17 +484,22 @@ struct ScheduleDetailView: View {
                             Label("Run now", systemImage: "play")
                             if busy == "run" { ProgressView() }
                         }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .disabled(busy != nil || schedule.recoveryNeeded)
                     if !schedule.readOnly {
-                        Button(role: .destructive) { confirm = .delete } label: { Label("Delete", systemImage: "trash") }
-                            .tint(Quiet.alarm)
+                        Button(role: .destructive) { confirm = .delete } label: {
+                            Label("Delete", systemImage: "trash").foregroundStyle(Quiet.alarmInk)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
                             .disabled(busy != nil)
                     }
                     Spacer()
                 }
                 .secondFont(.medium)
-                .padding(.top, 16)
+                .padding(.top, 8)
                 if schedule.recoveryNeeded { note("It runs again once you have checked the last run.") }
                 ListLabel("History").padding(.top, Quiet.Metrics.labelAbove)
                 history
@@ -546,7 +568,7 @@ struct ScheduleDetailView: View {
             }
             RuledRow("Since", ScheduleText.when(agent.since))
         } else {
-            RuledRow("Agent", "Started by the first run")
+            RuledRow("Agent", "The first run starts it")
         }
     }
 
@@ -615,7 +637,7 @@ struct RunRow: View {
             .secondFont()
             MetaLine(run.manual ? "Run by hand" : nil, run.trigger.map { "Run by \($0)" }, run.tmuxSession)
             if let reason = run.replacedReason {
-                Text("Started a new agent: the last one was gone, as \(reason).")
+                Text("Started a new agent: the last one \(reason)")
                     .font(Quiet.Fonts.meta).foregroundStyle(Quiet.askInk)
             }
             if let error = run.error {

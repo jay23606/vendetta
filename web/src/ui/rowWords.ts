@@ -1,30 +1,48 @@
 // What a chat says beside its title wherever it is listed: what it waits for, its team at work, its subagents.
+import { useEffect, useState } from "react";
 import * as chat from "../kit/chatState";
 import { type RowWords, rowWords } from "../kit/lists";
-import type { AgentState, Topic } from "../kit/models";
+import { type AgentState, type Topic, needsAttention } from "../kit/models";
 import { teamStates } from "../kit/teams";
 import { useApp } from "../model/store";
 import { useMinute } from "./minute";
 
-/** `state` as the row shows it: unknown while its host is out of reach. */
-export function useRowWords(topic: Topic | undefined, state: AgentState | undefined = topic?.state): RowWords {
-  const asks = useApp((s) => (topic && state ? chat.asking(s.state, topic.id, state)?.text : undefined));
+/** Settled, or snoozed; the end of a snooze redraws what asks. */
+function usePutAway(topic: Topic | undefined): boolean {
+  const until = topic?.snoozedUntilMs ?? 0;
+  const [, again] = useState(0);
+  useEffect(() => {
+    const left = until - Date.now();
+    if (left <= 0) return;
+    // A timer holds at most 24 days.
+    const timer = setTimeout(() => again((n) => n + 1), Math.min(left + 50, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  });
+  return !!topic?.settled || until > Date.now();
+}
+
+/** `state` as the row shows it: unknown while its host is out of reach; `unread`, for its last words. */
+export function useRowWords(topic: Topic | undefined, state: AgentState | undefined = topic?.state, unread = false): RowWords {
+  const preview = useApp((s) => {
+    if (!topic || !state) return undefined;
+    if (needsAttention(state)) return chat.asking(s.state, topic.id, state)?.text ?? undefined;
+    return topic.master || (unread && (state === "idle" || state === "unknown")) ? chat.rowPreview(s.state, topic.id, topic.state) : undefined;
+  });
   const team = useApp((s) => (topic && !topic.master ? teamStates(s.state, topic.id).join(",") : ""));
   const minute = useMinute();
+  const putAway = usePutAway(topic);
   return rowWords({
     state,
-    preview: asks ?? undefined,
+    preview,
     resetsMs: state === "limited" ? topic?.limitResetsMs : undefined,
     nowMs: state === "limited" ? minute * 60_000 : 0,
     team: team ? (team.split(",") as AgentState[]) : [],
     subagents: topic?.subagents?.length ?? 0,
+    master: !!topic?.master,
+    unread,
+    starting: !!topic?.start || !!topic?.declared?.failed,
+    putAway,
   });
-}
-
-/** What a row says on its middle line: what it waits for, or a finished chat's last words while they are unread. */
-export function useSays(topic: Topic, words: RowWords, unread: boolean): string | undefined {
-  const last = useApp((s) => (!words.ask && (topic.master || (unread && topic.state === "idle")) && !topic.start ? chat.rowPreview(s.state, topic.id, topic.state) : undefined));
-  return words.ask ?? last;
 }
 
 /** How a screen's agents stand, in its title bar: "3 need you · 2 working". */

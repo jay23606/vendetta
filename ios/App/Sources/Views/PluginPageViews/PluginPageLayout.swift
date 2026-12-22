@@ -3,7 +3,7 @@ import VendettaKit
 
 // MARK: Nodes
 
-/// One node and what it holds, by kind.
+/// One node, drawn by its kind.
 struct UiNodeView: View {
     var key: String
     var scope: UiScope
@@ -78,7 +78,7 @@ struct UiStack: View {
                     Spacer(minLength: 0)
                 }
                 .font(Quiet.Fonts.meta)
-                .frame(height: 40)
+                .frame(minHeight: 40)
                 .padding(.horizontal, Quiet.Metrics.side)
             }
             .accessibilityElement(children: .contain)
@@ -248,6 +248,18 @@ struct LaneTabs: View {
     @Namespace private var underline
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            tabs
+            // Names too long to stand side by side scroll, the open one in sight.
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) { tabs }
+                    .scrollIndicators(.hidden)
+                    .onChange(of: lane, initial: true) { withAnimation(.dashboardMove) { proxy.scrollTo(lane) } }
+            }
+        }
+    }
+
+    private var tabs: some View {
         HStack(spacing: 0) {
             ForEach(lanes, id: \.self) { tab in
                 let node = scope.node(tab)
@@ -281,7 +293,8 @@ struct LaneTabs: View {
                         }
                     }
                     .padding(.top, 8)
-                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottom)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -601,7 +614,7 @@ struct UiSections: View {
                         .font(depth > 0 ? Quiet.Fonts.meta : Quiet.Fonts.section)
                         .foregroundStyle(Quiet.muted)
                         .frame(minHeight: 32)
-                        .contentShape(Rectangle())
+                        .tapArea(above: 6, below: 6)
                     }
                     .buttonStyle(.plain)
                     .padding(.top, depth > 0 ? 4 : Quiet.Metrics.labelAbove)

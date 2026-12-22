@@ -478,7 +478,7 @@ struct MarksTray: View {
                 .accessibilityIdentifier("page-marks-text")
             }
             if let problem, count > 0 {
-                Text(problem).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarm)
+                Text(problem).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarmInk)
             }
         }
         .padding(.horizontal, 16)

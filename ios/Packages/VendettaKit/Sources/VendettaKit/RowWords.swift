@@ -44,13 +44,24 @@ public struct PlacePart: Decodable, Hashable, Sendable {
         RowWords.ask(facts) { placeLine(json: $0) } ?? []
     }
 
-    /// Where a conversation with no chat here ran: its sandbox and its project.
-    public static func of(sandbox: WireAgentSandbox?, project: String) -> [PlacePart] {
-        let sandbox = sandbox.map { box in
-            PlacePart(kind: .sandbox, text: [box.name, box.stateLabel].compactMap { $0 }.joined(separator: " "), down: box.dimmed)
-        }
-        return [sandbox, project.isEmpty ? nil : PlacePart(kind: .project, text: project)].compactMap { $0 }
+    /// Where a conversation with no chat here ran: its sandbox and its project. A row asks while it draws,
+    /// so each place is worded once.
+    @MainActor public static func of(sandbox: WireAgentSandbox?, project: String, shared: WireSharedFrom?) -> [PlacePart] {
+        var facts = Facts()
+        facts.sandbox = sandbox?.name
+        facts.sandboxDown = sandbox?.stateLabel
+        facts.project = ProjectGroup.title(project, sharedBy: shared?.by)
+        if let worded = worded[facts] { return worded }
+        let parts = line(facts)
+        worded[facts] = parts
+        return parts
     }
+
+    @MainActor private static var worded: [Facts: [PlacePart]] = [:]
+}
+
+extension HistoryEntry {
+    @MainActor public var place: [PlacePart] { PlacePart.of(sandbox: sandbox, project: project, shared: shared) }
 }
 
 /// What a chat's row says in words beneath its title (`chat_row::words`).
@@ -68,6 +79,10 @@ public struct RowWords: Decodable, Equatable, Sendable {
     public var team: Team?
     /// "3 subagents".
     public var subagents: String?
+    /// A finished chat's last words, while they are unread; the Master's always.
+    public var last: String?
+    /// Put away or over: its row says its name alone. Nil for any other.
+    public var rests: Bool?
 
     public init() {}
 
@@ -91,6 +106,12 @@ public struct RowWords: Decodable, Equatable, Sendable {
         /// The states of everyone in its team, at any depth.
         public var team: [String] = []
         public var subagents = 0
+        public var master = false
+        public var unread = false
+        /// Its agent is starting, or failed to.
+        public var starting = false
+        /// Settled, or snoozed until later.
+        public var putAway = false
 
         public init(state: AgentState) { self.state = state.rawValue }
     }

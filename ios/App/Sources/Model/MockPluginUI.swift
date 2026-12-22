@@ -41,7 +41,7 @@ extension MockSocket {
 
     /// Every contribution: the dashboard's nav entry with its badge, then the other mock plugins'.
     func contributions() -> [JSON] {
-        let needs = overview()["attention"].array?.count ?? 0
+        let needs = Self.lanes(overview())["needs"]?.count { !Self.quiet($0) } ?? 0
         var list: [JSON] = [
             ["plugin": "dashboard", "id": "overview", "slot": "nav", "label": "Overview", "icon": ["symbol": "grid"],
              "home": true, "order": 0, "badge": .number(Double(needs)), "on": ["page": "overview"]],
@@ -206,11 +206,56 @@ extension MockSocket {
         ("ended", "ended", "Ended today", "Ended", "exited", "Nothing ended today"),
     ]
 
-    static func dashboardPage(_ overview: JSON) -> [String: JSON] {
-        func key(_ agent: JSON) -> String {
-            let conversation = agent["conversation_key"].string ?? ""
-            return conversation.isEmpty ? agent["id"].string ?? "" : conversation
+    /// An agent's identity in the lanes, as the worker's `lane_key`.
+    private static func key(_ agent: JSON) -> String {
+        let conversation = agent["conversation_key"].string ?? ""
+        return conversation.isEmpty ? agent["id"].string ?? "" : conversation
+    }
+
+    /// Whether an agent shows only once muted ones are asked for.
+    private static func quiet(_ agent: JSON) -> Bool { agent["muted"] == true && agent["state"] != "approval" }
+
+    /// Each lane's agents, each once in the first that holds it: one out of usage waits on the owner.
+    private static func lanes(_ overview: JSON) -> [String: [JSON]] {
+        var seen: Set<String> = []
+        var out: [String: [JSON]] = [:]
+        for lane in lanes {
+            for agent in overview[lane.list].array ?? [] where !key(agent).isEmpty && seen.insert(key(agent)).inserted {
+                out[lane.id == "ready" && agent["state"] == "limited" ? "needs" : lane.id, default: []].append(agent)
+            }
         }
+        return out.mapValues(sortByLastReply)
+    }
+
+    /// The project files' notices, on the Overview and on its projects.
+    private static func fileNotices(_ overview: JSON, _ nodes: inout [String: JSON]) -> [JSON] {
+        var notices: [JSON] = []
+        for file in overview["project_files"].array ?? [] {
+            let name = file["project"].string ?? ""
+            let key = "notice:file:\(file["folder"].string ?? "")"
+            guard nodes[key] == nil else { continue }
+            let pending = file["pending"].array?.count ?? 0
+            let error = file["error"].string.flatMap { $0.isEmpty ? nil : $0 }
+            let text: String =
+                switch (file["state"].string, error) {
+                case ("untrusted", let error?): "vendetta.toml does not check; fix it before trusting its folder: \(error)"
+                case ("untrusted", nil): "vendetta.toml waits for you to trust its folder"
+                case ("invalid", let error?): "vendetta.toml is invalid: \(error)"
+                case ("invalid", nil): "vendetta.toml is invalid"
+                case ("missing", _): "vendetta.toml is missing; what it declared runs on"
+                default: "\(pending) added to vendetta.toml wait\(pending == 1 ? "s" : "") for your approval"
+                }
+            nodes[key] = [
+                "kind": "notice", "kicker": .string(name), "text": .string(text), "tone": error == nil ? "ask" : "alarm",
+                "on": ["navigate": ["project": ["name": .string(name)]]],
+            ]
+            notices.append(.string(key))
+        }
+        return notices
+    }
+
+    static func dashboardPage(_ overview: JSON) -> [String: JSON] {
+        let shown = lanes(overview)
         // Every chat's managers by conversation key, as the worker's `teams` gives them.
         var managers: [String: [String]] = [:]
         for (manager, members) in teams {
@@ -227,27 +272,25 @@ extension MockSocket {
             return seen
         }
         var nodes: [String: JSON] = [:]
-        var seen: Set<String> = []
         var laneKeys: [JSON] = []
-        var needs = 0
+        let asking = (shown["needs"] ?? []).count { !quiet($0) }, busy = (shown["working"] ?? []).count { !quiet($0) }
         var projects: [(needs: Bool, name: String)] = []
         var liveProjects: Set<String> = []
         var providers: Set<String> = []
         var leaders: [(key: String, title: String)] = []
         for lane in lanes {
             var cards: [JSON] = []
-            for agent in overview[lane.list].array ?? [] {
+            for agent in shown[lane.id] ?? [] {
                 let card = key(agent)
                 let project = agent["project"].string ?? ""
                 let provider = agent["provider"].string ?? ""
-                if lane.id != "ended", !project.isEmpty { liveProjects.insert(project) }
+                if lane.id != "ended", !project.isEmpty, !quiet(agent) { liveProjects.insert(project) }
                 if let at = projects.firstIndex(where: { $0.name == project }) {
                     projects[at].needs = projects[at].needs || lane.id == "needs"
                 } else {
                     projects.append((lane.id == "needs", project))
                 }
                 if !provider.isEmpty { providers.insert(provider) }
-                guard !card.isEmpty, seen.insert(card).inserted else { continue }
                 let title = agent["title"].string ?? ""
                 if leading.contains(card), !leaders.contains(where: { $0.key == card }) { leaders.append((card, title)) }
                 let facets: [String: JSON] = [
@@ -258,9 +301,10 @@ extension MockSocket {
                     "kind": "agent", "style": "card", "agent": agent, "facets": .object(facets),
                     "search": [.string(title), agent["detail"], .string(project), .string(provider)],
                 ]
-                if agent["muted"] == true { node["only"] = ["muted": ["show"]] }
-                if lane.id == "needs" { node["answers"] = true }
-                if leading.contains(card) {
+                if quiet(agent) { node["only"] = ["muted": ["show"]] }
+                // One out of usage waits with nothing to answer.
+                if lane.id == "needs", agent["state"] != "limited" { node["answers"] = true }
+                if agent["manager"] == true || leading.contains(card) {
                     node["actions"] = [
                         ["label": "Show team", "aria": "Show the team of {title}", "icon": ["symbol": "team"],
                          "on": ["filter": ["team": [.string(card)]]]],
@@ -269,7 +313,6 @@ extension MockSocket {
                 nodes["agent:\(card)"] = .object(node)
                 cards.append(.string("agent:\(card)"))
             }
-            if lane.id == "needs" { needs = cards.count }
             var node: [String: JSON] = [
                 "kind": "lane", "id": .string(lane.id), "title": .string(lane.title), "state": .string(lane.state), "count": "visible",
                 "empty": .string(lane.empty), "children": .array(cards),
@@ -304,8 +347,11 @@ extension MockSocket {
                 nodes[key] = .object(object)
             }
         }
-        nodes["lanes"] = ["kind": "lanes", "open": needs > 0 ? "lane:needs" : "lane:working", "animate": "move", "children": .array(laneKeys)]
-        projects.sort { $0.needs != $1.needs ? $0.needs : $0.name < $1.name }
+        nodes["lanes"] = ["kind": "lanes", "open": asking > 0 ? "lane:needs" : "lane:working", "animate": "move", "children": .array(laneKeys)]
+        projects.sort { a, b in
+            if (a.name == "Chats") != (b.name == "Chats") { return a.name == "Chats" }
+            return a.needs != b.needs ? a.needs : a.name < b.name
+        }
         leaders.sort { ($0.title, $0.key) < ($1.title, $1.key) }
         nodes["filters"] = [
             "kind": "filter_bar",
@@ -319,12 +365,10 @@ extension MockSocket {
                  "options": .array(leaders.map { ["value": .string($0.key), "label": .string($0.title)] })],
             ],
         ]
-        let attention = overview["attention"].array?.count ?? 0
-        let working = overview["running"].array?.count ?? 0
-        let verdict = [attention > 0 ? "\(attention) \(attention == 1 ? "agent needs" : "agents need") you" : nil, working > 0 ? "\(working) working" : nil]
+        let verdict = [asking > 0 ? "\(asking) \(asking == 1 ? "needs" : "need") you" : nil, busy > 0 ? "\(busy) working" : nil]
             .compactMap { $0 }.joined(separator: " · ")
         nodes["head"] = [
-            "kind": "header", "title": "Overview", "subtitle": .string(verdict.isEmpty ? "all quiet" : verdict), "search": true,
+            "kind": "header", "title": "Overview", "subtitle": .string(verdict.isEmpty ? "All quiet" : verdict), "search": true,
             "search_label": "Search agents", "trailing": ["projects_btn", "new"],
         ]
         nodes["projects_btn"] = [
@@ -347,35 +391,20 @@ extension MockSocket {
             let id = schedule["id"].string ?? ""
             let name = schedule["name"].string ?? id
             let (kicker, text, tone) =
-                switch schedule["problem"].string {
+                switch schedule["status"].string {
                 case "recovery": ("Paused", "\(name): check the last run", "ask")
                 case "uncertain": ("Last run: outcome unknown", name, "ask")
                 default: ("Last run failed", name, "alarm")
                 }
-            nodes["notice:schedule:\(id)"] = [
+            var notice: [String: JSON] = [
                 "kind": "notice", "kicker": .string(kicker), "tone": .string(tone), "text": .string(text),
                 "on": ["navigate": ["schedule": ["id": .string(id)]]],
             ]
+            if let project = schedule["project"].string, !project.isEmpty { notice["project"] = ["name": .string(project)] }
+            nodes["notice:schedule:\(id)"] = .object(notice)
             notices.append(.string("notice:schedule:\(id)"))
         }
-        for file in overview["project_files"].array ?? [] {
-            let name = file["project"].string ?? ""
-            let key = "notice:file:\(file["folder"].string ?? "")"
-            guard nodes[key] == nil else { continue }
-            let pending = file["pending"].array?.count ?? 0
-            let text: String =
-                switch file["state"].string {
-                case "untrusted": "vendetta.toml waits for you to trust its folder"
-                case "invalid": "vendetta.toml is invalid"
-                case "missing": "vendetta.toml is missing; what it declared runs on"
-                default: "\(pending) added to vendetta.toml wait\(pending == 1 ? "s" : "") for your approval"
-                }
-            nodes[key] = [
-                "kind": "notice", "kicker": .string(name), "text": .string(text), "tone": file["state"] == "invalid" ? "alarm" : "ask",
-                "on": ["navigate": ["project": ["name": .string(name)]]],
-            ]
-            notices.append(.string(key))
-        }
+        notices += fileNotices(overview, &nodes)
         nodes["notices"] = ["kind": "list", "style": "notices", "children": .array(notices)]
         let zone = overview["tasks"]["timezone"]
         let next = overview["schedules"]["next"].array ?? []
@@ -405,9 +434,8 @@ extension MockSocket {
         }
         let projectNames = Set(projects.map(\.name).filter { !$0.isEmpty } + Self.projects.values)
         let activeCount = liveProjects.count
-        let projectsText = projectNames.isEmpty ? "No projects"
-            : activeCount > 0 ? "\(projectNames.count) \(projectNames.count == 1 ? "project" : "projects") · \(activeCount) active"
-            : "\(projectNames.count) \(projectNames.count == 1 ? "project" : "projects")"
+        let projectsText = projectNames.isEmpty ? "None yet"
+            : activeCount > 0 ? "\(projectNames.count) · \(activeCount) active" : "\(projectNames.count)"
         nodes["coming:projects"] = ["kind": "row", "title": "Projects", "spans": [["text": .string(projectsText), "faint": true]], "on": ["page": "projects"]]
         coming.append("coming:projects")
         nodes["coming"] = ["kind": "list", "title": "Coming up", "show": "narrow", "children": .array(coming)]
@@ -417,6 +445,7 @@ extension MockSocket {
         if let schedule = next.first {
             nextSpans.append(["time": schedule["next_ms"], "style": "run"])
             nextSpans.append(["text": schedule["name"].string == nil ? schedule["id"] : schedule["name"]])
+            if let project = schedule["project"].string, !project.isEmpty { nextSpans.append(["text": .string(project), "faint": true]) }
             nextSpans += more(next.count)
         }
         if next.isEmpty { nextSpans.append(["text": "Nothing scheduled", "faint": true]) }
@@ -442,8 +471,8 @@ extension MockSocket {
     static func projectsPage(_ overview: JSON) -> [String: JSON] {
         var counts: [String: (needs: Int, working: Int, ready: Int, ended: Int)] = [:]
         for name in Self.projects.values where !name.isEmpty { counts[name] = counts[name] ?? (0, 0, 0, 0) }
-        for (slot, list) in [("needs", "attention"), ("working", "running"), ("ready", "ready"), ("ended", "ended")] {
-            for agent in overview[list].array ?? [] {
+        for (slot, agents) in lanes(overview) {
+            for agent in agents where !quiet(agent) {
                 let name = agent["project"].string ?? ""
                 guard !name.isEmpty else { continue }
                 var c = counts[name] ?? (0, 0, 0, 0)
@@ -496,8 +525,10 @@ extension MockSocket {
         nodes["head"] = ["kind": "header", "title": "Projects", "subtitle": .string(subtitle), "search": true, "search_label": "Search projects", "trailing": ["back", "new"]]
         nodes["back"] = ["kind": "button", "label": "Overview", "style": "ghost", "back": true, "on": ["page": "overview"]]
         nodes["new"] = ["kind": "button", "label": "New agent", "icon": ["symbol": "plus"], "style": "primary", "on": ["navigate": ["new_agent": [:]]]]
-        nodes["notices"] = ["kind": "list", "style": "notices", "children": []]
-        nodes["list"] = ["kind": "list", "title": "Projects", "empty": "No projects yet", "children": .array(children)]
+        nodes["notices"] = ["kind": "list", "style": "notices", "children": .array(fileNotices(overview, &nodes))]
+        nodes["list"] = children.isEmpty
+            ? ["kind": "empty", "title": "No projects yet", "text": "Start an agent in a folder to track its project here."]
+            : ["kind": "list", "title": "Projects", "children": .array(children)]
         nodes["top"] = ["kind": "stack", "children": ["head", "notices", "list"]]
         return nodes
     }

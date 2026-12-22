@@ -459,18 +459,6 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         MockLiveDiffs.note(frame)
     }
 
-    /// The server's `lanes` frame: the Overview's counts, a starting agent
-    /// working, as the mock's Overview counts it.
-    func lanesFrame() -> JSON {
-        let states = (snapshot()["topics"].array ?? []).compactMap { $0["state"].string }
-        return [
-            "type": "lanes",
-            "asking": .number(Double(states.filter { $0 == "question" }.count)),
-            "approvals": .number(Double(states.filter { $0 == "approval" }.count)),
-            "working": .number(Double(states.filter { $0 == "running" || $0 == "starting" }.count)),
-        ]
-    }
-
     /// As the app plugin: `agents` `pin {topic, pinned}` and `projects` `pin {project, pinned, before?}`
     /// answer `{agents, projects}`, and every device gets the `pinned` event.
     func handlePin(_ frame: JSON) -> Bool {

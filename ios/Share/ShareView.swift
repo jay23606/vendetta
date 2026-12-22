@@ -5,6 +5,12 @@ import SwiftUI
 struct ShareView: View {
     @Environment(ShareModel.self) private var model
     @FocusState private var captionFocused: Bool
+    /// The app's alarm as words take it: `Quiet.alarmInk`, which this extension does not have.
+    private static let alarm = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark
+            ? UIColor(red: 1, green: 0x6a / 255, blue: 0x61 / 255, alpha: 1)
+            : UIColor(red: 0xc1 / 255, green: 0x30 / 255, blue: 0x28 / 255, alpha: 1)
+    })
 
     var body: some View {
         @Bindable var model = model
@@ -15,7 +21,7 @@ struct ShareView: View {
                 }
                 if !model.refused.isEmpty {
                     Section {
-                        ForEach(model.refused, id: \.self) { Text($0).font(.footnote).foregroundStyle(.red) }
+                        ForEach(model.refused, id: \.self) { Text($0).font(.footnote).foregroundStyle(Self.alarm) }
                     }
                 }
                 Section {
@@ -50,7 +56,7 @@ struct ShareView: View {
                 if let message = model.failure ?? model.notice {
                     Text(message)
                         .font(.footnote)
-                        .foregroundStyle(model.failure != nil ? Color.red : Color.secondary)
+                        .foregroundStyle(model.failure != nil ? Self.alarm : Color.secondary)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)

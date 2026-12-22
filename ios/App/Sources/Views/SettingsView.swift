@@ -136,9 +136,9 @@ struct SettingsView: View {
                 .quietSettingsRow()
             RuledRow("Build", Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—", mono: true, divider: false)
                 .quietSettingsRow()
-            Button("Unpair this device", role: .destructive) { confirmUnpair = true }
-                .tint(Quiet.alarm)
-                .padding(.vertical, 6)
+            Button(role: .destructive) { confirmUnpair = true } label: {
+                Text("Unpair this device").foregroundStyle(Quiet.alarmInk).frame(minHeight: 36)
+            }
                 .quietSettingsRow()
             note("Removes the device token and local history. Revoke it on the server with `vendetta app revoke`.")
         }
@@ -191,7 +191,7 @@ struct SettingsView: View {
         .accessibilityIdentifier("show-live-diffs")
         .quietSettingsRow()
         .onChange(of: showLiveDiffs) { _, on in model.setLiveDiffs(on) }
-        note("Each project lists this many agents before See all. How much of a turn a chat shows is its view: Reply, Normal or All, from the chat's title menu. Thinking shows dimmed under its own label and tool calls one line each between replies; these settings are this device's alone. Live diffs show each file an agent edits as a card while it works, and the app asks for them only when on.")
+        note("Each project lists this many agents before See all. How much of a turn a chat shows is its view: Reply, Normal or All, from the chat's ⋯ menu. Thinking shows dimmed under its own label and tool calls one line each between replies; these settings are this device's alone. Live diffs show each file an agent edits as a card while it works, and the app asks for them only when on.")
     }
 
     private func note(_ text: LocalizedStringKey) -> some View {
@@ -257,7 +257,7 @@ struct SettingsView: View {
                 Label("Connected", systemImage: "checkmark.circle").foregroundStyle(Quiet.liveInk)
             }
         case .connecting: Label("Connecting…", systemImage: "ellipsis.circle").foregroundStyle(Quiet.muted)
-        case .waiting: Label("Reconnecting…", systemImage: "wifi.exclamationmark").foregroundStyle(Quiet.askInk)
+        case .waiting: Label(AppModel.offline, systemImage: "wifi.slash").foregroundStyle(Quiet.askInk)
         case .refused(_, let message): Label(message, systemImage: "lock.slash").foregroundStyle(Quiet.alarmInk)
         case .idle: Label("Idle", systemImage: "pause.circle").foregroundStyle(Quiet.muted)
         }
@@ -278,7 +278,6 @@ private struct InlineLabel: LabelStyle {
 struct SettingsLabel: View {
     var title: String
     var symbol: String
-    @ScaledMetric(relativeTo: .body) private var column: CGFloat = Quiet.Metrics.icon
 
     init(_ title: String, symbol: String) {
         self.title = title
@@ -287,8 +286,7 @@ struct SettingsLabel: View {
 
     var body: some View {
         HStack(spacing: Quiet.Metrics.iconGap) {
-            Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(Quiet.ink2).frame(width: column)
-                .accessibilityHidden(true)
+            ColumnIcon(symbol)
             Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
         }
     }
@@ -297,7 +295,7 @@ struct SettingsLabel: View {
 extension View {
     /// A row of the quiet settings list: the side margin, the page's paper, a hairline under it.
     func quietSettingsRow(separator: Bool = true) -> some View {
-        frame(minHeight: separator ? 48 : 0).listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.side, bottom: 0, trailing: Quiet.Metrics.side))
+        padding(.vertical, separator ? 6 : 0).frame(minHeight: separator ? 48 : 0).listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.side, bottom: 0, trailing: Quiet.Metrics.side))
             .listRowBackground(Quiet.paper)
             .listRowSeparator(separator ? .visible : .hidden)
             .listRowSeparatorTint(Quiet.rule)

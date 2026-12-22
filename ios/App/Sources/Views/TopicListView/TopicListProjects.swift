@@ -1,7 +1,8 @@
 import SwiftUI
 import VendettaKit
 
-/// A project's actions, from its heading's long press.
+/// A project's actions, from its heading's ··· and its long press: a view of their own, as whether the project
+/// has unread chats changes with any new message.
 struct ProjectMenu: View {
     @Environment(AppModel.self) private var model
     let project: String
@@ -64,13 +65,12 @@ struct ProjectHeaderTap: Equatable {
     }
 }
 
-/// A project heading's fold chevron, after its name: it folds and unfolds the project's rows, never opens it.
+/// A project heading's fold chevron, in its chats' icon column: it folds and unfolds the project's rows, never opens it.
 struct FoldChevron: View {
     var project: String
     var folded: Bool
-    /// What it folds, for its accessible name: "agents" or "chats".
-    var noun: String
     var toggle: () -> Void
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
         Button {
@@ -78,12 +78,15 @@ struct FoldChevron: View {
             toggle()
         } label: {
             FoldMark(folded: folded, size: 10)
-                .padding(.leading, 8)
-                .frame(width: 44, height: 44, alignment: .leading)
+                .frame(width: Quiet.Metrics.icon * min(scale, 2))
+                .padding(.leading, Quiet.Metrics.side)
+                .padding(.trailing, Quiet.Metrics.iconGap)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(folded ? "Show \(project)'s \(noun)" : "Hide \(project)'s \(noun)")
+        .padding(.leading, -Quiet.Metrics.side)
+        .accessibilityLabel(folded ? "Show \(project)'s agents" : "Hide \(project)'s agents")
         .accessibilityIdentifier("project-fold-\(project)")
     }
 }
@@ -135,7 +138,7 @@ struct ChatPreview: View {
             .clipped()
         }
         .frame(width: 360, height: 520)
-        .background(Color(uiColor: .systemBackground))
+        .background(Quiet.paper)
     }
 }
 
@@ -162,13 +165,95 @@ struct SkeletonRow: View {
     }
 }
 
-/// A project's heading in the By project list: its name, how many live agents, those that need the owner by
-/// state, and what its project file or sandbox needs. The name keeps its room: marks that would take it go beneath.
+/// A project's heading in the By project list: its chevron where its chats have their states and its name where they
+/// have their titles; at the end its tasks and schedules while the name leaves them room, + and its actions.
+struct ProjectHeading: View {
+    @Environment(AppModel.self) private var model
+    var section: TreeSection
+    var folded: Bool
+    var fold: () -> Void
+    /// A tap on its name (`ProjectHeaderTap`).
+    var open: () -> Void
+    var newAgent: () -> Void
+
+    var body: some View {
+        let project = section.title
+        HStack(spacing: 0) {
+            FoldChevron(project: project, folded: folded, toggle: fold)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    name.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 8)
+                    links
+                }
+                HStack(spacing: 0) {
+                    name
+                    Spacer(minLength: 0)
+                }
+            }
+            // A shared project's agents start at its sharer's: none while they are out of reach.
+            if model.listing.groups[section.id]?.startsAgents ?? true { NewAgentHere(project: project, action: newAgent) }
+            Menu {
+                ProjectMenu(project: project, group: section.id, newAgentHere: newAgent)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .symbolSize(16, .medium)
+                    .foregroundStyle(Quiet.ink2)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Actions for \(project)")
+            .accessibilityIdentifier("project-menu-\(project)")
+        }
+        .textCase(nil)
+    }
+
+    private var name: some View {
+        Button(action: open) {
+            ProjectHeader(
+                section: section, summary: model.summaries[section.title], pinned: model.pins.pinned(project: section.title),
+                folded: folded, need: model.projectFiles.need(project: section.title))
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the project and shows its agents; on the open project, hides them")
+    }
+
+    @ViewBuilder private var links: some View {
+        let tasks = model.tasks?.count(in: section.title) ?? 0
+        let schedules = model.schedules?.schedules.count { $0.tmuxSession == section.title } ?? 0
+        if tasks > 0 { link("tasks", "checklist", tasks, .projectTasks(section.title)) }
+        if schedules > 0 { link("schedules", "clock", schedules, .projectSchedules(section.title)) }
+    }
+
+    private func link(_ what: String, _ symbol: String, _ count: Int, _ route: Route) -> some View {
+        Button {
+            Haptics.select()
+            model.show(route)
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: symbol).symbolSize(12, .medium)
+                Text("\(count)").font(Quiet.Fonts.time)
+            }
+            .foregroundStyle(Quiet.muted)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("\(section.title) \(what), \(count)")
+        .accessibilityIdentifier("project-\(what)-\(section.title)")
+    }
+}
+
+/// What a project's heading says of it: its name, what its project file needs, how many live agents, those that
+/// need the owner by state, and how its sandbox is. The name keeps its room: marks that would take it go beneath.
 struct ProjectHeader: View {
     var section: TreeSection
     /// Its agents by state.
     var summary: ProjectSummary?
     var pinned = false
+    /// Its rows are hidden: it says how many work, too.
+    var folded = false
     /// What its vendetta.toml needs from the owner.
     var need: FileNeed? = nil
     /// The least of a name that shares its line with its marks.
@@ -200,8 +285,8 @@ struct ProjectHeader: View {
 
     private var name: some View {
         HStack(spacing: 6) {
-            if pinned { PinnedMark() }
             Text(section.title).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink).lineLimit(1)
+            if pinned { PinnedMark() }
         }
     }
 
@@ -215,25 +300,27 @@ struct ProjectHeader: View {
 
     private var marks: some View { HStack(spacing: 6) { eachMark } }
 
+    /// A state's icon, with how many it holds above one.
+    private func mark(_ state: AgentState, _ count: Int) -> some View {
+        HStack(spacing: 3) {
+            StateGlyph(state: state, size: 14)
+            if count > 1 { Text("\(count)").font(Quiet.Fonts.count).foregroundStyle(Quiet.toneInk(state)) }
+        }
+    }
+
     @ViewBuilder private var eachMark: some View {
+        if let need { FileNeedTag(need: need) }
         if !section.topics.isEmpty {
             HStack(spacing: 6) {
                 Text("\(section.topics.count { $0.state != .exited })").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
-                ForEach(summary?.waiting.counts ?? [], id: \.state) { count in
-                    HStack(spacing: 3) {
-                        StateGlyph(state: count.state, size: 14)
-                        if count.count > 1 {
-                            Text("\(count.count)").font(Quiet.Fonts.count).foregroundStyle(Quiet.toneInk(count.state))
-                        }
-                    }
-                }
+                ForEach(summary?.waiting.counts ?? [], id: \.state) { mark($0.state, $0.count) }
+                if folded, let working = summary?.working, working > 0 { mark(.running, working) }
             }
             .fixedSize()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(summary?.spoken ?? "\(section.topics.count) agents")
             .accessibilityIdentifier("project-counts-\(section.title)")
         }
-        if let need { FileNeedTag(need: need) }
         if let status = section.status { ProjectStatusTag(status: status) }
         GroupMark(group: section.id)
     }
@@ -250,9 +337,9 @@ struct NewAgentHere: View {
             action()
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 16, weight: .medium))
+                .symbolSize(16, .medium)
                 .foregroundStyle(Quiet.ink2)
-                .frame(width: 44, height: 44, alignment: .trailing)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)

@@ -195,7 +195,7 @@ struct SearchSheet: View {
                 .accessibilityIdentifier("search-field")
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Quiet.faint)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Quiet.faint).tapArea(above: 12, below: 12, sides: 12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")

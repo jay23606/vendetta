@@ -253,10 +253,10 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(runs[1].trigger, "webhook deploy")
         XCTAssertFalse(runs[1].manual)
         XCTAssertEqual(runs[1].replaced?.sessionId, "s1")
-        XCTAssertEqual(runs[1].replacedReason, "it was deleted from the history")
+        XCTAssertEqual(runs[1].replacedReason, "was deleted")
         XCTAssertNil(runs[0].trigger)
         XCTAssertTrue(runs[0].manual)
-        XCTAssertEqual(runs[0].replacedReason, "its provider no longer has it")
+        XCTAssertEqual(runs[0].replacedReason, "was gone from its harness")
     }
 
     func testSchedulesAndPreviewsCarryTheSchedulersTiming() {

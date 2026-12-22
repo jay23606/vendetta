@@ -710,7 +710,7 @@ final class AppModelTests: XCTestCase {
         let running = try XCTUnwrap(model.history.first { $0.topic == "t-running" })
         XCTAssertTrue(running.muted, "Fix flaky tests starts muted")
         XCTAssertFalse(try XCTUnwrap(model.history.first { $0.topic == "t-lead" }).muted)
-        let sections = HistoryEntry.sections(model.history.map(model.shown))
+        let sections = model.historySections("")
         XCTAssertTrue(sections.muted.contains { $0.topic == "t-running" })
         XCTAssertFalse(sections.live.contains { $0.topic == "t-running" })
         XCTAssertTrue(sections.live.contains { $0.topic == "t-lead" })
@@ -718,7 +718,10 @@ final class AppModelTests: XCTestCase {
         await model.setMuted(topic: "t-running", false)
         let unmuted = await wait { model.listing.topics["t-running"]?.muted == false }
         XCTAssertTrue(unmuted)
-        let moved = HistoryEntry.sections(model.history.map(model.shown))
+        for part in [sections.live, sections.ended, sections.muted] {
+            XCTAssertEqual(part.map(model.active), part.map(model.active).sorted(by: >), "each newest first by the time its rows show")
+        }
+        let moved = model.historySections("")
         XCTAssertTrue(moved.live.contains { $0.topic == "t-running" })
         XCTAssertFalse(moved.muted.contains { $0.topic == "t-running" })
     }
@@ -1323,7 +1326,7 @@ final class AppModelTests: XCTestCase {
             model.listing.tree().sections.first { $0.title == "vendetta" }?.rows.map(\.id) ?? []
         }
         let rows = try XCTUnwrap(model.listing.tree().sections.first { $0.title == "vendetta" }?.rows)
-        let lines = rows.flatMap { $0.lines(folded: FoldedTeams(), searching: false) }
+        let lines = rows.flatMap { $0.lines(folded: FoldedTeams()) }
         let run = try XCTUnwrap(lines.indices.map { TreeSection.siblings(lines, at: $0) }.first { $0.count > 2 })
         let moved = Array(run.reversed())
         let others = vendetta().filter { !run.contains($0) }
@@ -2739,8 +2742,8 @@ final class AppModelTests: XCTestCase {
         // In the server's order: Checkout lead, then Holiday banner.
         XCTAssertEqual(store.team.map(\.id), ["t-checkout", "t-banner"])
         XCTAssertEqual(Set(store.team[0].team.map(\.id)), ["t-payments", "t-tax"])
-        XCTAssertEqual(store.lines(folded: FoldedTeams(), searching: false).map(\.depth), [0, 1, 2, 2, 1])
-        XCTAssertEqual(store.lines(folded: FoldedTeams("t-checkout"), searching: false).map(\.id), ["t-store", "t-store/t-checkout", "t-store/t-banner"])
+        XCTAssertEqual(store.lines(folded: FoldedTeams()).map(\.depth), [0, 1, 2, 2, 1])
+        XCTAssertEqual(store.lines(folded: FoldedTeams("t-checkout")).map(\.id), ["t-store", "t-store/t-checkout", "t-store/t-banner"])
         // A sub-manager released leaves its team and keeps its own.
         let left = await model.release(["t-checkout"])
         XCTAssertTrue(left)
@@ -2864,7 +2867,7 @@ final class AppModelTests: XCTestCase {
         _ = await wait { model.isOnline && model.synced }
         XCTAssertEqual(model.state.topics["t-checklist"]?.managers, ["t-lead", "t-boss"])
         let mux = try XCTUnwrap(model.state.tree().sections.first { $0.title == "vendetta" })
-        let lines = mux.rows.flatMap { $0.lines(folded: FoldedTeams(), searching: false) }
+        let lines = mux.rows.flatMap { $0.lines(folded: FoldedTeams()) }
         let checklist = lines.filter { $0.topic.id == "t-checklist" }
         XCTAssertEqual(Set(checklist.map(\.parent)), ["t-lead", "t-boss"])
         XCTAssertEqual(Set(lines.map(\.id)).count, lines.count)
@@ -3873,7 +3876,7 @@ extension AppModelTests {
         XCTAssertEqual(shop.view(sandbox).note, "Makes a sandbox for shop first")
     }
 
-    func testHomeListingAndHomeLanesFreezeWhileCoveredWithoutExtraRedraws() async throws {
+    func testHomeListingFreezesWhileCoveredWithoutExtraRedraws() async throws {
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
@@ -3882,32 +3885,56 @@ extension AppModelTests {
             return XCTFail("no running chat")
         }
         let initialListing = model.homeListing
-        let initialLanes = model.homeLanes
         model.homeCovered = true
         let homeReads = Redraws {
             _ = model.homeListing
-            _ = model.homeLanes
         }
 
         running["title"] = "Covered Update"
         socket.event(["type": "topic", "topic": .object(running)])
-        socket.event(["type": "lanes", "asking": 9, "approvals": 4, "working": 7])
 
-        let liveUpdated = await wait {
-            model.listing.topics["t-running"]?.title == "Covered Update"
-                && model.lanes == HomeStatus.Lanes(asking: 9, approvals: 4, working: 7)
-        }
+        let liveUpdated = await wait { model.listing.topics["t-running"]?.title == "Covered Update" }
         XCTAssertTrue(liveUpdated)
         try? await Task.sleep(nanoseconds: 250_000_000)
         XCTAssertEqual(model.homeListing, initialListing)
-        XCTAssertEqual(model.homeLanes, initialLanes)
         XCTAssertEqual(homeReads.count, 0)
 
         model.homeCovered = false
-        let caughtUp = await wait {
-            model.homeListing == model.listing && model.homeLanes == model.lanes && homeReads.count > 0
-        }
+        let caughtUp = await wait { model.homeListing == model.listing && homeReads.count > 0 }
         XCTAssertTrue(caughtUp)
+    }
+
+    /// A chat over the list holds the list still, never the Inbox tab's number.
+    func testTheInboxNumberMovesWhileAChatCoversTheList() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced && model.needsYou > 0 }
+        let socket = try XCTUnwrap(MockSocket.live)
+        guard case .object(var coach) = socket.snapshot()["topics"].array?.first(where: { $0["id"] == "t-coach" }) else {
+            return XCTFail("no coach")
+        }
+        let before = model.needsYou, shown = model.stateGroups
+        model.homeCovered = true
+        coach["state"] = "question"
+        socket.event(["type": "topic", "topic": .object(coach)])
+        let counted = await wait { model.needsYou == before + 1 }
+        XCTAssertTrue(counted, "\(before) then \(model.needsYou)")
+        XCTAssertEqual(model.stateGroups, shown, "the covered list stays")
+        model.homeCovered = false
+        let caughtUp = await wait { model.stateGroups == model.liveGroups }
+        XCTAssertTrue(caughtUp)
+    }
+
+    /// A snoozed chat's row rests on its title, and says the rest again as its snooze ends.
+    func testARowChangesAsItsSnoozeEnds() async throws {
+        MockSocket.snoozed = ["t-coach": (Date().timeIntervalSince1970 * 1000).rounded() + 3000]
+        defer { MockSocket.snoozed = [:] }
+        let model = model()
+        model.start()
+        let rested = await wait { model.isOnline && model.synced && model.feed("t-coach").words.rests == true }
+        XCTAssertTrue(rested)
+        let woke = await wait(6) { model.feed("t-coach").words.rests != true }
+        XCTAssertTrue(woke)
     }
 
     func testHistoryProviderIndexTracksHistoryAndClearsOnUnpair() async throws {
@@ -3990,6 +4017,11 @@ extension AppModelTests {
         XCTAssertTrue(ready)
         XCTAssertTrue(model.feed("t-approval").lines.subtitle.hasPrefix("git push origin main"))
         let grouped = await wait { model.stateGroups.first?.id == "needs_you" }
+        // A project's screen counts by those sections, of its own chats.
+        XCTAssertEqual(model.standing(["t-question", "t-lead"]), "1 needs you · 1 working")
+        XCTAssertEqual(model.standing(["t-running"]), "", "a muted one is in no section")
+        XCTAssertEqual(model.standing(["t-question", "t-approval"]), "2 need you")
+        XCTAssertEqual(model.standing([]), "")
         XCTAssertTrue(grouped)
         let needs = try XCTUnwrap(model.stateGroups.first)
         XCTAssertTrue(needs.topics.contains("t-question") && needs.topics.contains("t-approval"))

@@ -113,3 +113,17 @@ test("the list's sections are worked out once for a state of the chats, whoever 
   expect(runs).toBeGreaterThan(0);
   expect(runs).toBeLessThanOrEqual(2 * states.size);
 });
+
+test("a snoozed chat's row is its title alone, and says the rest again once its snooze ends", async () => {
+  const { store } = await openApp("#/");
+  await waitFor(() => expect(all(".sidebar .row--chat").length).toBeGreaterThan(3));
+  const { TopicRow } = await import("./TopicRow");
+  const topic = { ...store.state.topics.t4, snoozedUntilMs: Date.now() + 1500 };
+  const view = render(<TopicRow topic={topic} title={topic.title} selected={false} onConfirm={() => undefined} query="" />);
+  const row = view.container.querySelector<HTMLElement>(".row--chat")!;
+  expect(row).toHaveClass("is-over");
+  expect(row.querySelector(".row__bottom")).toBeNull();
+  await waitFor(() => expect(row).not.toHaveClass("is-over"), { timeout: 4000 });
+  expect(row.querySelector(".row__bottom")).not.toBeNull();
+  view.unmount();
+});

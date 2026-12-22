@@ -274,7 +274,7 @@ public struct ScheduleRun: Equatable, Sendable, Identifiable {
         replaced = json["replaced"].string.map { ($0, json["replacedCause"].string ?? "missing") }
     }
 
-    /// Why the agent it replaced was gone, in words.
+    /// What became of the agent it replaced, in words: "was deleted".
     public var replacedReason: String?
 
     /// Newest first.

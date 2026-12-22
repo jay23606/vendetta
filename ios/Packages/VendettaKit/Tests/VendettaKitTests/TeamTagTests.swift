@@ -69,7 +69,7 @@ final class TeamTagTests: XCTestCase {
             var tags: [String: TeamTag] = [:]
             for row in tree.sections.flatMap(\.rows) {
                 tags[row.topic.id] = TeamTag.of(row.topic, in: topics)
-                for line in row.lines(folded: FoldedTeams(), searching: false).dropFirst() {
+                for line in row.lines(folded: FoldedTeams()).dropFirst() {
                     tags[line.topic.id] = TeamTag.of(line.topic, in: topics, under: line.parent)
                 }
             }
@@ -105,7 +105,7 @@ final class TeamTagTests: XCTestCase {
         XCTAssertEqual(TeamTag.member(["A"], also: true).spoken, "Also managed by A")
         let list = KitChatList.written([("g1", "vendetta", ["lead", " near", " far", "docs", " near"])], elsewhere: ["far"])
         let tree = Tree(list: list, topics: topics, groups: groups, filter: "", exited: true, starting: [], project: "vendetta")
-        let lines = tree.sections.flatMap(\.rows).flatMap { $0.lines(folded: FoldedTeams(), searching: false) }
+        let lines = tree.sections.flatMap(\.rows).flatMap { $0.lines(folded: FoldedTeams()) }
         let near = lines.filter { $0.topic.id == "near" }
         XCTAssertEqual(Set(near.map(\.parent)), ["lead", "docs"])
         XCTAssertEqual(Set(lines.map(\.id)).count, lines.count, "each line has its own id")

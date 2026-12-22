@@ -91,16 +91,18 @@ public struct LiveContent: Codable, Hashable, Sendable {
         }
     }
 
-    /// The fleet, as the Overview's lanes count it. `needs` includes the
-    /// `approvals` among them.
+    /// The fleet, as the Overview's lanes count it, but for the chats the owner put away. `needs` includes
+    /// the `approvals` and the `limited`, out of usage, among them.
     public struct Summary: Codable, Hashable, Sendable {
         public var needs: Int
         public var working: Int
         public var approvals: Int?
-        public init(needs: Int, working: Int, approvals: Int? = nil) {
+        public var limited: Int?
+        public init(needs: Int, working: Int, approvals: Int? = nil, limited: Int? = nil) {
             self.needs = needs
             self.working = working
             self.approvals = approvals
+            self.limited = limited
         }
     }
 
