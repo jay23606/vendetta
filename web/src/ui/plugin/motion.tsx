@@ -103,7 +103,11 @@ function play(root: HTMLElement, layer: HTMLElement, before: Snapshot) {
   for (const el of root.querySelectorAll<HTMLElement>("[data-card]")) now.set(el.dataset.card!, el);
   for (const [key, el] of now) {
     if (el.dataset.collapsing) continue;
-    for (const running of el.getAnimations()) running.cancel();
+    // A cancelled glide rejects its `finished`, which nothing waits on.
+    for (const running of el.getAnimations()) {
+      running.finished.catch(() => {});
+      running.cancel();
+    }
     const rect = el.getBoundingClientRect();
     const was = before.get(key);
     const visible = inView(rect);
