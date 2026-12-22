@@ -388,7 +388,7 @@ final class CoversTests: XCTestCase {
         model.show(.topic("t-lead"))
         let note = model.state.messages["t-coach"]?.last
         XCTAssertEqual(note?.kind, .voice)
-        XCTAssertEqual(note?.outcome, .failed)
+        XCTAssertEqual(note?.delivery, .failed)
     }
 
     /// The photo editor has its drawing and a text being typed again, and keeps them again.
@@ -400,7 +400,7 @@ final class CoversTests: XCTestCase {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
         let edit = PhotoEditState(base: image, shapes: [])
         model.forms.keep(
-            PhotoEditor.Draft(edit: edit, history: [edit], undone: [], typing: MarkPoint(x: 0.5, y: 0.5), typed: "Here"),
+            PhotoEditor.Draft(edit: edit, history: [edit], undone: [], typing: MarkPoint(0.5, 0.5), typed: "Here"),
             for: PhotoEditor.draftName("p"))
         nest.form = AnyView(PhotoEditor(image: image, photo: "p") { _ in }.environment(model))
         nest.first = true
@@ -418,7 +418,8 @@ final class CoversTests: XCTestCase {
     func testALinksAddressIsKept() async throws {
         let model = await synced()
         try show(Text("Screen"), model)
-        let text = PastingTextView(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+        let text = PastingTextView()
+        text.frame = CGRect(x: 0, y: 0, width: 200, height: 40)
         window?.rootViewController?.view.addSubview(text)
         defer { PastingTextView.typedAddress = nil }
         text.askLink()
