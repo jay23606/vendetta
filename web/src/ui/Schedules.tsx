@@ -217,8 +217,8 @@ function RememberedAgent({ conversation }: { conversation?: ScheduleConversation
         <>
           <a href={`#/topic/${encodeURIComponent(topic)}`} title="Open its chat">
             {title}
-          </a>
-          <TeamTags topic={topic} className="schedule-agent__tag" />
+          </a>{" "}
+          <TeamTags topic={topic} />
         </>
       ) : (
         <span className="mono">{conversation.sessionId}</span>
