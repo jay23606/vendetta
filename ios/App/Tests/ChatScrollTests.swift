@@ -588,7 +588,7 @@ final class ChatScrollTests: XCTestCase {
             XCTAssertGreaterThan(chat.end - chat.offset, 800)
             chat.drag(to: chat.offset + 400)
             XCTAssertFalse(chat.scroll.following)
-            let offset = chat.offset
+            let place = chat.screenY("n41")!
             chat.scroll.holdPlace()
             chat.resize("n41", to: 960)
             if answered {
@@ -598,7 +598,7 @@ final class ChatScrollTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(1.2))
             chat.append(1, height: 100)
             XCTAssertFalse(chat.scroll.following)
-            XCTAssertEqual(chat.offset, offset, accuracy: 0.5, answered ? "answered" : "waiting")
+            XCTAssertEqual(chat.screenY("n41")!, place, accuracy: 0.5, answered ? "answered" : "waiting")
         }
     }
 
