@@ -100,7 +100,7 @@ function pageScroll(tell: (word: string) => void, WINDOW: number, SMOOTH: number
       e.stopImmediatePropagation();
       if (word === "moves") moves();
       else if (word === "pressed") pressed();
-      else if (word === "opens") opens();
+      else if (word === "opens") calls("opens");
       else tell(word);
     },
     true,

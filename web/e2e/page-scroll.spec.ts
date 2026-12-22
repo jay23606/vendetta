@@ -5,17 +5,19 @@ import { postPage } from "./postPage";
 
 /** A page longer than its card, what it brings into view far down it. */
 const SCROLL_TEST = `<!doctype html><html><head><title>Scroll test</title><style>body{margin:0}</style></head><body>
-<a id="link" href="#low">Down</a> <a id="byname" href="#part">Part</a> <a id="percent" href="#100%">All of it</a> <button id="press">Bring it up</button> <button id="late">Later</button> <button id="down" onmousedown="low.scrollIntoView()">Held</button>
+<a id="link" href="#low">Down</a> <a id="byname" href="#part">Part</a> <a id="percent" href="#100%">All of it</a> <button id="press">Bring it up</button> <button id="late">Later</button> <button id="glide">Glide</button> <button id="down" onmousedown="low.scrollIntoView()">Held</button>
 <div style="height:1200px"></div>
 <a name="part"></a><b id="100%"></b><h2 id="low" tabindex="-1">Low words</h2><svg id="svg" tabindex="0" width="20" height="20"></svg>
 <form id="form"><label id="label">Name <input id="must" required></label></form>
 <button id="opener" popovertarget="pop">Open</button><div id="pop" popover style="inset:auto;position:absolute;top:1400px"><input id="popped" autofocus></div>
 <dialog id="dialog" style="position:absolute;top:1300px"><button hidden>No</button><button id="ok">OK</button></dialog>
-<iframe id="nested" srcdoc="<button id='up' onclick='deep.scrollIntoView()'>Up</button><div style='height:400px'></div><b id='deep'>Deep</b><script>onmessage=()=>document.getElementById('deep').scrollIntoView()</script>"></iframe>
+<iframe id="nested" srcdoc="<button id='up' onclick='deep.scrollIntoView()'>Up</button><button id='twice' onclick='document.title = &quot;&quot;; for (const [at, name] of [[900, &quot;once&quot;], [1800, &quot;twice&quot;]]) setTimeout(() => { deep.scrollIntoView(); document.title = name }, at)'>Twice</button><div style='height:400px'></div><b id='deep'>Deep</b><script>onmessage=()=>document.getElementById('deep').scrollIntoView()</script>"></iframe>
 <div style="height:900px"></div>
 <script>
 const low = document.getElementById("low");
 document.getElementById("press").onclick = () => low.scrollIntoView();
+document.getElementById("glide").onclick = () => low.scrollIntoView({ behavior: "smooth" });
+addEventListener("keydown", (e) => e.key === "u" && document.getElementById("link").scrollIntoView({ behavior: "smooth", block: "end" }));
 document.getElementById("late").onclick = () => setTimeout(() => { low.scrollIntoView(); document.title = "done"; }, 1100);
 </script></body></html>`;
 
@@ -149,8 +151,11 @@ test("a page that jumps on a timer never moves the chat, at rest or after the ow
   await box.click({ position: { x: 8, y: 40 } });
   await stays(stood, "clicked");
   await box.hover({ position: { x: 40, y: 40 } });
-  await page.mouse.wheel(0, -100);
-  await expect.poll(place).toBeLessThan(stood - 50);
+  // One that comes in the same frame as a jump goes back with it.
+  await expect(async () => {
+    await page.mouse.wheel(0, -100);
+    await expect.poll(place, { timeout: 500 }).toBeLessThan(stood - 50);
+  }).toPass();
   // sleep-ok: the owner's scrolling counts a moment longer than it lasts
   await page.waitForTimeout(400);
   expect(await place()).toBeGreaterThan(stood - 200);
@@ -187,6 +192,20 @@ test("the app's own glide arrives though a page jumps in the middle of it", asyn
     expect(await place(), key).toBeLessThan(800);
     expect(await fromEnd(), key).toBeGreaterThan(300);
   }
+  // One pressed elsewhere on the screen leaves the glide alone.
+  await rest();
+  await box.evaluate((el) => el.scrollTo({ top: 0, behavior: "instant" }));
+  await drawn();
+  await page.getByRole("button", { name: "Jump to latest" }).click();
+  await expect.poll(place).toBeGreaterThan(20);
+  await page.evaluate(() => {
+    const aside = document.body.appendChild(document.createElement("button"));
+    aside.focus({ preventScroll: true });
+  });
+  await page.keyboard.press("ArrowUp");
+  await inside.evaluate("var words = setInterval(() => low.click(), 30)");
+  await expect.poll(fromEnd, "a key elsewhere").toBeLessThan(2);
+  await inside.evaluate("clearInterval(words)");
   // Where nothing was to glide, the next jump is put back as any.
   const stood = await rest();
   expect(stood).toBeGreaterThan(0);
@@ -302,6 +321,12 @@ test("two pages in one chat jump at once and the chat stays", async ({ page }) =
     await drawn();
     expect(await place(), id).toBeGreaterThan(before + 100);
   }
+  // Also one that takes the chat back while the press before still glides.
+  const top = await rest();
+  await card.frameLocator("iframe").locator("#glide").click();
+  await expect.poll(place).toBeGreaterThan(top + 150);
+  await page.keyboard.press("u");
+  await expect.poll(place, "back up").toBeLessThan(top + 100);
 });
 
 test("a chat close to its end stays as close when a page jumps, and a smooth jump does not ride on the owner's wheel", async ({ page }) => {
@@ -348,6 +373,20 @@ test("the owner's press on a page, a #id link or a button, brings what it opens 
   await inside.evaluate(() => scrollTo({ top: document.getElementById("nested")!.offsetTop, behavior: "instant" }));
   await frame.frameLocator("#nested").locator("#up").click();
   await expect.poll(place, "in a frame").not.toBe(before);
+  // There too, only for a second after the press.
+  const nested = page.frames().find((at) => at.parentFrame() === inside)!;
+  await expect(async () => {
+    await rest();
+    await inside.evaluate(() => scrollTo({ top: document.getElementById("nested")!.offsetTop, behavior: "instant" }));
+    await frame.frameLocator("#nested").locator("#twice").click();
+    const title = () => nested.evaluate(() => document.title);
+    await expect.poll(title, { intervals: [50] }).not.toBe("");
+    const again = await rest();
+    expect(await title(), "back before the second").toBe("once");
+    await expect.poll(title).toBe("twice");
+    await drawn();
+    expect(await place(), "a second after a press in a frame").toBe(again);
+  }).toPass();
   await rest();
   await frame.locator("#late").click();
   const stood = await place();

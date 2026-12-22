@@ -86,9 +86,9 @@ function watch(box: HTMLElement): Watch {
   let way = 0;
   /** When they last took over from the app's glide, which may take one more step. */
   let left = 0;
-  /** Their press on a page scrolls: since when, and the last step of it. */
+  /** Their press on a page scrolls: when it began to (0: not yet), its last step, and that of the press before, which may glide on a moment. */
   const opened = lately(NEAR);
-  let opening = { at: 0, step: 0 };
+  let opening = { at: 0, step: 0, before: 0 };
   /** The mouse button is held in the box from here: on its scrollbar, or in what may be a selection. */
   let press: { bar: boolean; x: number; y: number; dragged: boolean; scrolled: boolean } | undefined;
 
@@ -110,9 +110,10 @@ function watch(box: HTMLElement): Watch {
   const owners = (go: number): boolean => {
     if (press && (press.bar || press.dragged)) return (press.scrolled = true);
     // One leap, or a glide.
-    if (opened.holds() && (!opening.step || (opening.step * go > 0 && Math.abs(go) <= box.clientHeight / 2))) {
-      opening.step = go;
-      if (performance.now() - opening.at < OPEN_GLIDE) opened.mark();
+    const along = (step: number) => step * go > 0 && Math.abs(go) <= box.clientHeight / 2;
+    if (opened.holds() && (!opening.step || along(opening.step))) {
+      if (opening.step || !along(opening.before)) opening.step = go;
+      if (performance.now() - (opening.at || Infinity) < OPEN_GLIDE) opened.mark();
       return true;
     }
     if (!hands.holds()) return false;
@@ -172,6 +173,9 @@ function watch(box: HTMLElement): Watch {
     if (!land()) undo(jump);
   };
   const keyed = (event: KeyboardEvent) => {
+    // What the app took, or what goes to something else on the screen, scrolls nothing here. Tab may come in.
+    const here = event.target === document.body || (event.target instanceof Node && box.contains(event.target));
+    if (event.defaultPrevented || (!here && event.key !== "Tab")) return;
     const typing = event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]");
     // In a field the others move the caret.
     if ((typing ? /^(Tab$|Page)/ : /^(Tab$| |Page|Home|End|Arrow)/).test(event.key)) takes("key", keyWay(event));
@@ -201,13 +205,17 @@ function watch(box: HTMLElement): Watch {
   box.addEventListener("touchmove", swipe, { passive: true });
   box.addEventListener("pointerdown", down, { passive: true });
   for (const kind of ["pointerup", "pointercancel", "pointermove"] as const) window.addEventListener(kind, release, true);
-  window.addEventListener("keydown", keyed, true);
+  window.addEventListener("keydown", keyed);
   return {
     pages: 0,
     hear(word) {
-      if (word === "pressed") return told.stop();
+      if (word === "pressed") {
+        opening = { at: 0, step: 0, before: opening.step || opening.before };
+        return told.stop();
+      }
       if (word === "opens") {
-        if (!opened.holds()) opening = { at: performance.now(), step: 0 };
+        if (!opened.holds()) opening.step = 0;
+        if (!opened.holds() || !opening.at) opening.at = performance.now();
         if (jumped.holds()) moved = undefined;
         return opened.mark();
       }
@@ -222,7 +230,7 @@ function watch(box: HTMLElement): Watch {
       box.removeEventListener("touchmove", swipe);
       box.removeEventListener("pointerdown", down);
       for (const kind of ["pointerup", "pointercancel", "pointermove"] as const) window.removeEventListener(kind, release, true);
-      window.removeEventListener("keydown", keyed, true);
+      window.removeEventListener("keydown", keyed);
     },
   };
 }
