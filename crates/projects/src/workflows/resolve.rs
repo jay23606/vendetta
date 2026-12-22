@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use vendetta_base::settings::workflows::DEFAULT;
+use vendetta_base::{project_identity::without_login, settings::workflows::DEFAULT};
 use vendetta_protocol::rpc::workflows::{
     Effective, Manager, Origin, Part, Role, Section, Settings, Team, WorkflowEntry,
 };
@@ -149,7 +149,11 @@ impl Loaded {
             description: workflow
                 .map(|w| w.manifest.description.clone())
                 .unwrap_or_default(),
-            source: self.configured.source.clone().unwrap_or(source),
+            source: self
+                .configured
+                .source
+                .as_deref()
+                .map_or(source, without_login),
             git_ref: self.configured.git_ref.clone(),
             commit: self.record.as_ref().map(|record| record.commit.clone()),
             local: self.configured.path.is_some(),

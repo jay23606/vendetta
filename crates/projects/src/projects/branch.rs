@@ -266,31 +266,14 @@ mod tests {
         assert!(output.status.success(), "{args:?}: {output:?}");
     }
 
-    /// Git asks for the password of a user its remote names, and says whose.
+    /// Git repeats a remote it cannot read, as this one's password with a `/`
+    /// makes it, as it is written.
     #[test]
     fn a_failed_fetch_names_the_remote_without_its_user_info() {
-        use std::io::{BufRead, BufReader, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let host = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { return };
-                let Ok(read) = stream.try_clone() else { return };
-                let mut lines = BufReader::new(read).lines();
-                while lines
-                    .next()
-                    .is_some_and(|line| line.is_ok_and(|l| !l.is_empty()))
-                {}
-                let _ = stream.write_all(
-                    b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"h\"\r\n\
-                      Content-Length: 0\r\nConnection: close\r\n\r\n",
-                );
-            }
-        });
         let dir = tempfile::tempdir().unwrap();
         git_in(dir.path(), &["init", "-q"]);
-        let url = format!("http://invented-token@{host}/o/r");
-        git_in(dir.path(), &["remote", "add", "origin", &url]);
+        let url = "http://me:invented/pw@127.0.0.1:1/o/r";
+        git_in(dir.path(), &["remote", "add", "origin", url]);
         let error = fetch(&DefaultRef {
             common: dir.path().join(".git"),
             remote: Some("origin".into()),
@@ -299,8 +282,8 @@ mod tests {
         })
         .unwrap_err()
         .to_string();
-        assert!(error.contains(&format!("http://{host}")), "{error}");
-        assert!(!error.contains("invented-token"), "{error}");
+        assert!(error.contains("http://127.0.0.1:1/o/r"), "{error}");
+        assert!(!error.contains("invented"), "{error}");
     }
 
     #[test]
