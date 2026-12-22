@@ -77,7 +77,7 @@ struct MessageRow: View, Equatable {
                                 menus: [message], ending: .resolved, titles: look.asked.map { [$0] } ?? [], note: look.askedNote))
                 case .progressCard: if let progress = message.progress { ProgressCard(message: message, progress: progress) }
                 case .progressUpdate: if let update = message.progressUpdate { ProgressUpdateLine(update: update) }
-                case .secret: if let secret = message.secret { SecretCardView(card: secret, message: message) }
+                case .secret: if let secret = message.secret { SecretCardView(card: secret, message: message, answers: !readOnly) }
                 case .approval:
                     if let card = look.approval {
                         ApprovalCardView(card: card, message: message, buttons: buttons)
@@ -875,6 +875,12 @@ struct ChoiceButtons: View {
     @State private var pressed: String?
 
     var body: some View {
+        ChatAnswers(request: message.id) { rows }
+            .frame(maxWidth: 360)
+            .onChange(of: message.buttons) { _, _ in pressed = nil }
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(message.buttons.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: 6) {
@@ -886,15 +892,13 @@ struct ChoiceButtons: View {
                         } label: {
                             Text(button.text)
                         }
-                        .buttonStyle(ChatButtonStyle())
+                        .buttonStyle(ChatButtonStyle(dimmed: pressed != nil))
                         .disabled(pressed != nil)
                         .accessibilityIdentifier("choice-\(button.text)")
                     }
                 }
             }
         }
-        .frame(maxWidth: 360)
-        .onChange(of: message.buttons) { _, _ in pressed = nil }
     }
 }
 

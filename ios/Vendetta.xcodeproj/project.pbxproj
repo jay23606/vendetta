@@ -116,6 +116,7 @@
 		7D6B8CE8ADA1F61F1EEBF346 /* MockPerf.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2074973CAC5E9DFF9334788 /* MockPerf.swift */; };
 		7EDA3D2FBB0CDE6D3D0F35A7 /* LiveEditViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5E9CBB65C79E699D417B159 /* LiveEditViews.swift */; };
 		5BABC10DDC03F89EDC2E98A4 /* QuietLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEFCF777C1C1671174FBE399 /* QuietLine.swift */; };
+		6C1D7A20E4B85F0913AC52D7 /* ChatAnswers.swift in Sources */ = {isa = PBXBuildFile; fileRef = D83F0B1692AE47C5B07E611A /* ChatAnswers.swift */; };
 		7F887C5FBF23FE73237C3877 /* Accent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A05B1AE2DA09F4BA88B7EE6C /* Accent.swift */; };
 		7FB8411C9DE9C216F148A8C9 /* VideoCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0B80611EF75BD2172C017B0 /* VideoCache.swift */; };
 		8065B42E4CC51026667DE8C3 /* AgentsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 858525AFA8809C9C98BB2E08 /* AgentsModel.swift */; };
@@ -520,6 +521,7 @@
 		F5166EBD77C7553E92C12829 /* RepeaterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepeaterTests.swift; sourceTree = "<group>"; };
 		F5E9CBB65C79E699D417B159 /* LiveEditViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveEditViews.swift; sourceTree = "<group>"; };
 		CEFCF777C1C1671174FBE399 /* QuietLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietLine.swift; sourceTree = "<group>"; };
+		D83F0B1692AE47C5B07E611A /* ChatAnswers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAnswers.swift; sourceTree = "<group>"; };
 		F6C01443103A76A0C90E3CCF /* media-voice.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "media-voice.json"; sourceTree = "<group>"; };
 		F720C45D1E2D3948032A75DB /* VoiceMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMode.swift; sourceTree = "<group>"; };
 		F7F2B4AA66FC3EFF87074907 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -954,6 +956,7 @@
 				1CD47B25C25CA7A6800693CB /* LiveActivityGallery.swift */,
 				F5E9CBB65C79E699D417B159 /* LiveEditViews.swift */,
 				CEFCF777C1C1671174FBE399 /* QuietLine.swift */,
+				D83F0B1692AE47C5B07E611A /* ChatAnswers.swift */,
 				EA98B220F11894A44BD7F192 /* MarkCanvas.swift */,
 				B58C819B64C1AB335F658635 /* MarkdownView.swift */,
 				8CB873C60611D22EC996B58F /* MarkEditor.swift */,
@@ -1272,6 +1275,7 @@
 				2121A23E99F237DAF198FE0F /* LiveActivityGallery.swift in Sources */,
 				7EDA3D2FBB0CDE6D3D0F35A7 /* LiveEditViews.swift in Sources */,
 				5BABC10DDC03F89EDC2E98A4 /* QuietLine.swift in Sources */,
+				6C1D7A20E4B85F0913AC52D7 /* ChatAnswers.swift in Sources */,
 				F3884B5E1BDD8A47F57C0C1C /* MarkCanvas.swift in Sources */,
 				93EC4FCA4F6E0647AFB96C5C /* MarkEditor.swift in Sources */,
 				9FE70068773940F8AB1BD058 /* MarkEditorControls.swift in Sources */,

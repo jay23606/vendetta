@@ -41,25 +41,8 @@ struct QuestionCardView: View {
             if card.multi {
                 Text("Choose any, then Done.").font(.footnote).foregroundStyle(Quiet.ink2)
             }
-            VStack(spacing: 8) {
-                ForEach(card.options) { option in
-                    let ticked = option.selected != toggled.contains(option.button.data)
-                    OptionRow(option: option, selected: ticked, multi: card.multi, busy: !buttons || pending != nil) {
-                        if card.multi {
-                            Haptics.select()
-                            toggled.formSymmetricDifference([option.button.data])
-                            model.press(option.button, on: message)
-                        } else {
-                            tap(option.button)
-                        }
-                    }
-                }
-            }
-            ForEach(card.extras, id: \.self) { extra in
-                Text(extra).font(.footnote).foregroundStyle(Quiet.ink2)
-            }
-            if buttons && !card.actions.isEmpty {
-                FlowButtons(buttons: card.actions, busy: pending != nil) { tap($0) }
+            ChatAnswers(request: buttons ? page : nil) {
+                VStack(alignment: .leading, spacing: 10) { answers }
             }
             if !buttons, let note {
                 ApprovalNote(text: note)
@@ -80,6 +63,32 @@ struct QuestionCardView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("question-card")
         .onAppear { if message.edited == nil { Haptics.attention() } }
+    }
+
+    /// Each page asks anew; a tick on one does not.
+    private var page: String { "\(message.id) \(card.step ?? 0) \(card.prompt)" }
+
+    @ViewBuilder private var answers: some View {
+        VStack(spacing: 8) {
+            ForEach(card.options) { option in
+                let ticked = option.selected != toggled.contains(option.button.data)
+                OptionRow(option: option, selected: ticked, multi: card.multi, busy: !buttons || pending != nil) {
+                    if card.multi {
+                        Haptics.select()
+                        toggled.formSymmetricDifference([option.button.data])
+                        model.press(option.button, on: message)
+                    } else {
+                        tap(option.button)
+                    }
+                }
+            }
+        }
+        ForEach(card.extras, id: \.self) { extra in
+            Text(extra).font(.footnote).foregroundStyle(Quiet.ink2)
+        }
+        if buttons && !card.actions.isEmpty {
+            FlowButtons(buttons: card.actions, busy: pending != nil) { tap($0) }
+        }
     }
 
     private func tap(_ button: Choice) {
@@ -146,7 +155,7 @@ struct OptionRow: View {
             .overlay(RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous).strokeBorder(selected ? Quiet.ink2 : Quiet.rule2))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AnswerButtonStyle())
         .disabled(busy)
         .opacity(busy ? 0.6 : 1)
         .accessibilityIdentifier("option-\(option.number)")
@@ -189,7 +198,7 @@ extension FlowButtons {
     /// Submit and Done stay the strong button; the rest are text buttons.
     @ViewBuilder func styled(_ button: some View, primary: Bool) -> some View {
         if primary {
-            button.buttonStyle(ChatButtonStyle(primary: true, fills: false))
+            button.buttonStyle(ChatButtonStyle(primary: true, fills: false, dimmed: busy))
         } else {
             button.buttonStyle(QueueAction())
         }

@@ -501,7 +501,7 @@ struct ChatView: View {
     @ViewBuilder func cell(_ item: ChatItem) -> some View {
         Group {
             switch item.look {
-            case .row(let look): rowView(look).environment(\.chatRowID, look.row.id)
+            case .row(let look): rowView(look).coordinateSpace(.named(CardSpace.name)).environment(\.chatRowID, look.row.id)
             case .line(let line): lineView(item.id, line)
             }
         }
@@ -541,15 +541,13 @@ struct ChatView: View {
             ProgressView("Loading messages")
                 .padding(.top, 120)
         } else if kind.hasPrefix("away"), let away = model.unreachableWorker(info) {
-            ContentUnavailableView(
-                "\(away.name) can't be reached", systemImage: "server.rack",
-                description: model.pairedWorker != nil ? nil
-                    : Text(model.unreachableDirect ? "Its messages show once the coordinator is back." : "Its messages show once it links again."))
+            EmptyState(
+                "\(away.name) can't be reached",
+                model.pairedWorker != nil ? nil
+                    : model.unreachableDirect ? "Its messages show once the coordinator is back." : "Its messages show once it links again.")
                 .padding(.top, 80)
         } else {
-            ContentUnavailableView(
-                "No messages yet", systemImage: "bubble.left.and.bubble.right",
-                description: info?.ended == nil ? Text("Send a prompt to start.") : nil)
+            EmptyState("No messages yet", info?.ended == nil ? "Send a prompt to start." : nil)
                 .padding(.top, 80)
         }
     }

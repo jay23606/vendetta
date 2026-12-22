@@ -237,15 +237,11 @@ struct AnswerGuard<Answers: View>: View {
     var request: String?
     var answers: Answers
     @Environment(\.cardsTop) private var top
+    @Environment(\.answerStands) private var stands
     /// Where they stand in their list, whatever it is scrolled to.
     @State private var place: CGFloat?
     /// What stood long enough to take a press.
     @State private var ready: Stand?
-
-    private struct Stand: Equatable {
-        var request: String
-        var place: CGFloat
-    }
 
     init(request: String?, @ViewBuilder answers: () -> Answers) {
         self.request = request
@@ -254,7 +250,7 @@ struct AnswerGuard<Answers: View>: View {
 
     var body: some View {
         let stand = request.flatMap { request in place.map { Stand(request: request, place: $0 + top) } }
-        let held = request != nil && (stand == nil || ready != stand)
+        let held = request != nil && (stand == nil || !stood(stand))
         answers
             .id(request)
             .disabled(held)
@@ -262,11 +258,41 @@ struct AnswerGuard<Answers: View>: View {
             .overlay { if held { Color.clear.contentShape(Rectangle()).padding(.top, -4).padding(.bottom, -12).onTapGesture {} } }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(CardSpace.name)).minY.rounded() } action: { place = $0 }
             .task(id: stand) {
-                guard let stand, ready != stand else { return }
+                guard let stand, !stood(stand) else { return }
                 ready = nil
+                stands?.ready[stand.request] = nil
                 try? await Task.sleep(for: .milliseconds(Kit.constants.answerGuardMs))
-                if !Task.isCancelled { ready = stand }
+                if !Task.isCancelled {
+                    ready = stand
+                    stands?.ready[stand.request] = stand
+                }
             }
+    }
+
+    private func stood(_ stand: Stand?) -> Bool {
+        ready == stand || stand.map { stands?.ready[$0.request] == $0 } ?? false
+    }
+}
+
+extension AnswerGuard {
+    typealias Stand = AnswerStands.Stand
+}
+
+/// The answers that stood long enough in a list that draws its rows again as they scroll back.
+@MainActor final class AnswerStands {
+    struct Stand: Equatable {
+        var request: String
+        var place: CGFloat
+    }
+
+    var ready: [String: Stand] = [:]
+}
+
+private struct AnswerStandsKey: EnvironmentKey { static let defaultValue: AnswerStands? = nil }
+extension EnvironmentValues {
+    var answerStands: AnswerStands? {
+        get { self[AnswerStandsKey.self] }
+        set { self[AnswerStandsKey.self] = newValue }
     }
 }
 

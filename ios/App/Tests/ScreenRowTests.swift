@@ -312,10 +312,12 @@ final class ScreenRowTests: XCTestCase {
 
     private struct Guarded: View {
         let asked: Asked
+        var stands: AnswerStands?
         var body: some View {
             VStack(spacing: 0) {
                 if asked.above { Color.red.frame(height: 80) }
                 AnswerGuard(request: asked.request) { Answers(asked: asked, request: asked.request) }
+                    .environment(\.answerStands, stands)
                 Spacer(minLength: 0)
             }
             .frame(height: 300)
@@ -348,6 +350,37 @@ final class ScreenRowTests: XCTestCase {
         draw { !asked.enabled }
         held(since: since, "moved up")
         XCTAssertEqual(asked.made, 2, "the same buttons")
+    }
+
+    /// A chat's list draws a card again as it scrolls back: its answers, which stood there, take a press at once.
+    func testAnswersThatStoodAreNotHeldAsTheyAreDrawnAgain() {
+        let (stands, first, again) = (AnswerStands(), Asked(), Asked())
+        _ = show(Guarded(asked: first, stands: stands))
+        draw { first.enabled }
+        XCTAssertTrue(first.enabled)
+        let since = ContinuousClock.now
+        _ = show(Guarded(asked: again, stands: stands))
+        draw { again.enabled }
+        XCTAssertTrue(again.enabled)
+        XCTAssertNotNil(stands.ready[again.request ?? ""])
+        XCTAssertLessThan(ContinuousClock.now - since, .milliseconds(Kit.constants.answerGuardMs))
+    }
+
+    /// A chat moves a card's answers by itself, as the one above is answered; its reader's scrolling does not count.
+    func testOnlyWhatAChatMovesByItselfHoldsItsAnswers() {
+        let rows = AnswerRows()
+        func placed(_ at: CGFloat?, scrolled: Bool = false) { rows.placed(scrolled: scrolled) { _ in at } }
+        rows.watch("a")
+        placed(400)
+        placed(400)
+        XCTAssertNil(rows.shifts["a"], "it came to stand there")
+        placed(250, scrolled: true)
+        placed(nil, scrolled: true)
+        placed(120, scrolled: true)
+        placed(120)
+        XCTAssertNil(rows.shifts["a"], "scrolled away and back")
+        placed(60)
+        XCTAssertEqual(rows.shifts["a"], 1)
     }
 
     /// What a project's heading counts as waiting is known before it draws.

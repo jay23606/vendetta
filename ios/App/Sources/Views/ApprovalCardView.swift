@@ -37,7 +37,7 @@ struct ApprovalCardView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             call
-            if buttons { actions }
+            if buttons { ChatAnswers(request: message.id) { actions } }
             if let note = card.note { ApprovalNote(text: note) }
         }
     }
@@ -91,7 +91,7 @@ struct ApprovalCardView: View {
             ForEach(buttons, id: \.self) { button in
                 let role = ChoiceRole(button)
                 Button(button.text, role: role == .destructive ? .destructive : role == .cancel ? .cancel : nil) { press(button) }
-                    .buttonStyle(ChatButtonStyle(primary: button == primary))
+                    .buttonStyle(ChatButtonStyle(primary: button == primary, dimmed: pressed != nil))
                 .disabled(pressed != nil)
                 .accessibilityIdentifier("approval-\(button.text)")
             }
@@ -150,6 +150,8 @@ struct ChatButtonStyle: ButtonStyle {
     var primary = false
     /// As wide as its share of the row.
     var fills = true
+    /// Whether it draws as one that takes no press; nil goes by whether it does. An answer held for a moment does not.
+    var dimmed: Bool?
     static let radius: CGFloat = 10
     @Environment(\.isEnabled) private var enabled
 
@@ -166,7 +168,7 @@ struct ChatButtonStyle: ButtonStyle {
             .frame(maxWidth: fills ? .infinity : nil, minHeight: 44)
             .background(primary ? Quiet.ink : Quiet.paper, in: shape)
             .overlay(shape.strokeBorder(primary ? .clear : Quiet.rule2))
-            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+            .opacity(dimmed ?? !enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
             .contentShape(shape)
     }
 }

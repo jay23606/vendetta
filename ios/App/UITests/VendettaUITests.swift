@@ -235,13 +235,17 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(option.waitForExistence(timeout: 5))
         XCTAssertEqual(option.label, "SQLite")
         screenshot(app, "question")
-        // Two questions: the pick moves to the second, then Done and Submit on the review.
-        option.tap()
-        XCTAssertTrue(app.buttons["Hit rate"].waitForExistence(timeout: 5))
-        app.buttons["Hit rate"].tap()
-        app.buttons["action-Done"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["action-Submit"].waitForExistence(timeout: 5))
-        app.buttons["action-Submit"].tap()
+        // Two questions: the pick moves to the second, then Done and Submit on the review. Each page's
+        // answers take a press once they stood still.
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: option)
+        waitForExpectations(timeout: 5)
+        option.doubleTap()
+        let next = app.buttons["Hit rate"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertFalse(next.isSelected, "the second tap picks nothing on the next page")
+        press(next)
+        press(app.buttons["action-Done"].firstMatch)
+        press(app.buttons["action-Submit"])
         // One line for the exchange, with what was picked and nothing left to press.
         XCTAssertTrue(app.buttons["answer-receipt"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["option-1"].exists)
@@ -249,6 +253,13 @@ final class VendettaUITests: XCTestCase {
         app.buttons["answer-receipt"].tap()
         XCTAssertTrue(app.buttons["answered-questions"].waitForExistence(timeout: 5))
         screenshot(app, "question-answered-opened")
+    }
+
+    /// Presses an answer once it takes one.
+    private func press(_ answer: XCUIElement) {
+        expectation(for: NSPredicate(format: "exists == true AND isEnabled == true"), evaluatedWith: answer)
+        waitForExpectations(timeout: 5)
+        answer.tap()
     }
 
     func testAnApprovalIsSaidOnceByItsCard() {

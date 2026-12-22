@@ -329,16 +329,13 @@ struct ChatHistoryUnavailable: View {
     var body: some View {
         switch history {
         case .failed:
-            ContentUnavailableView {
-                Label(ChatHistoryRow.failed, systemImage: "exclamationmark.triangle")
-                    .accessibilityIdentifier("chat-history-failed")
-            } description: {
-                Text("Vendetta reads it again on its own.")
-            } actions: {
+            EmptyState(ChatHistoryRow.failed, "Vendetta reads it again on its own.") {
                 Button("Retry", action: retry)
                     .buttonStyle(ChatButtonStyle(fills: false))
                     .accessibilityIdentifier("chat-history-retry")
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("chat-history-failed")
         case .retrying:
             ProgressView("Loading history")
                 .padding(.top, 40)

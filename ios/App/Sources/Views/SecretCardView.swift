@@ -11,6 +11,8 @@ struct SecretCardView: View {
     @Environment(AppModel.self) private var model
     let card: WireSecretCard
     let message: Message
+    /// Whether it takes an answer: not where its chat is out of reach.
+    var answers = true
     @State private var opened = false
     /// A choice pressed, until the card changes.
     @State private var pressed: String?
@@ -39,7 +41,7 @@ struct SecretCardView: View {
             if open {
                 request
                     .padding(14)
-                    .chatCard(edge: Quiet.alarm.opacity(0.45))
+                    .chatCard(edge: answers ? Quiet.alarm.opacity(0.45) : Quiet.rule)
             } else {
                 settled
             }
@@ -76,8 +78,8 @@ struct SecretCardView: View {
             if let save = card.save { vault(save) }
             if card.confirm != nil { changes }
             if let label = words.wordsLabel { agentWords(label) }
-            if open, card.ask != nil { field }
-            if open { actions }
+            if open, answers, card.ask != nil { field }
+            if open, answers { ChatAnswers(request: card.request) { actions } }
         }
     }
 
@@ -148,7 +150,7 @@ struct SecretCardView: View {
         let names = Dictionary(words.vaults.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         return HStack(spacing: 8) {
             Text("Save to").font(.footnote).foregroundStyle(Quiet.ink2)
-            if open && save.vaults.count > 1 {
+            if open, answers, save.vaults.count > 1 {
                 HStack(spacing: 6) {
                         ForEach(save.vaults, id: \.id) { option in
                             let on = option.id == current
@@ -269,13 +271,13 @@ struct SecretCardView: View {
                 HStack(spacing: 8) {
                     if let first = choices.first {
                         Button(first.choice.label) { press(first.button) }
-                            .buttonStyle(ChatButtonStyle(primary: true))
+                            .buttonStyle(ChatButtonStyle(primary: true, dimmed: pressed != nil || !Self.ready(card, typed: typed)))
                             .disabled(!Self.ready(card, typed: typed))
                             .accessibilityIdentifier("secret-choice-\(first.choice.scope.rawValue)")
                     }
                     if let deny {
                         Button(deny.text, role: .cancel) { press(deny) }
-                            .buttonStyle(ChatButtonStyle())
+                            .buttonStyle(ChatButtonStyle(dimmed: pressed != nil))
                             .accessibilityIdentifier("secret-deny")
                     }
                 }
@@ -283,7 +285,7 @@ struct SecretCardView: View {
                     HStack(spacing: 8) {
                         ForEach(choices.dropFirst()) { option in
                             Button(option.choice.label) { press(option.button) }
-                                .buttonStyle(ChatButtonStyle())
+                                .buttonStyle(ChatButtonStyle(dimmed: pressed != nil))
                             .accessibilityIdentifier("secret-choice-\(option.choice.scope.rawValue)")
                         }
                     }
