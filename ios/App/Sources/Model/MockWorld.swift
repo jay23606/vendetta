@@ -222,7 +222,7 @@ extension MockSocket {
         if let until = MockSocket.snoozed[id] { topic["snoozed_until_ms"] = .number(until) }
         if MockSocket.settledChats.contains(id) { topic["settled"] = ["at_ms": .number(base - 3_600_000), "why": "manual"] }
         if let git = MockSocket.gitTotals[id] { topic["git"] = git }
-        topic["sandbox"] = sandboxes[id]
+        topic["sandbox"] = Self.stoppedSandboxes.contains(id) ? ["name": "home", "state": "stopped"] : sandboxes[id]
         topic["checkout"] = checkout(id, group: group)
         topic["declared"] = declaredChats[id].map { ["folder": .string(Self.shopFolder), "id": .string($0), "paused": false, "idle_stopped": false] }
         for (key, value) in MockSharing.shared.fields(id, group: group) { topic[key] = value }
@@ -347,7 +347,7 @@ extension MockSocket {
         messages.append(message(
             90, "t-approval", "owner", 5.5, "Push the release tag too",
             ["outcome": "rejected", "reason": "The agent is waiting on an approval. Nothing was sent; send it again once it is answered."]))
-        messages += Self.approvals.map { Self.approvalMessage($0, base: base) }
+        messages += (Self.dialogsInTerminal ? [] : Self.approvals).map { Self.approvalMessage($0, base: base) }
         messages += Self.secretMessages(base: base)
         messages.append(message(7, "t-running", "agent", 3.5, "", ["kind": "image", "blobs": [chart]]))
         // Videos and photos an agent sent, an album mixing both, and the owner's marks on it.
@@ -572,6 +572,10 @@ extension MockSocket {
         // MUX_QUEUE_SENDING=<topic>: its queue is empty, its last message still with the agent.
         if let topic = ProcessInfo.processInfo.environment["MUX_QUEUE_SENDING"] {
             queues.append(["topic": .string(topic), "items": [], "sending": "9", "paused": false])
+        }
+        // `MUX_QUEUE_STOPPED=t-thinking`: a queue stopped by a refused message.
+        if let topic = ProcessInfo.processInfo.environment["MUX_QUEUE_STOPPED"] {
+            queues.append(["topic": .string(topic), "items": [["id": "p1", "text": "Then update the changelog"]], "paused": true])
         }
         snapshot["queues"] = .array(queues)
         snapshot["seq"] = .number(Double(seq))

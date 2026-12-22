@@ -157,7 +157,7 @@ struct AgentInfoSheet: View {
 
     /// Its state in words with what it does or waits for, and since when. A start's words move with the clock.
     @ViewBuilder private func head(_ info: Topic) -> some View {
-        if let start = feed.start, model.unreachableWorker(info) == nil {
+        if let start = feed.start, model.outOfReach(info) == nil {
             TimelineView(.periodic(from: .now, by: startTick)) { context in head(info, start: start.view(at: context.date)) }
         } else {
             head(info, start: nil)
@@ -165,7 +165,7 @@ struct AgentInfoSheet: View {
     }
 
     private func head(_ info: Topic, start: StartView?) -> some View {
-        let away = model.unreachableWorker(info)
+        let away = model.outOfReach(info)
         let state = model.headState(info)
         // As the strip leads, without the step in hand; where it says nothing, and once ended, its state.
         let words = start?.title ?? (state == .exited ? nil : feed.headline?.text) ?? state.label
@@ -212,7 +212,7 @@ struct AgentInfoSheet: View {
                 if let host { FactRow(label: "Host", control: true) { self.host(host, info) } }
                 if let sandbox {
                     FactRow(label: "Sandbox") {
-                        Text(sandbox.text).lineLimit(1)
+                        Text(info.sandbox?.name ?? sandbox.text).lineLimit(1)
                         Text(info.sandbox?.stateLabel ?? "running").foregroundStyle(sandbox.down ? Quiet.alarmInk : Quiet.muted)
                     }
                 }
@@ -298,7 +298,7 @@ struct AgentInfoSheet: View {
             if git.added > 0 || git.removed > 0 { LinesChanged(added: git.added, removed: git.removed) }
             if let pull = git.pr {
                 HStack(spacing: 3) {
-                    Image(systemName: "arrow.triangle.pull").font(.system(size: 11, weight: .medium))
+                    Image(systemName: "arrow.triangle.pull").symbolSize(11, .medium)
                     Text("#\(pull.number)").monospacedDigit()
                 }
                 .foregroundStyle(pull.state == .open ? Quiet.add : Quiet.ink2)
@@ -318,7 +318,7 @@ struct AgentInfoSheet: View {
             Haptics.success()
             model.toast = .init(text: "Copied")
         } label: {
-            Image(systemName: "doc.on.doc").font(.system(size: 13)).foregroundStyle(Quiet.ink2)
+            Image(systemName: "doc.on.doc").symbolSize(13).foregroundStyle(Quiet.ink2)
                 .frame(width: 44, height: 40, alignment: .trailing).tapArea(above: 2, below: 2)
         }
         .buttonStyle(.plain)
@@ -459,8 +459,8 @@ struct AgentInfoSheet: View {
         return Button { open(.topic(agent.id)) } label: {
             HStack(spacing: 10) {
                 if agent.master, state == .idle {
-                    Image(systemName: "crown").font(.system(size: 14, weight: .medium)).foregroundStyle(Quiet.ink2)
-                        .frame(width: 18).accessibilityLabel(state.label)
+                    Image(systemName: "crown").symbolSize(14, .medium).foregroundStyle(Quiet.ink2)
+                        .symbolFrame(18).accessibilityLabel(state.label)
                 } else {
                     StateGlyph(state: state, size: 18)
                 }

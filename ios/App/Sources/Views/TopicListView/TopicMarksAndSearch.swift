@@ -228,23 +228,6 @@ struct SharedMark: View {
     }
 }
 
-/// In place of the composer, for a chat this person cannot prompt.
-struct SharedComposerNote: View {
-    var note: String
-
-    var body: some View {
-        Text(note)
-            .secondFont()
-            .foregroundStyle(Quiet.ink2)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("shared-composer-note")
-    }
-}
-
 /// A project another person shares: who shares it, dimmed while their Vendetta is out of reach.
 struct GroupMark: View {
     @Environment(AppModel.self) private var model

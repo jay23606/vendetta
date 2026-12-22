@@ -250,7 +250,7 @@ extension AppModel {
             words.unread = feed.look.unread
             words.starting = topic.starting || topic.declared?.failed != nil
             words.putAway = topic.settled != nil || (topic.snoozedUntilMs ?? 0) > Int64(Date().timeIntervalSince1970 * 1000)
-            words.preview = asks ? asking?.text : feed.lines.subtitle
+            words.preview = asks ? asking?.text : feed.lines.said
             words.team = team
             words.subagents = feed.subagents.count
             var strip = StripLine.Facts(state: state)
@@ -401,8 +401,6 @@ extension AppModel {
         project(all, listing: true)
     }
 
-    /// Brings the feeds and the listing up to what changed, setting only what
-    /// differs, so only the views showing it redraw.
     /// Whether a chat's agent runs on a harness that takes Send now.
     private func deliversNow(_ topic: String) -> Bool {
         (chat.topics[topic]?.provider ?? providerByTopic[topic]).map { harnesses.has($0, "delivers_now") } ?? false
@@ -413,6 +411,8 @@ extension AppModel {
         for (key, feed) in feeds { feed.refreshCards(chat, deliversNow: deliversNow(key)) }
     }
 
+    /// Brings the feeds and the listing up to what changed, setting only what
+    /// differs, so only the views showing it redraw.
     private func project(_ changes: Changes, listing changed: Bool, stays: Bool = false) {
         // Every chat has its feed before a view asks, so asking never reads the state.
         for id in chat.topics.keys where feeds[id] == nil { feeds[id] = ChatFeed(topic: id, state: chat) }

@@ -2,29 +2,25 @@ import Foundation
 import Observation
 import VendettaKit
 
-/// What a chat's row says on its second line and in its right column, worked out when its newest message,
-/// state or current tool changes: the question or command it waits on, else what it is doing, else its latest
-/// words; and when its newest message came. Rows read it ready and never look into the chat. The kit's row
-/// text replaces this once the lifecycle contract is in.
+/// A chat's newest words, worked out when its newest message, state or current tool changes: rows read them
+/// ready and never look into the chat.
 struct RowLines: Equatable {
+    /// The kit's line for the newest message (`ChatState.rowPreview`): a row's last words.
+    var said: String?
+    /// What it is doing, else its latest words on one line, for the strip under a page.
     var subtitle = ""
+    /// When the newest message came.
     var sinceMs: Int64?
 
     init() {}
 
-    /// `preview` is the kit's line for the chat's newest message (`ChatState.rowPreview`).
     init(latest message: Message?, state: AgentState, tool: CurrentTool?, preview: String? = nil) {
         sinceMs = message?.ts
-        subtitle = Self.line(message, state: state, tool: tool, preview: preview)
+        said = preview
+        subtitle = Self.line(state: state, tool: tool, preview: preview)
     }
 
-    private static func line(_ message: Message?, state: AgentState, tool: CurrentTool?, preview: String?) -> String {
-        if state == .approval, let message, let card = Approvals.card(message) {
-            // The whole command on one line: a continued one is not cut at its first.
-            let command = (card.code ?? "").split(whereSeparator: \.isNewline)
-                .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
-            return oneLine(command.isEmpty ? card.title : command)
-        }
+    private static func line(state: AgentState, tool: CurrentTool?, preview: String?) -> String {
         if state == .running || state == .teamWorking, let call = tool?.call, !call.done {
             return oneLine([call.name, call.detail].compactMap { $0 }.joined(separator: " · "))
         }

@@ -70,7 +70,6 @@ struct ChatView: View {
     /// Searching inside this chat: the query and which match is shown.
     @State private var finding: String?
     @State private var match = 0
-    /// What agents write between a prompt and the final reply folds into one row, in every chat.
     /// The agents' thinking in chats, on this device.
     @AppStorage(ChatView.thinkingKey) private var thinkingSetting = true
     /// The tool calls agents made, between their responses, on this device.
@@ -124,9 +123,9 @@ struct ChatView: View {
         let _ = messages
         // A tool call opening or answering changes its row's height.
         let _ = model.toolDetails.version
-        // Out of reach: neither working nor taking input until the coordinator is back.
-        let away: WireTopicWorker? = model.unreachableWorker(info)
-        let running: Bool = info?.state == .running && away == nil
+        // Out of reach: neither working nor taking input until it is back.
+        let gone = model.outOfReach(info)
+        let running: Bool = info?.state == .running && gone == nil
         // A new agent's start shows in its own bar until it is ready, and the composer queues meanwhile.
         let starting = info?.starting == true
         let title = feed.title
@@ -138,7 +137,7 @@ struct ChatView: View {
         let threads = drawn.threads
         let found = matches(in: messages, runs: drawn.routine)
         let rows = drawn.rows
-        let items = chatItems(drawn, away: away, starting: starting, found: found)
+        let items = chatItems(drawn, gone: gone, starting: starting, found: found)
         let _ = prerender(rows)
         decorated(
             messagesList(items, rows: rows, messages: messages, found: found)
@@ -172,9 +171,10 @@ struct ChatView: View {
                         done: { finding = nil })
                 }
                 ConnectionBanner()
-                // Its card in the chat says it, and answers it, where there is one.
-                if let info, info.state == .approval, model.unreachableWorker(info) != nil
-                    || !messages.contains(where: { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true }) {
+                // Its card in the chat says it, and answers it, where there is one. Out of reach, nobody knows
+                // what it waits on.
+                if let info, info.state == .approval, gone == nil,
+                    !messages.contains(where: { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true }) {
                     ChatApprovalBanner(info: info)
                 }
                 if let topic, let pins = info?.pins, !pins.isEmpty {
@@ -227,11 +227,8 @@ struct ChatView: View {
                         if let ended = info?.ended {
                             // Its conversation can't continue: said before anything is written.
                             EndedComposerNote(note: ended) { confirmDelete = true }
-                        } else if let away {
-                            UnreachableComposerNote(note: model.unreachableNote(away.name))
-                        } else if let note = info?.access.composerNote {
-                            // A Viewer, or a sharer who cannot be reached: nothing to send.
-                            SharedComposerNote(note: note)
+                        } else if let gone {
+                            UnreachableComposerNote(note: model.note(gone))
                         } else {
                             Composer(
                                 topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts,
@@ -416,7 +413,7 @@ struct ChatView: View {
     }
 
     /// The chat's entries: what shows above its rows, the rows, and what shows below them.
-    func chatItems(_ drawn: ChatRows, away: WireTopicWorker?, starting: Bool, found: [String]) -> [ChatItem] {
+    func chatItems(_ drawn: ChatRows, gone: OutOfReach?, starting: Bool, found: [String]) -> [ChatItem] {
         #if DEBUG
             PerfProbe.counts.bodies += 1
         #endif
@@ -432,7 +429,7 @@ struct ChatView: View {
             // Earlier ones load as the reader reaches the top.
             items.append(ChatItem(id: "~older", look: .line("older \(model.loadingOlder(topic) || drawn.earlier)")))
         }
-        if messages.isEmpty, let empty = emptyKind(away: away, starting: starting) {
+        if messages.isEmpty, let empty = emptyKind(away: gone?.host, starting: starting) {
             items.append(ChatItem(id: "~empty", look: .line(empty)))
         }
         // Approvals in a row share one panel.
@@ -445,7 +442,8 @@ struct ChatView: View {
         let current = found.indices.contains(match) ? found[match] : nil
         let speaking = model.speaker.current?.id
         let plan = feed.progress
-        let readOnly = model.unreachableWorker(info) != nil
+        // An ended agent hears no answer either while its sandbox is down.
+        let readOnly = gone != nil || info?.sandbox?.stateLabel != nil
         for (index, row) in rows.enumerated() {
             let start = row.messages[0]
             var look = RowLook(row: Self.steady(row))

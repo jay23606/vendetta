@@ -54,8 +54,9 @@ struct VoiceCallBar: View {
                     .foregroundStyle(Quiet.ink2)
                     .frame(width: 32, height: 32)
                     .background(Quiet.paper3, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .frame(minWidth: 44, minHeight: 44)
             .padding(10)
             .accessibilityLabel("End voice mode")
             .accessibilityIdentifier("voice-end")
@@ -314,10 +315,11 @@ struct VoiceCallPill: View {
                 Haptics.select()
                 call.setMuted(!call.muted)
             } label: {
-                Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill").frame(width: 36, height: 36)
+                Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .frame(minWidth: 44, minHeight: 44)
             .accessibilityLabel(call.muted ? "Unmute" : "Mute")
             Button {
                 Haptics.select()
@@ -327,9 +329,10 @@ struct VoiceCallPill: View {
                     .foregroundStyle(Quiet.onTone)
                     .frame(width: 36, height: 36)
                     .background(Quiet.alarm, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .frame(minWidth: 44, minHeight: 44)
             .accessibilityLabel("End call")
         }
         .padding(.leading, 8)

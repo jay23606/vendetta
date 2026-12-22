@@ -51,7 +51,7 @@ struct LiveEditCards: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text("Uncommitted changes")
-                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                        Image(systemName: "chevron.right").symbolSize(10, .semibold)
                     }
                     .font(.footnote)
                     .foregroundStyle(Quiet.ink2)
@@ -100,7 +100,7 @@ struct LiveEditCard: View {
                 .accessibilityHint("Opens the file in Changes")
                 Button(action: toggle) {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
+                        .symbolSize(10, .semibold)
                         .foregroundStyle(Quiet.muted)
                         .rotationEffect(.degrees(open ? 180 : 0))
                         .frame(width: 44, height: 44)

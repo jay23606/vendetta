@@ -288,7 +288,8 @@ enum ChangedFile {
     static let exact = Int.max
 
     /// The place among `paths` of the file: its exact path from the repository's root, else the longest that
-    /// matches from the end. Under `root`, the chat's checkout, only the exact path is that file.
+    /// matches from the end. Under `root`, the chat's checkout, only the exact path is that file, or the one
+    /// in a work tree nested there.
     static func index(of file: String, in paths: [String], root: String?) -> Int? {
         let near = paths.map { closeness(file, $0, root: root) }
         guard let closest = near.max(), closest > 0 else { return nil }
@@ -306,14 +307,41 @@ enum ChangedFile {
     /// `exact`, else how many names two paths share from the end where one ends with the other; 0 for another file.
     static func closeness(_ file: String, _ path: String, root: String?) -> Int {
         guard !path.isEmpty else { return 0 }
-        if let root, !root.isEmpty, file.hasPrefix(root + "/") { return file.dropFirst(root.count + 1) == path ? exact : 0 }
+        if let root, !root.isEmpty, file.hasPrefix(root + "/") {
+            let own = file.dropFirst(root.count + 1)
+            if own == path { return exact }
+            guard own.hasSuffix("/" + path), nested(own.dropLast(path.count + 1)) else { return 0 }
+            return path.split(separator: "/").count
+        }
         if path == file { return exact }
         let ends = file.hasSuffix("/" + path) || path.hasSuffix("/" + file)
         return ends ? min(path.split(separator: "/").count, file.split(separator: "/").count) : 0
     }
 
+    /// A work tree kept inside the checkout: `.claude/worktrees/x`, `.worktrees/x`. Any other folder is the checkout's own.
+    private static func nested(_ folder: Substring) -> Bool {
+        let names = folder.split(separator: "/")
+        return names.count > 1 && ["worktrees", ".worktrees"].contains(names[names.count - 2])
+    }
+
     /// Said where a file has no change to open.
     static func missing(_ file: String) -> String { "\(FileChange.name(file)) has no change here." }
+}
+
+/// Where a change's pager stands: the step it shows, and the file asked for while the page has no change of it.
+struct ChangeLanding: Equatable {
+    var at = 0
+    private(set) var missing: String?
+
+    /// Looks for the file among the steps' paths: as the page opens, and with each revision while it is missing.
+    mutating func look(for file: String, in paths: [String], root: String?) {
+        let found = ChangedFile.index(of: file, in: paths, root: root)
+        at = found ?? 0
+        missing = found == nil ? file : nil
+    }
+
+    /// A step picked by hand.
+    mutating func pick(_ step: Int) { self = ChangeLanding(at: step) }
 }
 
 /// Views of the same thing in one row, the one shown underlined; more than fit scroll sideways.
@@ -435,9 +463,8 @@ private struct ChangesPager: View {
     var file: String?
     var dismiss: () -> Void
     @State private var doc: DiffDocument?
-    /// The file asked for has no change on this page: its files are listed with a line that says so, until one is picked.
-    @State private var missing: String?
-    @State private var at = 0
+    /// While the file asked for has no change on this page, its files are listed with a line that says so, until one is picked.
+    @State private var landing = ChangeLanding()
     @AppStorage(WrapSwitch.key) private var wraps = true
 
     private static let plugin = "diff"
@@ -461,18 +488,19 @@ private struct ChangesPager: View {
             guard let doc else {
                 let opened = DiffDocument(plugin: Self.plugin, pageID: pageID, page: held)
                 doc = opened
-                guard let file else { return }
-                let steps = self.steps(opened)
-                let found = ChangedFile.index(of: file, in: steps.map { opened.node($0.file)["path"].string ?? "" }, root: root)
-                at = found ?? 0
-                missing = found == nil && !steps.isEmpty ? file : nil
+                if let file { look(for: file, opened) }
                 return
             }
             doc.page = held
             for key in doc.loads.keys where !doc.waiting(key) { doc.loads[key] = nil }
             doc.dropGone(model: model)
+            if let missing = landing.missing { look(for: missing, doc) }
         }
         .onDisappear { model.closeUiPage(Self.plugin, pageID) }
+    }
+
+    private func look(for file: String, _ doc: DiffDocument) {
+        landing.look(for: file, in: steps(doc).map { doc.node($0.file)["path"].string ?? "" }, root: root)
     }
 
     /// A step of the pager: a hunk, or a file whose hunks have not come.
@@ -507,7 +535,7 @@ private struct ChangesPager: View {
     private func content(_ doc: DiffDocument) -> some View {
         let all = steps(doc)
         let files = files(doc)
-        let step = missing != nil ? nil : all.indices.contains(at) ? all[at] : all.first
+        let step = landing.missing != nil ? nil : all.indices.contains(landing.at) ? all[landing.at] : all.first
         let number = step.flatMap { all.firstIndex(of: $0) } ?? 0
         let drafts = model.markCount(Self.plugin, pages: change)
         return VStack(spacing: 0) {
@@ -523,7 +551,7 @@ private struct ChangesPager: View {
                                     guard abs(drag.translation.width) > abs(drag.translation.height) * 1.5 else { return }
                                     move(drag.translation.width < 0 ? 1 : -1, count: all.count)
                                 } : nil)
-                    } else if let missing {
+                    } else if let missing = landing.missing, !files.isEmpty {
                         MissingChange(file: missing)
                     } else {
                         Text("Nothing changed here yet.").secondFont().foregroundStyle(Quiet.ink2)
@@ -535,8 +563,7 @@ private struct ChangesPager: View {
                             ForEach(files, id: \.self) { file in
                                 if file != files.first { Hairline() }
                                 fileRow(doc, file, current: step?.file == file, digits: digits) {
-                                    missing = nil
-                                    at = all.firstIndex { $0.file == file } ?? 0
+                                    landing.pick(all.firstIndex { $0.file == file } ?? 0)
                                 }
                             }
                         }
@@ -562,8 +589,7 @@ private struct ChangesPager: View {
         Haptics.select()
         withAnimation(.quietMotion) {
             // From the list alone, the first step is the first hunk.
-            at = missing == nil ? min(count - 1, max(0, at + by)) : 0
-            missing = nil
+            landing.pick(landing.missing == nil ? min(count - 1, max(0, landing.at + by)) : 0)
         }
     }
 
@@ -644,12 +670,12 @@ private struct ChangesPager: View {
     private func bar(_ doc: DiffDocument, number: Int, count: Int, drafts: Int) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                stepper("chevron.left", label: "Previous hunk", enabled: missing == nil && number > 0) { move(-1, count: count) }
-                Text(count == 0 ? "No hunks" : missing != nil ? "\(count) hunk\(count == 1 ? "" : "s")" : "Hunk \(number + 1) of \(count)")
+                stepper("chevron.left", label: "Previous hunk", enabled: landing.missing == nil && number > 0) { move(-1, count: count) }
+                Text(count == 0 ? "No hunks" : landing.missing != nil ? "\(count) hunk\(count == 1 ? "" : "s")" : "Hunk \(number + 1) of \(count)")
                     .font(Quiet.Fonts.time).foregroundStyle(Quiet.ink2)
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("changes-position")
-                stepper("chevron.right", label: "Next hunk", enabled: missing != nil || number < count - 1) { move(1, count: count) }
+                stepper("chevron.right", label: "Next hunk", enabled: landing.missing != nil && count > 0 || number < count - 1) { move(1, count: count) }
                 if drafts > 0 {
                     let ready = doc.problem(change.flatMap { model.pageMarks(Self.plugin, $0).marks }) == nil
                     Button {

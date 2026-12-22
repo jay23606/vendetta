@@ -139,9 +139,16 @@ struct ChatStrip: View {
         let two = subagents != nil && (queued != nil || feed.plan != nil) || large && (subagents != nil || queued != nil || feed.plan != nil)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                if !starting { StateGlyph(state: head.state, size: 14) }
+                // A stopped queue waits on the owner, whatever its agent does.
+                let stopped = feed.queueStopped && head.text == feed.queueWords
+                if stopped {
+                    Image(systemName: "pause.fill").symbolSize(12).foregroundStyle(Quiet.askInk).symbolFrame(14)
+                        .accessibilityHidden(true)
+                } else if !starting {
+                    StateGlyph(state: head.state, size: 14)
+                }
                 HStack(spacing: 6) {
-                    Text(head.text).secondFont(.medium).foregroundStyle(Quiet.ink).lineLimit(large ? 2 : 1)
+                    Text(head.text).secondFont(.medium).foregroundStyle(stopped ? Quiet.askInk : Quiet.ink).lineLimit(large ? 2 : 1)
                     if let since = head.sinceMs.map({ Date(timeIntervalSince1970: Double($0) / 1000) }) {
                         RunningTime(since: since).accessibilityIdentifier("strip-elapsed")
                     }
@@ -149,7 +156,7 @@ struct ChatStrip: View {
                 Spacer(minLength: 0)
                 if !two { waiting(feed, subagents: subagents, queued: queued) }
                 if more {
-                    Image(systemName: "chevron.up").font(.system(size: 11, weight: .semibold)).foregroundStyle(Quiet.muted)
+                    Image(systemName: "chevron.up").symbolSize(11, .semibold).foregroundStyle(Quiet.muted)
                 }
             }
             if two { waiting(feed, subagents: subagents, queued: queued).padding(.leading, 22) }
@@ -257,8 +264,8 @@ struct WorkSheet: View {
         let cards = feed.cards?.cards ?? []
         let items = feed.queue?.items ?? []
         let dropped = feed.dropped ?? []
-        // Its host takes no word on them while it is out of reach.
-        let away = model.unreachableWorker(feed.topic) != nil
+        // Nothing takes a word on them while it is out of reach.
+        let away = model.outOfReach(feed.topic) != nil
         Section {
             if feed.queue?.paused == true {
                 VStack(alignment: .leading, spacing: 4) {
@@ -363,7 +370,7 @@ struct QueuedCardView: View {
             Text(card.text).secondFont().foregroundStyle(Quiet.ink).lineLimit(lines)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(moves)
-            let actions = model.unreachableWorker(model.feed(topic).topic) == nil ? card.actions : []
+            let actions = model.outOfReach(model.feed(topic).topic) == nil ? card.actions : []
             HStack(spacing: 20) {
                 if card.sending || !headed {
                     Text(card.sending ? "Sending" : "Queued").font(.footnote).foregroundStyle(Quiet.muted)

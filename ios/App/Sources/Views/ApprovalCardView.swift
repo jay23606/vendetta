@@ -143,7 +143,7 @@ struct ApprovalCardView: View {
                 .truncationMode(.tail)
             Spacer(minLength: 4)
             Image(systemName: open ? "chevron.up" : "chevron.down")
-                .font(.system(size: 11, weight: .semibold))
+                .symbolSize(11, .semibold)
                 .foregroundStyle(Quiet.faint)
         }
         .frame(minHeight: 24)

@@ -73,6 +73,9 @@ extension MockSocket {
         "t-grocery": ["name": "groceries", "state": "running"], "t-pantry": ["name": "groceries", "state": "stopped"],
         "t-crowded": ["name": "home-office", "state": "running"],
     ]
+    /// Chats whose sandbox stopped under their running agent (`MUX_SANDBOX_DOWN=t-approval,t-question`).
+    nonisolated(unsafe) static var stoppedSandboxes = Set(
+        (ProcessInfo.processInfo.environment["MUX_SANDBOX_DOWN"] ?? "").split(separator: ",").map(String.init))
     static let sandboxStopped = "groceries is stopped. Start it, or resume the conversation, which starts it."
     static let projects = [
         "g-mux": "vendetta", "g-shop": "shop", "g-master": "Chats", "g-coach": "peak-coach", "g-groceries": "groceries",

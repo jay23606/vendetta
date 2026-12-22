@@ -71,6 +71,7 @@ struct WrapSwitch: View {
 /// A hunk's lines, wrapped, or on one line each in a box that scrolls sideways. Only those near the
 /// screen are built, however long the hunk.
 struct HunkLines<Row: View>: View {
+    @Environment(AppModel.self) private var model
     @AppStorage(WrapSwitch.key) private var wraps = true
     let doc: DiffDocument
     let hunk: String
@@ -86,7 +87,8 @@ struct HunkLines<Row: View>: View {
             ScrollView(.horizontal) {
                 // A lazy stack in a box that scrolls sideways builds every line: its parts watch the screen themselves.
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(LinePart<EmptyView>.parts(count), id: \.self) { LinePart(lines: $0, row: row) }
+                    let look = LineLook(scale: scale.value, rev: doc.page.rev, comments: doc.drafts(model).filter { $0.node == hunk })
+                    ForEach(LinePart<EmptyView>.parts(count), id: \.self) { LinePart(lines: $0, look: look, row: row) }
                 }
                 // Every line's ground as wide as the longest: number, sign, then its words.
                 .frame(width: max(room, (doc.width(hunk) + 72) * scale.value))
@@ -98,14 +100,21 @@ struct HunkLines<Row: View>: View {
     }
 }
 
+/// What a hunk's lines are as tall as: the text's size, the page's revision and the comments under them.
+struct LineLook: Equatable {
+    var scale: CGFloat
+    var rev: UInt64
+    var comments: [PageMarkDraft] = []
+}
+
 /// Some lines of a hunk that scrolls sideways: built while near the screen, else the room they take.
 struct LinePart<Row: View>: View {
     let lines: Range<Int>
+    let look: LineLook
     @ViewBuilder var row: (Int) -> Row
     @State private var near = false
     /// Their height as built, with what stands under them.
     @State private var height: CGFloat?
-    private let scale = CodeScale()
 
     var body: some View {
         Group {
@@ -113,9 +122,11 @@ struct LinePart<Row: View>: View {
                 VStack(alignment: .leading, spacing: 0) { ForEach(lines, id: \.self, content: row) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             } else {
-                Color.clear.frame(height: height ?? CGFloat(lines.count) * CodeLine.height * scale.value)
+                Color.clear.frame(height: height ?? CGFloat(lines.count) * CodeLine.height * look.scale)
             }
         }
+        // Built before what they show changed: measured again as they are built again.
+        .onChange(of: look) { if !near { height = nil } }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: Bool.self) { proxy in
             let frame = proxy.frame(in: .global)

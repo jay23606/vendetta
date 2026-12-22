@@ -3223,6 +3223,43 @@ extension AppModelTests {
         XCTAssertEqual(model.path, [.topic("t-coach")])
     }
 
+    /// A chat's cards, queue, note and info window all ask this: its host, its sandbox or the share, as its shown state.
+    func testAChatIsOutOfReachWithItsHostItsSandboxOrItsShare() async throws {
+        MockSocket.stoppedSandboxes = ["t-approval", "t-master"]
+        addTeardownBlock { @MainActor in MockSocket.stoppedSandboxes = [] }
+        let model = try await sharedModel()
+        func gone(_ id: String) throws -> OutOfReach? { model.outOfReach(try XCTUnwrap(model.state.topics[id])) }
+        let stopped = try XCTUnwrap(gone("t-approval"))
+        XCTAssertEqual(stopped, .sandbox(name: "home", down: "stopped"))
+        XCTAssertEqual(model.note(stopped), "home is stopped, so this chat is read-only.")
+        // Nobody knows what it waits on now: neither its state nor its words ask.
+        XCTAssertEqual(model.headState(try XCTUnwrap(model.state.topics["t-approval"])), .unknown)
+        XCTAssertNil(model.feed("t-approval").words.ask)
+        XCTAssertEqual(try gone("ts3"), .share(note: "Boris's Vendetta is not reachable. What shows is the last it sent."))
+        XCTAssertNil(try gone("ts1"), "Ana's answers")
+        XCTAssertNil(try gone("t-question"))
+        // An ended one runs nowhere: a message starts it again, whatever its sandbox does.
+        XCTAssertEqual(model.state.topics["t-pantry"]?.sandbox?.state, .stopped)
+        XCTAssertNil(try gone("t-pantry"))
+    }
+
+    /// A row's last words are the kit's, whatever tool the agent has open.
+    func testARowsLastWordsAreTheKits() async throws {
+        MockSocket.stoppedSandboxes = ["t-master"]
+        addTeardownBlock { @MainActor in MockSocket.stoppedSandboxes = [] }
+        let model = model()
+        model.start()
+        let ready = await wait { model.isOnline && model.synced && model.feed("t-master").words.last != nil }
+        XCTAssertTrue(ready)
+        var compared = 0
+        for (id, topic) in model.state.topics {
+            guard let last = model.feed(id).words.last else { continue }
+            compared += 1
+            XCTAssertEqual(last, model.state.rowPreview(id, state: topic.state), id)
+        }
+        XCTAssertGreaterThan(compared, 0)
+    }
+
     /// Direct to desk, whose app names no other worker's chat, vm's chat is still vm's: out of
     /// reach, and a send there is refused where the owner sees it, never shown as sent.
     func testDirectToDeskAVmChatIsOutOfReachAndASendThereIsRefused() async throws {
@@ -3813,6 +3850,25 @@ extension AppModelTests {
         XCTAssertEqual(found("main.ts", paths), 2)
         XCTAssertNil(found("/tmp/notes.md", paths))
         XCTAssertNil(found("/tmp/notes.md", []))
+        // In a work tree nested in the checkout; the root's file of its name is another.
+        XCTAssertEqual(found("/repo/.claude/worktrees/x/web/README.md", paths), 1)
+        XCTAssertEqual(found("/repo/.worktrees/x/web/src/main.ts", paths), 2)
+        XCTAssertNil(found("/repo/.claude/worktrees/x/web/README.md", ["README.md"]))
+        XCTAssertNil(found("/repo/worktrees/README.md", ["README.md"]))
+        XCTAssertEqual(found("/repo/.claude/worktrees/x/a.rs", ["a.rs", ".claude/worktrees/x/a.rs"]), 1, "its exact path goes first")
+    }
+
+    /// A change that comes after the page opened shows, unless a file was picked meanwhile.
+    func testAMissingFileIsLookedForWithEachRevision() {
+        var landing = ChangeLanding()
+        landing.look(for: "/repo/a.rs", in: ["b.rs"], root: "/repo")
+        XCTAssertEqual(landing.missing, "/repo/a.rs")
+        landing.look(for: "/repo/a.rs", in: ["b.rs", "b.rs", "a.rs"], root: "/repo")
+        XCTAssertNil(landing.missing)
+        XCTAssertEqual(landing.at, 2)
+        landing.look(for: "/repo/c.rs", in: ["b.rs"], root: "/repo")
+        landing.pick(0)
+        XCTAssertNil(landing.missing)
     }
 
     /// A file's header in a diff is heard with why it starts closed and its counts.
@@ -3874,8 +3930,45 @@ extension AppModelTests {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertTrue(built.lines.contains(0))
         XCTAssertLessThan(built.lines.count, 400)
-        XCTAssertGreaterThan(host.sizeThatFits(in: CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude)).height, 0)
+        func scrolls(_ view: UIView) -> [UIScrollView] { [view as? UIScrollView].compactMap { $0 } + view.subviews.flatMap(scrolls) }
+        // 21 points a line, built or not.
+        let tall = scrolls(host.view).map(\.contentSize.height).max() ?? 0
+        XCTAssertEqual(tall, CGFloat(count) * 21, accuracy: CGFloat(count) * 0.5)
         XCTAssertEqual(doc.width("h"), Code.width("let line3999 = 3999"), accuracy: 0.01)
+    }
+
+    /// Lines scrolled away keep the height they were built at, until what they show changes.
+    func testLinesScrolledAwayDropAHeightThatNoLongerHolds() {
+        func page(_ look: LineLook) -> some View {
+            ScrollView {
+                VStack(spacing: 0) {
+                    LinePart(lines: 40..<80, look: look) { _ in Color.clear.frame(height: 50) }
+                    Color.clear.frame(height: 20_000)
+                }
+            }
+        }
+        let host = UIHostingController(rootView: page(LineLook(scale: 1, rev: 1)))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func scroll(_ view: UIView) -> UIScrollView? { view as? UIScrollView ?? view.subviews.lazy.compactMap(scroll).first }
+        /// The list's height once it is `wanted`, else what it settled at.
+        func tall(_ wanted: CGFloat) -> CGFloat {
+            for _ in 0..<30 {
+                host.view.setNeedsLayout()
+                host.view.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                if abs((scroll(host.view)?.contentSize.height ?? 0) - wanted) < 1 { break }
+            }
+            return scroll(host.view)?.contentSize.height ?? 0
+        }
+        XCTAssertEqual(tall(22_000), 22_000, accuracy: 1)
+        scroll(host.view)?.setContentOffset(CGPoint(x: 0, y: 15_000), animated: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(tall(22_000), 22_000, accuracy: 1, "as tall as it was built")
+        host.rootView = page(LineLook(scale: 2, rev: 1))
+        XCTAssertEqual(tall(21_680), 21_680, accuracy: 1, "40 lines of 21 points, twice as large")
     }
 
     /// A running chat whose turn ended with background jobs says so in place of a turn's timer;
@@ -4124,9 +4217,9 @@ extension AppModelTests {
     func testTheHomeListGroupsByStateAndSaysWhatEachChatWaitsOn() async throws {
         let model = model()
         model.start()
-        let ready = await wait { model.feed("t-question").lines.subtitle.contains("Which storage backend") }
+        let ready = await wait { model.feed("t-question").words.ask?.contains("Which storage backend") == true }
         XCTAssertTrue(ready)
-        XCTAssertTrue(model.feed("t-approval").lines.subtitle.hasPrefix("git push origin main"))
+        XCTAssertTrue(model.feed("t-approval").words.ask?.contains("git push origin main") == true)
         let grouped = await wait { model.stateGroups.first?.id == "needs_you" }
         // A project's screen counts by those sections, of its own chats.
         XCTAssertEqual(model.standing(["t-question", "t-lead"]), "1 needs you · 1 working")
