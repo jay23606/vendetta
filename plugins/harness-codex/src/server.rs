@@ -115,8 +115,9 @@ pub(crate) fn end_turn(turn: &SharedTurn) -> Result<()> {
         asked.call("turn/interrupt", json!({"threadId": id, "turnId": ""}))?;
     }
     for id in &ends {
-        while asked.runs(id)? {
-            ensure!(Instant::now() + ENDING < deadline, "The turn did not end");
+        let goes_on = "The turn did not end";
+        while asked.runs(id).context(goes_on)? {
+            ensure!(Instant::now() + ENDING < deadline, goes_on);
             std::thread::sleep(ENDING);
         }
     }
