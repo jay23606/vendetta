@@ -492,9 +492,8 @@ writes it and passes the arguments, and the worker's configured program as
 `complete_command`'s and `talk_command`'s requests carry it as `program` the same way).
 `models` says what its picker offers an agent started now: the request carries that start's
 login environment and arguments, and its program (`wire::ModelsRequest`). It answers at once
-with the list it holds, and `listing::Keeper` renews a stale one behind the answer; a request
-with `renewed` is answered once that has ended, which gives the worker the list for the next
-ask.
+with the list it holds. The worker then asks again with `renewed`, for the next ask: a stale
+list is renewed first (`listing::Keeper`).
 A harness whose sub-agents leave records of their own gives `subagents`: those its
 session runs now, read with each progress read (Codex reads its spawned agents' rollouts).
 An extension on the interactive bridge lists them live with its `subagents` option instead.

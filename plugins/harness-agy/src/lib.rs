@@ -354,12 +354,13 @@ impl Plugin for Agy {
         &self,
         request: &vendetta_harness::wire::ModelsRequest,
     ) -> Vec<vendetta_harness::wire::OfferedModel> {
-        let read = if request.renewed {
-            MODELS.settled()
-        } else {
-            MODELS.get()
-        };
-        read.map(|(text, _)| models(&text)).unwrap_or_default()
+        if request.renewed {
+            MODELS.renew();
+        }
+        MODELS
+            .get()
+            .map(|(text, _)| models(&text))
+            .unwrap_or_default()
     }
 
     fn commands(

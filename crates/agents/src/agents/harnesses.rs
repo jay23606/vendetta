@@ -85,11 +85,10 @@ impl Lists {
                 };
             }
             let kept = vendetta_protocol::timer("MODELS_KEPT", MODELS_KEPT);
-            let known = list.models.clone();
             if list.read.is_some_and(|read| read.elapsed() < kept) {
-                return known;
+                return list.models.clone();
             }
-            known
+            list.models.clone()
         };
         let models = if waiting {
             known
@@ -103,10 +102,8 @@ impl Lists {
         if let Some(list) = lists.get_mut(provider)
             && list.request == request
         {
-            if !waiting {
-                list.models = models.clone();
-                list.read = Some(Instant::now());
-            }
+            list.models = models.clone();
+            list.read = (!waiting).then(Instant::now);
             if !list.taking {
                 list.taking = self.clone().take_renewed(provider.to_owned(), request, ask);
             }

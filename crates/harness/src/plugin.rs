@@ -318,8 +318,7 @@ pub trait Plugin: Send + Sync {
     }
 
     /// What its own model picker offers an agent started as `_request` says: at
-    /// once, a stale list renewed behind the answer, or before it when
-    /// `_request` waits for that (`listing::Keeper`).
+    /// once, or renewed first when stale (`listing::Keeper`) if it says so.
     fn models(&self, _request: &crate::wire::ModelsRequest) -> Vec<crate::wire::OfferedModel> {
         Vec::new()
     }

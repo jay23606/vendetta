@@ -271,7 +271,7 @@ pub struct CommandsRequest {
 
 /// What a harness is asked for its picker's models with: how an agent the
 /// worker starts now runs, so the list is of the login it takes.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelsRequest {
     /// `NAME=value` assignments, a later one of a name winning.
@@ -284,8 +284,8 @@ pub struct ModelsRequest {
     /// harness's own name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub program: Vec<String>,
-    /// Answered once a renewal of the list, if it takes one, has ended,
-    /// rather than at once with the list as it is.
+    /// The list is renewed first when it is stale. Without it, it is given at
+    /// once as it is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub renewed: bool,
 }

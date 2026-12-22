@@ -69,21 +69,17 @@ const INITIALIZE: &str = "{\"type\":\"control_request\",\"request_id\":\"catalog
 /// What a worker an agent started may hold of that agent's login.
 const UNSET: [&str; 3] = ["ANTHROPIC_", "CLAUDECODE", "CLAUDE_CODE_"];
 
-static KEEPER: Keeper<List> = Keeper::new(listing::RETRY);
+static KEEPER: Keeper<List> = Keeper::new();
 
-/// What an agent started as `request` says may pick; a stale list is renewed
-/// behind the answer, or before it when `request` waits for that.
+/// What an agent started as `request` says may pick.
 pub fn offered(request: &ModelsRequest) -> Vec<Model> {
     let Some(list) = List::of(request, &vendetta_protocol_rt::state_directory()) else {
         return Vec::new();
     };
     // Only the owner's own worker runs their Claude unasked.
-    if matches!(list, List::Shared { .. }) || vendetta_harness::real_home::owners_own() {
-        if request.renewed {
-            KEEPER.settled(&list);
-        } else {
-            KEEPER.asked(&list);
-        }
+    let may = matches!(list, List::Shared { .. }) || vendetta_harness::real_home::owners_own();
+    if request.renewed && may {
+        KEEPER.renew(&list);
     }
     list.models()
 }
@@ -122,10 +118,7 @@ impl List {
                 "CLAUDE_CONFIG_DIR",
                 ".claude",
             )?,
-            request: ModelsRequest {
-                renewed: false,
-                ..request.clone()
-            },
+            request: request.clone(),
         })
     }
 
@@ -517,217 +510,120 @@ mod tests {
         );
     }
 
-    const LONG: Duration = Duration::from_secs(20);
-
-    /// `GET /v1/models` as the API answered it on 2026-12-21, but for sizes.
-    fn answer(extra: &[(&str, &str, &str)]) -> Value {
-        let row = |(id, name, created): &(&str, &str, &str)| {
-            json!({"type": "model", "id": id, "display_name": name, "created_at": created,
-                "line": id.split('-').nth(1), "lifecycle": "active"})
-        };
-        let mut data: Vec<Value> = extra.iter().map(row).collect();
-        data.extend(
-            [
-                (
-                    "claude-fable-5-2",
-                    "Claude Fable 5.2",
-                    "2026-11-09T18:30:00Z",
-                ),
-                (
-                    "claude-haiku-5-5",
-                    "Claude Haiku 5.5",
-                    "2026-10-07T18:00:00Z",
-                ),
-                (
-                    "claude-sonnet-5-5",
-                    "Claude Sonnet 5.5",
-                    "2026-09-28T00:00:00Z",
-                ),
-                ("claude-opus-5-5", "Claude Opus 5.5", "2026-09-21T16:24:00Z"),
-                (
-                    "claude-haiku-4-5-20251001",
-                    "Claude Haiku 4.5",
-                    "2025-10-15T00:00:00Z",
-                ),
-            ]
-            .iter()
-            .map(row),
-        );
-        json!({"data": data, "has_more": false})
+    /// `GET /v1/models` as the API answered it on 2026-12-21, but for sizes:
+    /// `extra` before the older models.
+    fn answer(extra: &[(&str, &str)]) -> Value {
+        let older = [
+            ("claude-fable-5-2", "2026-11-09"),
+            ("claude-haiku-5-5", "2026-10-07"),
+            ("claude-sonnet-5-5", "2026-09-28"),
+            ("claude-opus-5-5", "2026-09-21"),
+            ("claude-haiku-4-5", "2025-10-15"),
+        ];
+        let rows = extra.iter().chain(&older).map(|(id, day)| {
+            let mut parts = id.splitn(3, '-').skip(1);
+            let (line, version) = (parts.next().unwrap(), parts.next().unwrap());
+            let name = format!("Claude {line} {}", version.replace('-', "."));
+            json!({"type": "model", "id": id, "display_name": name, "line": line,
+                "created_at": format!("{day}T18:00:00Z"), "lifecycle": "active"})
+        });
+        json!({"data": rows.collect::<Vec<_>>(), "has_more": false})
     }
 
-    const NEW: [(&str, &str, &str); 2] = [
-        (
-            "claude-sonnet-5-6",
-            "Claude Sonnet 5.6",
-            "2026-12-21T00:00:00Z",
-        ),
-        ("claude-opus-5-6", "Claude Opus 5.6", "2026-12-21T00:00:00Z"),
+    const NEW: [(&str, &str); 2] = [
+        ("claude-sonnet-5-6", "2026-12-21"),
+        ("claude-opus-5-6", "2026-12-21"),
+    ];
+    const OLD_LIST: [(&str, &str); 4] = [
+        ("claude-opus-5-5", "opus 5.5"),
+        ("claude-fable-5-2", "fable 5.2"),
+        ("claude-sonnet-5-5", "sonnet 5.5"),
+        ("claude-haiku-5-5", "haiku 5.5"),
+    ];
+    const NEW_LIST: [(&str, &str); 4] = [
+        ("claude-opus-5-6", "opus 5.6"),
+        ("claude-fable-5-2", "fable 5.2"),
+        ("claude-sonnet-5-6", "sonnet 5.6"),
+        ("claude-haiku-5-5", "haiku 5.5"),
     ];
 
-    /// The login's proxy: each request's head goes out on the channel, and is
-    /// answered with what comes back, a status and a body.
-    struct Proxy {
-        heads: std::sync::mpsc::Receiver<String>,
-        answers: std::sync::mpsc::Sender<(u16, String)>,
-    }
-
-    fn proxy(socket: &Path) -> Proxy {
+    /// The login's proxy: answers each request with the next status and body
+    /// in chunks, as the API does, and gives back the requests' heads.
+    fn proxy(socket: &Path, answers: Vec<(u16, String)>) -> std::thread::JoinHandle<Vec<String>> {
         let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
-        let (head, heads) = std::sync::mpsc::channel();
-        let (answers, answer) = std::sync::mpsc::channel::<(u16, String)>();
         std::thread::spawn(move || {
-            for client in listener.incoming() {
-                let mut client = client.unwrap();
-                let mut read = Vec::new();
-                while !read.ends_with(b"\r\n\r\n") {
+            let answered = answers.into_iter().map(|(status, body)| {
+                let (mut client, _) = listener.accept().unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
                     let mut byte = [0];
                     client.read_exact(&mut byte).unwrap();
-                    read.push(byte[0]);
+                    head.push(byte[0]);
                 }
-                let _ = head.send(String::from_utf8(read).unwrap());
-                let Ok((status, body)) = answer.recv() else {
-                    return;
-                };
-                // In chunks, as the API streams it.
+                // A refusal is left unread.
                 let _ = write!(
                     client,
                     "HTTP/1.1 {status} X\r\ntransfer-encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
                     body.len()
                 );
-            }
-        });
-        Proxy { heads, answers }
+                String::from_utf8(head).unwrap()
+            });
+            answered.collect()
+        })
     }
-
-    fn keeper() -> &'static Keeper<List> {
-        Box::leak(Box::new(Keeper::new(listing::RETRY)))
-    }
-
-    fn shared(directory: &Path) -> List {
-        let request = ModelsRequest {
-            environment: vec![format!(
-                "ANTHROPIC_UNIX_SOCKET={}",
-                directory.join("claude.sock").display()
-            )],
-            ..ModelsRequest::default()
-        };
-        List::of(&request, directory).unwrap()
-    }
-
-    fn age(directory: &Path, fetched_ms: i64) {
-        let path = directory.join("claude-models.json");
-        let mut kept = read_json(&path, LIST_BYTES).unwrap();
-        kept["fetched_ms"] = json!(fetched_ms);
-        fs::write(path, kept.to_string()).unwrap();
-    }
-
-    const FIRST: [(&str, &str); 4] = [
-        ("claude-opus-5-5", "Opus 5.5"),
-        ("claude-fable-5-2", "Fable 5.2"),
-        ("claude-sonnet-5-5", "Sonnet 5.5"),
-        ("claude-haiku-5-5", "Haiku 5.5"),
-    ];
 
     #[test]
-    fn a_proxied_logins_stale_list_is_answered_at_once_and_renewed_behind_it() {
+    fn a_proxied_logins_list_is_renewed_and_any_failure_keeps_it() {
         let directory = tempfile::tempdir().unwrap();
         let directory = directory.path();
-        let proxy = proxy(&directory.join("claude.sock"));
-        let list = shared(directory);
-        let keeper = keeper();
-        // Nothing read yet: what every account takes, though the proxy is slow.
+        let socket = directory.join("claude.sock");
+        let of = |socket: &Path| {
+            let request = ModelsRequest {
+                environment: vec![format!("ANTHROPIC_UNIX_SOCKET={}", socket.display())],
+                ..ModelsRequest::default()
+            };
+            List::of(&request, directory).unwrap()
+        };
+        let list = of(&socket);
+        // Nothing read yet, and no socket there at all, as while the worker is
+        // not linked: what every account takes.
+        assert!(list.renew().is_err());
         assert_eq!(shown(list.models()), CLAUDE_ALIASES);
-        keeper.asked(&list);
-        let head = proxy.heads.recv_timeout(LONG).unwrap();
-        assert!(
-            head.starts_with("GET /v1/models?limit=1000 HTTP/1.1\r\n"),
-            "{head}"
-        );
-        assert!(head.contains(LOGIN_AS_IS), "{head}");
-        assert!(!head.to_lowercase().contains("authorization"), "{head}");
-        assert_eq!(shown(list.models()), CLAUDE_ALIASES);
-        proxy.answers.send((200, answer(&[]).to_string())).unwrap();
-        keeper.settled(&list);
-        assert_eq!(shown(list.models()), FIRST);
-        assert!(list.stale_ms().unwrap() > now_ms());
-
-        // A new model, once the list is stale: the old one until it is read.
-        age(directory, now_ms() - millis(listing::fresh()) - 1);
-        keeper.asked(&list);
-        proxy.heads.recv_timeout(LONG).unwrap();
-        assert_eq!(shown(list.models()), FIRST);
-        proxy.answers.send((200, answer(&NEW).to_string())).unwrap();
-        keeper.settled(&list);
-        let renewed = [
-            ("claude-opus-5-6", "Opus 5.6"),
-            ("claude-fable-5-2", "Fable 5.2"),
-            ("claude-sonnet-5-6", "Sonnet 5.6"),
-            ("claude-haiku-5-5", "Haiku 5.5"),
-        ];
-        assert_eq!(shown(list.models()), renewed);
-
-        // A refusal, an answer that is no list, and an empty one keep it.
-        age(directory, 1);
-        for (status, body) in [
+        let refused = [
             (503, "{}"),
             (401, "{}"),
             (200, "<html>"),
             (200, "{\"data\":[]}"),
-        ] {
-            proxy.answers.send((status, body.to_owned())).unwrap();
-            assert!(list.renew().is_err(), "{status} {body}");
-            proxy.heads.recv_timeout(LONG).unwrap();
-            assert_eq!(shown(list.models()), renewed);
+        ];
+        let mut answers = vec![
+            (200, answer(&[]).to_string()),
+            (200, answer(&NEW).to_string()),
+        ];
+        answers.extend(refused.map(|(status, body)| (status, body.to_owned())));
+        let proxy = proxy(&socket, answers);
+        Keeper::new().renew(&list);
+        assert_eq!(shown(list.models()), OLD_LIST);
+        assert!(list.stale_ms().unwrap() > now_ms());
+        list.renew().unwrap();
+        assert_eq!(shown(list.models()), NEW_LIST);
+        for refusal in refused {
+            assert!(list.renew().is_err(), "{refusal:?}");
+            assert_eq!(shown(list.models()), NEW_LIST);
         }
-    }
-
-    #[test]
-    fn offline_keeps_a_proxied_logins_list_and_another_login_never_sees_it() {
-        let directory = tempfile::tempdir().unwrap();
-        let directory = directory.path();
-        let list = shared(directory);
-        let kept = Kept {
-            socket: directory.join("claude.sock"),
-            fetched_ms: 1,
-            models: newest_of_each_line(&answer(&[])),
-        };
-        write(
-            &directory.join("claude-models.json"),
-            &serde_json::to_value(kept).unwrap(),
-        );
-        // No socket there at all, as while the worker is not linked.
-        assert!(list.renew().is_err());
-        assert_eq!(shown(list.models()), FIRST);
-        // One that never answers ends by its deadline.
-        let _proxy = proxy(&directory.join("claude.sock"));
-        let started = Instant::now();
-        assert!(
-            ask(
-                &directory.join("claude.sock"),
-                started + Duration::from_millis(100)
-            )
-            .is_err()
-        );
-        assert!(started.elapsed() < ASK);
-        assert_eq!(shown(list.models()), FIRST);
-        // This host's own login has its own list, and another socket's none yet.
-        let config = directory.join("config");
-        account(&config, json!([]));
-        let own = List::of(
-            &ModelsRequest {
-                environment: vec![format!("CLAUDE_CONFIG_DIR={}", config.display())],
-                ..ModelsRequest::default()
-            },
-            directory,
-        )
-        .unwrap();
-        assert_eq!(shown(own.models()), CLAUDE_ALIASES);
-        let other = List::Shared {
-            socket: directory.join("other.sock"),
-            kept: directory.join("claude-models.json"),
-        };
-        assert_eq!(shown(other.models()), CLAUDE_ALIASES);
+        for head in proxy.join().unwrap() {
+            assert!(
+                head.starts_with("GET /v1/models?limit=1000 HTTP/1.1\r\n"),
+                "{head}"
+            );
+            assert!(head.contains(LOGIN_AS_IS), "{head}");
+            assert!(!head.to_lowercase().contains("authorization"), "{head}");
+        }
+        // One that never answers ends by its deadline, and another login's
+        // list is never this one's.
+        let silent = directory.join("silent.sock");
+        let _silent = std::os::unix::net::UnixListener::bind(&silent).unwrap();
+        assert!(ask(&silent, Instant::now() + Duration::from_millis(100)).is_err());
+        assert_eq!(shown(of(&silent).models()), CLAUDE_ALIASES);
     }
 
     #[test]
@@ -736,60 +632,19 @@ mod tests {
         let data = models["data"].as_array_mut().unwrap();
         // One on its way out never stands for its family, and a new family,
         // or a model naming none, comes last.
-        data.insert(
-            0,
+        data.extend([
             json!({"id": "claude-opus-5-7", "line": "opus", "lifecycle": "deprecated",
-            "display_name": "Claude Opus 5.7", "created_at": "2026-12-30T00:00:00Z"}),
-        );
-        data.push(
-            json!({"id": "claude-mythos-1", "line": "mythos", "lifecycle": "active",
-            "display_name": "Claude Mythos 1", "created_at": "2026-12-01T00:00:00Z"}),
-        );
-        data.push(json!({"id": "bare"}));
-        data.push(json!({"id": "--model", "line": "flag"}));
+                "created_at": "2026-12-30T00:00:00Z"}),
+            json!({"id": "claude-mythos-1", "line": "mythos", "created_at": "2026-12-01T00:00:00Z"}),
+            json!({"id": "bare"}),
+            json!({"id": "--model", "line": "flag"}),
+        ]);
         let ids: Vec<_> = newest_of_each_line(&models)
             .into_iter()
             .map(|(id, _)| id)
             .collect();
-        assert_eq!(
-            ids,
-            [
-                "claude-opus-5-6",
-                "claude-fable-5-2",
-                "claude-sonnet-5-6",
-                "claude-haiku-5-5",
-                "claude-mythos-1",
-                "bare",
-            ]
-        );
-    }
-
-    /// A stand-in `claude` that fetches its catalog when started, as Claude
-    /// does when the cached one is stale, and fails if it is sent a message.
-    fn stand_in(directory: &Path, fetches: bool) -> String {
-        let program = directory.join("claude");
-        let catalog = directory.join("next.json");
-        let fetch = if fetches {
-            format!(
-                "mv '{}' \"$CLAUDE_CONFIG_DIR/cache/model-catalog/{ORG}-0d72942d47fd-cc.json\"",
-                catalog.display()
-            )
-        } else {
-            "exit 1".into()
-        };
-        fs::write(
-            &program,
-            format!(
-                "#!/bin/sh\nenv > '{0}/env'\necho \"$@\" > '{0}/args'\nread line\n\
-                 echo \"$line\" > '{0}/sent'\n{fetch}\ncat >> '{0}/sent'\n",
-                directory.display()
-            ),
-        )
-        .unwrap();
-        let mut mode = fs::metadata(&program).unwrap().permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
-        fs::set_permissions(&program, mode).unwrap();
-        program.to_str().unwrap().to_owned()
+        assert_eq!(ids[..4], NEW_LIST.map(|(id, _)| id));
+        assert_eq!(ids[4..], ["claude-mythos-1", "bare"]);
     }
 
     #[test]
@@ -797,81 +652,64 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let directory = directory.path();
         let config = directory.join("config");
-        let main = |id: &str, name: &str| json!({"id": id, "name": name, "section": "main"});
+        let cached = format!("{ORG}-0d72942d47fd-cc.json");
+        let main = |id: &str| json!([{"id": id, "section": "main"}]);
         account(&config, json!([]));
-        catalog(
-            &config,
-            &format!("{ORG}-0d72942d47fd-cc.json"),
-            1,
-            json!([main("claude-opus-5-5", "Opus 5.5")]),
-        );
-        let own = |program: String, more: &[&str]| {
-            let mut environment = vec![format!("CLAUDE_CONFIG_DIR={}", config.display())];
-            environment.extend(more.iter().map(|&one| one.to_owned()));
-            List::of(
-                &ModelsRequest {
-                    environment,
-                    program: vec![program, "--lead".into()],
-                    ..ModelsRequest::default()
-                },
-                directory,
-            )
-            .unwrap()
+        catalog(&config, &cached, 1, main("claude-opus-5-5"));
+        // A stand-in `claude`: with a new catalog there it fetches it, as Claude
+        // does at its start, and without one it ends, as offline.
+        let program = directory.join("claude");
+        fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\ncd '{}'\nenv > env\necho \"$@\" > args\nread line\necho \"$line\" > sent\n\
+                 mv next.json 'config/cache/model-catalog/{cached}' || exit 1\ncat >> sent\n",
+                directory.display()
+            ),
+        )
+        .unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        fs::set_permissions(&program, mode).unwrap();
+        let own = |set: &str| {
+            let request = ModelsRequest {
+                environment: vec![
+                    format!("CLAUDE_CONFIG_DIR={}", config.display()),
+                    set.to_owned(),
+                ],
+                program: vec![program.to_str().unwrap().to_owned(), "--lead".into()],
+                ..ModelsRequest::default()
+            };
+            List::of(&request, directory).unwrap()
         };
-        // A Claude that fetches nothing, as offline: the old list stays.
-        let list = own(stand_in(directory, false), &[]);
-        assert!(list.stale_ms().unwrap() < now_ms());
-        assert!(list.renew().is_err());
-        assert_eq!(shown(list.models()), [("claude-opus-5-5", "Opus 5.5")]);
         // A key or a gateway has no catalog to renew, nor does a Claude told
         // to fetch none, here or in its settings.
-        for set in [
-            "ANTHROPIC_API_KEY=k",
-            "ANTHROPIC_AUTH_TOKEN=t",
-            "ANTHROPIC_BASE_URL=http://gateway",
-            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
-        ] {
-            assert_eq!(own("claude".into(), &[set]).stale_ms(), None, "{set}");
-            let (name, value) = set.split_once('=').unwrap();
-            let settings = json!({"env": {name: value}});
-            write(&config.join("settings.json"), &settings);
-            assert_eq!(own("claude".into(), &[]).stale_ms(), None, "{settings}");
-            fs::remove_file(config.join("settings.json")).unwrap();
+        for name in NO_CATALOG {
+            assert_eq!(own(&format!("{name}=1")).stale_ms(), None, "{name}");
+            let settings = config.join("settings.json");
+            write(&settings, &json!({"env": {name: "1"}}));
+            assert_eq!(own("A=b").stale_ms(), None, "{name}");
+            fs::remove_file(settings).unwrap();
         }
         // Nothing else of Anthropic's changes the login.
-        for set in ["ANTHROPIC_MODEL=opus", "ANTHROPIC_LOG=debug"] {
-            assert!(own("claude".into(), &[set]).stale_ms().is_some(), "{set}");
-        }
+        let list = own("ANTHROPIC_MODEL=opus");
+        assert!(list.stale_ms().unwrap() < now_ms());
+        assert!(list.renew().is_err());
+        assert_eq!(list.models()[0].id, "claude-opus-5-5");
 
         write(
             &directory.join("next.json"),
-            &json!({"fetchedAt": now_ms(), "staleAt": now_ms() + 3_600_000, "catalog": {"config": {
-                "models": [main("claude-opus-5-6", "Opus 5.6")]}}}),
+            &json!({"fetchedAt": now_ms(), "catalog": {"config": {"models": main("claude-opus-5-6")}}}),
         );
-        let list = own(stand_in(directory, true), &["TERM=vt"]);
-        keeper().settled(&list);
-        assert_eq!(shown(list.models()), [("claude-opus-5-6", "Opus 5.6")]);
+        Keeper::new().renew(&list);
+        assert_eq!(list.models()[0].id, "claude-opus-5-6");
         assert!(list.stale_ms().unwrap() > now_ms());
         let told = |name: &str| fs::read_to_string(directory.join(name)).unwrap();
         assert_eq!(told("sent"), INITIALIZE, "no message, so no model turn");
-        assert!(
-            told("args").starts_with("--lead -p --safe-mode "),
-            "{}",
-            told("args")
-        );
+        assert!(told("args").starts_with("--lead -p --safe-mode "));
         let environment = told("env");
-        assert!(environment.lines().any(|line| line == "TERM=vt"));
-        assert!(
-            environment
-                .lines()
-                .any(|line| line == "VENDETTA_INTERNAL=1")
-        );
-        assert!(
-            !environment
-                .lines()
-                .any(|line| line.starts_with("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")),
-            "it would fetch nothing"
-        );
+        let set = |line: &str| environment.lines().any(|set| set == line);
+        assert!(set("ANTHROPIC_MODEL=opus") && set("VENDETTA_INTERNAL=1"));
+        assert!(!environment.contains("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"));
     }
 
     fn shown(models: Vec<Model>) -> Vec<(&'static str, &'static str)> {

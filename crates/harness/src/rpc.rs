@@ -164,7 +164,7 @@ impl Request {
             | Self::Prepare { .. } => limits(64 * KIB, 256 * KIB, 5),
             // Past the renewal it waits for.
             Self::Models(_) => Limits {
-                deadline: crate::listing::SETTLED + Duration::from_secs(5),
+                deadline: crate::listing::RENEWAL + Duration::from_secs(5),
                 ..limits(64 * KIB, 256 * KIB, 0)
             },
             Self::Commands(_) => limits(256 * KIB, 512 * KIB, 2),

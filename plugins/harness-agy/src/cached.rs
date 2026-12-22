@@ -39,8 +39,8 @@ impl Cached {
         }
     }
 
-    /// [`Self::get`] once the read it starts, or one under way, has ended.
-    pub fn settled(&'static self) -> Option<(String, i64)> {
+    /// Reads it again when that is due, and waits for that to end.
+    pub fn renew(&'static self) {
         self.get();
         let state = self
             .state
@@ -48,11 +48,10 @@ impl Cached {
             .unwrap_or_else(|poison| poison.into_inner());
         drop(
             self.ended
-                .wait_timeout_while(state, vendetta_harness::listing::SETTLED, |state| {
+                .wait_timeout_while(state, vendetta_harness::listing::RENEWAL, |state| {
                     state.running
                 }),
         );
-        self.get()
     }
 
     /// The last output and when it was read (ms), starting a new read in the
