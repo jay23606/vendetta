@@ -484,31 +484,42 @@ fn observed_turns_alert_once_after_the_hold_unless_a_hook_did() {
 fn a_turn_that_failed_before_a_listing_saw_it_run_is_told_once_each_time() {
     vendetta_layers_testing::serve();
     let start = Instant::now();
-    let mut transitions = Transitions::default();
-    let shown = |detail: &str, at_ms: i64| {
-        let mut agents = listing(&[("a", "input", false, detail)]);
-        agents[0]["updated_ms"] = at_ms.into();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let boot = vendetta_ui_common::process::boot_id();
+    let me = std::process::id();
+    let own = vendetta_ui_common::process::process_start(me);
+    let process = vendetta_protocol::process_key(boot, "fixture", me, &own);
+    let error = "Agent error · needs attention";
+    let done = "Turn complete · ready for you";
+    let shown = |detail: &str, ago_ms: i64| {
+        let mut agents = listing(&[(&process, "input", false, detail)]);
+        agents[0]["updated_ms"] = (now_ms - ago_ms).into();
         agents
     };
-    let error = "Agent error · needs attention";
-    let mut told = |turn: Option<&str>, detail: &str, at_ms: i64, now: Instant| {
-        if let Some(turn) = turn {
-            transitions.failed_now.insert("a".into(), turn.into());
-        }
-        transitions.observe(&shown(detail, at_ms), now);
-        kinds(transitions.due(now + HOLD)).len()
+    let mut transitions = Transitions::default();
+    let mut told = |turn: &str, agents: &[serde_json::Value]| {
+        transitions
+            .failed_now
+            .insert(process.clone(), turn.to_owned());
+        transitions.observe(agents, start);
+        kinds(transitions.due(start + HOLD)).len()
     };
-    // What failed before the first listing is no news.
-    assert_eq!(told(Some("t1"), error, 1_000, start), 0);
-    assert_eq!(told(None, error, 1_000, start), 0);
+    // What the first listing shows failed is no news.
+    assert_eq!(told("t1", &shown(error, 100_000)), 0);
+    assert_eq!(told("t1", &shown(error, 100_000)), 0);
     // The next turn fails too, and another 5 s later: each is told, once.
-    assert_eq!(told(Some("t2"), error, 60_000, start), 1);
-    assert_eq!(told(None, error, 61_500, start), 0, "its record rewritten");
-    assert_eq!(told(Some("t3"), error, 66_500, start), 1);
-    assert_eq!(
-        told(None, "Turn complete · ready for you", 90_000, start),
-        0
-    );
+    assert_eq!(told("t2", &shown(error, 60_000)), 1);
+    assert_eq!(told("t2", &shown(error, 58_500)), 0, "its record rewritten");
+    assert_eq!(told("t3", &shown(error, 53_500)), 1);
+    // Missed by a listing, it is still told.
+    assert_eq!(told("t3", &[]), 0);
+    assert_eq!(told("t3", &shown(error, 20_000)), 0, "listed again");
+    // Discovery knows of the next before the listing that shows it comes.
+    assert_eq!(told("t4", &shown(done, 15_000)), 0);
+    assert_eq!(told("t4", &shown(error, 10_000)), 1);
+    // A record written now of a turn that failed long ago.
+    assert_eq!(told("t5", &shown(done, 5_000)), 0);
+    assert_eq!(told("t5", &shown(error, 86_400_000)), 0);
 }
 
 #[test]

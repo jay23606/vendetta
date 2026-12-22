@@ -51,7 +51,7 @@ pub(super) struct Transitions {
     pub(super) listed: HashMap<String, Observed>,
     /// Agents whose process ended since the last call to `exits`.
     pub(super) exited: Vec<Observed>,
-    /// The turn each process last ended on an error, as the last listing found it.
+    /// The turn each process last ended on an error, as a listing showed it.
     pub(super) failed: HashMap<String, String>,
     /// What a test says discovery knows, its processes being names alone.
     #[cfg(test)]
@@ -194,7 +194,6 @@ impl Transitions {
         let baseline = self.states.is_none();
         let mut states = HashMap::new();
         let mut listed = HashMap::new();
-        let mut failed = HashMap::new();
         let now_ms = chrono::Utc::now().timestamp_millis();
         for agent in listing {
             let (Some(process), Some(provider), Some(key)) = (
@@ -253,9 +252,24 @@ impl Transitions {
             let failed_turn = vendetta_agents::agents::discovery::failed_turn(process);
             #[cfg(test)]
             let failed_turn = failed_turn.or_else(|| self.failed_now.get(process).cloned());
-            if let Some(turn) = &failed_turn {
-                failed.insert(process.to_owned(), turn.clone());
-            }
+            // Only a listing that shows the failure takes it as seen: discovery
+            // may know of one that a listing still to come tells.
+            let shown_failed = agent["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.starts_with("Agent error"));
+            let failed_unseen = match failed_turn.filter(|_| shown_failed) {
+                Some(turn) => {
+                    let unseen = self.failed.get(process) != Some(&turn);
+                    self.failed.insert(process.to_owned(), turn);
+                    // A record written late, as after a restart, of a turn that
+                    // failed long ago is no news.
+                    unseen
+                        && agent["updated_ms"]
+                            .as_i64()
+                            .is_some_and(|at| now_ms.saturating_sub(at) < RUNNING_FRESH_MS)
+                }
+                None => false,
+            };
             // Unknown, as while a helper or the worker restarts, is no change:
             // the last known state holds, so a turn that ends meanwhile is told.
             if state == "unknown"
@@ -264,10 +278,6 @@ impl Transitions {
                 states.insert(process.to_owned(), previous.clone());
             } else if let Some((was, asked)) = previous {
                 let detail = agent["detail"].as_str().unwrap_or("");
-                // A turn may fail before any listing shows it running.
-                let failed_unseen = detail.starts_with("Agent error")
-                    && failed_turn.is_some()
-                    && failed_turn.as_ref() != self.failed.get(process);
                 let activity = match state.as_str() {
                     "approval" if was != "approval" => Some(Activity::Approval),
                     "limited" if was != "limited" => Some(Activity::Limited),
@@ -283,6 +293,7 @@ impl Transitions {
                             Activity::Completed
                         })
                     }
+                    // A turn may fail before any listing shows it running.
                     "idle" | "input" if failed_unseen && !question => Some(Activity::Error),
                     _ => None,
                 };
@@ -371,7 +382,11 @@ impl Transitions {
             self.baseline_ms = now_ms;
         }
         self.states = Some(states);
-        self.failed = failed;
+        // One a listing missed keeps what was told of it while it still runs.
+        let states = self.states.as_ref();
+        self.failed.retain(|process, _| {
+            states.is_some_and(|states| states.contains_key(process)) || !process_gone(process)
+        });
     }
 
     /// The agents that exited since the last call.

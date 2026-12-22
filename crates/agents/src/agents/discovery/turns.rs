@@ -22,8 +22,8 @@ vendetta_instance::instance_local! {
 }
 
 vendetta_instance::instance_local! {
-    /// The turn each process last ended on an error, by its harness's id.
-    static FAILED: Mutex<std::collections::BTreeMap<(u32, String), String>> =
+    /// The turn each process last ended on an error, by its harness's id, and when.
+    static FAILED: Mutex<std::collections::BTreeMap<(u32, String), (String, i64)>> =
         const { Mutex::new(std::collections::BTreeMap::new()) };
 }
 
@@ -40,7 +40,15 @@ pub(super) fn note_failed(pid: u32, start: &str, signal: &Signal) {
         return;
     };
     let mut failed = FAILED.lock().unwrap();
-    failed.insert((pid, start.to_owned()), turn.clone());
+    let key = (pid, start.to_owned());
+    // An older record, read by a slower scan, never takes a newer one's place.
+    if failed
+        .get(&key)
+        .is_some_and(|(_, at)| *at > signal.updated_ms)
+    {
+        return;
+    }
+    failed.insert(key, (turn.clone(), signal.updated_ms));
     if failed.len() > LIMIT {
         failed.retain(|(pid, start), _| !crate::agents::history::process_exited(*pid, start));
     }
@@ -51,7 +59,8 @@ pub(super) fn note_failed(pid: u32, start: &str, signal: &Signal) {
 pub fn failed(process: &str) -> Option<String> {
     let (_, _, pid, start) = vendetta_protocol::process_identity(process)?;
     let failed = FAILED.lock().unwrap();
-    failed.get(&(pid, start.to_owned())).cloned()
+    let (turn, _) = failed.get(&(pid, start.to_owned()))?;
+    Some(turn.clone())
 }
 
 /// When the turn `signal` runs began, while it runs one: not while it runs
@@ -175,6 +184,12 @@ mod tests {
         // The next turn does not take it back: it is the last that failed.
         note_failed(41, "9", &signal(State::Running, 2));
         assert_eq!(failed(&process).as_deref(), Some("t1"));
+        let older = Signal {
+            updated_ms: 0,
+            ..ended("Agent error · needs attention", Some("t0"))
+        };
+        note_failed(41, "9", &older);
+        assert_eq!(failed(&process).as_deref(), Some("t1"), "read late");
         let again = vendetta_protocol::process_key("boot", "codex", 41, "10");
         assert_eq!(failed(&again), None, "another process under the same pid");
     }
