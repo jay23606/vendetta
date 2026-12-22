@@ -10,6 +10,7 @@ bin_dir="${2:-$HOME/.local/bin}"
 bin_dir="${bin_dir/#\~/$HOME}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
+ps -u "$(id -u)" -o pid= >/dev/null || { echo "remote-swap: cannot read what runs: nothing moved"; exit 1; }
 replaced=()
 for f in "$bin_dir"/.*.new; do
     [ -e "$f" ] || continue

@@ -89,7 +89,7 @@ function OutdatedBanner() {
       {open && (
         <Dialog title="Restart the worker" onClose={() => setOpen(false)}>
           <p>
-            Vendetta was updated while the worker ran, so it still runs the old build. Restart it on your computer: <code>systemctl --user restart vendetta-notify</code>
+            Vendetta was updated while the worker ran, so it still runs the old build. Restart it on your computer, on Linux with <code>systemctl --user restart vendetta-notify</code>, on a Mac with <code>launchctl kickstart -k gui/$(id -u)/dev.vendetta.notify</code>
           </p>
         </Dialog>
       )}

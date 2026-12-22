@@ -1902,6 +1902,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_media_stream_failure(RustBuffer status, i
 int8_t uniffi_vendetta_kit_fn_func_media_whole(int64_t bytes, int64_t size, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MENTION_AGENTS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MENTION_AGENTS
+RustBuffer uniffi_vendetta_kit_fn_func_mention_agents(RustBuffer list, RustBuffer topic, RustBuffer group, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MENTION_EDITED
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MENTION_EDITED
 RustBuffer uniffi_vendetta_kit_fn_func_mention_edited(RustBuffer queued, RustBuffer edited, RustCallStatus *_Nonnull out_status
@@ -3716,6 +3721,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_media_stream_failure(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_MEDIA_WHOLE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_MEDIA_WHOLE
 uint16_t uniffi_vendetta_kit_checksum_func_media_whole(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_MENTION_AGENTS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_MENTION_AGENTS
+uint16_t uniffi_vendetta_kit_checksum_func_mention_agents(void
     
 );
 #endif

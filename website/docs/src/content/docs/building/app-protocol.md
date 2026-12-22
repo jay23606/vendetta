@@ -483,8 +483,10 @@ Clients derive their views from the list, each keeping its order:
   that does not match stays while a row beneath it matches. On home a section with no
   matching row stays only when its name holds the query.
 - **A project's page**: its section's rows, its teams beneath their managers wherever they
-  run. The page splits them into live and ended teams by blocks, each block (a top-level row
-  and the rows beneath it) kept whole.
+  run.
+- **Mentions**: `@` in a chat lists the rows of that chat's project first, as its page has
+  them, then the Master, then the other sections' rows, each chat once. A chat in no project
+  and the Master's put none ahead: the Master, then the list. What is typed only filters.
 - **Resuming**: a chat this device resumes shows Starting in its row; the server's next
   `list` moves it once its agent runs.
 - **Mark as Read** covers the list's nesting, over the whole list whatever a view hides: on
@@ -713,7 +715,9 @@ come in the order of their tool lines, the lines themselves removed.
 Every tool line of a running turn (`⏺ Bash(cargo test)`) whose harness keys its calls
 ends with U+FDD1, a key, U+FDD1, as a [live edit](#live-edits)'s line does: the key
 is `k` and 12 hex digits of the call's ID. The kit strips the marks and ties each
-line to its key. A line with no key cannot be expanded.
+line to its key: only a mark, a key and a mark at a line's end is one, and any other
+U+FDD1 goes alone. A chat a client saves holds its lines' keys beside the text, so they
+still open after the app does. A line with no key cannot be expanded.
 
 Every connection gets the keys, whatever its live-diffs setting. A client asks for a call when the owner expands its line:
 `tool_detail {request, topic?, key}`, answered with `tool_detail_result {request, topic?, key, detail?}`

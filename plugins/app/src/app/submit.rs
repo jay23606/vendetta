@@ -520,7 +520,8 @@ impl Hub {
                     })
                     .context(GONE)?;
                 reply_text = Some(crate::ReplyText {
-                    text: text.clone(),
+                    // The agent reads the line, not the key of its call.
+                    text: vendetta_kit::live_edits::split(text).0.into_owned(),
                     owner: false,
                 });
             } else if question {

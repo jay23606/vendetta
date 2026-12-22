@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct Composer: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.pickerSpace) private var pickerSpace
     let topic: String?
     @Binding var replyTo: Message?
     /// A Progress item replied to instead, as the strip and cards offer.
@@ -85,40 +86,43 @@ struct Composer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let replyTo {
-                HStack {
-                    ReplyQuote(text: replyQuote.text, from: replyQuote.from)
-                    Spacer()
-                    Button {
-                        self.replyTo = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                if let replyTo {
+                    HStack {
+                        ReplyQuote(text: replyQuote.text, from: replyQuote.from)
+                        Spacer()
+                        Button {
+                            self.replyTo = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .accessibilityLabel("Cancel reply")
                     }
-                    .accessibilityLabel("Cancel reply")
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if let replyItem {
-                HStack {
-                    ProgressItemQuote(text: replyItem.text)
-                    Spacer()
-                    Button {
-                        self.replyItem = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .accessibilityLabel("Cancel reply")
-                    .accessibilityIdentifier("cancel-progress-reply")
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            if !attachments.isEmpty || model.preparing > 0 {
-                AttachmentTray(attachments: $attachments, edit: { editing = EditingPhoto(index: $0) }, removed: removed)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if let replyItem {
+                    HStack {
+                        ProgressItemQuote(text: replyItem.text)
+                        Spacer()
+                        Button {
+                            self.replyItem = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .accessibilityLabel("Cancel reply")
+                        .accessibilityIdentifier("cancel-progress-reply")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if !attachments.isEmpty || model.preparing > 0 {
+                    AttachmentTray(attachments: $attachments, edit: { editing = EditingPhoto(index: $0) }, removed: removed)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .modifier(GivesWay(part: .attached, space: pickerSpace))
             // Commands do not go as replies, so none are offered while replying.
             if let topic, let query = focused && !recorder.active && !replying ? SlashCommand.typing(in: text) : nil,
                CommandPicker.shows(model.slashCommands(topic: topic), query) {

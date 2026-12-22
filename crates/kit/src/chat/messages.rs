@@ -557,7 +557,8 @@ impl Chat {
     /// One saved chat's messages; false when they cannot be read.
     pub fn load_chat(&mut self, k: &str, json: &str) -> bool {
         match serde_json::from_str::<Vec<Message>>(json) {
-            Ok(list) if !list.is_empty() => {
+            Ok(mut list) if !list.is_empty() => {
+                list.iter_mut().for_each(Message::take_marks);
                 self.state.messages.insert(k.to_owned(), list);
                 true
             }

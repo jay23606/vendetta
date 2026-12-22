@@ -1,7 +1,7 @@
 ---
 title: "Install"
 description: "Vendetta runs on Linux (x8664 and arm64) and on macOS 13 or newer (Apple silicon)."
-lastUpdated: 2026-12-21
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -230,6 +230,7 @@ need, such as ffmpeg; `install.sh` finds it in `/opt/homebrew` even when it is n
 
 launchd runs the worker and the scheduler from login, as `dev.vendetta.notify` and
 `dev.vendetta.schedule` in `~/Library/LaunchAgents`, with the `PATH` you install from.
+They, and what they start, may each have 10240 files open.
 Sockets live in `~/.local/state`, as macOS has no `XDG_RUNTIME_DIR`. Desktop alerts go
 to Notification Center. Kitty's HUD and the Hyprland pieces are Linux-only. The Vendetta
 menu-bar app (`plugins/dictation-macos`) adds hotkey dictation and draws the

@@ -27384,6 +27384,19 @@ public func mediaWhole(bytes: Int64, size: Int64) -> Bool  {
 })
 }
 /**
+ * The agents @ lists in a chat, by topic (`mentions::agents`): the rows of
+ * the chat's project, `group`, first.
+ */
+public func mentionAgents(list: KitChatList, topic: String?, group: String?) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_mention_agents(
+        FfiConverterTypeKitChatList_lower(list),
+        FfiConverterOptionString.lower(topic),
+        FfiConverterOptionString.lower(group),$0
+    )
+})
+}
+/**
  * What the composer says while a message in a shared chat names a person.
  * A queued owner message with its shown text edited: the edit with the
  * references block's lines for the names it still has.
@@ -29535,6 +29548,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_media_whole() != 16278) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_mention_agents() != 63801) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_mention_edited() != 61362) {

@@ -144,6 +144,7 @@ pub fn trim_progress(text: &mut String) {
     while !text.is_char_boundary(start) {
         start += 1;
     }
+    start = past_tool_key(text, start);
     let inside_quote = |start: usize| {
         let line_start = text[..start].rfind('\n').map_or(0, |index| index + 1);
         start > line_start && text[line_start..].starts_with("> ")
@@ -172,6 +173,21 @@ pub fn trim_progress(text: &mut String) {
     if thinking {
         text.insert_str(0, THINKING_START);
     }
+}
+
+/// Where a cut at `at` keeps text from: past a tool line's key when it falls
+/// on or inside one, whose rest a client could not tell from text.
+fn past_tool_key(text: &str, at: usize) -> usize {
+    use vendetta_app_wire::EDIT_MARK;
+    let line = text[..at].rfind('\n').map_or(0, |index| index + 1);
+    let inside = text[line..at].matches(EDIT_MARK).count() % 2 == 1;
+    let key = match text[at..].strip_prefix(EDIT_MARK) {
+        Some(key) if !inside => key,
+        _ if inside => &text[at..],
+        _ => return at,
+    };
+    key.split_once(EDIT_MARK)
+        .map_or(at, |(_, rest)| text.len() - rest.len())
 }
 
 /// Why an agent took no input: a code clients name the case by.
@@ -379,6 +395,22 @@ mod tests {
         );
         trim_progress(&mut text);
         assert!(!text.contains(THINKING) && text.starts_with('é'));
+    }
+
+    #[test]
+    fn progress_trimming_never_leaves_part_of_a_tool_key() {
+        let mark = vendetta_app_wire::EDIT_MARK;
+        let line = format!("⏺ Bash(ls){mark}k0123456789ab{mark}");
+        let rest = format!("\n\n{}", "x".repeat(MAX_PROGRESS_TEXT_BYTES));
+        // Every cut from the line's start to past its end.
+        for kept in 0..=line.len() {
+            let mut text = format!("{line}{}", &rest[..MAX_PROGRESS_TEXT_BYTES - kept]);
+            trim_progress(&mut text);
+            let shown = text.split('\n').next().unwrap();
+            let whole = shown.ends_with(&format!("){mark}k0123456789ab{mark}"));
+            assert!(whole || !shown.contains(mark), "{kept}: {shown:?}");
+            assert!(whole || !shown.contains("ab"), "{kept}: {shown:?}");
+        }
     }
 
     #[test]

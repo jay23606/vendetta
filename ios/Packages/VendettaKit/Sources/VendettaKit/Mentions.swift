@@ -71,10 +71,10 @@ public struct Mention: Equatable, Sendable, Identifiable {
         Mention(kind: .person, id: person.name, name: person.display_name, detail: "Sees this chat")
     }
 
-    /// What @ lists: the chat's people first, then the agents and tasks, each
-    /// matching the word typed, at most `limit` in all.
+    /// What @ lists: the chat's people first, then `others`, the agents and
+    /// tasks in the order given, each matching the word typed, at most `limit` in all.
     public static func listed(people: [WireNotePerson], others: [Mention], term: String, limit: Int = 30) -> [Mention] {
-        Array((people.map(person) + others.filter { $0.kind != .person }).filter { $0.matches(term) }.prefix(limit))
+        Array((people.map(person) + others.filter { $0.kind != .person }).lazy.filter { $0.matches(term) }.prefix(limit))
     }
 
     /// What the composer says while a message names a person: it is a note.

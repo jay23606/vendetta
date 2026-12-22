@@ -46,9 +46,9 @@ impl HostView {
         &self.snapshot.name
     }
 
-    /// It has figures to draw: live, read on Linux, sampled twice.
+    /// It has figures to draw: live and sampled twice.
     fn measured(&self) -> bool {
-        self.state == State::Live && self.snapshot.supported && self.snapshot.cpu.is_some()
+        self.state == State::Live && self.snapshot.cpu.is_some()
     }
 
     pub fn warnings(&self) -> Vec<Warning> {
@@ -92,7 +92,6 @@ impl HostView {
     pub fn summary(&self) -> Value {
         let s = &self.snapshot;
         let state = match self.state {
-            State::Live if !s.supported => "unsupported",
             State::Live if s.cpu.is_none() => "measuring",
             State::Live => "live",
             State::Off => "off",
@@ -225,7 +224,6 @@ fn host(nodes: &mut Map<String, Value>, view: &HostView, collapsed: bool, now_ms
             format!("Unreachable since {}", clock(*since_ms, now_ms))
         }
         State::Off => "Resources off".into(),
-        State::Live if !s.supported => "Not supported on macOS yet".into(),
         State::Live if s.cpu.is_none() => "Measuring…".into(),
         State::Live => format!(
             "{} · up {} · load {}",
@@ -407,10 +405,14 @@ fn host(nodes: &mut Map<String, Value>, view: &HostView, collapsed: bool, now_ms
         nodes.insert(
             key.clone(),
             json!({"kind": "table", "title": "Agents",
-                "columns": [{"label": "Agent"}, {"label": "Project", "narrow": false},
-                    {"label": "CPU", "align": "end"}, {"label": "Memory", "align": "end"}],
-                "rows": usage_rows(s.agents.as_deref().unwrap_or_default(), true),
-                "empty": if s.agents.is_some() { "No agent in a scope" } else { "Measuring…" }}),
+            "columns": [{"label": "Agent"}, {"label": "Project", "narrow": false},
+                {"label": "CPU", "align": "end"}, {"label": "Memory", "align": "end"}],
+            "rows": usage_rows(s.agents.as_deref().unwrap_or_default(), true),
+            "empty": match (&s.agents, s.os.as_str()) {
+                (None, _) => "Measuring…",
+                (_, "macos") => "No agent running",
+                _ => "No agent in a scope",
+            }}),
         );
         children.push(key);
         let key = format!("procs:{name}");
@@ -630,7 +632,6 @@ mod tests {
     pub fn sample_hosts() -> Vec<HostView> {
         let arch = Snapshot {
             name: "arch".into(),
-            supported: true,
             os: "linux".into(),
             cores: 16,
             uptime_s: 3 * 86_400 + 4 * 3600 + 120,
@@ -714,7 +715,6 @@ mod tests {
         };
         let edge = Snapshot {
             name: "edge".into(),
-            supported: true,
             os: "linux".into(),
             cores: 4,
             uptime_s: 12 * 86_400 + 2 * 3600,
@@ -753,8 +753,34 @@ mod tests {
         };
         let mac = Snapshot {
             name: "mac".into(),
-            supported: false,
             os: "macos".into(),
+            cores: 10,
+            uptime_s: 5 * 86_400 + 3600,
+            load: [2.10, 1.95, 1.80],
+            cpu: Some(0.21),
+            cpu_avg: Some(0.2),
+            per_core: vec![0.4, 0.35, 0.3, 0.3, 0.2, 0.2, 0.1, 0.1, 0.1, 0.05],
+            memory: Some(Used {
+                used: 9 * GIB,
+                total: 16 * GIB,
+            }),
+            swap: Some(Used::default()),
+            disks: vec![Disk {
+                mount: "/".into(),
+                free: 363 * GIB,
+                total: 460 * GIB,
+                containers: false,
+            }],
+            rx: Some(12_000.0),
+            tx: Some(4_000.0),
+            history: History {
+                cpu: wave(0.2, 0.08, 90, &[]),
+                memory: wave(0.56, 0.02, 90, &[]),
+                rx: wave(14_000.0, 6_000.0, 90, &[]),
+                tx: wave(5_000.0, 2_000.0, 90, &[]),
+            },
+            agents: Some(Vec::new()),
+            processes: vec![usage("claude", "", 0.04, 390 * 1024 * 1024)],
             sandboxes: vec![sandbox(
                 "ios-build",
                 "running",
@@ -763,7 +789,6 @@ mod tests {
                 Some(8 * GIB),
                 Some(14_200 * 1024 * 1024),
             )],
-            ..Snapshot::default()
         };
         let studio = Snapshot {
             name: "studio".into(),
@@ -832,7 +857,6 @@ mod tests {
         let measuring = [HostView {
             snapshot: Snapshot {
                 name: "arch".into(),
-                supported: true,
                 ..Snapshot::default()
             },
             state: State::Live,
@@ -868,8 +892,11 @@ mod tests {
         assert_eq!(nodes["host:studio"]["tone"], "muted");
         assert_eq!(nodes["host:studio"]["children"], json!([]));
         assert!(nodes["host:studio"].get("collapsed").is_none());
-        assert_eq!(nodes["host:mac"]["children"], json!(["sandboxes:mac"]));
-        assert_eq!(nodes["host:mac"]["subtitle"], "Not supported on macOS yet");
+        assert_eq!(
+            nodes["host:mac"]["subtitle"],
+            "10 cores · up 5 d 1 h · load 2.10"
+        );
+        assert_eq!(nodes["agents:mac"]["empty"], "No agent running");
         assert_eq!(nodes["host:arch"]["collapsed"], true);
         assert_eq!(nodes["mt:arch"]["rows"][2]["tone"], "muted");
         assert_eq!(
@@ -936,7 +963,7 @@ mod tests {
     fn the_summary_says_each_hosts_state() {
         let hosts = sample_hosts();
         let states: Vec<Value> = hosts.iter().map(|h| h.summary()["state"].clone()).collect();
-        assert_eq!(states, ["live", "live", "unsupported", "unreachable"]);
+        assert_eq!(states, ["live", "live", "live", "unreachable"]);
         let arch = hosts[0].summary();
         assert_eq!(arch["cpu"], 0.88);
         assert_eq!(arch["warnings"].as_array().unwrap().len(), 3);

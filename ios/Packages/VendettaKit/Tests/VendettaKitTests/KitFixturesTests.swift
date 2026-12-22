@@ -157,6 +157,28 @@ final class KitFixturesTests: XCTestCase {
         }
     }
 
+    /// @ lists the open chat's project first, in its page's order.
+    func testMentionedAgents() throws {
+        for shared in try fixture("mentions")["agents"].array ?? [] {
+            let list = KitChatList(
+                master: shared["list"]["master"].string,
+                sections: (shared["list"]["sections"].array ?? []).map { section in
+                    KitListSection(
+                        id: section["id"].string ?? "", title: section["title"].string ?? "",
+                        rows: (section["rows"].array ?? []).map {
+                            KitListRow(
+                                topic: $0["topic"].string ?? "", depth: UInt32($0["depth"].number ?? 0), band: .live,
+                                managedBy: $0["managed_by"].string, elsewhere: $0["elsewhere"].bool ?? false)
+                        })
+                })
+            for item in shared["cases"].array ?? [] {
+                XCTAssertEqual(
+                    mentionAgents(list: list, topic: item["topic"].string, group: item["group"].string),
+                    (item["agents"].array ?? []).compactMap(\.string), item["name"].string ?? "")
+            }
+        }
+    }
+
     /// A team update shows each member in a line; Vendetta's prompts are Markdown.
     func testTeamUpdatesShowEachMemberInALine() throws {
         for item in try fixture("team_updates").array ?? [] {

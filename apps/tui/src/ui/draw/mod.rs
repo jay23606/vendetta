@@ -146,9 +146,10 @@ impl App {
             .clone()
             .or_else(|| {
                 self.worker_outdated.then(|| {
-                    "Restart the worker: it runs the old build \
-                     (systemctl --user restart vendetta-notify)"
-                        .to_owned()
+                    format!(
+                        "Restart the worker: it runs the old build ({})",
+                        vendetta_protocol_rt::programs::RESTART_WORKER
+                    )
                 })
             })
             .or_else(|| {

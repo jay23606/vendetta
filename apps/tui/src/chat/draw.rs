@@ -448,7 +448,11 @@ impl ChatView {
                 let empty: Vec<(String, String)> = Vec::new();
                 let commands = self.model.commands.get(&topic.id).unwrap_or(&empty);
                 let loading = self.model.commands_loading(&topic.id);
-                let mentionable = self.mentionable();
+                let mentionable = if self.composer.mention_open() {
+                    self.mentionable()
+                } else {
+                    Vec::new()
+                };
                 self.composer.focused.set(self.focus == Focus::Composer);
                 let cursor =
                     self.composer

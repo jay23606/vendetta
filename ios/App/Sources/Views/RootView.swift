@@ -443,7 +443,8 @@ struct ConnectionBanner: View {
                     Button {
                         model.toast = .init(
                             text: "Vendetta was updated while the worker ran, so it still runs the old build. "
-                                + "Restart it on your computer: systemctl --user restart vendetta-notify", isWarning: true)
+                                + "Restart it on your computer, on Linux with systemctl --user restart vendetta-notify, "
+                                + "on a Mac with launchctl kickstart -k gui/$(id -u)/dev.vendetta.notify", isWarning: true)
                     } label: {
                         banner("Restart the worker: it runs the old build", icon: "arrow.clockwise",
                                tint: Quiet.alarmInk, id: "worker-outdated-banner")

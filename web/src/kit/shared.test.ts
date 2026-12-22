@@ -6,7 +6,7 @@ import { cardOf, groupPlaces } from "./approval";
 import { type SlashCommand, matchCommands, slashQuery, sourceBadge } from "./commands";
 import { blocks } from "./markdown";
 import * as kit from "./rust";
-import { type Mention, insertMention, mentionMatches, mentionRefs, queuedEdited, queuedShown, typingMention } from "./mentions";
+import { type Mention, insertMention, mentionMatches, mentionRefs, mentionedAgents, queuedEdited, queuedShown, typingMention } from "./mentions";
 import { markSummary, markTime, simplified, strokeBounds } from "./marks";
 import { parseRuns } from "./schedules";
 import { type Message, elapsedText, kindOf, originLabel, parseToolLine, rowMessages } from "./models";
@@ -90,6 +90,11 @@ describe("the shared kit's cases", () => {
       const list = (mentions as { kind: Mention["kind"]; id: string; name: string }[]).map((m) => mention(m.name, [], m.kind, m.id));
       expect(mentionRefs(text, list)).toEqual(named);
     }
+  });
+
+  it("lists the open chat's project first after @, in its page's order", () => {
+    for (const { list, cases } of fixture("mentions").agents)
+      for (const { name, topic, group, agents } of cases) expect(mentionedAgents(list, topic ? { id: topic, group: group ?? undefined } : undefined), name).toEqual(agents);
   });
 
   it("shows an owner message without the references block, each name it lists a link", () => {
