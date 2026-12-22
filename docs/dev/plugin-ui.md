@@ -3,12 +3,12 @@
 Plugins put buttons and pages into the apps as data. No plugin code, HTML, or script reaches a device.
 
 - Every kind must be drawable by the web, iOS, and the chooser: layouts are rows,
-  columns, and pages; colours are tones; motion is optional; text is plain.
+  columns, and pages; colours are tones; motion is optional.
 - The public reference is `website/docs/src/content/docs/building/plugin-ui.md`: update it
   with any slot, kind, or field change.
 - More: [what a click does](plugin-ui-on.md), [client state and data flow](plugin-ui-flow.md),
   [iOS, web, and the chooser](plugin-ui-clients.md), [providers](plugin-ui-providers.md),
-  [diffs](plugin-ui-diffs.md),
+  [diffs](plugin-ui-diffs.md), [the dashboard](plugin-ui-dashboard.md),
   [figures](plugin-ui-resources.md#figure-elements).
 
 ## Slots
@@ -88,10 +88,6 @@ Layer version 1. An app skips a node of an unknown kind or route with its subtre
 skipped `required` node replaces the page with "Update the app to see this page". New
 kinds and fields are additions within a version.
 
-## The dashboard page
-
-[Plugin UI: the dashboard](plugin-ui-dashboard.md).
-
 ## Security
 
 - Text is plain, never Markdown or markup; icons are symbols. Agent text is untrusted.
@@ -105,3 +101,4 @@ kinds and fields are additions within a version.
 
 Web: the page's test in `web/`; chooser: `cargo nextest run -p vendetta-tui page`; iOS:
 `ios/scripts/kit-test.sh`; the kit's model: `cargo nextest run -p vendetta-kit ui::`.
+`tests/plugin_ui.py` and the per-plugin tests are not in the gate: run the one you touch.

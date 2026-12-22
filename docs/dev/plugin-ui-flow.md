@@ -13,8 +13,6 @@ here stay on the device, per page, and never reach the plugin. The kit holds fil
 - `put_away {snoozed: [keys], settled: [keys]}` (a `row`, from messaging): the kit words it by those
   that pass otherwise (`lines` in its layout), and hides it when none does.
 
-Per-person state needs nothing: each person's worker runs its own plugins.
-
 ## Data flow
 
 ```
