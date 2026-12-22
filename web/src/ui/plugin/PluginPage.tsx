@@ -12,7 +12,7 @@ import { type Confirmation, ConfirmDialog, Dialog, Empty, SkeletonRows, cx } fro
 import { FilterSheetBody, facetsOf } from "./filters";
 import { useFlip } from "./motion";
 import { type AppDialog, AppDialogs, type LaneCards, Page, type PageContext, RESTORE_MS, SPLIT_WIDTH, followOn, openingName, shown, shownChildren, text, toneClass } from "./page/context";
-import { DiffHost, Node, Root } from "./page/Node";
+import { DiffHost, Root } from "./page/Node";
 import { PageHead } from "./page/SectionsAndLayout";
 
 export { toneClass };
@@ -138,6 +138,8 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable], dialog, .menu-layer") || document.querySelector("dialog[open]")) return;
+      // A button on a card takes its own press.
+      if ((event.key === "Enter" || event.key === " ") && target?.closest("button, a")) return;
       if (event.key === "/" && search.current) {
         event.preventDefault();
         search.current.focus();
@@ -248,49 +250,5 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
       <AppDialogs dialog={dialog} onClose={() => setDialog(undefined)} />
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
     </Frame>
-  );
-}
-
-/**
- * A plugin page drawn inside another screen, as Connections draws each
- * connection's: its nodes alone, without the screen's header, filter, or
- * lanes. The caller opens and closes the page.
- */
-export function PluginInline({ plugin, page: pageId, narrow }: { plugin: string; page: string; narrow: boolean }) {
-  const page = useApp((s) => s.uiPages.get(pageKey(plugin, pageId))?.data);
-  const [confirm, setConfirm] = useState<Confirmation>();
-  const [dialog, setDialog] = useState<AppDialog>();
-  const search = useRef<HTMLInputElement>(null);
-  const context = useMemo<PageContext | undefined>(() => {
-    if (!page) return undefined;
-    const filter = { facets: {}, query: "" };
-    return {
-      plugin,
-      pageId,
-      page,
-      narrow,
-      vis: layoutOf(page, filter, narrow),
-      filter,
-      setFilter: () => {},
-      facets: [],
-      lanes: [],
-      answered: new Map(),
-      onFocus: () => {},
-      trees: new Set(),
-      onTree: () => {},
-      onConfirm: setConfirm,
-      onAnswered: () => {},
-      follow: (on, node, item, choice, inPlace, fields) => followOn(plugin, pageId, on, node, item, choice, { filter: () => {}, dialog: setDialog }, inPlace, fields),
-      openFilters: () => {},
-      search,
-    };
-  }, [plugin, pageId, page, narrow]);
-  if (!context || context.vis.needsUpdate) return null;
-  return (
-    <Page.Provider value={context}>
-      <Node k={context.page.root} />
-      <AppDialogs dialog={dialog} onClose={() => setDialog(undefined)} />
-      {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
-    </Page.Provider>
   );
 }

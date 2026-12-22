@@ -1,4 +1,5 @@
 // The web client against the mock endpoint: project files.
+import { render } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { agentsSent, all, mock, openAbout, openApp, poll, screen, waitFor, within } from "../test/app";
 
@@ -285,4 +286,39 @@ test("opens a project file's details from its line: state, agents, schedules in 
   await user.click(await waitFor(() => must(".project-file__about", fileCard("~/peak-coach"))));
   await user.click(within(await screen.findByRole("dialog", { name: "vendetta.toml in ~/peak-coach" })).getByRole("button", { name: "Trust" }));
   await screen.findByRole("dialog", { name: "Trust peak-coach?" });
+});
+
+test("a declared agent says its id where its name differs, and the project's search finds it by either", async () => {
+  const { user } = await open("#/project/billing");
+  const info = await openFile(user, "~/billing");
+  expect(norm(must('[data-declared="lead"] .item__line', info))).toBe("Billing leadleadRunning");
+  await user.keyboard("{Escape}");
+  const main = within(screen.getByRole("main", { name: "billing" }));
+  const found = () => all(".row", main.getByRole("region", { name: "Agents" })).map((r) => r.dataset.declared ?? norm($(".row__title", r)));
+  const search = main.getByRole("searchbox", { name: "Search billing" });
+  await user.type(search, "backend");
+  await waitFor(() => expect(found()).toEqual(["Invoice API"]));
+  await user.clear(search);
+  await user.type(search, "docs");
+  await waitFor(() => expect(found()).toEqual(["docs"]));
+});
+
+test("a declared agent out of reach or in a stopped sandbox reads as unknown", async () => {
+  const { store } = await openApp("#/project/billing", {
+    before: async () => {
+      await mock("/fleet?on");
+      await mock("/on-workers?vm=t16");
+      await mock("/state?topic=t16&state=running");
+    },
+  });
+  await waitFor(() => expect(store.projectFiles?.some((f) => f.folder === "/home/demo/billing")).toBe(true));
+  const file = store.projectFiles!.find((f) => f.folder === "/home/demo/billing")!;
+  // This page's own, as its store is.
+  const { DeclaredRow } = await import("./ProjectFiles");
+  const shown = render(<DeclaredRow file={file} agent={file.agents.find((a) => a.id === "lead")!} depth={0} onConfirm={() => {}} />);
+  const mark = () => must(".row__glyph [role=img]", shown.container).getAttribute("aria-label");
+  await waitFor(() => expect(mark()).toBe("Running"));
+  expect(norm(must(".row__top", shown.container))).toBe("Billing leadlead");
+  await mock("/fleet?vm=unreachable");
+  await waitFor(() => expect(mark()).toBe("Unknown"));
 });

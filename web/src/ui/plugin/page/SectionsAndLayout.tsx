@@ -162,6 +162,7 @@ export function ButtonNode({ k, node }: { k: string; node: UiNode }) {
     // A web link: a real link, opened outside the app, as its arrow says.
     return (
       <a className={cx("btn", `btn--${style}`, "btn--sm", "btn--link")} href={on.url} target="_blank" rel="noopener noreferrer">
+        {!!node.icon && <UiIcon icon={node.icon as { symbol?: string }} size={15} />}
         {label}
         <ArrowUpRight size={14} aria-hidden />
       </a>

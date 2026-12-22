@@ -29,7 +29,7 @@ test("a manager's name keeps its row's first line at 1280 wide, its state mark b
   expect(title.overflow).toBe("ellipsis");
   // The search shows a member's manager by name.
   await searchFor(page, "parity");
-  await expect(found(page, "Web client parity").locator(".team-tag--member")).toContainText("Review team agents");
+  await expect(found(page, "Web client parity")).toContainText("under Review team agents");
 });
 
 test("a chat's title bar gives a long name its whole first line, and says its manager beneath", async ({ page }) => {

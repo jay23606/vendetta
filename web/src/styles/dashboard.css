@@ -39,6 +39,10 @@
   height: 34px;
   padding: 0 1px;
 }
+.dash-lane__glyph {
+  display: inline-flex;
+  margin-right: 1px;
+}
 .dash-lane__head h2 {
   font-size: var(--text-xs);
   font-weight: 600;
@@ -238,7 +242,7 @@
     visibility: hidden;
   }
 }
-/* What it waits for in full, the tool it runs, or its last reply. */
+/* What it waits for, cut at four lines until opened; the tool it runs, or its last reply, at two. */
 .dash-card__line {
   margin: 0;
   overflow: hidden;
@@ -253,6 +257,9 @@
 .dash-card__line.is-ask {
   -webkit-line-clamp: 4;
   color: var(--ink);
+}
+.dash-card__line.is-open {
+  display: block;
 }
 .dash-card__opened {
   min-width: 0;
