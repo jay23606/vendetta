@@ -114,22 +114,26 @@ extension AppModelTests {
         settle()
         let field = try XCTUnwrap(views(window).lazy.compactMap { $0 as? PastingTextView }.first)
         XCTAssertEqual(field.text, "xyz")
-        field.selectedRange = NSRange(location: 0, length: 0)
-        for letter in "abc" {
-            field.insertText(String(letter))
-            // Drawn on its own, between this letter and the next.
-            withAnimation { around.other += 1 }
+        /// Pressed one after another at the text's start, each drawn on its own; then the text, and where the caret is.
+        func press(_ keys: String) -> String {
+            field.selectedRange = NSRange(location: 0, length: 0)
+            for key in keys {
+                if key == "<" { field.deleteBackward() } else { field.insertText(String(key)) }
+                withAnimation { around.other += 1 }
+            }
+            settle()
+            XCTAssertEqual(around.read(), field.text)
+            return "\(field.text ?? "") \(field.selectedRange.location)"
         }
-        settle()
-        XCTAssertEqual(field.text, "abcxyz")
-        XCTAssertEqual(field.selectedRange, NSRange(location: 3, length: 0))
-        XCTAssertEqual(around.read(), "abcxyz")
+        XCTAssertEqual(press("abc"), "abcxyz 3")
+        XCTAssertEqual(press("de<"), "dabcxyz 1", "a letter taken back is not in the way of the next")
+        XCTAssertEqual(press("ef<<<"), "dabcxyz 0")
 
-        field.insertText("d")
-        around.write("abcxyz")
+        field.insertText("g")
+        around.write("dabcxyz")
         settle()
-        XCTAssertEqual(field.text, "abcxyz", "taken back from outside")
-        field.insertText("e")
+        XCTAssertEqual(field.text, "dabcxyz", "taken back from outside")
+        field.insertText("h")
         around.write("Sent")
         settle()
         XCTAssertEqual(field.text, "Sent")

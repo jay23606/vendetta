@@ -70,7 +70,7 @@ struct ComposerField: UIViewRepresentable {
             view.setMarkdown(text)
             view.markPhotoReferences()
         }
-        context.coordinator.agreed(on: text)
+        context.coordinator.says(text)
         view.editor = editor
         editor?.view = view
         return view
@@ -79,12 +79,13 @@ struct ComposerField: UIViewRepresentable {
     func updateUIView(_ view: PastingTextView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
-        if coordinator.markdown == text {
-            coordinator.agreed(on: text)
-        } else if coordinator.typed.contains(text) {
-            // This update began before the last letters reached the app's text: to show it would take them back.
-            DispatchQueue.main.async { coordinator.catchUp(view) }
+        if let before = coordinator.said.firstIndex(of: text) {
+            // Updates bring the texts in their order: those before this one are over.
+            coordinator.said.removeFirst(before)
+            // One begun before the last letters lacks them: shown, it would take them back.
+            if text != coordinator.markdown { DispatchQueue.main.async { coordinator.catchUp(view) } }
         } else {
+            coordinator.said = []
             coordinator.show(text, in: view)
         }
         if view.chipNames != chips {
@@ -132,24 +133,24 @@ struct ComposerField: UIViewRepresentable {
         var parent: ComposerField
         /// The Markdown last read from or shown in the field.
         private(set) var markdown = ""
-        /// What the field said since it and the app's text last agreed, that first.
-        private(set) var typed: [String] = []
+        /// What the field said that an update may still bring, in that order: the last is what it says now.
+        var said: [String] = []
         var multiline: Bool?
         init(_ parent: ComposerField) { self.parent = parent }
 
-        func agreed(on text: String) {
+        func says(_ text: String) {
             markdown = text
-            typed = [text]
+            said.append(text)
         }
 
         func show(_ text: String, in view: PastingTextView) {
-            agreed(on: text)
+            says(text)
             view.chipNames = parent.chips
             view.setMarkdown(text)
             view.markPhotoReferences()
         }
 
-        /// Between updates the app's text is the newest there is: shown where it isn't what was typed.
+        /// Between updates the app's text is the newest there is: shown where it isn't what the field says.
         func catchUp(_ view: PastingTextView) {
             let text = parent.text
             if text != markdown { show(text, in: view) }
@@ -160,8 +161,7 @@ struct ComposerField: UIViewRepresentable {
             view.updatePlaceholder()
             view.markPhotoReferences()
             let markdown = view.markdown
-            self.markdown = markdown
-            typed.append(markdown)
+            says(markdown)
             if parent.text != markdown { parent.text = markdown }
             view.invalidateIntrinsicContentSize()
             view.followCaretSoon()
