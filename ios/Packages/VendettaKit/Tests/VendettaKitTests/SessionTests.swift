@@ -290,6 +290,23 @@ final class SessionTests: XCTestCase {
         await session.stop()
     }
 
+    /// A pong is the link's own: the app hears the frames around it, not the pong.
+    func testAPongStaysWithTheLink() async throws {
+        let factory = ScriptedFactory([[
+            #"{"type":"welcome","epoch":"e","seq":0}"#, #"{"type":"pong"}"#, #"{"type":"toast","text":"Copied"}"#,
+        ]])
+        let recorder = Recorder()
+        let session = Session(
+            factory: factory, url: url, credentials: .token("t"), pingInterval: 60,
+            resume: { ("e", 0) }, onFrame: { frame, _ in await recorder.frame(frame) }, onState: { _ in })
+        await session.start()
+        let heard = await eventually { await recorder.frames.contains { $0["type"] == "toast" } }
+        XCTAssertTrue(heard)
+        let types = await recorder.frames.map { $0["type"].string }
+        XCTAssertEqual(types, ["welcome", "toast"])
+        await session.stop()
+    }
+
     /// A silent link that does not answer is replaced at once, and the send
     /// goes out once, on the fresh connection.
     func testADeadLinkIsReplacedAndTheSendGoesOnTheNewOne() async throws {

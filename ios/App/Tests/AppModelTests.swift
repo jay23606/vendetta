@@ -1154,7 +1154,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(draw(), 0, "rows, headers, menus, swipes, Stop and starts come with the chats' models")
         XCTAssertEqual(draw(), 0)
         // Their clocks tick: Stop counts each second, a start is worded again every 2 s, ages each minute.
+        // The link's ping, every 25 s, is answered meanwhile.
         let before = KitCalls.count
+        try XCTUnwrap(MockSocket.live).push(["type": "pong"])
         RunLoop.main.run(until: Date().addingTimeInterval(2.5))
         XCTAssertEqual(KitCalls.count - before, 0, "ticking asked the kit")
         // A row's menu is the kit's, as its chat's model holds it, its member's sections per manager.
@@ -2255,8 +2257,11 @@ final class AppModelTests: XCTestCase {
             MockSocket.created = []
             MockSocket.newGroups = [:]
             MockSocket.startScale = nil
+            MockSocket.startScenario = nil
         }
+        // Each phase holds until the test plays the next.
         MockSocket.startScale = 0.05
+        MockSocket.startScenario = "starting"
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
@@ -2279,6 +2284,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(queued)
         XCTAssertFalse(model.state.messages[id]?.contains { $0.text == "Also check the docs" } ?? true, "no failed copy is left")
         // It needs the owner in its terminal, then becomes ready, the message read.
+        try XCTUnwrap(MockSocket.live).playStart(id, MockSocket.steps("needs_you", manager: false))
         let asked = await wait { model.state.topics[id]?.startView()?.phase == "needs_you" }
         XCTAssertTrue(asked)
         XCTAssertEqual(model.state.topics[id]?.startView()?.detail, MockSocket.trustReason)
@@ -2293,6 +2299,8 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(again)
         XCTAssertFalse(model.state.messages[id]?.contains { $0.text.contains("/read") || $0.text.hasPrefix(AppModel.terminalPrefix) } ?? false)
         model.inspection = nil
+        try XCTUnwrap(MockSocket.live).playStart(id, [MockSocket.StartStep(after: 0, phase: "ready")])
+        MockSocket.startScale = 60  // Its first turn outlasts the test.
         let ready = await wait(10) { model.state.topics[id]?.start == nil && model.state.topics[id]?.state == .running }
         XCTAssertTrue(ready)
         let taken = await wait { model.state.messages[id]?.first { $0.from == .owner }?.receipt == .read }
@@ -2306,8 +2314,9 @@ final class AppModelTests: XCTestCase {
             MockSocket.startScale = nil
             MockSocket.startScenario = nil
         }
+        // Each phase holds until the test plays the next.
         MockSocket.startScale = 0.05
-        MockSocket.startScenario = "failed"
+        MockSocket.startScenario = "starting"
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
@@ -2325,6 +2334,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(waits)
         XCTAssertGreaterThan(Self.drawn(WorkEdge(topic: id).environment(model)).height, alone + 30)
         XCTAssertGreaterThan(Self.drawn(WorkEdge(topic: id, alone: true).environment(model)).height, alone + 30)
+        try XCTUnwrap(MockSocket.live).playStart(id, MockSocket.steps("failed", manager: false))
         let failed = await wait { model.state.topics[id]?.startView()?.failed == true }
         XCTAssertTrue(failed)
         let view = try XCTUnwrap(model.state.topics[id]?.startView())
@@ -2333,9 +2343,12 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(view.retry)
         XCTAssertEqual(model.state.topics[id]?.state, .exited)
         XCTAssertEqual(model.state.messages[id]?.first { $0.from == .owner }?.receipt, .waiting, "it waits for the retry")
+        MockSocket.startScale = 60
         await model.retryStart(topic: id)
         XCTAssertNil(model.toast)
         XCTAssertEqual(model.state.topics[id]?.startView()?.phase, "launching")
+        MockSocket.startScale = 0.05
+        try XCTUnwrap(MockSocket.live).playStart(id, MockSocket.steps("retried", manager: false))
         let ready = await wait(10) { model.state.topics[id]?.start == nil }
         XCTAssertTrue(ready)
         // The queue goes after its first turn.

@@ -522,7 +522,7 @@ extension AppModel {
             if let (request, grant) = MediaGrant.parse(event, endpoint: server) { settleMedia(request, grant) }
         }
         // Applied in place; only what the engine says changed redraws, so a
-        // frame that changes nothing, such as a pong, redraws no view.
+        // frame that changes nothing redraws no view.
         let (epoch, seq) = (chat.epoch, chat.seq)
         // A snapshot, a resumed connection's welcome, and a harnesses event each
         // list the harnesses, whose efforts and live changes the launch choices

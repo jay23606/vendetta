@@ -310,6 +310,8 @@ public actor Session {
             lastFrame = Date()
             guard let frame = try? JSON.parse(text) else { continue }
             let type = frame["type"].string
+            // The answer to a ping only says the link lives: the app has nothing to do for it.
+            if type == "pong" { continue }
             let welcomedBefore = link.welcomed()
             var heard: Heard?
             if let type, ["error", "paired", "welcome", "snapshot"].contains(type) {
