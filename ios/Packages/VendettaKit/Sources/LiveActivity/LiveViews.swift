@@ -610,8 +610,8 @@ struct LiveUsageStrip: View {
         ViewThatFits(in: .horizontal) {
             if let aside {
                 HStack(spacing: 0) {
-                    line(usage, bars: true, tight: true)
-                    Spacer(minLength: 12)
+                    line(usage, bars: true, named: false)
+                    Spacer(minLength: 14)
                     Text(aside).monospacedDigit().foregroundStyle(LiveTone.faint(island: island)).fixedSize()
                 }
             }
@@ -630,12 +630,16 @@ struct LiveUsageStrip: View {
         return first.sorted().map { usage[$0] }
     }
 
-    private func line(_ plans: [LiveContent.Usage], bars: Bool, tight: Bool = false) -> some View {
-        HStack(spacing: tight ? 12 : 14) {
-            ForEach(Array(plans.enumerated()), id: \.offset) { _, plan in
+    /// Without `named`, a plan's name stands once before its windows.
+    private func line(_ plans: [LiveContent.Usage], bars: Bool, named: Bool = true) -> some View {
+        HStack(spacing: 14) {
+            ForEach(Array(plans.enumerated()), id: \.offset) { index, plan in
+                let again = !named && index > 0 && plans[index - 1].name == plan.name
                 HStack(spacing: 6) {
-                    Text("\(plan.name) \(plan.window)").foregroundStyle(LiveTone.faint(island: island)).fixedSize()
-                    if bars { LiveMeter(usage: plan, island: island).frame(width: tight ? 26 : 34) }
+                    Text(again ? plan.window : "\(plan.name) \(plan.window)")
+                        .foregroundStyle(LiveTone.faint(island: island)).fixedSize()
+                        .accessibilityLabel("\(plan.name) \(plan.window)")
+                    if bars { LiveMeter(usage: plan, island: island).frame(width: 34) }
                     LivePercent(usage: plan, island: island)
                 }
                 .accessibilityElement(children: .combine)
