@@ -303,8 +303,7 @@ struct ToolRunLine: View {
     private var counts: some View {
         ForEach(run.work, id: \.kind) { work in
             HStack(spacing: 4) {
-                Image(systemName: ToolIcon.symbol(work.kind))
-                    .symbolSize(13, ToolIcon.heavy(ToolIcon.symbol(work.kind)) ? .bold : .regular)
+                Image(systemName: ToolIcon.symbol(work.kind)).symbolSize(13)
                     .foregroundStyle(Color(uiColor: Quiet.kindUI(work.kind)))
                 Text("\(work.count)").foregroundStyle(Quiet.ink2)
             }

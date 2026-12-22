@@ -406,7 +406,7 @@ struct TableBlock: View {
 }
 
 /// A tool call's icon, by what its tool does as the shared kit tells: a
-/// terminal for commands, a page for reading, a pencil for edits, a
+/// terminal for commands, a page for reading, a pencil on a page for edits, a
 /// magnifier for searches, a globe for the web. A thin outline in the colour
 /// of its kind of work, never the filled disc of a state.
 struct ToolIcon: View {
@@ -416,7 +416,7 @@ struct ToolIcon: View {
     static func symbol(_ kind: WireWorkKind) -> String {
         switch kind {
         case .read: "doc.text"
-        case .edit: "pencil"
+        case .edit: "square.and.pencil"
         case .run: "terminal"
         case .web: "globe"
         case .agent: "person.2"
@@ -427,14 +427,11 @@ struct ToolIcon: View {
 
     static let thinking = "brain"
 
-    /// The pencil's lines stand alone, so it is drawn heavier to weigh as much as the outlines beside it.
-    static func heavy(_ symbol: String) -> Bool { symbol == "pencil" }
-
     static func symbol(_ kind: ToolKind) -> String {
         switch kind {
         case .terminal: "terminal"
         case .read: "doc.text"
-        case .edit: "pencil"
+        case .edit: "square.and.pencil"
         case .search: "magnifyingglass"
         case .web: "globe"
         case .agent: "person.2"
@@ -462,7 +459,7 @@ struct KindIcon: View {
     var body: some View {
         let side = ToolIcon.side * min(scale, 2)
         Image(systemName: symbol)
-            .symbolSize(size, ToolIcon.heavy(symbol) ? .bold : .regular)
+            .symbolSize(size)
             .foregroundStyle(color)
             .frame(width: side, height: side)
             .accessibilityHidden(true)

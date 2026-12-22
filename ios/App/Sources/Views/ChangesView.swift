@@ -68,7 +68,7 @@ struct ChangesScreen: View {
                     ChangesPager(topic: topic, pageID: page, change: Array(pages.values), root: root, file: landing, dismiss: { dismiss() })
                         .id(page)
                 } else if let problem {
-                    ContentUnavailableView("No changes", systemImage: "plusminus", description: Text(problem))
+                    EmptyState("No changes", problem).frame(maxHeight: .infinity)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -273,7 +273,7 @@ struct ChangesScreen: View {
         func walk(_ key: String) {
             guard seen.insert(key).inserted, let node = page.nodes[key] else { return }
             if let target = node["on"]["page"].string, target.hasPrefix("change-"), !found.contains(where: { $0.page == target }) {
-                found.append(ChangeChoice(page: target, node: node))
+                found.append(ChangeChoice(page: target, row: node))
             }
             for child in page.keys(node) { walk(child) }
         }
@@ -393,6 +393,14 @@ private struct ChangeChoice: Identifiable, Equatable {
     /// Its row in the plugin's list: its title, then its state, open comments, branch, age and lines changed.
     var node: JSON
     var id: String { page }
+
+    /// Without its project and whose it is, which the chat says: its branch, the last of its quiet words, has their room.
+    init(page: String, row: JSON) {
+        let spans = row["spans"].array ?? []
+        let branch = spans.lastIndex { $0["faint"] == true }
+        self.page = page
+        node = ["title": row["title"], "spans": .array(spans.enumerated().filter { $0.element["faint"] != true || $0.offset == branch }.map(\.element))]
+    }
 }
 
 /// The chat's changes, one row each, as web's panel lists them: a tap opens the change.
