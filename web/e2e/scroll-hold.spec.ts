@@ -206,8 +206,8 @@ test("a request in sight stays where it is as text grows below it and the window
   await expect.poll(atEnd).toBeLessThan(2);
 });
 
-test("a tool call opened at the end grows where it stands however late its details come; one that cannot be read leaves the chat following", async ({ page }) => {
-  const { chat } = await longChat(page);
+test("a tool call opened at the end grows where it stands however late its details come; one that cannot be read, or left for the end, leaves the chat following", async ({ page }) => {
+  const { chat, scroller } = await longChat(page);
   const jump = page.getByRole("button", { name: "Jump to latest" });
   const call = chat.locator('.tool-call[data-tool-key="kr1"]').last();
   /** Opens the last message's call, answered later than a press holds the chat's place; how far its line moved. */
@@ -234,6 +234,23 @@ test("a tool call opened at the end grows where it stands however late its detai
   await openLate("absent", "Details unavailable");
   await live({ message: { topic: "t4", text: "Written after it opened." } });
   await expect(chat.getByText("Written after it opened.")).toBeInViewport();
+  await expect(jump).toHaveCount(0);
+
+  // Opened, then left for the end before its details come: they show above, out of sight.
+  await fetch(`${MOCK}/tool-detail/set?key=kr1&output=${encodeURIComponent(output)}`);
+  await live({ message: { topic: "t4", text: Array.from({ length: 16 }, (_, i) => long(950 + i)).join("\n\n") } });
+  await page.reload();
+  await online(page);
+  await chatAtRest(page);
+  await call.scrollIntoViewIfNeeded();
+  await expect(jump).toBeVisible();
+  await call.getByRole("button").click();
+  await expect(call.getByText("Loading details…")).toBeVisible();
+  await jump.click();
+  await expect(call).not.toBeInViewport();
+  await expect(call).toContainText("line 39");
+  await chatAtRest(page);
+  expect(await scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
   await expect(jump).toHaveCount(0);
 });
 

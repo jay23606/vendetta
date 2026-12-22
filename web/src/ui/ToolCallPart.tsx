@@ -51,6 +51,7 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
 
   const expandRef = useRef<() => Promise<void>>(async () => {});
   const holdPlace = useContext(HoldPlace);
+  const line = useRef<HTMLButtonElement>(null);
 
   if (!toolKey) {
     return (
@@ -76,7 +77,7 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
     const fetched = await store.fetchToolDetail(topic, toolKey);
     if (seq.current !== req) return;
     // It may come long after the press held the chat's place.
-    if (!autoOpened.current) holdPlace?.();
+    if (!autoOpened.current && line.current) holdPlace?.(line.current);
     setLoading(false);
     setDetail(fetched);
   };
@@ -101,6 +102,7 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
       data-status={status}
     >
       <button
+        ref={line}
         type="button"
         className="tool-call__toggle"
         aria-expanded={open}

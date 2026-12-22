@@ -320,10 +320,19 @@ export function useChatScroll({
     if (found.length) jumpTo(found[found.length - 1], foundRuns.get(found[found.length - 1]));
   }, [found, foundRuns, jumpTo, setMatch]);
 
-  /** The reader opened or closed a row, or what they opened is about to show: it grows where it stands. */
+  /** The reader opened or closed a row: it grows where it stands. */
   const holdOnToggle = useCallback(() => {
     held.current = Date.now() + 1000;
   }, []);
+  /** What they opened under `line` is about to show, however long after: once they scrolled away from it, the chat stays
+   * with what they read, or goes on following. */
+  const holdArriving = useCallback((line: Element) => {
+    const el = scroller.current;
+    if (!el) return;
+    const at = line.getBoundingClientRect();
+    const view = el.getBoundingClientRect();
+    if (at.bottom > view.top && at.top < view.bottom) holdOnToggle();
+  }, [holdOnToggle]);
 
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
@@ -353,6 +362,7 @@ export function useChatScroll({
     flash,
     jumpTo,
     holdOnToggle,
+    holdArriving,
     jumpToLatest: () => {
       bottom.current = true;
       scrollToBottom(true);

@@ -380,7 +380,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
               {!topic ? "Vendetta commands go here." : info?.ended ? null : "Send a prompt to start."}
             </Empty>
           )}
-          <HoldPlace value={scroll.holdOnToggle}>
+          <HoldPlace value={scroll.holdArriving}>
             {rows.map((row, index) => {
               const first = rowMessages(row)[0];
               const newDay = drawn.days[index];
