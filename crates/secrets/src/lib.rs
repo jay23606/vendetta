@@ -661,6 +661,7 @@ impl Secrets {
             answer: None,
             waiting: 0,
             used: false,
+            from: None,
         };
         self.requests.add(open.clone());
         self.changed(&[Changed::Requests, Changed::Audit]);
@@ -685,6 +686,17 @@ impl Secrets {
     /// The caller's own request `id`: another's is not found; one the worker
     /// no longer knows (it expired long ago, or the worker restarted) expired.
     pub(crate) fn own_request(&self, id: &str, mine: impl Fn(&Actor) -> bool) -> Result<Open> {
+        if let Some(card) = self
+            .requests
+            .moved_to(id)
+            .filter(|card| mine(&card.requester))
+        {
+            let text = format!(
+                "its value is on request {} now: go on with that one",
+                card.id
+            );
+            return Err(error(ErrorCode::Expired, &text));
+        }
         match self.requests.get(id) {
             None => Err(error(
                 ErrorCode::Expired,

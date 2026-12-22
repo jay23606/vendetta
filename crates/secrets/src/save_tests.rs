@@ -324,8 +324,13 @@ fn a_save_that_fails_once_allowed_keeps_its_value_under_its_cards_request() {
     let next = asked(put(&setup, &me(), own(&card)));
     assert_ne!(next, card);
     decide(&setup, &next, true, None);
+    // Which one, the same caller is told, and no other.
     let text = words(put(&setup, &me(), own(&card)));
-    assert!(text.contains("may be saved: search"), "{text}");
+    assert!(text.contains(&format!("on request {next} now")), "{text}");
+    let text = words(check(&setup, &me(), on(&card, "Agents")));
+    assert!(text.contains(&format!("on request {next} now")), "{text}");
+    let text = words(put(&setup, &Who::Agent(agent("c2")), own(&card)));
+    assert!(!text.contains(&next), "{text}");
     put(&setup, &me(), own(&next)).unwrap();
     assert_eq!(saved(&setup).len(), 1);
     // So is a value made once the owner allowed it.
@@ -382,22 +387,24 @@ fn a_provider_the_policy_names_and_nothing_serves_is_said() {
 #[test]
 fn a_check_refuses_what_the_save_would_and_asks_nobody() {
     let setup = providers(ProviderState::Ready, &["Work"]);
-    let refused = |says: &str, change: &dyn Fn(&mut SecretSaveCheckArgs)| {
+    let refused = |code: &str, says: &str, change: &dyn Fn(&mut SecretSaveCheckArgs)| {
         for who in [me(), Who::Owner] {
             let mut asked = args("Work");
             change(&mut asked);
             let text = words(check(&setup, &who, asked));
-            let failed = text.starts_with("secrets_failed: ") && text.contains(says);
-            assert!(failed || text.starts_with(says), "{text}");
+            assert!(
+                text.starts_with(&format!("secrets_{code}: ")) && text.contains(says),
+                "{text}"
+            );
         }
     };
-    refused("secrets_read_only", &|ask| ask.vault = "Archive".into());
-    refused("secrets_not_found", &|ask| ask.vault = "Nowhere".into());
-    refused("title", &|ask| ask.title = "two\nlines".into());
-    refused("title", &|ask| ask.title = "x".repeat(257));
-    refused("note", &|ask| ask.note = Some("é".repeat(513)));
-    refused("fields", &|ask| ask.fields = Vec::new());
-    refused("URL", &|ask| ask.urls = vec!["u".into(); 17]);
+    refused("read_only", "", &|ask| ask.vault = "Archive".into());
+    refused("not_found", "", &|ask| ask.vault = "Nowhere".into());
+    refused("failed", "title", &|ask| ask.title = "two\nlines".into());
+    refused("failed", "title", &|ask| ask.title = "x".repeat(257));
+    refused("failed", "note", &|ask| ask.note = Some("é".repeat(513)));
+    refused("failed", "fields", &|ask| ask.fields = Vec::new());
+    refused("failed", "URL", &|ask| ask.urls = vec!["u".into(); 17]);
     assert!(setup.secrets.requests(&Who::Owner).is_empty(), "no card");
     assert!(saved(&setup).is_empty());
     // What #388 saved: neither its title nor its note is refused.

@@ -72,6 +72,8 @@ pub(crate) struct Open {
     pub waiting: usize,
     /// A once decision was used.
     pub used: bool,
+    /// The request whose failed save's values this card took.
+    pub from: Option<String>,
 }
 
 /// How many failed saves' values are kept for one requester, a sandbox's agents
@@ -147,6 +149,21 @@ impl Requests {
         let kept = unsaved.get_mut(id)?;
         kept.expires_ms = now_ms + KEPT_MS;
         kept.held.take()
+    }
+
+    /// The values kept as `from` are on the card `to` now.
+    pub(crate) fn moved(&self, from: String, to: &str) {
+        if let Some(open) = self.open.lock().unwrap().get_mut(to) {
+            open.from = Some(from);
+        }
+    }
+
+    /// The card that took the values once kept as `id`.
+    pub(crate) fn moved_to(&self, id: &str) -> Option<SecretRequest> {
+        let open = self.open.lock().unwrap();
+        let mut cards = open.values();
+        let card = cards.find(|open| open.from.as_deref() == Some(id))?;
+        Some(card.request.clone())
     }
 
     pub(crate) fn forget_kept(&self, id: &str) {
@@ -387,6 +404,7 @@ mod tests {
             answer: None,
             waiting: 0,
             used: false,
+            from: None,
         }
     }
 

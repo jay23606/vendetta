@@ -285,8 +285,10 @@ impl Secrets {
             ask.held,
             ask.reason.as_deref(),
         )?;
-        if let Some(left) = unsaved {
-            left.id = Some(open.request.id.clone());
+        if let Some(left) = unsaved
+            && let Some(from) = left.id.replace(open.request.id.clone())
+        {
+            self.requests.moved(from, &open.request.id);
         }
         let (vault, held, granted) =
             self.saved_after(open, Default::default(), until, unsaved, stop)?;
