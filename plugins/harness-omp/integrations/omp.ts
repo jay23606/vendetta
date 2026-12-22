@@ -28,7 +28,7 @@ export function authFailed(message: { stopReason?: string; errorMessage?: string
 }
 // A provider error that says the account has no credit left to pay with: only
 // topping up or another model helps.
-const NO_CREDIT = /(?<![\d.,])402(?![.,]?\d)(?! tokens)|payment required|credits? (?:are |is |balance is )?(?:depleted|exhausted|too low)|insufficient (?:credits?|balance|funds)/i;
+const NO_CREDIT = /(?<![\w.,])402(?![.,]?\d)(?!\w)(?! tokens)|payment required|credits? (?:are |is |balance is )?(?:depleted|exhausted|too low)|insufficient (?:credits?|balance|funds)/i;
 export function outOfCredit(message: { stopReason?: string; errorMessage?: string } | undefined): boolean {
   return message?.stopReason === "error" && typeof message.errorMessage === "string"
     && !usageLimited(message) && NO_CREDIT.test(message.errorMessage);

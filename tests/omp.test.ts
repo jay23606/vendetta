@@ -1755,9 +1755,10 @@ test("omp: a turn that ends on its login refused reads auth_failed until the nex
     expect(state()).toMatchObject({ state: "input", activity: "error",
       detail: "Agent error · the model's account is out of credit" });
     expect(state().auth_failed).toBeUndefined();
-    for (const size of ["402,113 tokens > 200,000 maximum", "202,402 tokens > 200,000 maximum"]) {
+    for (const other of ["prompt is too long: 402,113 tokens > 200,000 maximum", "prompt is too long: 202,402 tokens",
+      "prompt is too long: 402K tokens", "500 error request_id: req_f402ab", "500 error 1b9d6bcd-a402-4b2d-9b5d-ab8dfbbd4bed"]) {
       await f.emit("agent_start");
-      await end(`prompt is too long: ${size}`);
+      await end(other);
       expect(state().detail).toBe("Agent error · needs attention");
     }
   } finally { await f.close(); global[ownerKey] = owner; }
