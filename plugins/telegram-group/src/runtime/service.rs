@@ -8,7 +8,7 @@ use crate::{
     PLUGIN,
     config::Settings,
     resolve::{BindingStatus, ResolvedBindings},
-    telegram_io::BotMessageTracker,
+    telegram_io::RecentMessages,
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -221,7 +221,7 @@ fn build_post_payloads(args: &PostArgs) -> Result<Vec<OutboundPayload>> {
 
 fn execute_post_service(
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     settings: &Settings,
     resolved: &ResolvedBindings,
     taken: &ServiceCall,
@@ -269,7 +269,7 @@ fn execute_post_service(
 pub(super) fn handle_service_call(
     feed: &dyn WorkerClient,
     bot: &BotClient,
-    tracker: &mut BotMessageTracker,
+    tracker: &mut RecentMessages,
     settings: &Settings,
     resolved: &ResolvedBindings,
     call: u64,
