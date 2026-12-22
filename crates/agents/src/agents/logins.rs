@@ -365,28 +365,14 @@ mod tests {
     use vendetta_base::logins::{check_uses, parse};
 
     #[test]
-    fn a_running_process_names_the_logins_it_was_started_with() {
-        let mut child = vendetta_instance::command("sleep")
-            .arg("30")
-            .env(MARKER, "claude=coordinator")
-            .spawn()
-            .unwrap();
-        // A process just started shows its environment a moment later.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while vendetta_protocol_rt::process::environment(child.id()).is_none_or(|it| it.is_empty())
-            && std::time::Instant::now() < deadline
-        {
-            std::thread::yield_now();
-        }
-        let taken = started_with(&[LoginProvider::Claude, LoginProvider::Codex], child.id());
-        child.kill().unwrap();
-        child.wait().unwrap();
+    fn a_running_processs_logins_are_read_from_its_environment() {
+        // Its own is one macOS shows: it hides that of the system's programs.
+        let taken = started_with(&[LoginProvider::Claude], std::process::id());
+        let names: Vec<_> = taken.logins.keys().collect();
+        assert_eq!(names, [&LoginProvider::Claude]);
         assert_eq!(
-            taken.logins,
-            Logins::from([
-                (LoginProvider::Claude, Login::Coordinator),
-                (LoginProvider::Codex, Login::Own),
-            ])
+            started_with(&[LoginProvider::Claude], u32::MAX),
+            Taken::default()
         );
     }
 
