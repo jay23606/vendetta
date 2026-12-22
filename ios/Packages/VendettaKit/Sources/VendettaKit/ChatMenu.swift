@@ -57,7 +57,7 @@ extension KitMenuChat {
     /// A chat the engine does not hold, or the root chat: nothing known of it.
     public static let unknown = KitMenuChat(
         master: false, manager: false, teamUpdates: false, managers: [], muted: false, kept: false, ephemeral: false, snoozed: false, settled: false, declared: false,
-        startable: false, starting: false, retry: false, running: false, exited: false, shared: nil, stopping: false,
+        startable: false, starting: false, retry: false, running: false, exited: false, over: false, shared: nil, stopping: false,
         update: false)
 }
 

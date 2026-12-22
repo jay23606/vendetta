@@ -25,6 +25,7 @@ impl From<chat_menu::Chat> for KitMenuChat {
             retry: chat.retry,
             running: chat.running,
             exited: chat.exited,
+            over: chat.over,
             shared: chat.shared,
             stopping: chat.stopping,
             update: chat.update,

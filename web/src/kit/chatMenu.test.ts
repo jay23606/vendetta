@@ -21,6 +21,8 @@ describe("a chat's menu from its topic", () => {
     expect(actions(topic({ state: "exited", declared: { folder: "/p", id: "d", paused: true, idle_stopped: false } }), {})).toEqual([["pin", "mute", "keep", "usage", "terminal", "picture", "snooze", "settle", "start", "delete"]]);
     expect(actions(topic({ state: "exited", start: { phase: "failed", since_ms: 0, retry: true } }), {})[0]).toContain("retry");
     expect(actions(topic({ shared: { by: "Ana", state: "unreachable" } }), { voice: true })).toEqual([["mute", "usage", "terminal", "snooze", "settle"]]);
+    const over = topic({ state: "exited", ended: "Its conversation was never saved." });
+    for (const kind of ["row", "bar", "swipes"] as const) expect(chatMenu(over, { voice: true, voiceMode: true }, {}, kind).flat().map((i) => i.action)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^voice/)]));
     const restart = chatMenu(topic({ state: "running", stopping_ms: 1, stale_build: { running: "1" } }), {})[0].find((i) => i.action === "restart");
     expect(restart).toMatchObject({ title: "Restart · update available", badge: "1", enabled: false });
   });

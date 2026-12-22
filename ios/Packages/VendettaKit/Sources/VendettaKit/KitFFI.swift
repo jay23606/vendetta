@@ -10297,13 +10297,14 @@ public struct KitMenuChat {
     public var retry: Bool
     public var running: Bool
     public var exited: Bool
+    public var over: Bool
     public var shared: Bool?
     public var stopping: Bool
     public var update: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(master: Bool, manager: Bool, teamUpdates: Bool, managers: [String], muted: Bool, kept: Bool, ephemeral: Bool, snoozed: Bool, settled: Bool, declared: Bool, startable: Bool, starting: Bool, retry: Bool, running: Bool, exited: Bool, shared: Bool?, stopping: Bool, update: Bool) {
+    public init(master: Bool, manager: Bool, teamUpdates: Bool, managers: [String], muted: Bool, kept: Bool, ephemeral: Bool, snoozed: Bool, settled: Bool, declared: Bool, startable: Bool, starting: Bool, retry: Bool, running: Bool, exited: Bool, over: Bool, shared: Bool?, stopping: Bool, update: Bool) {
         self.master = master
         self.manager = manager
         self.teamUpdates = teamUpdates
@@ -10319,6 +10320,7 @@ public struct KitMenuChat {
         self.retry = retry
         self.running = running
         self.exited = exited
+        self.over = over
         self.shared = shared
         self.stopping = stopping
         self.update = update
@@ -10377,6 +10379,9 @@ extension KitMenuChat: Equatable, Hashable {
         if lhs.exited != rhs.exited {
             return false
         }
+        if lhs.over != rhs.over {
+            return false
+        }
         if lhs.shared != rhs.shared {
             return false
         }
@@ -10405,6 +10410,7 @@ extension KitMenuChat: Equatable, Hashable {
         hasher.combine(retry)
         hasher.combine(running)
         hasher.combine(exited)
+        hasher.combine(over)
         hasher.combine(shared)
         hasher.combine(stopping)
         hasher.combine(update)
@@ -10435,6 +10441,7 @@ public struct FfiConverterTypeKitMenuChat: FfiConverterRustBuffer {
                 retry: FfiConverterBool.read(from: &buf), 
                 running: FfiConverterBool.read(from: &buf), 
                 exited: FfiConverterBool.read(from: &buf), 
+                over: FfiConverterBool.read(from: &buf), 
                 shared: FfiConverterOptionBool.read(from: &buf), 
                 stopping: FfiConverterBool.read(from: &buf), 
                 update: FfiConverterBool.read(from: &buf)
@@ -10457,6 +10464,7 @@ public struct FfiConverterTypeKitMenuChat: FfiConverterRustBuffer {
         FfiConverterBool.write(value.retry, into: &buf)
         FfiConverterBool.write(value.running, into: &buf)
         FfiConverterBool.write(value.exited, into: &buf)
+        FfiConverterBool.write(value.over, into: &buf)
         FfiConverterOptionBool.write(value.shared, into: &buf)
         FfiConverterBool.write(value.stopping, into: &buf)
         FfiConverterBool.write(value.update, into: &buf)

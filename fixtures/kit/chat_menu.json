@@ -279,6 +279,58 @@
       ]
     },
     {
+      "name": "a conversation that can't go on is not talked to",
+      "chat": {
+        "exited": true,
+        "over": true
+      },
+      "context": {
+        "voice": true,
+        "voiceMode": true
+      },
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "snooze",
+          "settle",
+          "managers",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "nor on the board, nor another person's",
+      "chat": {
+        "exited": true,
+        "over": true,
+        "shared": true
+      },
+      "context": {
+        "window": true,
+        "voice": true,
+        "voiceMode": true
+      },
+      "sections": [
+        [
+          "open"
+        ],
+        [
+          "mute",
+          "usage",
+          "terminal",
+          "snooze",
+          "settle"
+        ]
+      ]
+    },
+    {
       "name": "a manager: its team's model and effort, then Stop managing",
       "chat": {
         "manager": true
@@ -951,6 +1003,43 @@
       }
     },
     {
+      "name": "bar: a conversation that can't go on is not talked to",
+      "menu": "bar",
+      "chat": {
+        "exited": true,
+        "over": true
+      },
+      "context": {
+        "voiceMode": true
+      },
+      "sections": [
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage"
+        ],
+        [
+          "pin",
+          "snooze",
+          "settle",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "picture",
+          "stop",
+          "delete"
+        ]
+      ]
+    },
+    {
       "name": "bar: a starting agent keeps Interrupt first and its Stop",
       "menu": "bar",
       "chat": {
@@ -1108,6 +1197,26 @@
       "menu": "swipes",
       "chat": {
         "starting": true
+      },
+      "context": {
+        "voice": true
+      },
+      "sections": [
+        [],
+        [
+          "delete",
+          "pin",
+          "snooze",
+          "settle"
+        ]
+      ]
+    },
+    {
+      "name": "swipes: a conversation that can't go on takes no voice note",
+      "menu": "swipes",
+      "chat": {
+        "exited": true,
+        "over": true
       },
       "context": {
         "voice": true

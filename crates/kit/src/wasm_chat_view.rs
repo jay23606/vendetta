@@ -28,6 +28,7 @@ struct WebTopic {
     declared: Option<wire::Declared>,
     shared: Option<wire::SharedFrom>,
     start: Option<wire::Start>,
+    ended: Option<String>,
 }
 
 /// The menus' [`chat_menu::Chat`] of a chat's web JSON; none for the root chat.
@@ -51,6 +52,7 @@ fn menu_chat(topic: Option<&str>) -> chat_menu::Chat {
         declared: t.declared,
         shared: t.shared,
         start: t.start,
+        ended: t.ended,
         ..Topic::default()
     })
 }
