@@ -87,7 +87,8 @@ struct UiDocumentView: View {
                             )
                             .padding(.bottom, 12)
                         case .node(let key):
-                            DocNode(key: key, scope: scope, doc: doc, gutter: gutter) { file in
+                            // The filter's line scrolls from edge to edge, so it keeps its own margins.
+                            DocNode(key: key, scope: scope, doc: doc, gutter: scope.node(key)["kind"] == "filter_bar" ? 0 : gutter) { file in
                                 doc.toggled[file] = true
                                 withAnimation(.snappy) { proxy.scrollTo(file, anchor: .top) }
                             }

@@ -40,7 +40,7 @@ function ComposerFacts({ topic, running, onUsage }: { topic: string; running: bo
       {(setting || asks) && (
         <button type="button" className="composer__setting" onClick={onUsage} title="Model, effort and permission mode: change them in Usage">
           {setting}
-          {asks && <span className="composer__mode">{setting ? ` · ${asks}` : asks}</span>}
+          {asks && (setting ? <span className="composer__mode">{` · ${asks}`}</span> : asks)}
         </button>
       )}
       {percent !== undefined && (

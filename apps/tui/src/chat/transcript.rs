@@ -23,6 +23,7 @@ use vendetta_app_wire::{
 use vendetta_kit::approval::{self, GroupPlace};
 use vendetta_kit::models::{self, Delivery, Format, Kind, Message, Sender};
 use vendetta_kit::rows::{self, ChatRows, RowsOptions};
+use vendetta_kit::transcript::line as run_line;
 use vendetta_kit::{question, row_look, team, words};
 
 /// Cached in-memory state of one tool call's fetched detail, by tool key.
@@ -654,10 +655,11 @@ impl Drawing<'_> {
                 }
                 PartKind::Run => {
                     if let Some(run) = &part.run {
-                        self.lines
-                            .push(Line::from(Span::styled(run.label.clone(), dim())));
+                        self.lines.push(Line::styled(run_line(run), dim()));
                     }
                 }
+                // Only inside a run, whose line counts it.
+                PartKind::Thinking => {}
                 PartKind::Tool => {
                     if interactive && !used_message_id && self.lines.len() > message_start {
                         used_message_id = true;
