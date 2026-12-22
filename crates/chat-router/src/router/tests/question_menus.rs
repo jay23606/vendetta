@@ -921,6 +921,68 @@ fn a_told_dialog_that_turns_out_a_panel_says_the_next_message_closes_it() {
     assert!(router.state.topics[0].question_menus.is_empty());
 }
 
+/// Unread, its Mod names it by its own id, and the screen gave the one told.
+#[test]
+fn a_told_dialog_is_neither_told_again_nor_settled_while_its_terminal_cannot_be_read() {
+    for mods in [
+        None,
+        Some(json!({"id": "d".repeat(32), "question": "Switch model?", "options": []})),
+    ] {
+        let (_directory, harness, mut router) = told_dialog(&"e".repeat(32));
+        let told = harness.lock().tracked.len();
+        {
+            let mut h = harness.lock();
+            h.unread_terminals = vec!["live-a".into()];
+            h.unread_dialog = mods.clone();
+            h.agents[0]["updated_ms"] = json!(6);
+        }
+        router.tick().unwrap();
+        router.tick().unwrap();
+        assert_eq!(edited(&harness), [""; 0], "{mods:?}");
+        assert_eq!(harness.lock().tracked.len(), told, "{mods:?}");
+        assert_eq!(
+            router.state.topics[0]
+                .dialog
+                .as_ref()
+                .map(|told| told.id.clone()),
+            Some("e".repeat(32))
+        );
+    }
+}
+
+/// Typed input met it, and its agent reads idle: it may still be open.
+#[test]
+fn a_told_dialog_has_not_closed_while_the_terminal_is_not_known_to_be_free() {
+    let (_directory, harness, mut router) = told_dialog(&"d".repeat(32));
+    let open = harness.lock().dialog.take();
+    harness.lock().dialog_on_input = open;
+    update(&mut router, &harness, 1, "/compact", false);
+    router.tick().unwrap();
+    for unread in [false, true] {
+        {
+            let mut h = harness.lock();
+            h.unread_terminals = unread.then(|| "live-a".into()).into_iter().collect();
+            h.agents[0]["state"] = json!("idle");
+            h.agents[0]["updated_ms"] = json!(6 + i32::from(unread));
+        }
+        router.tick().unwrap();
+        router.tick().unwrap();
+        assert_eq!(edited(&harness), [""; 0], "unread: {unread}");
+        assert!(router.state.topics[0].dialog.is_some());
+    }
+    {
+        let mut h = harness.lock();
+        h.unread_terminals.clear();
+        h.dialog = None;
+    }
+    router.tick().unwrap();
+    router.tick().unwrap();
+    assert_eq!(
+        edited(&harness),
+        ["What was open in OMP's terminal has closed."]
+    );
+}
+
 #[test]
 fn a_told_dialog_hidden_by_an_approval_or_an_unread_session_is_not_said_to_have_closed() {
     let (_directory, harness, mut router) = told_dialog(&"d".repeat(32));

@@ -494,7 +494,7 @@ pub fn open_with(
             "agent_info" => harness.info.clone().context("No agent info scripted"),
             "read_agent_dialog" if harness.fail_dialog_reads => bail!("bridge did not answer"),
             "read_agent_dialog" if harness.unread(&args) => {
-                Ok(json!({"id":args["id"],"dialog":null,"unread":true}))
+                Ok(json!({"id":args["id"],"dialog":harness.unread_dialog.clone(),"unread":true}))
             }
             "read_agent_dialog" => Ok(json!({"id":args["id"],"dialog":harness.dialog.clone()})),
             "answer_agent_dialog" => {

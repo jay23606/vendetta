@@ -732,8 +732,10 @@ impl Router {
         if agent.state != AgentState::Input || agent.question_pending {
             self.young_dialogs.remove(&key);
             // A question, an approval or an unread session hides a dialog
-            // that may still be open; any other state has none.
+            // that may still be open, and so may a terminal not known to be
+            // free; any other state has none.
             return if !agent.question_pending
+                && !self.terminal_holds(&key)
                 && !matches!(
                     agent.state,
                     AgentState::Input | AgentState::Approval | AgentState::Unknown

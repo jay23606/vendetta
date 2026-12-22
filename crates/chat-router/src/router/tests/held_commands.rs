@@ -422,6 +422,43 @@ fn a_dialog_left_open_keeps_the_command_and_the_next_message_brings_its_card_bac
     }
 }
 
+/// Claude's own question on a model switch, which its Mod cannot see.
+#[test]
+fn a_message_waits_behind_claudes_model_question_while_its_terminal_cannot_be_read() {
+    let (_directory, harness, mut router) = platform_fixture("idle", false);
+    {
+        let mut h = harness.lock();
+        h.question_cards = true;
+        h.holds_behind_questions = true;
+        h.agents[0]["provider"] = json!("claude");
+    }
+    router.tick().unwrap();
+    harness.lock().dialog_on_input = Some(json!({"id": "e".repeat(32), "header": "/model",
+        "question": "Switch model?", "asks": true,
+        "options": [{"label": "Yes, switch to Haiku 5.5"}, {"label": "No, go back"},
+                    {"label": "Cancel (Esc)"}, {"label": "Leave it"}],
+        "answer": {"kind": "screen", "picks": 2}}));
+    let destination = router.state.topics[0].destination.clone().unwrap();
+    say(&harness, 1, &destination, "sent while it asks");
+    router.tick().unwrap();
+    let shown = cards(&harness).len();
+    let cleared = harness.lock().cleared_keyboards.len();
+    assert_eq!(shown, 1, "its card");
+    harness.lock().unread_terminals = vec!["live-a".into()];
+    ticks(&mut router, 3);
+    assert!(router.state.topics[0].question_pending, "the card stays");
+    assert_eq!(cards(&harness).len(), shown);
+    assert_eq!(harness.lock().cleared_keyboards.len(), cleared);
+    assert_eq!(texts(&harness), ["sent while it asks"], "the refused one");
+    harness.lock().unread_terminals.clear();
+    closed(&harness);
+    ticks(&mut router, 4);
+    assert_eq!(
+        texts(&harness),
+        ["sent while it asks", "sent while it asks"]
+    );
+}
+
 /// A terminal that stays unread is told once, with what waits, and the owner
 /// can cancel what waits, or `/stop`, all the same.
 #[test]

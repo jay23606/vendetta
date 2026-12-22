@@ -352,6 +352,8 @@ pub struct Harness {
     /// The agents, by id, whose terminal cannot be read: what is open there
     /// is not known, and a typed prompt is refused.
     pub unread_terminals: Vec<String>,
+    /// The dialog a Mod alone still tells of there.
+    pub unread_dialog: Option<Value>,
     /// The agents, by id, `read_agent` fails for whatever it is asked.
     pub failing_reads: Vec<String>,
     /// The dialog `read_agent_dialog` answers with.
