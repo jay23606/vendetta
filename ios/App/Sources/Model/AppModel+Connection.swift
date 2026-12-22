@@ -592,7 +592,8 @@ extension AppModel {
             liveSupported = supported
             if turnedOn { ensureLiveStatus() }
             sendLiveActivities()
-            heardOffers()
+            offersKnown = true
+            runAsked()
         }
         if opening != nil && !changes.topics.isEmpty { openCreated() }
         // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).

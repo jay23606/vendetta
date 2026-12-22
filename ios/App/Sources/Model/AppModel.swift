@@ -294,6 +294,16 @@ final class AppModel {
     /// What the owner is looking at, in the active layout.
     var current: Route? { wide ? selection : path.last }
 
+    /// Where the owner is: the tab, and what stands open on each.
+    struct Place: Equatable {
+        var tab: HomeTabID
+        var path: [Route]
+        var more: [Route]
+        var selection: Route?
+    }
+
+    var place: Place { Place(tab: tab, path: path, more: morePath, selection: selection) }
+
     /// The search over the chats is open: from the list's search field, or Cmd+K.
     var searchOpen = false
     /// What it opens with, once: the text typed in the list's search field.
@@ -632,11 +642,11 @@ final class AppModel {
     @ObservationIgnored let alerts = AlertPlayer()
     /// A push for another chat while the app is open.
     var pushNotice: PushNotice?
-    @ObservationIgnored var pendingPush: (target: PushTarget, from: Route?, expiry: Task<Void, Never>)?
+    @ObservationIgnored var pendingPush: (target: PushTarget, from: Place, expiry: Task<Void, Never>)?
     /// The server has said on this connection what it offers.
     @ObservationIgnored var offersKnown = false
-    /// What a link or Siri asked for before that, and until when it may still be done.
-    @ObservationIgnored var onOffers: (run: () -> Void, until: Date)?
+    /// Voice or command mode a link or Siri asked for, until it can start, and until when it still may.
+    @ObservationIgnored var asked: (run: () -> Void, until: Date, expiry: Task<Void, Never>)?
 
     struct Toast: Equatable, Identifiable {
         let id = UUID()

@@ -84,11 +84,25 @@ extension AppModel {
     /// Voice mode can start: a call, or turns transcribed.
     var voiceModeOn: Bool { voiceConversation || listing.transcription }
 
+    /// Why the microphone stays off: the agent's conversation can't go on, or its host, sandbox or share is out of
+    /// reach. The root chat always hears: talking there starts the Master.
+    func unheard(_ topic: String?) -> Toast? {
+        guard let topic, let chat = state.topics[topic], chat.ended != nil || outOfReach(chat) != nil else { return nil }
+        return Toast(text: "\(listing.displayName(topic)) can't hear you now", isError: true)
+    }
+
     /// `input` stands in for the microphone in tests. Where Vendetta offers calls, a call.
     func startVoiceMode(topic: String?, input: (any VoiceInput)? = nil) {
+        forgetAsked()
+        if let unheard = unheard(topic) {
+            toast = unheard
+            return
+        }
         if voiceConversation, input == nil { return startVoiceCall(topic: topic) }
-        // Nothing would transcribe what was said.
-        guard state.transcription else { return }
+        guard state.transcription else {
+            toast = Toast(text: "Voice is off: Vendetta has no transcription set up.", isError: true)
+            return
+        }
         // Talking to one agent ends the open line.
         if command != nil { leaveCommand() }
         endVoiceCall()
@@ -99,6 +113,7 @@ extension AppModel {
     }
 
     func endVoiceMode() {
+        forgetAsked()
         voiceMode?.end()
         voiceMode = nil
         endVoiceCall()

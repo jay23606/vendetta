@@ -253,7 +253,8 @@ extension RootView {
     private func restore() {
         guard !restored else { return }
         restored = true
-        if model.hasCredentials, let route = Route(path: savedRoute) {
+        // A link or a push that came first has the screen.
+        if model.hasCredentials, model.current == nil, model.pendingPush == nil, let route = Route(path: savedRoute) {
             model.show(route)
         }
     }

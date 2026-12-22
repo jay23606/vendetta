@@ -211,10 +211,12 @@ extension AppModel {
                 // The coordinator was not tried while away: that is no silence to fall back on.
                 endpoints?.resumed(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
                 forgetReach()
+                offersKnown = false
                 Task { await session.reconnect() }
             } else {
                 reconnectNow()
             }
+            runAsked()
         } else {
             backgrounded = Date()
             flush()
@@ -363,12 +365,12 @@ extension AppModel {
             show(.topic(topic))
             return
         }
-        let from = current
+        let from = place
         let expiry = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.pushWaitLimit)
             guard !Task.isCancelled, let self, self.pendingPush?.target == target else { return }
             self.pendingPush = nil
-            guard self.current == from else { return }
+            guard self.place == from else { return }
             self.toast = Toast(
                 text: self.isOnline ? "That chat is no longer in Vendetta" : "Couldn't reach Vendetta to open that chat",
                 isError: true)
@@ -382,45 +384,63 @@ extension AppModel {
         openPush(PushTarget(topic: topic, fleetKey: nil))
     }
 
-    /// A voice link: talks to an agent in its chat, to the Master from wherever you are. A chat that
-    /// did not open, that the owner left meanwhile, or that takes no messages now hears nothing.
+    /// A voice link: talks to an agent in its chat, to the Master from wherever you are.
     func openVoice(topic: String?) {
         if let topic { openLink(.topic(topic)) }
-        onceOffersKnown { [weak self] in
-            guard let self else { return }
-            if let topic, self.current != .topic(topic) || self.outOfReach(self.state.topics[topic]) != nil { return }
+        whenReady { [weak self] in
+            // Its chat did not open, or the owner left it meanwhile.
+            guard let self, topic.map({ (self.wide || self.tab == .inbox) && self.current == .topic($0) }) ?? true else { return }
             self.startVoiceMode(topic: topic ?? self.listing.tree().master?.id)
         }
     }
 
     /// Command mode, asked for from outside the app.
     func openCommand(input: (any VoiceInput)? = nil) {
-        onceOffersKnown { [weak self] in self?.enterCommand(input: input) }
+        guard command == nil else { return }
+        whenReady { [weak self] in self?.enterCommand(input: input) }
     }
 
-    /// At launch or while reconnecting, waits for the server to say what it offers, as long as a tapped push would.
-    private func onceOffersKnown(_ run: @escaping () -> Void) {
-        if offersKnown { return run() }
-        onOffers = (run, Date(timeIntervalSinceNow: Double(Self.pushWaitLimit) / 1_000_000_000))
+    /// Starts what a link or Siri asked for once the server has said what it offers and the app is on screen, as at
+    /// launch or while reconnecting: within as long as a tapped push waits.
+    private func whenReady(_ run: @escaping () -> Void) {
+        forgetAsked()
+        let expiry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.pushWaitLimit)
+            guard !Task.isCancelled, let self, self.asked != nil else { return }
+            self.asked = nil
+            // A chat that did not open says so itself.
+            guard self.foreground, self.pendingPush == nil, self.toast == nil else { return }
+            self.toast = Toast(text: "Couldn't reach Vendetta to start listening", isError: true)
+        }
+        asked = (run, Date(timeIntervalSinceNow: Double(Self.pushWaitLimit) / 1_000_000_000), expiry)
+        runAsked()
     }
 
-    /// The server said what it offers: what waited for it is done now, unless that took too long.
-    func heardOffers() {
-        offersKnown = true
-        guard let waiting = onOffers else { return }
-        onOffers = nil
-        if waiting.until > Date() { waiting.run() }
+    /// The server has said what it offers, or the app is on screen again: what waited for both starts.
+    func runAsked() {
+        guard foreground, let asked else { return }
+        // A suspended app's clock runs late.
+        guard asked.until > Date() else { return forgetAsked() }
+        guard offersKnown else { return }
+        forgetAsked()
+        asked.run()
+    }
+
+    /// What was asked for starts no more: it did, or the owner started or ended something themselves.
+    func forgetAsked() {
+        asked?.expiry.cancel()
+        asked = nil
     }
 
     /// How long a tapped push waits for its chat to be listed.
-    static let pushWaitLimit: UInt64 = 30_000_000_000
+    static var pushWaitLimit: UInt64 = 30_000_000_000
 
     /// A waiting push's chat is listed now.
     func openPendingPush() {
         guard let pending = pendingPush, case .open(let topic) = pending.target.resolve(in: state) else { return }
         pending.expiry.cancel()
         pendingPush = nil
-        if current == pending.from { show(.topic(topic)) }
+        if place == pending.from { show(.topic(topic)) }
     }
 
     /// Opens a route in whichever layout is active; unknown topics are ignored.

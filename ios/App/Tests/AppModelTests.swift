@@ -861,32 +861,108 @@ final class AppModelTests: XCTestCase {
         }
     }
 
-    /// The owner went elsewhere while a voice link waited, its chat is not one here, or its sandbox is down: nothing listens.
+    /// The owner went elsewhere while a voice link waited, on its tab or another, its chat is not one here, or nobody
+    /// hears in it: nothing listens.
     func testAVoiceLinkWhoseChatDoesNotShowHearsNothing() async throws {
         MockVoiceCall.on = true
         MockSocket.stoppedSandboxes = ["t-approval"]
+        MockSocket.ended = ["t-legacy"]
         defer {
             MockVoiceCall.on = false
             MockSocket.stoppedSandboxes = []
+            MockSocket.ended = []
         }
-        for (topic, left, shows) in [("t-coach", Route.settings, Route.settings), ("t-nowhere", nil, nil), ("t-approval", nil, .topic("t-approval"))] {
+        let cases: [(topic: String, leave: (AppModel) -> Void, path: [Route], unheard: Bool)] = [
+            ("t-coach", { $0.path = [.settings] }, [.settings], false),
+            ("t-coach", { $0.tab = .tasks }, [], false),
+            ("t-coach", { ($0.tab, $0.morePath) = (.more, [.settings]) }, [], false),
+            ("t-nowhere", { _ in }, [], false),
+            ("t-approval", { _ in }, [.topic("t-approval")], true),
+            ("t-legacy", { _ in }, [.topic("t-legacy")], true),
+        ]
+        for (index, (topic, leave, path, unheard)) in cases.enumerated() {
             let model = model()
             model.voiceTransports = [ElevenLabsModule(make: { (MockElevenLabsLine(), MockCallAudio()) })]
             model.openVoice(topic: topic)
-            if let left { model.path = [left] }
+            leave(model)
             model.start()
             let known = await wait { model.offersKnown && model.synced }
             XCTAssertTrue(known)
-            XCTAssertNil(model.voiceCall, topic)
-            XCTAssertNil(model.voiceMode, topic)
-            XCTAssertNil(model.onOffers, topic)
-            XCTAssertEqual(model.path, shows.map { [$0] } ?? [], topic)
+            XCTAssertNil(model.voiceCall, "\(index)")
+            XCTAssertNil(model.voiceMode, "\(index)")
+            XCTAssertNil(model.asked, "\(index)")
+            XCTAssertEqual(model.path, path, "\(index)")
+            XCTAssertEqual(model.toast?.text.hasSuffix(" can't hear you now") == true, unheard, "\(index)")
         }
+    }
+
+    /// What was asked for starts only on screen: a phone locked, or in another app, as the server answers listens once
+    /// the app is back, and a chat left for another tab meanwhile not at all.
+    func testAVoiceLinkWaitsForTheAppToBeOnScreen() async throws {
+        MockVoiceCall.on = true
+        defer { MockVoiceCall.on = false }
+        for leaves in [false, true] {
+            let model = model()
+            model.voiceTransports = [ElevenLabsModule(make: { (MockElevenLabsLine(), MockCallAudio()) })]
+            model.openVoice(topic: "t-coach")
+            model.setForeground(false)
+            model.start()
+            let known = await wait { model.offersKnown && model.synced && model.path == [.topic("t-coach")] }
+            XCTAssertTrue(known)
+            XCTAssertNil(model.voiceCall)
+            XCTAssertNotNil(model.asked)
+            if leaves { model.tab = .tasks }
+            model.setForeground(true)
+            XCTAssertNil(model.asked)
+            XCTAssertEqual(model.voiceCall == nil, leaves)
+            model.endVoiceMode()
+        }
+    }
+
+    /// A server that does not answer in time is said, on screen alone, and nothing starts once it does.
+    func testAVoiceLinkSaysWhenVendettaCannotBeReached() async throws {
+        let limit = AppModel.pushWaitLimit
+        AppModel.pushWaitLimit = 200_000_000
+        defer { AppModel.pushWaitLimit = limit }
+        for shown in [true, false] {
+            let model = model()
+            model.openVoice(topic: nil)
+            if !shown { model.setForeground(false) }
+            let over = await wait { model.asked == nil }
+            XCTAssertTrue(over)
+            XCTAssertEqual(model.toast?.text, shown ? "Couldn't reach Vendetta to start listening" : nil)
+            model.start()
+            _ = await wait { model.offersKnown && model.synced }
+            XCTAssertNil(model.voiceMode)
+        }
+    }
+
+    /// Whatever the owner starts or ends themselves takes the place of what a link asked for; an open line is not
+    /// asked for again.
+    func testWhatTheOwnerStartsThemselvesReplacesAWaitingLink() async throws {
+        let model = model()
+        for own in [{ model.startVoiceMode(topic: "t-coach") }, { model.endVoiceMode() }] {
+            model.openCommand(input: FakeWordInput())
+            XCTAssertNotNil(model.asked)
+            own()
+            XCTAssertNil(model.asked)
+        }
+        model.start()
+        _ = await wait { model.offersKnown && model.synced }
+        XCTAssertNil(model.command)
+        MockSocket.commandFrames = []
+        model.enterCommand(input: FakeWordInput())
+        XCTAssertNotNil(model.command)
+        model.offersKnown = false
+        model.openCommand(input: FakeWordInput())
+        XCTAssertNil(model.asked)
+        await endLine(model)
     }
 
     /// Command mode asked for at launch, by its link or Siri, opens once the server answers.
     func testCommandModeAskedForAtLaunchOpensOnceTheServerAnswers() async throws {
         let model = model()
+        MockSocket.commandFrames = []
         model.openCommand(input: FakeWordInput())
         XCTAssertNil(model.command)
         XCTAssertNil(model.toast)
@@ -894,18 +970,26 @@ final class AppModelTests: XCTestCase {
         let open = await wait { model.command != nil }
         XCTAssertTrue(open)
         XCTAssertNil(model.toast)
+        await endLine(model)
+    }
+
+    /// Ends the line, and hears the server told, so its frame is no part of the next test.
+    private func endLine(_ model: AppModel) async {
         model.leaveCommand()
+        let told = await wait { MockSocket.commandFrames.last?["on"] == false }
+        XCTAssertTrue(told)
     }
 
     /// The owner went elsewhere while a tapped push waited for its chat: they stay there.
     func testAPushWaitingForItsChatLeavesAScreenTheOwnerOpenedMeanwhile() async throws {
-        let model = model()
-        model.openPush(["topic": "t-coach", "message": "1"])
-        model.path = [.settings]
-        model.start()
-        _ = await wait { model.isOnline && model.synced && model.state.topics["t-coach"] != nil }
-        try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertEqual(model.path, [.settings])
+        for (tab, path, more) in [(HomeTabID.inbox, [Route.settings], []), (.tasks, [], []), (.more, [], [Route.settings])] {
+            let model = model()
+            model.openPush(["topic": "t-coach", "message": "1"])
+            (model.tab, model.path, model.morePath) = (tab, path, more)
+            model.start()
+            _ = await wait { model.isOnline && model.synced && model.state.topics["t-coach"] != nil && model.pendingPush == nil }
+            XCTAssertEqual(model.place, AppModel.Place(tab: tab, path: path, more: more, selection: nil))
+        }
     }
 
     /// The list's rows, a team's members beneath their manager, a stopping
