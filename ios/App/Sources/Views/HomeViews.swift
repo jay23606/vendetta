@@ -630,16 +630,19 @@ struct HarnessItems: View {
     @Binding var form: NewAgentForm
 
     var body: some View {
-        // Toggles, as a picker takes no tap on the one it shows, which in a sandbox may not be the one picked.
-        ForEach(form.shown.harnesses, id: \.id) { harness in
-            Toggle(isOn: Binding(get: { form.shown.provider == harness.id }, set: { _ in form.pick(provider: harness.id) })) {
-                if harness.id.isEmpty {
-                    MenuItemText(title: harness.name, detail: harness.reason)
-                } else {
-                    ProviderIcon.item(harness.id, in: model, title: harness.name, detail: harness.reason)
+        // A tap on the one shown is a pick too: in a sandbox it may not be the one picked.
+        Picker("Harness", selection: Binding(get: { form.shown.provider }, set: { form.pick(provider: $0) })) {
+            ForEach(form.shown.harnesses, id: \.id) { harness in
+                Group {
+                    if harness.id.isEmpty {
+                        MenuItemText(title: harness.name, detail: harness.reason)
+                    } else {
+                        ProviderIcon.item(harness.id, in: model, title: harness.name, detail: harness.reason)
+                    }
                 }
+                .tag(harness.id)
+                .disabled(harness.reason != nil)
             }
-            .disabled(harness.reason != nil)
         }
     }
 }
