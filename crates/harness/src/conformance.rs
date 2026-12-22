@@ -190,47 +190,24 @@ fn on_disk(paths: &[std::path::PathBuf]) -> Vec<(std::path::PathBuf, u64, i64, i
     seen
 }
 
-/// `line`'s code without its comments: `//` to the end (never a URL's `://`)
-/// and `/* … */`, which may span lines (`in_block` carries that over; `#` lines
-/// of a script are code here, so a path there still counts).
-fn code_of(line: &str, in_block: &mut bool) -> String {
-    let mut code = String::new();
-    let mut rest = line;
-    loop {
-        if *in_block {
-            let Some(end) = rest.find("*/") else {
-                return code;
-            };
-            *in_block = false;
-            rest = &rest[end + 2..];
-            continue;
-        }
-        let line_comment = rest
-            .match_indices("//")
-            .find(|(at, _)| !rest[..*at].ends_with(':'))
-            .map(|(at, _)| at);
-        let block = rest.find("/*");
-        match (line_comment, block) {
-            (Some(at), Some(open)) if open < at => {
-                code.push_str(&rest[..open]);
-                *in_block = true;
-                rest = &rest[open + 2..];
-            }
-            (Some(at), _) => {
-                code.push_str(&rest[..at]);
-                return code;
-            }
-            (None, Some(open)) => {
-                code.push_str(&rest[..open]);
-                *in_block = true;
-                rest = &rest[open + 2..];
-            }
-            (None, None) => {
-                code.push_str(rest);
-                return code;
-            }
-        }
+/// `line`'s code, line by line so no mistake carries past it: in Rust and
+/// JS/TS (`comments`), a line that is a comment (`//`, `/*`, a ` * ` line of a
+/// block) is none, and a trailing ` //` comment goes; elsewhere (a script, a
+/// JSON file) the whole line counts.
+fn code_of(line: &str, comments: bool) -> &str {
+    if !comments {
+        return line;
     }
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("//")
+        || trimmed.starts_with("/*")
+        || trimmed.starts_with("*/")
+        || trimmed.starts_with("* ")
+        || trimmed == "*"
+    {
+        return "";
+    }
+    line.split(" //").next().unwrap_or_default()
 }
 
 /// Whether `code` names a `.agents` path: in a string such as `".agents"`,
@@ -281,9 +258,11 @@ fn names_no_agents_folder(id: &str) {
         {
             let text = std::fs::read_to_string(&path)
                 .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-            let mut in_block = false;
+            let comments = path
+                .extension()
+                .is_some_and(|ext| ["rs", "js", "mjs", "ts"].iter().any(|known| ext == *known));
             for (number, line) in text.lines().enumerate() {
-                if names_agents_path(&code_of(line, &mut in_block)) {
+                if names_agents_path(code_of(line, comments)) {
                     found.push(format!("{}:{}", path.display(), number + 1));
                 }
             }
@@ -612,9 +591,8 @@ mod tests {
     #[test]
     fn an_agents_path_is_named_and_a_field_or_comment_is_not() {
         let named = |text: &str| {
-            let mut in_block = false;
             text.lines()
-                .any(|line| names_agents_path(&code_of(line, &mut in_block)))
+                .any(|line| names_agents_path(code_of(line, true)))
         };
         for yes in [
             r#"let skills = home.join(".agents").join("skills");"#,
@@ -624,7 +602,8 @@ mod tests {
             "join(home, '.agents', 'skills')",
             "const dir = `${home}/.agents`;",
             "path.join(home, `.agents`)",
-            "/* a note */ home.join(\".agents\")",
+            "let found = dir.glob('*/*.jsonl');\nlet shared = home.join(\".agents\");",
+            "run('rm -f sheets/*');\nconst shared = `${home}/.agents`;",
         ] {
             assert!(named(yes), "{yes}");
         }
@@ -637,6 +616,11 @@ mod tests {
         ] {
             assert!(!named(no), "{no}");
         }
+        // A script's lines all count: `//` is Python's floor division.
+        assert!(names_agents_path(code_of(
+            "n = x // 2; p = Path.home() / '.agents/skills'",
+            false
+        )));
     }
 
     #[test]
