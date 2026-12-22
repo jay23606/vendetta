@@ -32,7 +32,8 @@ final class TranscriptFixturesTests: XCTestCase {
     func testModesFoldRunsAsListed() throws {
         for c in try fixture()["cases"].array ?? [] {
             let options = RowsOptions(
-                rows: 60, showThinking: false, showToolCalls: true, running: c["running"].bool ?? false, mode: mode(c["mode"].string))
+                rows: 60, showThinking: c["thinking"].bool ?? false, showToolCalls: true, running: c["running"].bool ?? false,
+                mode: mode(c["mode"].string))
             let shown: [JSON] = state(c["messages"]).rows(nil, options).shown.map { m in
                 .array((m.parts ?? []).map { part in
                     var fields: [String: JSON] = ["kind": .string(part.kind.rawValue), "text": .string(part.text)]
