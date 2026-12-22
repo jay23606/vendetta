@@ -217,7 +217,7 @@ export class AppStore {
   workerOutdated = false;
   /** The transport kinds a call offers, most preferred first; tests replace them. */
   voiceTransports: TransportModule[] = [elevenLabs()];
-  /** Command mode: an open line to the Master on this device, since when, and the agent open beside it by chat and conversation hash. */
+  /** Command mode: an open line to the Master on this device, since when, and the chat open beside it, by its ID. */
   command?: { since: number; lookingAt?: string };
   /** Where the owner was when command mode began: where ending it returns. */
   commandFrom?: Route;

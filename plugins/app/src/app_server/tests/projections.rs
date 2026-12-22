@@ -524,8 +524,6 @@ fn a_history_entry_carries_the_avatar_set_on_it() {
     assert_eq!(entries[1].avatar, None);
 }
 
-/// A link no chat of the app's is known by: the server finds its chat, says
-/// a deleted one was deleted, and never says so of one it only does not list.
 /// Until the router reports its chats, its file names them: a link opens the
 /// same one of a session's copies each time, and none of a removed worker's.
 #[test]
@@ -595,6 +593,8 @@ fn a_link_opens_one_of_the_files_copies_the_same_each_time() {
     );
 }
 
+/// A link no chat of the app's is known by: the server finds its chat, says
+/// a deleted one was deleted, and never says so of one it only does not list.
 #[test]
 fn a_links_chat_is_found_or_said_why_not() {
     use vendetta_protocol::reference::{conversation_hash, key_hash};
