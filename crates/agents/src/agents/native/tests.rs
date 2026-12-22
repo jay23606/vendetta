@@ -53,6 +53,7 @@ fn record(dir: &Path, helper: u32, state: State, known: Option<Known>, heartbeat
             permission_mode: None,
             turn: None,
             unseen: None,
+            model_moved: None,
         },
         known,
         replaced: false,

@@ -121,6 +121,7 @@ impl Reader {
             permission_mode: None,
             turn: status.turn.clone(),
             unseen: None,
+            model_moved: None,
         };
         if record.write(directory).is_ok() {
             self.written = Some(status);
