@@ -225,24 +225,28 @@ def leaves(directory, kind):
 # A command, and a process it leaves in a group of its own: each says when it is told to end, waits
 # for the test's word (a fifo) as if cleaning up, and says how many signals it got.
 CUT = r'''
-import os, signal, subprocess, sys
+import itertools, os, signal, subprocess, sys
 name, folder = sys.argv[2:]
-got = []
+got, turns = [], itertools.count()
+# Not print(), which fails when a second signal comes in the middle of it.
+def say(*words):
+    os.write(1, (' '.join(map(str, (name, *words))) + '\n').encode())
 def cut(number, _):
+    first = next(turns) == 0
     got.append(number)
     if number != got[0]:
-        print(name, 'again', flush=True)
-    if len(got) == 1:
-        print(name, 'cleaning', flush=True)
+        say('again')
+    if first:
+        say('cleaning')
         open(f'{folder}/{name}').read()
-        print(name, 'got', len(got), flush=True)
+        say('got', len(got))
         signal.signal(number, signal.SIG_DFL)
         os.kill(os.getpid(), number)
 for number in (signal.SIGINT, signal.SIGTERM):
     signal.signal(number, cut)
 if name == 'command':
     subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[1], 'left', folder], start_new_session=True)
-print(name, os.getpid(), flush=True)
+say(os.getpid())
 while True:
     signal.pause()
 '''
@@ -465,8 +469,9 @@ def checks():
                           for how in ('group', 'both', 'alone-term', 'killed', 'limit', 'run', 'run-term', 'runpid-term',
                                       'runkilled')]
                 cases += [pool.submit(cut_off, temp, how, ['cargo']) for how in ('run', 'run-term')]
-                cases += [pool.submit(cut_off, temp, f'timeout-{again}', [flag]) for again in range(4)
-                          for flag in ('--gate', '--integration') if shutil.which('timeout')]
+                # Not `--gate`: there `timeout` signals the command itself, twice.
+                cases += [pool.submit(cut_off, temp, f'timeout-term{again}', ['--integration']) for again in range(4)
+                          if shutil.which('timeout')]
                 cases += [pool.submit(nested, temp)]
         for case in cases:
             case.result()
