@@ -12,7 +12,7 @@ use super::*;
 use crate::world::worker::Worker;
 
 /// What a person's worker answers the admin's link, by method.
-fn peer_answers(
+pub(crate) fn peer_answers(
     name: &str,
     display: &str,
     build: &str,
@@ -40,7 +40,7 @@ fn peer_answers(
 }
 
 /// A person's worker on the socket the admin's link calls: `answers` by method.
-fn stand_in_peer(path: &Path, answers: Value) {
+pub(crate) fn stand_in_peer(path: &Path, answers: Value) {
     for folder in path.ancestors().skip(1).take(3) {
         private(folder);
     }
