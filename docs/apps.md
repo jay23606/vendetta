@@ -206,8 +206,8 @@ a line under the choices says why ("Codex can't start here: …"); picking anoth
 refused one. The same line says when a host is unreachable, or that the project is cloned there first.
 
 **Start** starts it. **To Master** sends the text to the Master's chat instead. Its title's menu makes
-it a manager: the text is then its request, and its team gets a model and effort of its own. The flame
-makes the chat [ephemeral](agents.md#ephemeral-chats). Choosing chats and then **New manager** opens
+it a manager: the text is then its request, and its team gets a model and effort of its own. **Ephemeral**,
+a switch on the web and the flame on iPhone, makes the chat [ephemeral](agents.md#ephemeral-chats). Choosing chats and then **New manager** opens
 the manager's sheet with them as its team. **New agent in team** in a manager's chat menu opens it in the
 manager's project: the agent, or a manager under it, starts in that team, muted, and shows beneath
 the manager from the start.

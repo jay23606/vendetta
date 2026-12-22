@@ -828,13 +828,14 @@ export interface AgentLogin {
 	source: LoginSource;
 }
 
-/**
- * A login a new agent of a harness can start on here, as the Login row
- * names it ("Claude · This worker").
- */
+/** A login a new agent of a harness can start on here. */
 export interface LaunchLogin {
 	provider: LoginProvider;
 	source: LoginSource;
+	/**
+	 * What the Login row calls a harness's own login ("omp's own login");
+	 * it words the others by the place's computer ("Claude on desk").
+	 */
 	label: string;
 }
 

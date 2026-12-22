@@ -1631,7 +1631,7 @@ project's team settings where its workflows set others than `team`; its efforts 
 with `changes_model_live` takes `set_choice`. `logins` is every login a new agent of the
 provider can start on here (`provider` `claude`, `codex`, `google`, or `native`, the
 harness's own; `source` `own` or `coordinator`, coordinator ones only while joined and
-served; `label` the Login row's words), `default_login` the one a create naming none takes;
+served; `label` what the Login row calls a `native` one, the others worded by their computer), `default_login` the one a create naming none takes;
 a model's `login` is the login it runs on (absent: every one), `source` set when only that
 source has it, so the model list shows the picked login's. `placement`
 (`{PLACE: {PROVIDER: {reason?, logins?:[{provider, source, reason}], default_login?}}}`, only
