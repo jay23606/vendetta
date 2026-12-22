@@ -436,6 +436,35 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["New agent"].waitForExistence(timeout: 10))
     }
 
+    /// The sheet for chosen chats asks in the order the other forms do: the project and its host,
+    /// then what it runs on, its default harness by name.
+    func testANewManagersSheetAsksWhereBeforeWhatItRunsOn() {
+        let app = launch()
+        let row = app.buttons["topic-t-media"]
+        XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
+        app.buttons["home-grouping"].tap()
+        app.buttons["home-select-agents"].tap()
+        XCTAssertTrue(scroll(app) { onScreen(app, row) && row.isHittable })
+        row.tap()
+        app.buttons["selection-new-manager"].tap()
+        let start = app.buttons["start-manager"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertEqual(start.label, "Start the manager in shop")
+        app.segmentedControls["new-agent-type"].buttons["Agent"].tap()
+        let shop = app.buttons["new-agent-project-shop"]
+        XCTAssertTrue(shop.waitForExistence(timeout: 5))
+        XCTAssertTrue(shop.label.contains("gpu-box"), "its row says where it starts")
+        XCTAssertTrue(shop.label.contains("agents"))
+        screenshot(app, "new-agent-sheet")
+        let place = app.descendants(matching: .any)["new-agent-place"].firstMatch
+        let harness = app.buttons["new-agent-provider"]
+        let list = app.collectionViews.containing(NSPredicate(format: "identifier BEGINSWITH 'new-agent-project-'")).firstMatch
+        XCTAssertTrue(scroll(app, in: list) { harness.exists && harness.isHittable })
+        XCTAssertEqual(harness.value as? String, "Claude")
+        XCTAssertGreaterThan(harness.frame.minY, place.frame.minY)
+        screenshot(app, "new-agent-sheet-choices")
+    }
+
     /// An agent's window starts another of its project on its own host, not the project's
     /// default; another project picked there starts on its own.
     func testAnotherAgentStartsOnTheHostOfTheOneItWasOpenedFrom() {
