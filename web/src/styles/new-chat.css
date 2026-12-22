@@ -59,6 +59,11 @@
 .new-chat__spacer {
   flex: 1;
 }
+.new-chat__deletes {
+  flex: none;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
 .new-chat__ephemeral {
   flex: none;
   display: inline-flex;
@@ -89,6 +94,26 @@
 .new-chat__editor > .recording {
   flex: 1;
   margin: 4px 18px 12px;
+}
+/* A voice note whose start was refused, waiting to be sent. */
+.new-chat__note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 18px 8px;
+}
+.new-chat__spoken {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+.new-chat__unsay {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ink-2);
 }
 .new-chat__choices {
   flex: none;
@@ -225,9 +250,19 @@
     height: 100%;
     padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   }
+  /* Whose team it joins and when it goes take lines of their own under the bar. */
   .new-chat__head {
+    flex-wrap: wrap;
+    row-gap: 0;
     min-height: var(--bar);
     padding: 0 8px 0 16px;
+    align-content: center;
+  }
+  .new-chat__team,
+  .new-chat__deletes {
+    order: 1;
+    flex: 1 0 100%;
+    padding-bottom: 6px;
   }
   .new-chat__head h2 {
     font-size: var(--text-lg);

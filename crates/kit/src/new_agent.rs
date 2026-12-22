@@ -233,7 +233,7 @@ impl Known<'_> {
 
 /// The place rules read: this worker's host with no project, none in a shared
 /// project or a sandbox no place names.
-fn ruled<'a>(shown: Option<&'a ProjectPlace>, sandbox: bool) -> Option<&'a str> {
+fn ruled(shown: Option<&ProjectPlace>, sandbox: bool) -> Option<&str> {
     match shown {
         Some(place) => Some(&place.place),
         None => (!sandbox).then_some(HOST),

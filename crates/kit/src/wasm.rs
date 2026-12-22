@@ -781,40 +781,12 @@ pub fn chat_next_waiting(chats: &str, current: Option<String>, forward: bool) ->
     crate::waiting::next(&chats, current.as_deref(), forward).map(str::to_owned)
 }
 
-/// A harness's Login row on a place, as JSON (`logins::row`); `options` is
-/// `agents options`' JSON, `place` empty for the host,
-/// `host` its computer by name.
-#[wasm_bindgen(js_name = loginsRow)]
-pub fn logins_row(options: &str, place: &str, provider: &str, host: Option<String>) -> String {
-    let row = crate::logins::parse(options)
-        .map(|options| crate::logins::row(&options, place, provider, host.as_deref()))
-        .unwrap_or_default();
-    serde_json::to_string(&row).unwrap_or_default()
-}
-
 /// The one of a project's `places` (JSON) a chat runs on (`KitChatPlace` JSON),
 /// by its name; none when the project has no place there (`placement::place_of_chat`).
 #[wasm_bindgen(js_name = placementOfChat)]
 pub fn placement_of_chat(places: &str, chat: &str) -> Option<String> {
     let places: Vec<vendetta_app_wire::ProjectPlace> = serde_json::from_str(places).ok()?;
     crate::placement::place_of_chat(&places, &serde_json::from_str(chat).ok()?)
-}
-
-/// What placement rules deny a harness on a place, as JSON
-/// (`placement::verdict`); none when the options do not read.
-#[wasm_bindgen(js_name = placementVerdict)]
-pub fn placement_verdict(options: &str, place: &str, provider: &str) -> Option<String> {
-    let options = crate::logins::parse(options)?;
-    serde_json::to_string(&crate::placement::verdict(&options, place, provider)).ok()
-}
-
-/// The indexes of a harness's models offered on the picked login
-/// (`logins::models`).
-#[wasm_bindgen(js_name = loginsModels)]
-pub fn logins_models(options: &str, provider: &str, login: &str, source: &str) -> Vec<u32> {
-    crate::logins::parse(options)
-        .map(|options| crate::logins::models(&options, provider, login, source))
-        .unwrap_or_default()
 }
 
 /// The list a server sends, for a test server (the web's mock):

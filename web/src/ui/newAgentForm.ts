@@ -1,0 +1,111 @@
+// The new agent form's state, shared by its two layouts: what the owner picked, and the kit's answer to it.
+import { useEffect, useMemo, useState } from "react";
+import { type Choice, type LaunchProject, type LaunchProvider, type Login, launchKey } from "../kit/launch";
+import { type Ask, type NewAgentForm, type ProjectRow, newAgentForm, projectRows } from "../kit/newAgent";
+import { placesOf } from "../kit/places";
+import type * as Wire from "../kit/wire";
+import { readLocal, writeLocal } from "../model/storage";
+import { store, useApp } from "../model/store";
+
+const PROVIDER = "newAgentProvider";
+const wire = (c: Choice): Wire.LaunchChoice => ({ ...(c.model ? { model: c.model } : {}), ...(c.effort ? { effort: c.effort } : {}) });
+const choiceOf = (p: { model: string | null; effort: string | null }): Choice => ({ model: p.model ?? "", effort: p.effort ?? "" });
+const same = (a: Choice, b: Choice) => a.model === b.model && a.effort === b.effort;
+
+/** The project picked, as now listed; once it no longer is, as it was, gone. */
+export function heldProject(projects: readonly LaunchProject[] | undefined, picked: LaunchProject | undefined): LaunchProject | undefined {
+  if (!picked) return undefined;
+  const key = launchKey(picked);
+  return projects?.find((p) => launchKey(p) === key) ?? (projects ? { ...picked, gone: true } : picked);
+}
+
+/** The app's own computer by name, once its worker says one. */
+export function useOwnName(): string | undefined {
+  return useApp((s) => {
+    const own = s.direct?.id ?? s.pairedWorker;
+    // Until its worker says its name, the server lists it by its id.
+    const name = s.workerList.find((w) => w.id === own)?.name;
+    return name && name !== own ? name : undefined;
+  });
+}
+
+/**
+ * A new agent's form for `project`. A place picked belongs to its project: another starts on its own default. The harness
+ * is remembered between forms; a login, model, effort and team belong to the harness they were picked for.
+ */
+export function useNewAgent({ project, manager, place: startOn }: { project?: LaunchProject; manager: boolean; /** The place picked to begin with, in the project named. */ place?: { project: string; place: string } }) {
+  const options = useApp((s) => s.launchOptions);
+  const harnesses = useApp((s) => s.harnesses);
+  const own = useOwnName();
+  const key = project && launchKey(project);
+  const sandbox = useApp(() => !!project && store.sandboxGroup(project.name));
+  const [placed, setPlaced] = useState<{ project: string; place: string; seen?: Wire.ProjectPlace } | undefined>(startOn);
+  const [provider, setProvider] = useState(() => readLocal(PROVIDER, ""));
+  const [picks, setPicks] = useState<{ harness: string; login?: Login; choice: Choice; team: Choice }>({ harness: "", choice: { model: "", effort: "" }, team: { model: "", effort: "" } });
+  const mine = placed && placed.project === key ? placed : undefined;
+  const listed = mine && project && placesOf(project).find((p) => p.place === mine.place);
+  // Kept as last listed: once it is gone, it reads as it did.
+  useEffect(() => {
+    if (listed) setPlaced((p) => (p && p.place === listed.place && p.seen !== listed ? { ...p, seen: listed } : p));
+  }, [listed]);
+  // Another project was picked: going back to the first starts on its default.
+  useEffect(() => {
+    if (key !== undefined) setPlaced((p) => (p && p.project !== key ? undefined : p));
+  }, [key]);
+
+  const ask: Ask = useMemo(
+    () => ({ project, sandbox, place: mine?.place, seen: mine?.seen, provider, pickedFor: picks.harness, login: picks.login, pick: wire(picks.choice), team: wire(picks.team), manager, own }),
+    [project, sandbox, mine?.place, mine?.seen, provider, picks, manager, own],
+  );
+  const form = useMemo(() => newAgentForm(ask, options, harnesses), [ask, options, harnesses]);
+  /** The picks as the form keeps them, which a new one joins. */
+  const kept = { harness: form.runs, login: form.login_dropped ? undefined : picks.login, choice: choiceOf(form.pick), team: choiceOf(form.team) };
+  // What the form dropped stays dropped, back where it would stand too. In a sandbox the harness is the sandbox's, not the owner's.
+  useEffect(() => {
+    if (!form.settled) return;
+    if (!form.sandbox && form.provider !== provider) setProvider(form.provider);
+    if (kept.harness !== picks.harness || kept.login !== picks.login || !same(kept.choice, picks.choice) || !same(kept.team, picks.team)) setPicks(kept);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form]);
+
+  /** The harness's choices, its models those its login runs. */
+  const choices = useMemo((): LaunchProvider | undefined => {
+    const found = options?.providers.find((p) => p.provider === form.runs);
+    return found && { ...found, models: found.models.filter((_, i) => form.models.includes(i)) };
+  }, [options, form]);
+
+  return {
+    form,
+    choices,
+    choice: kept.choice,
+    team: kept.team,
+    /** The place picked once its project lists it no more, for its picker to show. */
+    lostPlace: form.lost && form.place ? { ...(mine?.seen ?? { place: form.place.place, kind: form.place.sandbox ? ("sandbox" as const) : ("host" as const), os: "", tags: [], clonable: false }), refused: "worker_unreachable" as const, reason: undefined } : undefined,
+    pickPlace: (place: string) => key !== undefined && setPlaced({ project: key, place }),
+    pickProvider: (value: string) => {
+      if (form.harnesses.find((h) => h.id === value)?.reason) return;
+      setProvider(value);
+      writeLocal(PROVIDER, value);
+    },
+    pickLogin: (login: Login) => setPicks({ ...kept, login }),
+    setChoice: (choice: Choice) => setPicks({ ...kept, choice }),
+    setTeam: (team: Choice) => setPicks({ ...kept, team }),
+    /** The form for a tap on another project's row: its own place. */
+    formFor: (p: LaunchProject): NewAgentForm => (launchKey(p) === key ? form : newAgentForm({ ...ask, project: p, sandbox: store.sandboxGroup(p.name), place: undefined, seen: undefined }, options, harnesses)),
+  };
+}
+
+/** Each project's row for harness `provider`, by the project's key. */
+export function useProjectRows(projects: readonly LaunchProject[] | undefined, provider: string): (p: LaunchProject) => ProjectRow {
+  const options = useApp((s) => s.launchOptions);
+  const harnesses = useApp((s) => s.harnesses);
+  const groups = useApp((s) => s.state.groups);
+  const own = useOwnName();
+  const rows = useMemo(() => {
+    const list = projects ?? [];
+    const read = projectRows(list.map((project) => ({ project, sandbox: store.sandboxGroup(project.name) })), { provider, own }, options, harnesses);
+    return new Map(list.map((p, i) => [launchKey(p), read[i]]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects, provider, own, options, harnesses, groups]);
+  return (p) => rows.get(launchKey(p))!;
+}

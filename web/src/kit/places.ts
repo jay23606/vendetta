@@ -63,9 +63,6 @@ export const startsThere = (place: Wire.ProjectPlace, chats: boolean): boolean =
 /** The places a project offers: Chats only those that do not refuse, every other project all. */
 export const placesOf = (project: ProjectSession): Wire.ProjectPlace[] => (project.chats ? (project.places ?? []).filter((p) => !p.refused) : (project.places ?? []));
 
-/** What starting a project's agent there brings about first, or why it cannot; empty when there is neither. */
-export const placeNote = (place: Wire.ProjectPlace, project: string, chats: boolean): string => placeView(place, project, chats).note;
-
 /** What a start there does for a project, Chats when `chats`, or why it cannot. */
 export const statusThere = (place: Wire.ProjectPlace, chats: boolean): string => placeView(place, "", chats).status;
 
@@ -79,21 +76,15 @@ export function placeOf(project: ProjectSession, chosen?: string): Wire.ProjectP
 const launchProject = (project: ProjectSession & { group?: string }) =>
   JSON.stringify({ name: project.name, cwd: project.cwd, record: project.id, group: project.group, default_place: project.defaultPlace ?? "", places: placesOf(project), chats: !!project.chats });
 
+/** Whether a new agent of the project picks a place: one's own record, or Chats, with more than one. */
+export const picksPlace = (project: ProjectSession & { group?: string }): boolean => kit.launchPlaceChoice(launchProject(project))[1] === 1;
+
 /** Whether starting here asks where: one's own record with more than one place; elsewhere a tap starts it at once, Chats on its default (the new chat picks another). */
 export const offersPlaces = (project: ProjectSession & { group?: string }): boolean => kit.launchPlaceChoice(launchProject(project))[0] === 1;
-
-/** The place a new agent of the project starts on: none for a shared project, or one with no record. */
-export const shownPlace = (project: (ProjectSession & { group?: string }) | undefined, chosen?: string): Wire.ProjectPlace | undefined =>
-  project && !project.group ? placeOf(project, chosen) : undefined;
 
 /** The place of the project a chat runs on, by its worker (`own`: the one the app talks to) and sandbox; none when it has none there. */
 export function placeOfChat(project: ProjectSession, chat: { worker?: { id: string; name: string }; own: boolean; sandbox?: string }): Wire.ProjectPlace | undefined {
   const places = placesOf(project);
   const place = kit.placementOfChat(JSON.stringify(places), JSON.stringify({ worker: chat.worker?.id, name: chat.worker?.name, own: chat.own, sandbox: chat.sandbox }));
   return places.find((p) => p.place === place);
-}
-
-/** What `create` names for an agent: a shared project its name, folder and group; Chats the place shown, when it is not the worker's own; a record its id and a place away from its default; else its name and folder. */
-export function createArgs(project: ProjectSession & { group?: string }, chosen?: string): { project?: string; cwd?: string; group?: string; project_id?: string; place?: string } {
-  return JSON.parse(kit.launchCreateArgs(launchProject(project), chosen));
 }

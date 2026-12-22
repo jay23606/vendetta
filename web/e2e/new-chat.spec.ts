@@ -166,3 +166,51 @@ test("photos and files go with an agent's first message, an admin's project too;
   });
   await expect.poll(sentPhotos).toEqual([expect.objectContaining({ text: "Crop these" })]);
 });
+
+for (const width of [360, 390]) {
+  test(`everything stays within a phone ${width} wide: Cancel, the title and Start, for an agent, a manager and one in a team`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    await open(page);
+    await newChat(page);
+    await screen(page).getByRole("switch", { name: "Ephemeral" }).click();
+    /** Each is whole on the screen, its words uncut, and beside no other. */
+    const fits = async (type: "Agent" | "Manager") => {
+      const parts = [screen(page).getByRole("button", { name: `Type: ${type}` }), screen(page).getByRole("switch", { name: "Ephemeral" }), screen(page).getByRole("button", { name: "Cancel" })];
+      let end = 0;
+      for (const part of [...parts, screen(page).getByRole("button", { name: /^Start the / })]) {
+        const box = (await part.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      // Its words are whole inside the title's button.
+      const [title, words] = [(await parts[0].boundingBox())!, (await parts[0].locator(".pick__value").boundingBox())!];
+      expect(words.x + words.width).toBeLessThanOrEqual(title.x + title.width);
+      for (const part of parts) {
+        const box = (await part.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(end);
+        end = box.x + box.width;
+      }
+      const gone = (await screen(page).getByRole("status").boundingBox())!;
+      const bar = (await parts[2].boundingBox())!;
+      expect(gone.y).toBeGreaterThanOrEqual(bar.y + bar.height - 8);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    };
+    await fits("Agent");
+    await shot(page, `new-chat-ephemeral-${width}`);
+    await screen(page).getByRole("button", { name: "Type: Agent" }).click();
+    await page.getByRole("menuitemradio", { name: /^Manager/ }).click();
+    await fits("Manager");
+    await shot(page, `new-manager-ephemeral-${width}`);
+    // From a manager's chat it joins that team, said on a line of its own too.
+    await page.goto("/#/topic/t2");
+    await page.reload();
+    await online(page);
+    await page.getByRole("button", { name: /^More/ }).first().click();
+    await page.getByRole("menuitem", { name: "New agent in team…" }).click();
+    await screen(page).getByRole("switch", { name: "Ephemeral" }).click();
+    await fits("Agent");
+    const team = (await screen(page).getByTestId("new-chat-in-team").boundingBox())!;
+    expect(team.x + team.width).toBeLessThanOrEqual(width);
+    await shot(page, `new-chat-in-team-${width}`);
+  });
+}

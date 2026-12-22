@@ -13,8 +13,12 @@ export class SharingSlice {
    */
   launchPlace(this: AppStore, project: string): LaunchPlace {
     const record = this.projectRecord(project);
-    const sandbox = Object.values(this.state.groups).some((g) => g.name === project && !!g.sandbox) || (!!record && placeOf(record)?.kind === "sandbox");
-    return launchPlace(this.state.admin, sandbox);
+    return launchPlace(this.state.admin, this.sandboxGroup(project) || (!!record && placeOf(record)?.kind === "sandbox"));
+  }
+
+  /** Whether a project's chats run in a sandbox, as its group says. */
+  sandboxGroup(this: AppStore, project: string): boolean {
+    return Object.values(this.state.groups).some((g) => g.name === project && !!g.sandbox);
   }
 
   // MARK: Notes between people
