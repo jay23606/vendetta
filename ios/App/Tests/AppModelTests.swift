@@ -3708,15 +3708,15 @@ extension AppModelTests {
         XCTAssertNil(model.state.topics["t-running"]?.ended)
     }
 
-    /// The Apps page is in the home's places only where the worker runs the apps plugin, and
+    /// The Apps page is in More only where the worker runs the apps plugin, and
     /// lists the app in use and the marketplace's.
     func testTheAppsPageIsAPlaceWhereItsPluginRunsAndListsItsApps() async throws {
         let plain = model()
         plain.start()
         _ = await wait { plain.isOnline && plain.synced }
-        XCTAssertFalse(HomePlaces.items(plain).contains { $0.label == "Apps" })
+        XCTAssertFalse(plain.uiSlot("nav").contains { $0.label == "Apps" })
         let model = await appsModel()
-        let apps = await wait { HomePlaces.items(model).contains { $0.label == "Apps" } }
+        let apps = await wait { model.uiSlot("nav").contains { $0.label == "Apps" } }
         XCTAssertTrue(apps)
         model.openUiPage("apps", "apps")
         let key = AppModel.uiKey("apps", "apps")
@@ -3881,7 +3881,7 @@ extension AppModelTests {
         XCTAssertFalse(model.stateGroups.flatMap(\.topics).contains { model.listing.topics[$0]?.master == true })
     }
 
-    func testMoreKeepsItsOwnScreensAndSelectingClearsInboxsStack() {
+    func testMoreKeepsItsOwnScreensAndPinsOpensOnInboxsList() {
         let model = model()
         model.tab = .more
         model.push(.schedules)
@@ -3890,9 +3890,34 @@ extension AppModelTests {
         XCTAssertTrue(model.path.isEmpty)
         model.tab = .inbox
         model.path = [.history]
-        model.perform(.select)
+        model.perform(.editPins)
+        XCTAssertEqual(model.homeAction, .editPins)
         XCTAssertTrue(model.path.isEmpty)
         XCTAssertEqual(model.tab, .inbox)
+    }
+
+    func testASectionStaysAsTheOwnerFoldedIt() {
+        let review = StateGroup(id: "review", title: "Review", topics: ["a"], folds: false)
+        let settled = StateGroup(id: "settled", title: "Settled", topics: ["b"], folds: true)
+        var folds = SectionFolds("")
+        XCTAssertTrue(folds.open(review))
+        XCTAssertFalse(folds.open(settled))
+        folds.toggle(review)
+        folds.toggle(settled)
+        let kept = SectionFolds(folds.raw)
+        XCTAssertFalse(kept.open(review))
+        XCTAssertTrue(kept.open(settled))
+        folds.toggle(review)
+        XCTAssertTrue(folds.open(review))
+    }
+
+    func testMoreCountsWhatItsScreensHaveNewAndLeavesOutTheHomesAndFigures() {
+        func entry(_ name: String, badge: Int, status: UiStatus? = nil, home: Bool = false) -> UiContribution {
+            UiContribution(
+                plugin: "p", name: name, slot: "nav", label: name, badge: badge, status: status, home: home, on: .page(name))
+        }
+        XCTAssertEqual(MoreCount.of([]), 0)
+        XCTAssertEqual(MoreCount.of([entry("issues", badge: 3), entry("overview", badge: 5, home: true)]), 3)
     }
 
     func testTheKitSectionsFoldSnoozedAndSettledAndSnoozeOffersItsChoices() async throws {

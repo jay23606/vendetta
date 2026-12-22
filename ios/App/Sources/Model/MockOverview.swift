@@ -71,6 +71,7 @@ extension MockSocket {
     /// Pantry check's stopped, so it is exited and a prompt to it is refused.
     static let sandboxes: [String: JSON] = [
         "t-grocery": ["name": "groceries", "state": "running"], "t-pantry": ["name": "groceries", "state": "stopped"],
+        "t-crowded": ["name": "home-office", "state": "running"],
     ]
     static let sandboxStopped = "groceries is stopped. Start it, or resume the conversation, which starts it."
     static let projects = [

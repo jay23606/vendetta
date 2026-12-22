@@ -46,6 +46,8 @@ struct UITestScenario {
         }
         // `MUX_DRAFT=TEXT` starts the running chat (or `MUX_DRAFT_CHAT`) with TEXT typed, for isim, whose keyboard covers the composer.
         let environment = ProcessInfo.processInfo.environment
+        // `MUX_TAB=more` starts on that tab.
+        if environment["MUX_TAB"] == "more" { model.tab = .more }
         MockSocket.startMidTurn()
         // A voice call talks to the mock's ElevenLabs, with no microphone or speaker.
         model.voiceTransports = [ElevenLabsModule(make: { (MockElevenLabsLine(), MockCallAudio()) })]
