@@ -492,8 +492,9 @@ whose terminals share a background server that runs their conversations declares
 `detect.shared_server`, with the variable that names a tool's conversation: it is never
 listed as an agent. The worker asks `clients` what each of a server's terminals shows,
 giving their titles: when a title or the folder named in `watch` changed, and again right
-before it types. One not known for certain is answered with none, shown with none, and
-typed nothing. A hook under the server records the conversation as the server's
+before it types. One whose title does not settle it, since any program can write a title,
+is answered with `look` and asked about again with its screen's last lines. One not known
+for certain is answered with none, shown with none, and typed nothing. A hook under the server records the conversation as the server's
 (`HookRecord::shared`), for whichever terminals show it. `prompt` gives a message to a
 conversation there, or answers that only a terminal runs it, as a command, which is then
 typed. `end_turn` ends a turn there, and with `all` everything the conversation runs, as

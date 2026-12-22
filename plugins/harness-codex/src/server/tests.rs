@@ -269,11 +269,17 @@ fn thread(id: &str, port: Option<u16>, path: &Path) -> Value {
     json!({"id": id, "name": id, "port": port, "path": path})
 }
 
-/// What each of `terminals`, by its title, shows.
+/// What each of `terminals`, by its title, shows, its screen naming the same.
 fn ask(server: &Standing, terminals: &[(&Standing, &str)]) -> Clients {
+    let screen = |title: &str| {
+        let (name, _) = title.rsplit_once(" | ")?;
+        Some(format!("\u{203a} Ask\n\n  gpt-6 · /src/app · {name}"))
+    };
     let viewer = |(one, title): &(&Standing, &str)| Viewer {
         process: one.process.clone(),
         title: Some((*title).to_owned()),
+        known: None,
+        screen: screen(title),
     };
     clients(&ClientsQuery {
         server: server.process.clone(),
@@ -289,6 +295,7 @@ fn shows(terminal: &Standing, id: &str, path: Option<&Path>) -> Client {
             session_id: id.into(),
             transcript: path.map(Path::to_owned),
         }),
+        look: false,
     }
 }
 
@@ -296,6 +303,7 @@ fn unknown(terminal: &Standing) -> Client {
     Client {
         process: terminal.process.clone(),
         shows: None,
+        look: false,
     }
 }
 
@@ -353,6 +361,21 @@ fn a_terminal_that_switched_shows_what_its_title_says_not_what_it_opened() {
     home.load(&[thread("b", Some(1), &b)]);
     let resumed = ask(&server, &[(&first, "b | app")]);
     assert_eq!(resumed.clients, [shows(&first, "b", Some(&b))]);
+    // Its title alone, which any program there can write, asks for more.
+    let unread = clients(&ClientsQuery {
+        server: server.process.clone(),
+        clients: vec![Viewer {
+            process: first.process.clone(),
+            title: Some("b | app".into()),
+            known: None,
+            screen: None,
+        }],
+    });
+    let look = Client {
+        look: true,
+        ..unknown(&first)
+    };
+    assert_eq!(unread.unwrap().clients, [look]);
 }
 
 /// `--no-daemon`, and a Codex from before the server.

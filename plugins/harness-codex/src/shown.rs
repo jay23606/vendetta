@@ -1,5 +1,7 @@
 //! Which of its shared server's conversations a Codex terminal shows, by the
-//! title it gives itself: certain, or none.
+//! title it gives itself: certain, or none. Any program run there can write a
+//! title, so one that names a conversation another terminal opened counts only
+//! with the name under Codex's composer too.
 
 use pulldown_cmark::{Event, Parser, TagEnd};
 use serde_json::Value;
@@ -8,10 +10,16 @@ use std::{
     path::{Path, PathBuf},
 };
 use unicode_segmentation::UnicodeSegmentation;
-use vendetta_harness::wire::Shown;
+use vendetta_harness::wire::{Shown, Viewer};
 
 /// What Codex puts between a title's parts.
 const PARTS: &str = " | ";
+/// What Codex puts between the parts of the line under its composer, and
+/// where it cuts it short.
+const FOOTER_PARTS: &str = " · ";
+const CUT: char = '…';
+/// The lines from the end of a screen that line is among.
+const FOOTER: usize = 3;
 /// The most characters of a name in a title, of an id, and of a project.
 const NAME: usize = 48;
 const ID: usize = 32;
@@ -34,6 +42,12 @@ pub(crate) struct Loaded {
 }
 
 impl Loaded {
+    /// The name its terminals give it, once they have one.
+    fn name(&self) -> Option<String> {
+        let first = || first_prompt_name(self.first_prompt.as_deref()?);
+        self.name.clone().or_else(first)
+    }
+
     /// Whether `title` is its project's name alone: that of its folder or of
     /// one above it.
     fn is_project(&self, title: &str) -> bool {
@@ -97,14 +111,95 @@ impl Setting {
     }
 }
 
-/// The one of `loaded` that the terminal titled `title`, listening on
-/// `ports`, shows; none when that is not certain.
+/// What is known of the conversation a terminal shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Shows {
+    Certain(Shown),
+    /// Its screen would settle it.
+    Look,
+    Unknown,
+}
+
+/// The one of `loaded` that terminal `viewer`, listening on `ports`, shows.
 pub(crate) fn shown(
-    title: Option<&str>,
+    viewer: &Viewer,
     ports: &HashSet<u16>,
     loaded: &[Loaded],
     setting: Setting,
-) -> Option<Shown> {
+) -> Shows {
+    let title = viewer.title.as_deref();
+    let Some(one) = titled(title, ports, loaded, setting) else {
+        return Shows::Unknown;
+    };
+    if !one.port.is_some_and(|port| ports.contains(&port)) {
+        let known = viewer.known.as_ref() == Some(&one.id);
+        match viewer
+            .screen
+            .as_deref()
+            .map(|screen| footer(screen, loaded))
+        {
+            None => return Shows::Look,
+            Some(Footer::Names(id)) if id == one.id => {}
+            // A menu covers it, or it is set to say no name.
+            Some(Footer::Silent) if known => {}
+            Some(_) => return Shows::Unknown,
+        }
+    }
+    Shows::Certain(Shown {
+        session_id: one.id.clone(),
+        transcript: one.transcript.clone(),
+    })
+}
+
+/// Which conversation the line under Codex's composer names.
+#[derive(Debug, PartialEq, Eq)]
+enum Footer<'a> {
+    Names(&'a str),
+    Silent,
+    /// More than one of them.
+    Several,
+}
+
+fn footer<'a>(screen: &str, loaded: &'a [Loaded]) -> Footer<'a> {
+    let lines: Vec<&str> = screen
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let lines = &lines[lines.len().saturating_sub(FOOTER)..];
+    // The line itself is over the hints at its right.
+    let lines = lines.iter().map(|line| line.split("  ").next().unwrap());
+    let lines: Vec<&str> = lines
+        .filter(|line| !line.starts_with('\u{203a}') && line.contains(FOOTER_PARTS))
+        .collect();
+    let named = |one: &&Loaded| {
+        let name = one.name().map(|name| part(&name, usize::MAX));
+        name.filter(|name| !name.is_empty()).is_some_and(|name| {
+            lines.iter().any(|line| {
+                let cut = line.strip_suffix(CUT).and_then(|line| {
+                    let (_, last) = line.rsplit_once(FOOTER_PARTS)?;
+                    Some(last.trim_end()).filter(|last| !last.is_empty())
+                });
+                has_part(line, &name, FOOTER_PARTS) || cut.is_some_and(|cut| name.starts_with(cut))
+            })
+        })
+    };
+    let mut named = loaded.iter().filter(named);
+    match (named.next(), named.next()) {
+        (Some(one), None) => Footer::Names(&one.id),
+        (Some(_), Some(_)) => Footer::Several,
+        (None, _) => Footer::Silent,
+    }
+}
+
+/// The one of `loaded` that a terminal titled `title`, listening on `ports`,
+/// says it shows; none when that is not certain.
+fn titled<'a>(
+    title: Option<&str>,
+    ports: &HashSet<u16>,
+    loaded: &'a [Loaded],
+    setting: Setting,
+) -> Option<&'a Loaded> {
     let opened = |one: &&Loaded| one.port.is_some_and(|port| ports.contains(&port));
     let terminals: Vec<&Loaded> = loaded
         .iter()
@@ -157,20 +252,12 @@ pub(crate) fn shown(
         }
         Kind::Inner => false,
     };
-    certain.then(|| Shown {
-        session_id: one.id.clone(),
-        transcript: one.transcript.clone(),
-    })
+    certain.then_some(one)
 }
 
 /// Whether `title` names conversation `one`.
 fn names(title: &str, one: &Loaded, setting: Setting) -> bool {
-    let first = || first_prompt_name(one.first_prompt.as_deref()?);
-    let name = one
-        .name
-        .clone()
-        .or_else(first)
-        .map(|name| part(&name, NAME));
+    let name = one.name().map(|name| part(&name, NAME));
     match setting {
         Setting::Silent => false,
         Setting::Usual => name.is_some_and(|name| {
@@ -181,18 +268,19 @@ fn names(title: &str, one: &Loaded, setting: Setting) -> bool {
         Setting::Named => {
             let ids = [one.id.clone(), part(&one.id, ID)];
             let mut parts = name.iter().chain(&ids);
-            parts.any(|part| has_part(title, part))
+            parts.any(|part| has_part(title, part, PARTS))
         }
     }
 }
 
-/// Whether `part` is one whole part of `title`, or several in a row.
-fn has_part(title: &str, part: &str) -> bool {
+/// Whether `part` is one whole part of `title`, whose parts `between` stands
+/// between, or several in a row.
+fn has_part(title: &str, part: &str, between: &str) -> bool {
     title.match_indices(part).any(|(at, _)| {
         let (before, after) = (&title[..at], &title[at + part.len()..]);
-        (before.is_empty() || before.ends_with(PARTS) || before.trim_end().ends_with(spinner))
+        (before.is_empty() || before.ends_with(between) || before.trim_end().ends_with(spinner))
             && (after.is_empty()
-                || after.starts_with(PARTS)
+                || after.starts_with(between)
                 || after.trim_start().starts_with(spinner))
     })
 }

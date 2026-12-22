@@ -243,6 +243,13 @@ pub struct Viewer {
     /// `pane_title`'s steps take off, and each spinner frame as U+2800.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The conversation it was last certain to show, under this same title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known: Option<String>,
+    /// The last lines of its screen, once an answer asked for them
+    /// ([`Client::look`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<String>,
 }
 
 /// Which conversation each terminal shows, asked of one shared server
@@ -279,6 +286,9 @@ pub struct Client {
     /// The conversation it certainly shows; none when that is not certain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shows: Option<Shown>,
+    /// Its screen may make it certain: it is asked about again with that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub look: bool,
 }
 
 /// A conversation a shared server runs.

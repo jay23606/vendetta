@@ -910,6 +910,21 @@ impl Drop for Sharing {
     }
 }
 
+/// What the panes of these clients show.
+static SCREENS: std::sync::Mutex<BTreeMap<u32, String>> = std::sync::Mutex::new(BTreeMap::new());
+
+struct Screens;
+
+impl Looks for Screens {
+    fn panes(&self) -> Vec<Pane> {
+        Vec::new()
+    }
+
+    fn screen(&self, pane: &Pane) -> Option<String> {
+        SCREENS.lock().unwrap().get(&pane.pid).cloned()
+    }
+}
+
 fn write_record(pid: u32, session: &str, value: &serde_json::Value) {
     let state = crate::agents::hooks::directory();
     fs::create_dir_all(&state).unwrap();
@@ -920,6 +935,10 @@ fn write_record(pid: u32, session: &str, value: &serde_json::Value) {
 impl Looks for Sharing {
     fn panes(&self) -> Vec<Pane> {
         self.panes.clone()
+    }
+
+    fn screen(&self, pane: &Pane) -> Option<String> {
+        SCREENS.lock().unwrap().get(&pane.pid).cloned()
     }
 }
 
@@ -1065,6 +1084,32 @@ fn clients_of_one_server_each_show_their_own_conversation_or_none() {
         sharing.monitor = Monitor::default();
         sharing.until("still gone", &gone);
     }
+}
+
+/// One whose title does not settle what it shows is asked about again with
+/// its screen.
+#[test]
+fn a_client_whose_title_may_be_anothers_is_known_by_its_screen() {
+    let mut sharing = Sharing::with(2);
+    look_through(std::sync::Arc::new(Screens));
+    let (first, second) = (sharing.client(0), sharing.client(1));
+    vendetta_layers_testing::UNREAD
+        .lock()
+        .unwrap()
+        .extend([first, second]);
+    let screens = [(first, "\n\nSure\n"), (second, "Another")];
+    SCREENS
+        .lock()
+        .unwrap()
+        .extend(screens.map(|(pid, screen)| (pid, screen.to_owned())));
+    sharing.show(0, Some("a"), Some("running"));
+    sharing.show(1, Some("b"), Some("running"));
+    let read = [("a", State::Running), ("", State::Unknown)];
+    sharing.until("by their screens", &read);
+    let shows = |pid, session| {
+        still_shows(vendetta_layers_testing::SHARED, pid, &sharing, session).is_some()
+    };
+    assert!(shows(first, "a") && !shows(second, "b"));
 }
 
 /// Before a prompt is typed: whether the terminal is still on the

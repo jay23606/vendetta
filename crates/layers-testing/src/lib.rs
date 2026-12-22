@@ -68,6 +68,9 @@ pub static SHOWN: Mutex<BTreeMap<u32, Option<Shown>>> = Mutex::new(BTreeMap::new
 /// conversation [`ENDLESS`] never does.
 pub static ENDED: Mutex<Vec<SharedTurn>> = Mutex::new(Vec::new());
 pub const ENDLESS: &str = "endless";
+/// The [`SHARED`] clients whose title does not settle what they show: a screen
+/// of `Sure` does.
+pub static UNREAD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 /// Makes this a test process serving the fixture harnesses
 /// (`vendetta_base::harnesses::serve_in_process`). Every test that reaches a
@@ -338,9 +341,13 @@ impl Plugin for Shared {
     fn clients(&self, query: &ClientsQuery) -> anyhow::Result<Clients> {
         let shown = SHOWN.lock().unwrap();
         let clients = query.clients.iter().filter_map(|client| {
+            let shows = shown.get(&client.process.pid)?.clone();
+            let sure = !UNREAD.lock().unwrap().contains(&client.process.pid)
+                || client.screen.as_deref() == Some("Sure");
             Some(Client {
                 process: client.process.clone(),
-                shows: shown.get(&client.process.pid)?.clone(),
+                look: !sure && client.screen.is_none(),
+                shows: shows.filter(|_| sure),
             })
         });
         Ok(Clients {

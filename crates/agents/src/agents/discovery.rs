@@ -721,13 +721,9 @@ impl Monitor {
             let ancestry = ancestry(pid, &processes);
             if shares(harness) {
                 let pane = ancestry.iter().find_map(|pid| panes.get(pid));
-                let title = pane.map(|pane| {
-                    (!pane.title_fixed)
-                        .then(|| shared::steady(harness.id().as_str(), &pane.title))
-                        .flatten()
-                });
+                let pane = pane.map(|pane| Pane::clone(pane));
                 let scanned = scans.entry(harness.id().to_string()).or_default();
-                scanned.agents.push((process.clone(), title));
+                scanned.agents.push((process.clone(), pane));
                 if tie == shared::Tie::Unasked && hook.is_none() && transcripts.is_empty() {
                     unasked.push(discovered.len());
                 }
@@ -937,7 +933,8 @@ mod turns;
 pub use live::rewatch;
 pub(crate) use shared::end_conversation;
 pub use shared::{
-    Ended, Looks, Runs, above_server, conversation_unknown, end_turn, prompt, still_shows,
+    Ended, Looks, Runs, above_server, conversation_unknown, end_turn, look_through, prompt,
+    still_shows,
 };
 pub use turns::failed as failed_turn;
 

@@ -151,6 +151,7 @@ pub(crate) struct Control {
 
 impl Control {
     pub(crate) fn new(terminals: Arc<vendetta_agents::terminals::terminal::Terminals>) -> Self {
+        discovery::look_through(terminals.clone());
         let namespace = format!(
             "{}-{}",
             std::process::id(),

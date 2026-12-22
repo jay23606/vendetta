@@ -6,7 +6,7 @@
 //! the terminal it was opened from: that terminal hosts an MCP server for it,
 //! on a loopback port of its own.
 
-use crate::shown::{self, Kind, Loaded, Setting};
+use crate::shown::{self, Kind, Loaded, Setting, Shows};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -100,14 +100,16 @@ pub(crate) fn clients(query: &ClientsQuery) -> Result<Clients> {
         Ok(None) => return Ok(Clients::default()),
         Err(_) => (Vec::new(), Setting::Silent, true),
     };
-    let client = |viewer: &Viewer| Client {
-        process: viewer.process.clone(),
-        shows: shown::shown(
-            viewer.title.as_deref(),
-            &ports[&viewer.process.pid],
-            &loaded,
-            setting,
-        ),
+    let client = |viewer: &Viewer| {
+        let shows = shown::shown(viewer, &ports[&viewer.process.pid], &loaded, setting);
+        Client {
+            process: viewer.process.clone(),
+            look: shows == Shows::Look,
+            shows: match shows {
+                Shows::Certain(shown) => Some(shown),
+                Shows::Look | Shows::Unknown => None,
+            },
+        }
     };
     Ok(Clients {
         clients: viewers.into_iter().map(client).collect(),

@@ -188,6 +188,7 @@ impl Harness for Echo {
                 session_id: title.clone(),
                 transcript: Some("/t/s1.jsonl".into()),
             }),
+            look: client.title.is_none(),
         });
         Ok(crate::wire::Clients {
             clients: clients.collect(),
@@ -498,6 +499,8 @@ fn every_call_answers_over_the_socket_as_in_process() {
         let viewer = |pid, title: Option<&str>| crate::wire::Viewer {
             process: process(pid),
             title: title.map(str::to_owned),
+            known: title.map(str::to_owned),
+            screen: Some("s1".into()),
         };
         let clients = crate::wire::ClientsQuery {
             server: process(1),
@@ -667,7 +670,9 @@ fn requests_past_their_caps_are_refused_on_both_sides() {
             clients: vec![
                 crate::wire::Viewer {
                     process,
-                    title: None
+                    title: None,
+                    known: None,
+                    screen: None,
                 };
                 MAX_WATCHED + 1
             ],

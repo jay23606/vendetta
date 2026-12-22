@@ -24,6 +24,8 @@ apps, and the Master all use the same launcher, unless you ask for a
   - in a side chat (`/side`) or a sub-agent's view;
   - while another open conversation has the same name, as after `/fork` until you `/rename`
     either;
+  - in a conversation another terminal opened, until the line under the composer names it
+    too: `/statusline` must keep the conversation's name;
   - while several are open and `/title` leaves out the conversation's name, or Vendetta
     cannot read the terminal's title: outside tmux and Kitty, or renamed in Kitty.
 - A message goes to its conversation through the server, even as the terminal switches to

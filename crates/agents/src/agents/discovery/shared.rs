@@ -9,7 +9,7 @@ use anyhow::Result;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime},
 };
 use vendetta_harness::{
@@ -48,6 +48,9 @@ pub(super) enum Tie {
 
 /// A client's title, none where it cannot be read.
 type Title = Option<String>;
+
+/// The lines from the end of a client's screen its harness is given.
+const LAST_LINES: usize = 6;
 
 /// What is known of one server's clients.
 #[derive(Default)]
@@ -169,6 +172,8 @@ struct Known {
     /// Every process that ever was a client: it never comes to run its
     /// conversation itself.
     clients: HashSet<Process>,
+    /// How the scan's asks read a client's screen.
+    looks: Option<Arc<dyn Looks + Send + Sync>>,
 }
 
 impl Known {
@@ -210,6 +215,72 @@ fn known<T>(read: impl FnOnce(&mut Known) -> T) -> T {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     read(known.get_or_insert_with(Known::default))
+}
+
+/// Has the scan's asks read screens through `looks` from now on.
+pub fn look_through(looks: Arc<dyn Looks + Send + Sync>) {
+    known(|known| known.looks = Some(looks));
+}
+
+/// What `clients`, each with its title and its pane, show of what `server` of
+/// harness `id` runs, asked now. The screen of one whose title alone does not
+/// settle it is read, and it is asked about once more.
+fn asked(
+    id: &str,
+    server: &Process,
+    clients: &[(Process, Title, Option<Pane>)],
+    screen: &dyn Fn(&Pane) -> Option<String>,
+) -> Result<Clients> {
+    let link = harness_link::link(id)?;
+    let ask = |clients| {
+        link.get().clients(&ClientsQuery {
+            server: server.clone(),
+            clients,
+        })
+    };
+    let viewers: Vec<Viewer> = known(|known| {
+        let shows = known.servers.get(&(id.to_owned(), server.clone()));
+        let shows = shows.map(|server| &server.shows);
+        let viewer = |(process, title, _): &(Process, Title, Option<Pane>)| Viewer {
+            process: process.clone(),
+            title: title.clone(),
+            known: shows
+                .and_then(|shows| shows.get(process))
+                .filter(|(by, _)| by == title)
+                .and_then(|(_, shown)| Some(shown.as_ref()?.session_id.clone())),
+            screen: None,
+        };
+        clients.iter().map(viewer).collect()
+    });
+    let mut answer = ask(viewers.clone())?;
+    let mut read: Vec<Viewer> = viewers
+        .into_iter()
+        .filter(|viewer| {
+            let mut its = answer.clients.iter();
+            its.any(|client| client.look && client.process == viewer.process)
+        })
+        .collect();
+    for viewer in &mut read {
+        let its = clients.iter().find(|(one, ..)| *one == viewer.process);
+        let text = its.and_then(|(_, _, pane)| screen(pane.as_ref()?));
+        viewer.screen = text.map(|text| {
+            let lines = text.lines().filter(|line| !line.trim().is_empty());
+            let lines: Vec<&str> = lines.collect();
+            lines[lines.len().saturating_sub(LAST_LINES)..].join("\n")
+        });
+    }
+    read.retain(|viewer| viewer.screen.is_some());
+    if !read.is_empty() {
+        let again = ask(read)?;
+        answer.silent |= again.silent;
+        for client in again.clients {
+            let mut its = answer.clients.iter_mut();
+            if let Some(one) = its.find(|one| one.process == client.process) {
+                *one = client;
+            }
+        }
+    }
+    Ok(answer)
 }
 
 /// What `client`, an agent of harness `id`, shows, by its server's last answer.
@@ -299,11 +370,17 @@ fn shares(id: &str) -> bool {
 /// What is read of the terminals that show agents.
 pub trait Looks {
     fn panes(&self) -> Vec<Pane>;
+    /// The text `pane` shows.
+    fn screen(&self, pane: &Pane) -> Option<String>;
 }
 
 impl<T: Terminal + ?Sized> Looks for T {
     fn panes(&self) -> Vec<Pane> {
         Terminal::panes(self).unwrap_or_default()
+    }
+
+    fn screen(&self, pane: &Pane) -> Option<String> {
+        self.capture(pane, 0).ok()
     }
 }
 
@@ -345,18 +422,13 @@ pub fn still_shows(
         Tie::Shows(_, shown) if session_id.is_empty() => &shown.session_id,
         _ => session_id,
     };
-    let title = (!servers.is_empty())
-        .then(|| title(id, pid, &host.panes()))
+    let pane = (!servers.is_empty())
+        .then(|| pane_of(pid, &host.panes()))
         .flatten();
+    let title = pane.as_ref().and_then(|pane| title(id, pane));
+    let client = [(client, title, pane)];
     for server in servers {
-        let query = ClientsQuery {
-            server: server.clone(),
-            clients: vec![Viewer {
-                process: client.clone(),
-                title: title.clone(),
-            }],
-        };
-        let answer = harness_link::link(id).and_then(|link| link.get().clients(&query));
+        let answer = asked(id, &server, &client, &|pane| host.screen(pane));
         if let Some(its) = answer.ok()?.clients.into_iter().next() {
             let session_id = its.shows?.session_id;
             return (session_id == was).then_some(Runs::Shared { server, session_id });
@@ -366,12 +438,16 @@ pub fn still_shows(
     (tie == Tie::Unasked).then_some(Runs::Itself)
 }
 
-/// The title agent `pid` of harness `id` set on the one of `panes` it runs
-/// in, none where that cannot be read.
-fn title(id: &str, pid: u32, panes: &[Pane]) -> Title {
-    let pane = super::lineage(pid)
-        .iter()
-        .find_map(|pid| panes.iter().find(|pane| pane.pid == *pid))?;
+/// The one of `panes` that agent `pid` runs in.
+fn pane_of(pid: u32, panes: &[Pane]) -> Option<Pane> {
+    let lineage = super::lineage(pid);
+    let mut its = lineage.iter();
+    its.find_map(|pid| panes.iter().find(|pane| pane.pid == *pid).cloned())
+}
+
+/// The title an agent of harness `id` set on `pane`, none where that cannot
+/// be read.
+pub(super) fn title(id: &str, pane: &Pane) -> Title {
     (!pane.title_fixed)
         .then(|| steady(id, &pane.title))
         .flatten()
@@ -390,7 +466,7 @@ pub fn prompt(id: &str, server: &Process, session_id: &str, text: &str) -> Resul
 /// The title a harness's program set on a pane titled `terminal`, without
 /// what its declaration takes off and with one spinner frame for all; none
 /// while it has set none.
-pub(super) fn steady(id: &str, terminal: &str) -> Option<String> {
+fn steady(id: &str, terminal: &str) -> Option<String> {
     let title = crate::agents::titles::terminal(terminal);
     let steps = &vendetta_base::harnesses::get(id)?.declaration.pane_title;
     let title = steps.stripped(title);
@@ -482,8 +558,8 @@ pub fn end_turn(id: &str, server: Process, session_id: String, all: bool) -> Res
 #[derive(Default)]
 pub(super) struct Scanned {
     pub(super) servers: Vec<Process>,
-    /// Its agents, each with its pane's title; none for one in no pane read.
-    pub(super) agents: Vec<(Process, Option<Title>)>,
+    /// Its agents, each with its pane, where one was read.
+    pub(super) agents: Vec<(Process, Option<Pane>)>,
 }
 
 /// Asks each harness what the clients of each of its servers show, when
@@ -520,10 +596,11 @@ pub(super) fn ask(scanned: BTreeMap<String, Scanned>, records: &HashMap<u32, Vec
                     .agents
                     .iter()
                     .filter(|(agent, _)| !anothers.contains(agent))
-                    .map(|(agent, title)| {
-                        let title = title
-                            .clone()
-                            .unwrap_or_else(|| entry.asked_of.get(agent).cloned().flatten());
+                    .map(|(agent, pane)| {
+                        let title = match pane {
+                            Some(pane) => title(id, pane),
+                            None => entry.asked_of.get(agent).cloned().flatten(),
+                        };
                         (agent.clone(), title)
                     })
                     .collect();
@@ -570,8 +647,14 @@ pub(super) fn ask(scanned: BTreeMap<String, Scanned>, records: &HashMap<u32, Vec
                 entry.asked = Some(now);
                 entry.asked_ms = chrono::Utc::now().timestamp_millis();
                 let (id, server) = (id.clone(), server.clone());
-                entry.asking =
-                    harness_link::aside("harness-clients", move || answer(id, server, seen.titles));
+                let panes: HashMap<Process, Pane> = scan
+                    .agents
+                    .iter()
+                    .filter_map(|(agent, pane)| Some((agent.clone(), pane.clone()?)))
+                    .collect();
+                entry.asking = harness_link::aside("harness-clients", move || {
+                    answer(id, server, seen.titles, panes)
+                });
                 if !entry.asking {
                     entry.asked = None;
                 }
@@ -584,18 +667,18 @@ fn changed(folder: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(folder).ok()?.modified().ok()
 }
 
-fn answer(id: String, server: Process, titles: HashMap<Process, Title>) {
-    let query = ClientsQuery {
-        server: server.clone(),
-        clients: titles
-            .iter()
-            .map(|(process, title)| Viewer {
-                process: process.clone(),
-                title: title.clone(),
-            })
-            .collect(),
-    };
-    let answer = harness_link::link(&id).and_then(|link| link.get().clients(&query));
+fn answer(
+    id: String,
+    server: Process,
+    titles: HashMap<Process, Title>,
+    mut panes: HashMap<Process, Pane>,
+) {
+    let clients: Vec<_> = titles
+        .iter()
+        .map(|(process, title)| (process.clone(), title.clone(), panes.remove(process)))
+        .collect();
+    let looks = known(|known| known.looks.clone());
+    let answer = asked(&id, &server, &clients, &|pane| looks.as_ref()?.screen(pane));
     known(|known| {
         let Some(entry) = known.servers.get_mut(&(id, server)) else {
             return;
@@ -649,6 +732,7 @@ mod tests {
                 .map(|(pid, shows)| Client {
                     process: process(*pid),
                     shows: shows.clone(),
+                    look: false,
                 })
                 .collect(),
             silent,
@@ -672,6 +756,7 @@ mod tests {
         Known {
             clients: server.shows.keys().cloned().collect(),
             servers: [(("h".to_owned(), process(1)), server)].into(),
+            looks: None,
         }
     }
 

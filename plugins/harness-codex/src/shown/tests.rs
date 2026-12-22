@@ -2,7 +2,7 @@
 
 use super::*;
 use serde_json::json;
-use vendetta_harness::Plugin;
+use vendetta_harness::{Plugin, wire::Process};
 
 const MINE: u16 = 41_001;
 const OTHERS: u16 = 41_002;
@@ -19,7 +19,21 @@ fn loaded(id: &str, name: &str, port: u16) -> Loaded {
     }
 }
 
-/// The conversation of `loaded` a terminal on [`MINE`] shows by `title`.
+/// A terminal titled `title`, once its screen was read and before.
+fn viewer(title: Option<&str>, screen: Option<&str>, known: Option<&str>) -> Viewer {
+    Viewer {
+        process: Process {
+            pid: 1,
+            start: "1".into(),
+        },
+        title: title.map(str::to_owned),
+        known: known.map(str::to_owned),
+        screen: screen.map(str::to_owned),
+    }
+}
+
+/// The conversation of `loaded` a terminal on [`MINE`] shows by `title`, when
+/// its screen says nothing else.
 fn by(title: &str, loaded: &[Loaded], setting: Setting) -> Option<String> {
     let title = crate::Codex
         .declaration()
@@ -27,7 +41,17 @@ fn by(title: &str, loaded: &[Loaded], setting: Setting) -> Option<String> {
         .stripped(title)
         .to_owned();
     let title = (!title.is_empty()).then_some(title);
-    shown(title.as_deref(), &HashSet::from([MINE]), loaded, setting).map(|shown| shown.session_id)
+    let ports = HashSet::from([MINE]);
+    match shown(
+        &viewer(title.as_deref(), None, None),
+        &ports,
+        loaded,
+        setting,
+    ) {
+        Shows::Certain(shown) => Some(shown.session_id),
+        Shows::Look => titled(title.as_deref(), &ports, loaded, setting).map(|one| one.id.clone()),
+        Shows::Unknown => None,
+    }
 }
 
 fn usual(title: &str, loaded: &[Loaded]) -> Option<String> {
@@ -62,6 +86,53 @@ fn a_title_names_the_conversation_whatever_else_it_says() {
     ] {
         assert_eq!(usual(title, &both), None, "{title}");
     }
+}
+
+/// A program run in the terminal may write any title: one that names another
+/// terminal's conversation counts with the name under the composer too.
+#[test]
+fn another_terminals_conversation_takes_its_name_under_the_composer_too() {
+    let all = [
+        loaded("a", "ALPHA", MINE),
+        loaded("b", "BETA", OTHERS),
+        loaded("c", "BETA two", MINE),
+    ];
+    let screen = |line: &str| {
+        format!(
+            "\u{203a} ALPHA\n\n\u{2022} It · BETA\n\n────\n\u{203a} on · BETA\n────\n  {line}\n  ← for agents"
+        )
+    };
+    let reads = |title: &str, line: Option<&str>, known: Option<&str>| {
+        let screen = line.map(screen);
+        let viewer = viewer(Some(title), screen.as_deref(), known);
+        match shown(&viewer, &HashSet::from([MINE]), &all, Setting::Usual) {
+            Shows::Certain(shown) => shown.session_id,
+            Shows::Look => "look".into(),
+            Shows::Unknown => "unknown".into(),
+        }
+    };
+    let beta = "BETA | app";
+    assert_eq!(reads("ALPHA | app", None, None), "a", "its own needs none");
+    assert_eq!(reads(beta, None, None), "look");
+    assert_eq!(reads(beta, None, Some("b")), "look");
+    for (line, one) in [
+        ("gpt-6 high · ~/app · BETA            ⚠ 1 warning", "b"),
+        ("BETA · gpt-6 high · ~/app", "b"),
+        ("gpt-6 high · ~/app · ALPHA", "unknown"),
+        ("gpt-6 high · ~/app · BETA two", "unknown"),
+        // Cut short, it may be either's.
+        ("gpt-6 high · ~/app · BET…", "unknown"),
+        ("gpt-6 high · ~/app", "unknown"),
+    ] {
+        assert_eq!(reads(beta, Some(line), None), one, "{line}");
+    }
+    let two = "BETA two | app";
+    let cut = "gpt-6 high · ~/app · BETA t…";
+    assert_eq!(reads(two, Some(cut), None), "c");
+    // Known by it before, a menu may cover it since.
+    assert_eq!(reads(beta, Some("gpt-6 high · ~/app"), Some("b")), "b");
+    let other = "gpt-6 high · ~/app · ALPHA";
+    assert_eq!(reads(beta, Some(other), Some("b")), "unknown");
 }
 
 #[test]
