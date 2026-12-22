@@ -301,8 +301,8 @@ pub(crate) fn model_problem(model: &str) -> Option<&'static str> {
     }
 }
 
-/// What the owner is told once the agent took a change, or will once its
-/// turn ends; None when the reply can't be read.
+/// What the owner is told once the agent took a change, will once its turn
+/// ends, or has not finished it, in the kit's toast; None when the reply can't be read.
 pub(crate) fn summary(value: &Value, provider: &str) -> Option<String> {
     let (queued, _saved) = (value["queued"].as_bool()?, value["saved"].as_bool()?);
     let model = text(&value["model"])
@@ -313,11 +313,23 @@ pub(crate) fn summary(value: &Value, provider: &str) -> Option<String> {
         .flatten()
         .collect::<Vec<_>>()
         .join(", ");
-    Some(if queued {
+    let detail = if queued {
         format!("Switches to {pair} when this turn ends")
     } else {
         format!("Now on {pair}")
-    })
+    };
+    use vendetta_kit::agent_toasts::{Outcome, ToastSubject, agent_toast};
+    agent_toast(
+        "set_choice",
+        Outcome::Done,
+        "",
+        &ToastSubject {
+            on: value["switching"] == true,
+            detail,
+            ..ToastSubject::default()
+        },
+    )
+    .map(|toast| toast.text)
 }
 
 /// A picker open over the figures.
@@ -783,6 +795,14 @@ mod tests {
         assert_eq!(
             summary(&json!({"model": "m1", "queued": true, "saved": false}), "x").as_deref(),
             Some("Switches to m1 when this turn ends")
+        );
+        assert_eq!(
+            summary(
+                &json!({"model": "m1", "queued": false, "saved": false, "switching": true}),
+                "x"
+            )
+            .as_deref(),
+            Some("The agent is still switching; its details show the new model once it has.")
         );
         assert!(summary(&json!({}), "x").is_none());
         assert_eq!(
