@@ -89,7 +89,7 @@ impl Terminals {
     }
 }
 
-pub use client::{pinned, resolve_socket};
+pub use client::{Viewer, pinned, resolve_socket};
 
 /// A test process (`harnesses::serve_in_process`) reaches tmux in this
 /// process, never the terminals the owner runs.

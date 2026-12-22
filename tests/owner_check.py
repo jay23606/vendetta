@@ -3,7 +3,9 @@
 nobody sees (a detached window, `run-shell -b`, a double-forked process) is
 refused owner methods and told why, and keeps reads; one in a window a client
 shows, or in a popup over it, is the owner; a connection refused in a hidden
-window is the owner once its window shows, and stays so once hidden again."""
+window is the owner once its window shows, and stays so once hidden again. A
+client shows a window while its own terminal shows: one in a hidden pane does
+not, nor two that show only each other, nor one whose terminal cannot be read."""
 import json
 import os
 from pathlib import Path
@@ -62,6 +64,28 @@ while time.time() < deadline and os.path.isdir(results):
     time.sleep(0.05)
 '''
 
+# Runs a command on a terminal it holds until its input closes, its own
+# descriptors hidden from every other process of the user's, as root's are.
+HOLDER = r'''
+import ctypes, fcntl, os, pty, struct, sys, termios, threading
+PR_SET_DUMPABLE = 4
+pid, master = pty.fork()
+if pid == 0:
+    os.read(0, 1)
+    os.execvp(sys.argv[1], sys.argv[1:])
+assert ctypes.CDLL(None).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0
+fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 120, 0, 0))
+os.write(master, b"\n")
+def drain():
+    try:
+        while os.read(master, 65536):
+            pass
+    except OSError:
+        pass
+threading.Thread(target=drain, daemon=True).start()
+sys.stdin.read()
+'''
+
 
 def wait_for(check, message, timeout=20):
     deadline = time.time() + timeout
@@ -71,6 +95,82 @@ def wait_for(check, message, timeout=20):
             return value
         time.sleep(0.05)
     raise AssertionError(message() if callable(message) else message)
+
+
+def nested_clients(env, tmux, socket, window, ask, strict, refused, owner):
+    """Clients attached from panes of the same server: each shows its session's
+    window while the pane it draws in shows."""
+    def run(*arguments):
+        return subprocess.run([*tmux, *arguments], env=env, check=True, capture_output=True, text=True).stdout
+
+    def clients():
+        """Each client's terminal, and the session it shows."""
+        return dict(line.split() for line in
+                    run('list-clients', '-F', '#{client_tty} #{session_name}').splitlines())
+
+    def shows(session, home):
+        """A client showing `session`, in a window of its own of session `home`: its window."""
+        pane, tty = run('new-window', '-d', '-t', f'{home}:', '-P', '-F', '#{window_id} #{pane_tty}',
+                        shlex.join(['env', '-u', 'TMUX', *tmux, 'attach-session', '-t', session])).split()
+        wait_for(lambda: clients().get(tty) == session, f'No client in {home} showed {session}')
+        return pane
+
+    def session(name):
+        """A session whose only window runs the probe `name`."""
+        run('new-session', '-d', '-s', name, '-n', 'first', '-x', '120', '-y', '30')
+        window(name, detached=False, session=name)
+
+    unseen = 'pane no client of yours shows'
+    # Nobody is attached: the client in home's window draws where nobody looks.
+    assert clients() == {}, clients()
+    session('inner')
+    refused(ask('inner', strict), unseen)
+    first = shows('inner', 'home')
+    refused(ask('inner', strict), unseen)
+    # Through two: a client in `inner`, whose own client is in home.
+    session('innermost')
+    second = shows('innermost', 'inner')
+    run('select-window', '-t', second)
+    refused(ask('innermost', strict), unseen)
+    print('PASS a client in a pane nobody sees shows nothing, nor does one inside it')
+
+    # The owner's client, on another window of home and then on that one.
+    with owned_worker.attach(socket, 'home', env):
+        run('select-window', '-t', 'home:0')
+        refused(ask('innermost', strict), unseen)
+        run('select-window', '-t', first)
+        owner(ask('innermost', strict))
+        run('select-window', '-t', 'inner:inner')
+        owner(ask('inner', strict))
+    print('PASS a client in a pane the owner sees shows its window, through two too')
+
+    # Two clients, each in the window the other shows.
+    session('left')
+    session('right')
+    run('select-window', '-t', shows('right', 'left'))
+    run('select-window', '-t', shows('left', 'right'))
+    window('ring', detached=True, session='left')
+    run('join-pane', '-d', '-s', 'left:ring', '-t', 'left:')
+    refused(ask('ring', strict), unseen)
+    # One in the window it shows itself.
+    session('mirror')
+    run('select-window', '-t', shows('mirror', 'mirror'))
+    window('itself', detached=True, session='mirror')
+    run('join-pane', '-d', '-s', 'mirror:itself', '-t', 'mirror:')
+    refused(ask('itself', strict), unseen)
+    print('PASS clients that show only each other, or themselves, show nothing')
+
+    # A client on a terminal whose holder cannot be read.
+    session('unread')
+    holder = subprocess.Popen([sys.executable, '-c', HOLDER, *tmux, 'attach-session', '-t', 'unread'],
+                              env=env, stdin=subprocess.PIPE)
+    try:
+        wait_for(lambda: 'unread' in clients().values(), 'The client on the unread terminal did not attach')
+        refused(ask('unread', strict), 'no terminal or multiplexer could be found')
+        print('PASS a client whose terminal cannot be read shows nothing')
+    finally:
+        holder.stdin.close()
+        holder.wait(timeout=20)
 
 
 def main():
@@ -121,9 +221,9 @@ def main():
                 def owner(answer):
                     assert answer.get('result') == {'id': gone, 'trusted': False}, answer
 
-                def window(name, *, detached):
+                def window(name, *, detached, session='home'):
                     command = shlex.join(probe(name))
-                    subprocess.run([*tmux, 'new-window', *(['-d'] if detached else []), '-t', 'home:',
+                    subprocess.run([*tmux, 'new-window', *(['-d'] if detached else []), '-t', f'{session}:',
                                     '-n', name, command], env=env, check=True)
 
                 # Nobody sees these.
@@ -167,6 +267,8 @@ def main():
                 window('alone', detached=True)
                 refused(ask('alone', strict), 'pane no client of yours shows')
                 print('PASS a window is no one\'s once its client detaches')
+
+                nested_clients(env, tmux, socket, window, ask, strict, refused, owner)
         finally:
             if popup:
                 popup.kill()

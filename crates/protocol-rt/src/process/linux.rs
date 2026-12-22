@@ -202,12 +202,37 @@ pub fn controlling_terminal(pid: u32) -> Option<u64> {
     .flatten()
 }
 
+pub fn input_terminal(pid: u32) -> Option<u64> {
+    use std::os::unix::fs::FileTypeExt;
+    // Through the descriptor itself, whatever its path names here.
+    fs::metadata(format!("/proc/{pid}/fd/0"))
+        .ok()
+        .filter(|input| input.file_type().is_char_device())
+        .map(|input| input.rdev())
+}
+
+pub fn session_from_outside(pid: u32) -> bool {
+    let maker = with_stat(pid, |fields| fields.get(3)?.parse::<u32>().ok())
+        .flatten()
+        .and_then(info)
+        .map(|(parent, _)| parent);
+    made_outside(maker, super::uid(), real_uid)
+}
+
+/// Whether `maker`, a session leader's parent, is no process user `own` can
+/// start: 0 is one outside this PID namespace; 1 adopts any orphan, so it
+/// says nothing; root's is none of `own`'s, unless that is root too.
+fn made_outside(maker: Option<u32>, own: u32, user: impl Fn(u32) -> Option<u32>) -> bool {
+    match maker {
+        None | Some(1) => false,
+        Some(0) => true,
+        Some(maker) => own != 0 && user(maker) == Some(0),
+    }
+}
+
 /// The kernel names a pseudo-terminal's master by the index of its
 /// `/dev/pts` entry, in `tty-index` of the holder's `fdinfo`.
-pub fn terminal_holders(pid: u32) -> Vec<u32> {
-    let Some(device) = controlling_terminal(pid) else {
-        return Vec::new();
-    };
+pub fn terminal_holders(pid: u32, device: u64) -> Vec<u32> {
     let Some(index) = pts_index(device) else {
         return Vec::new();
     };
@@ -733,6 +758,20 @@ pub fn peer(stream: &UnixStream) -> Result<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_session_is_from_outside_by_who_made_it() {
+        // 20: root's; 30: this user's.
+        let user = |pid| Some(if pid == 20 { 0 } else { 1000 });
+        let outside = |maker, own| super::made_outside(maker, own, user);
+        assert!(outside(Some(0), 1000), "outside this PID namespace");
+        assert!(outside(Some(0), 0), "for root as well");
+        assert!(outside(Some(20), 1000), "a login service");
+        assert!(!outside(Some(30), 1000), "a program of the user's");
+        assert!(!outside(Some(1), 1000), "an orphan");
+        assert!(!outside(None, 1000), "unknown");
+        assert!(!outside(Some(20), 0), "root's own programs");
+        assert!(!super::made_outside(Some(20), 1000, |_| None), "unreadable");
+    }
 
     #[test]
     fn a_listening_socket_names_its_path_after_the_file_is_removed() {

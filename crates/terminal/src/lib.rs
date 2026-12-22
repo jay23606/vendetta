@@ -175,7 +175,8 @@ pub trait Backend: Send + Sync {
     fn kind(&self) -> String;
 
     /// Whether panes outlive the terminal the owner closes, so a launch with
-    /// no viewport still makes sense.
+    /// no viewport still makes sense. Its viewports are then clients, each in
+    /// the terminal on its process's standard input, not windows of its own.
     fn persistent(&self) -> bool;
 
     /// The current lifetime; placed agents carry it as their server.

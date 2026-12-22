@@ -1,7 +1,7 @@
 ---
 title: "Terminal protocol"
 description: "A terminal plugin gives Vendetta a terminal or multiplexer."
-lastUpdated: 2026-12-17
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -82,7 +82,7 @@ you can, so an error means nothing happened.
 
 | Method and params | Answer |
 |---|---|
-| `hello` | `{kind, persistent}`: `persistent` when panes outlive the terminal the owner closes, so a launch with no viewport makes sense. |
+| `hello` | `{kind, persistent}`: `persistent` when panes outlive the terminal the owner closes, so a launch with no viewport makes sense. Its viewports are then clients, each drawing in the terminal on its `pid`'s standard input, and show what they show only [while that terminal shows](/building/protocol/#who-may-call); otherwise they are windows it draws itself. |
 | `server_key` | The current server identity. |
 | `panes` | Every pane. |
 | `hosts` | The server identity of every host process the plugin knows, such as each Kitty it reaches, whether or not its panes could be listed just now. |

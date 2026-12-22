@@ -240,11 +240,25 @@ pub fn controlling_terminal(pid: u32) -> Option<u64> {
         .map(|info| u64::from(info.e_tdev))
 }
 
+pub fn input_terminal(pid: u32) -> Option<u64> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    std::fs::metadata(descriptor(pid, 0)?)
+        .ok()
+        .filter(|input| input.file_type().is_char_device())
+        .map(|input| input.rdev())
+}
+
+/// `terminal_holders` names the session's maker itself here.
+pub fn session_from_outside(_pid: u32) -> bool {
+    false
+}
+
 /// macOS names no pseudo-terminal's master holder; the process that made
 /// the terminal's session, the session leader's parent, is the one that
 /// opened it.
-pub fn terminal_holders(pid: u32) -> Vec<u32> {
+pub fn terminal_holders(pid: u32, device: u64) -> Vec<u32> {
     controlling_terminal(pid)
+        .filter(|own| *own == device)
         .and_then(|_| {
             let pid = libc::pid_t::try_from(pid).ok()?;
             // SAFETY: getsid only reads the kernel's process table.
