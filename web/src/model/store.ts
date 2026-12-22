@@ -261,8 +261,6 @@ export class AppStore {
   foldedTeams: string[] = readLocal("foldedTeams", []);
   /** When this device last showed each chat and project page, the newest few: the jump dialog's order. */
   visits: Record<string, number> = readVisits(readLocal("visits", {}));
-  /** Project files' sections the owner folded (true) or unfolded (false), by folder, on this device. */
-  foldedFiles: Record<string, boolean> = readLocal("foldedFiles", {});
   /** The agent's thinking shows in chats, styled apart; this device's choice. */
   showThinking: boolean = readLocal("showThinking", true);
   /** The tool calls agents made show in chats, between their responses; this device's choice. */

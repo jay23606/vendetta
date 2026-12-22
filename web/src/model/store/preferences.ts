@@ -316,13 +316,6 @@ export class PreferencesSlice {
     this.changed();
   }
 
-  /** Folds or unfolds a project file's section, remembered for its folder on this device. */
-  setFileFolded(this: AppStore, folder: string, folded: boolean) {
-    this.foldedFiles = { ...this.foldedFiles, [folder]: folded };
-    writeLocal("foldedFiles", this.foldedFiles);
-    this.changed();
-  }
-
   /** Folds or unfolds a project's section in the chat list, by its group. */
   toggleProject(this: AppStore, section: string) {
     this.collapsedProjects = this.collapsedProjects.includes(section) ? this.collapsedProjects.filter((x) => x !== section) : [...this.collapsedProjects, section].sort();
