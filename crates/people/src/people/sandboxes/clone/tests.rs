@@ -573,7 +573,7 @@ fn a_bundle_a_killed_process_left_goes_with_the_next() {
     let folder = tempfile::tempdir().unwrap();
     let mut ended = Command::new("true").spawn().unwrap();
     ended.wait().unwrap();
-    let running = std::process::Command::new("sleep")
+    let mut running = std::process::Command::new("sleep")
         .arg("60")
         .spawn()
         .unwrap();
@@ -591,6 +591,8 @@ fn a_bundle_a_killed_process_left_goes_with_the_next() {
         std::fs::write(folder.path().join(name), "").unwrap();
     }
     let path = bundle_file(folder.path(), "fetch");
+    running.kill().unwrap();
+    running.wait().unwrap();
     assert_eq!(path, folder.path().join(format!(".fetch-{own}.bundle")));
     let mut left: Vec<String> = std::fs::read_dir(folder.path())
         .unwrap()
@@ -599,9 +601,6 @@ fn a_bundle_a_killed_process_left_goes_with_the_next() {
     left.sort();
     live.sort();
     assert_eq!(left, live);
-    let mut running = running;
-    running.kill().unwrap();
-    running.wait().unwrap();
 }
 
 #[test]

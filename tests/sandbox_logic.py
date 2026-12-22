@@ -898,8 +898,8 @@ listen = "{relay_socket}"
                                  check=False).returncode != 0
                      and 'vendetta' not in run([*inside, 'cat', f'{tools}/shared/.mcp.json'], check=False).stdout,
                      'an unpicked skill and the gateway stayed', timeout=60, every=2)
-                # The change moved the folder's revision, which the host reports over the link.
-                assert folder_revision() != before, 'the revision stayed with the folder changed'
+                # The change moves the folder's revision last, which the host reports over the link.
+                wait(lambda: folder_revision() != before, 'the revision stayed with the folder changed')
                 # Unpicking the skill changes the folder's skills and gateway: the sandbox's Claude plugin
                 # reloads again, a session's reload kept for the new content (the sessions of this run
                 # come and go, so which chat is noted is not asserted). Wait on the `notes` event that

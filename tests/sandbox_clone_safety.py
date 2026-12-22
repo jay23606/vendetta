@@ -108,6 +108,7 @@ registry = ""
 prefix = "{self.prefix}"
 memory = "1g"
 checkouts = "{scratch / 'checkouts'}"
+instructions = "Pull first."
 
 [hosts.lab]
 ssh = "remote"
@@ -320,7 +321,7 @@ def unread_is_not_none(world):
         assert 'could not be read' in refused and '--force' in refused, refused
         assert demo.volumes(), 'the volumes went'
         # Why it could not be read is not what was agreed to.
-        with demo.fault('gone', READS):
+        with demo.fault('short', READS):
             again = demo.plan()
         assert again['plan'] == plan['plan'], (again, plan)
     world.sandbox('start', demo.name)
@@ -480,7 +481,7 @@ def a_cut_copy_changes_nothing(world):
     demo = Project(world, 'copies')
     demo.add()
     instructions = demo.inside('cat /etc/claude-code/CLAUDE.md')
-    assert instructions, 'no instructions were copied in'
+    assert instructions == 'Pull first.', instructions
     world.sandbox('stop', demo.name)
     with demo.fault('cut', 'tar -x', but=CALLS):
         cut = world.refused('start', demo.name)
