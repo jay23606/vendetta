@@ -311,10 +311,10 @@ pub struct PaneTitle {
     /// A title the steps leave empty stays the terminal's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub empty_keeps_terminal: bool,
-    /// The title starts with a braille spinner frame only while a turn works,
-    /// never while one asks: a permission it was asked for is then answered.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub spins_only_working: bool,
+    /// What the title says while a question waits for the owner, in place of
+    /// its spinner: a permission is answered once it goes, or a frame shows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asking: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -382,7 +382,12 @@ impl PaneTitle {
     /// Whether `terminal` says a turn works and asks nothing.
     pub fn working(&self, terminal: &str) -> bool {
         let frame = |c: char| ('\u{2800}'..='\u{28ff}').contains(&c);
-        self.spins_only_working && terminal.trim_start().starts_with(frame)
+        !self.asking.is_empty() && terminal.trim_start().starts_with(frame)
+    }
+
+    /// Whether `terminal` says a question waits for the owner.
+    pub fn asks(&self, terminal: &str) -> bool {
+        self.asking.iter().any(|asking| terminal.contains(asking))
     }
 
     /// The agent's title from its pane's `terminal` title, the

@@ -200,7 +200,7 @@ impl Plugin for Claude {
                 }],
                 generic: None,
                 empty_keeps_terminal: true,
-                spins_only_working: false,
+                asking: Vec::new(),
             },
         }
     }

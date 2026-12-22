@@ -34,7 +34,8 @@ const LOCKS: &str = "thread-writer-locks";
 const TERMINAL_MCP: &str = "codex_tui";
 /// How long one [`clients`] answer may take, below the call's deadline.
 const ANSWER_BY: Duration = Duration::from_secs(2);
-/// How long a turn may take to end, below the call's deadline.
+/// How long a turn may take to end, below the call's deadline;
+/// `VENDETTA_TEST_TURN_ENDS_MS` in a test.
 const ENDS_BY: Duration = Duration::from_secs(4);
 /// How often a turn told to end is looked at.
 const ENDING: Duration = Duration::from_millis(50);
@@ -94,7 +95,7 @@ pub(crate) fn clients(query: &ClientsQuery) -> Result<Clients> {
 
 /// Ends the turn `turn` names, and returns once it has ended.
 pub(crate) fn end_turn(turn: &SharedTurn) -> Result<()> {
-    let deadline = Instant::now() + ENDS_BY;
+    let deadline = Instant::now() + vendetta_protocol::deadline("TURN_ENDS", ENDS_BY);
     let pid = turn.server.pid;
     let gone = "The Codex server is gone";
     ensure!(turn.server.alive(), gone);

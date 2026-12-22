@@ -380,6 +380,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
                 """Nothing more is written: the command has ended."""
                 def still():
                     was = ticks(mark)
+                    # sleep-ok: it checks that nothing is written meanwhile
                     time.sleep(.3)
                     return ticks(mark) == was
                 wait_for(still, f'{mark.name} still runs: {shown()}')

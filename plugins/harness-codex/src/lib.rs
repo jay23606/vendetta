@@ -167,7 +167,10 @@ impl Plugin for Codex {
                 ],
                 generic: Some(vendetta_harness::owned(&["codex", "omp"])),
                 empty_keeps_terminal: false,
-                spins_only_working: true,
+                asking: vendetta_harness::owned(&[
+                    "[ ! ] Action Required",
+                    "[ . ] Action Required",
+                ]),
             },
         }
     }

@@ -378,12 +378,32 @@ fn without_nested(discovered: Vec<Discovered>, servers: &HashSet<u32>) -> Vec<Di
 /// what came before.
 const ASKED: i64 = 3_000;
 
+vendetta_instance::instance_local! {
+    /// The permission each agent's title was last seen to ask for: by pid,
+    /// when the agent reported it.
+    static ASKING: std::sync::Mutex<Option<HashMap<u32, i64>>> = std::sync::Mutex::new(None);
+}
+
 /// A permission the owner answered reads so once `terminal`, its pane's title,
-/// says the turn goes on: a harness may report nothing more until the tool it
-/// was for has ended.
+/// no longer asks for it, or says the turn goes on: a harness may report
+/// nothing more until the tool it was for has ended.
 fn answered(agent: &mut Agent, title: &vendetta_protocol::PaneTitle, terminal: &str) {
+    if agent.state != State::Approval || title.asking.is_empty() {
+        return;
+    }
+    let mut asking = ASKING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let asking = asking.get_or_insert_with(HashMap::new);
+    let works = title.working(terminal);
+    if !works && title.asks(terminal) {
+        if asking.insert(agent.pid, agent.updated_ms).is_none() {
+            asking.retain(|pid, _| vendetta_protocol_rt::process::alive(*pid));
+        }
+        return;
+    }
     let since = chrono::Utc::now().timestamp_millis() - agent.updated_ms;
-    if agent.state == State::Approval && since > ASKED && title.working(terminal) {
+    if asking.get(&agent.pid) == Some(&agent.updated_ms) || since > ASKED && works {
         agent.state = State::Running;
         agent.detail = "Working".into();
     }

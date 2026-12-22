@@ -1121,28 +1121,41 @@ fn a_closing_client_ends_only_what_nothing_else_shows() {
     assert_eq!(stopping::begin("fixture", "fixture", &process(first)), None);
 }
 
-/// A harness whose title spins only while a turn works: the permission it was
-/// asked for is answered.
+/// A harness whose title says when a question waits: the permission it was
+/// asked for is answered once that goes, or the title spins.
 #[test]
-fn a_permission_is_answered_once_the_title_spins() {
+fn a_permission_is_answered_once_the_title_no_longer_asks() {
     let title = vendetta_protocol::PaneTitle {
-        spins_only_working: true,
+        asking: vec!["[ ! ] Action Required".into()],
         ..Default::default()
     };
+    let now = chrono::Utc::now().timestamp_millis();
+    let pid = std::process::id();
     let read = |title: &vendetta_protocol::PaneTitle, terminal: &str, ago: i64, state: State| {
-        let mut agent = agent(1);
+        let mut agent = agent(pid);
         agent.state = state;
-        agent.updated_ms = chrono::Utc::now().timestamp_millis() - ago;
+        agent.updated_ms = now - ago;
         answered(&mut agent, title, terminal);
         agent.state
     };
     let asked = State::Approval;
     assert_eq!(read(&title, "⠙ Fix | app", 10_000, asked), State::Running);
     assert_eq!(read(&title, "⠙ Fix | app", 500, asked), asked);
-    assert_eq!(read(&title, "[ ! ] Action | Fix", 10_000, asked), asked);
+    let named = "⠙ Why [ ! ] Action Required | app";
+    assert_eq!(read(&title, named, 10_000, asked), State::Running);
     assert_eq!(read(&title, "⠙ Fix", 10_000, State::Idle), State::Idle);
     let other = vendetta_protocol::PaneTitle::default();
     assert_eq!(read(&other, "⠙ Fix | app", 10_000, asked), asked);
+    // Without a spinner, as with animations off: seen asking, then not.
+    assert_eq!(
+        read(&title, "Fix | app", 9_000, asked),
+        asked,
+        "not asked yet"
+    );
+    let asks = "[ ! ] Action Required | Fix | app";
+    assert_eq!(read(&title, asks, 9_000, asked), asked);
+    assert_eq!(read(&title, "Fix | app", 9_000, asked), State::Running);
+    assert_eq!(read(&title, "Fix | app", 100, asked), asked, "the next one");
 }
 
 /// A tool of a conversation the server runs belongs to the client showing

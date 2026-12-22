@@ -529,7 +529,7 @@ agents, its `services`, and `shared_server`, the one of them its agents share), 
 `open_transcript_prefix` (how its live transcript is named among an agent's open files: the start of its name, or `FOLDER/START` for one in a folder named `FOLDER`; the harness maps that file to the transcript it stands for),
 and `pane_title` (`steps` that take off what it adds to its pane's title: a `prefix`, a
 `leading` glyph, a `spinner`; `generic` titles the conversation's own replaces;
-`spins_only_working` when a spinner says a permission was answered). Refused, with the
+`asking`, what it says while a question waits: gone, a permission was answered). Refused, with the
 reason, when the caller is not a supervised harness plugin, the declaration is over
 256 KiB or fails the checks above, its id is built in or another plugin's, the plugin
 already declares another running id, or its detection claims a name another harness

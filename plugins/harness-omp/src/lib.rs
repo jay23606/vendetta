@@ -114,7 +114,7 @@ impl Plugin for Omp {
                 ],
                 generic: None,
                 empty_keeps_terminal: false,
-                spins_only_working: false,
+                asking: Vec::new(),
             },
         }
     }
