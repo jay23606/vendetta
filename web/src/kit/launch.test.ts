@@ -243,6 +243,9 @@ describe("launchProjects", () => {
       { name: "qa-hello", cwd: "", group: "g7", by: "Test" },
     ]);
     expect(offered.map(launchKey)).toEqual(["Chats", "qa-hello", "g7"]);
+    // Opened from either's screen, the form stands on that one.
+    expect(defaultProject(offered, "qa-hello")).toBe(offered[1]);
+    expect(defaultProject(offered, "qa-hello · Test")).toBe(offered[2]);
   });
 });
 

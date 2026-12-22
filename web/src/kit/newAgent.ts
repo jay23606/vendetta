@@ -110,6 +110,6 @@ export function newAgentForm(ask: Ask, options: LaunchOptions | undefined, harne
 }
 
 /** Each project's row for the harness picked, `provider`, and the one the form shows, in their order. */
-export function projectRows(projects: readonly { project: LaunchProject; sandbox: boolean }[], ask: Pick<Ask, "provider" | "own"> & { shown: string }, options: LaunchOptions | undefined, harnesses: Wire.Harness[]): ProjectRow[] {
+export function projectRows(projects: readonly { project: LaunchProject; sandbox: boolean }[], ask: Pick<Ask, "provider" | "manager" | "own"> & { shown: string }, options: LaunchOptions | undefined, harnesses: Wire.Harness[]): ProjectRow[] {
   return JSON.parse(kit.newAgentRows(JSON.stringify(projects.map((p) => projectOf(p.project, p.sandbox))), JSON.stringify(ask), json(options), json(harnesses))) as ProjectRow[];
 }

@@ -9,7 +9,7 @@ public struct NewAgentForm: Equatable, Sendable {
         public var projects: [ProjectSession]
         /// The server said its projects; until then one missing may still come.
         public var listed: Bool
-        /// The projects whose chats run in a sandbox, by name.
+        /// The owner's projects whose chats run in a sandbox, by name.
         public var sandboxed: Set<String>
         public var options: LaunchOptions?
         public var harnesses: [WireHarness]
@@ -45,7 +45,13 @@ public struct NewAgentForm: Equatable, Sendable {
     /// Each project's row, by its id.
     public private(set) var rows: [String: KitProjectRow] = [:]
     /// A manager, whose team has a model and effort too.
-    public var manager = false { didSet { if manager != oldValue { read() } } }
+    public var manager = false {
+        didSet {
+            guard manager != oldValue else { return }
+            rowsFor = nil
+            read()
+        }
+    }
 
     private var opened: String?
     private var elseChats: Bool
@@ -84,10 +90,10 @@ public struct NewAgentForm: Equatable, Sendable {
         read()
     }
 
-    /// The project an agent starts in with none picked. Opened from one it cannot start in, none: the owner picks,
+    /// The project an agent starts in with none picked, `opened` by its title. Opened from one it cannot start in, none: the owner picks,
     /// rather than starting elsewhere.
     public static func first(_ projects: [ProjectSession], opened: String?, elseChats: Bool = true) -> ProjectSession? {
-        if let opened { return projects.first { $0.name == opened } }
+        if let opened { return projects.first { $0.title == opened } }
         return elseChats ? projects.first(where: \.isChats) ?? projects.first : nil
     }
 
@@ -98,7 +104,7 @@ public struct NewAgentForm: Equatable, Sendable {
         read()
     }
 
-    /// Starts in `project` instead, listed already or not, on its default place.
+    /// Starts in `project`, by its title, instead, listed already or not, on its default place.
     public mutating func open(from project: String) {
         opened = project
         (picked, chosen, seen) = (nil, nil, nil)
@@ -157,7 +163,7 @@ public struct NewAgentForm: Equatable, Sendable {
 
     /// What a team's unset choices fall to: the project's workflows' own.
     public var teamDefault: WireLaunchChoice? {
-        choices.flatMap { known.options?.team($0, in: project?.name) }
+        choices.flatMap { known.options?.team($0, in: project?.group == nil ? project?.name : nil) }
     }
 
     /// The form as a tap on `project`'s row starts it: on that project's own place.
@@ -200,6 +206,8 @@ public struct NewAgentForm: Equatable, Sendable {
         (pick, team, pickedFor) = (LaunchPick(shown.pick), LaunchPick(shown.team), shown.runs)
     }
 
+    private func inSandbox(_ project: ProjectSession) -> Bool { project.group == nil && known.sandboxed.contains(project.name) }
+
     private mutating func read() {
         var gone = false
         if let picked {
@@ -214,7 +222,7 @@ public struct NewAgentForm: Equatable, Sendable {
         if let listed { seen = listed }
         shown = newAgentForm(
             ask: Self.json(Ask(
-                project: project.map { $0.launch(sandbox: known.sandboxed.contains($0.name), gone: gone) }, place: chosen, seen: seen,
+                project: project.map { $0.launch(sandbox: inSandbox($0), gone: gone) }, place: chosen, seen: seen,
                 provider: provider, picked_for: pickedFor, login: login, pick: pick, team: team, manager: manager, own: known.own)) ?? "{}",
             options: optionsJSON, harnesses: harnessesJSON)
         // What the form dropped stays dropped, back where it would stand too. In a sandbox the harness is the
@@ -240,8 +248,8 @@ public struct NewAgentForm: Equatable, Sendable {
         if rowsFor != [provider, shown.provider] {
             rowsFor = [provider, shown.provider]
             let lines = newAgentRows(
-                projects: Self.json(known.projects.map { $0.launch(sandbox: known.sandboxed.contains($0.name)) }) ?? "[]",
-                ask: Self.json(Ask(provider: provider, shown: shown.provider, own: known.own)) ?? "{}", options: optionsJSON, harnesses: harnessesJSON)
+                projects: Self.json(known.projects.map { $0.launch(sandbox: inSandbox($0)) }) ?? "[]",
+                ask: Self.json(Ask(provider: provider, shown: shown.provider, manager: manager, own: known.own)) ?? "{}", options: optionsJSON, harnesses: harnessesJSON)
             rows = Dictionary(zip(known.projects.map(\.id), lines), uniquingKeysWith: { first, _ in first })
         }
     }

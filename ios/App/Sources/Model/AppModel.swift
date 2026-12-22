@@ -164,6 +164,7 @@ final class AppModel {
             members = nil
             if homeCovered { regroup() } else if homeListing != listing { homeListing = listing }
             placeDeclared()
+            if listing.groups != oldValue.groups { offerProjects() }
             // Pins, managers' names and voice are in every row's menu.
             refreshMenus(feeds.keys)
             warmRows()
@@ -480,7 +481,14 @@ final class AppModel {
     /// A reply a reference link opened, for its chat to scroll to and
     /// highlight once.
     var referenceTarget: ReferenceTarget?
-    var projects: [ProjectSession] = []
+    var projects: [ProjectSession] = [] { didSet { offerProjects() } }
+    /// What a new agent's form offers: `projects`, and those other people share while they answer.
+    private(set) var offeredProjects = ProjectSession.launchable([])
+
+    private func offerProjects() {
+        let offered = ProjectSession.launchable(projects, groups: listing.groups.values)
+        if offered != offeredProjects { offeredProjects = offered }
+    }
     /// The etag of the `projects` read held, which the next read names.
     @ObservationIgnored var projectsEtag: String?
     /// The server answered for its projects at least once, so an empty list is

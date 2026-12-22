@@ -6,6 +6,7 @@ import SwiftUI
 /// show beneath them, members from other projects included.
 struct ProjectView: View {
     @Environment(AppModel.self) private var model
+    /// Its title (`ProjectGroup.title`).
     let project: String
     @State private var stopping: Topic?
     @State private var resuming: HistoryEntry?
@@ -36,7 +37,7 @@ struct ProjectView: View {
         let chats = Set(topics.map(\.id))
         // Exited conversations without a chat here, ready to resume.
         let resumable = model.history.filter { entry in
-            entry.exited && entry.project == project && !(entry.topic.map(chats.contains) ?? false)
+            entry.exited && entry.projectTitle == project && !(entry.topic.map(chats.contains) ?? false)
                 && TreeSection.matches(entry.title, query)
         }
         let pinned = model.pins.pinned(project: project)
@@ -108,8 +109,8 @@ struct ProjectView: View {
             if topics.isEmpty && resumable.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 EmptyState("No matches", "No agent here matches “\(query)”.", among: true).quietListRows()
             } else if topics.isEmpty && resumable.isEmpty {
-                EmptyState("No agents in \(project)", among: true) {
-                    Button("New agent") { newAgent = true }.buttonStyle(QuietButtonStyle(primary: true))
+                EmptyState("No agents in \(name)", among: true) {
+                    if startsAgents { Button("New agent") { newAgent = true }.buttonStyle(QuietButtonStyle(primary: true)) }
                 }
                 .quietListRows()
             }
@@ -120,10 +121,10 @@ struct ProjectView: View {
         // The list starts right under the bar.
         .contentMargins(.top, 0, for: .scrollContent)
         .quietListSurface()
-        .navigationTitle(project)
+        .navigationTitle(name)
         // The board gives the project and its managers their colours.
         .task(id: model.link == .online) { await model.readColors(for: [project]) }
-        .searchable(text: $query, prompt: "Search \(project)")
+        .searchable(text: $query, prompt: "Search \(name)")
         .toolbar {
             // The title, with the project's square in the colour the owner gave it.
             ToolbarItem(placement: .principal) {
@@ -133,7 +134,7 @@ struct ProjectView: View {
                         RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Quiet.project(color)).frame(width: 9, height: 9)
                             .accessibilityHidden(true)
                     }
-                    Text(project).font(.headline).foregroundStyle(Quiet.ink).lineLimit(1)
+                    Text(name).font(.headline).foregroundStyle(Quiet.ink).lineLimit(1)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
@@ -166,9 +167,11 @@ struct ProjectView: View {
                     .accessibilityIdentifier("project-actions")
                 }
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button("New agent", systemImage: "square.and.pencil") { newAgent = true }
-                    .accessibilityIdentifier("project-new-agent")
+            if startsAgents {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New agent", systemImage: "square.and.pencil") { newAgent = true }
+                        .accessibilityIdentifier("project-new-agent")
+                }
             }
         }
         .fullScreenCover(isPresented: $newAgent) { NewChatScreen(project: project).environment(model) }
@@ -229,9 +232,13 @@ struct ProjectView: View {
         }
     }
 
-    private var group: ProjectGroup? { model.listing.groups.values.first { $0.name == project } }
+    private var group: ProjectGroup? { model.projectGroup(project) }
+    /// Its own name: who shares it stands under the search field.
+    private var name: String { group?.name ?? project }
+    /// A shared project's agents start at its sharer's: none while they are out of reach.
+    private var startsAgents: Bool { group?.startsAgents ?? true }
     /// Its project record, whose name, colour, and default place the owner sets.
-    private var record: ProjectSession? { group?.sharedBy == nil ? model.record(project) : nil }
+    private var record: ProjectSession? { model.record(project) }
     /// Its group is a record's, known before the records are read.
     private var hasRecord: Bool { (group?.sharedBy == nil && group?.projectId != nil) || record != nil }
     private var colorTarget: (project: String, person: String?)? { model.colorTarget(project, group: group?.id) }

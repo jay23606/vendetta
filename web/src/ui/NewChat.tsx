@@ -89,7 +89,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   const managing = kind === "manager";
   const [startsAt] = useState(() => (startOn ? { project: from ?? CHATS, place: startOn } : undefined));
   const { form, provider, choices, choice, team, lostPlace, pickPlace, pickProvider, pickLogin, setChoice, setTeam } = useNewAgent({ project, manager: managing, place: startsAt });
-  const rowOf = useProjectRows(projects, provider, form.provider);
+  const rowOf = useProjectRows(projects, provider, form.provider, managing);
   const after = idleWords(options?.ephemeral_after_ms ?? 30 * 60_000);
   const filled = !!text.trim() || attachments.length > 0;
   const uploading = useApp((s) => s.creatingUpload);
@@ -276,7 +276,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
               <span className="new-chat__whose" aria-hidden>
                 Its team runs on
               </span>
-              <ChoicePicker key={`team-${choices.provider}`} quiet provider={choices} choice={team} onChange={setTeam} onModelEnter={toMessage} names={{ model: "Team model", effort: "Team effort" }} defaults={teamDefaults(choices, options, project?.name)} />
+              <ChoicePicker key={`team-${choices.provider}`} quiet provider={choices} choice={team} onChange={setTeam} onModelEnter={toMessage} names={{ model: "Team model", effort: "Team effort" }} defaults={teamDefaults(choices, options, project?.group ? undefined : project?.name)} />
             </div>
           )}
         </div>

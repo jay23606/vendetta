@@ -172,13 +172,16 @@ struct DashboardCardView: View {
         }
         if !agent.project.isEmpty {
             Divider()
-            // Its chat's own group, as another person may share a project of the same name.
-            let project = chat?.group.flatMap { model.listing.groups[$0]?.name } ?? agent.project
+            // Its chat's own project: another person's may bear the name of one's own.
+            let project = chat?.group.flatMap { model.listing.groups[$0]?.title }
+                ?? ProjectGroup.title(agent.project, sharedBy: agent.shared?.by)
             Button { model.show(.project(project)) } label: { Label("Open project", systemImage: "folder") }
-            Button { model.newAgentAsk = NewAgentAsk(project: project, draft: nil) } label: {
-                Label("New agent in \(project)", systemImage: "plus")
+            if model.startsAgents(in: project) {
+                Button { model.newAgentAsk = NewAgentAsk(project: project, draft: nil) } label: {
+                    Label("New agent in \(project)", systemImage: "plus")
+                }
             }
-            if let target = model.colorTarget(project, group: chat?.group) {
+            if let target = model.colorTarget(project, group: model.projectGroup(project)?.id) {
                 ProjectColorMenu(project: target.project, person: target.person)
             }
         }

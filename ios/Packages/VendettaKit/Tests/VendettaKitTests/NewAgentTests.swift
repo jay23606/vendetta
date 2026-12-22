@@ -217,6 +217,33 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(ProjectSession.launchable([]), [.chats])
     }
 
+    /// Other people's projects follow one's own while their Vendetta answers, each its own though one's has its name.
+    func testSharedProjectsAreOfferedAfterOnesOwn() throws {
+        let groups = [
+            ProjectGroup(id: "g2", name: "trip", sharedBy: "Boris", sharedState: .unreachable),
+            ProjectGroup(id: "g1", name: "shop", sharedBy: "Ana", sharedState: .linked), ProjectGroup(id: "g3", name: "shop"),
+        ]
+        let offered = ProjectSession.launchable([ProjectSession(name: "shop", cwd: "/home/nora/projects/shop")], groups: groups)
+        XCTAssertEqual(offered.map(\.title), [Kit.constants.chats, "shop", "shop · Ana"])
+        XCTAssertEqual(offered.map(\.id), [Kit.constants.chats, "shop", "g1"])
+        // Opened from either's screen, the form stands on that one and starts there.
+        var form = NewAgentForm(opened: "shop · Ana")
+        form.know(NewAgentForm.Known(projects: offered, listed: true, sandboxed: ["shop"]))
+        XCTAssertEqual(form.project?.group, "g1")
+        XCTAssertEqual(form.create["group"], "g1")
+        XCTAssertEqual(form.rows["g1"]?.line, "Shared by Ana, in their sandbox")
+        XCTAssertNil(form.shown.refused)
+        form.open(from: "shop")
+        XCTAssertNil(form.project?.group)
+        XCTAssertNil(form.create["group"])
+        // A manager starts in one's own: the row says so, and the form that stands there.
+        form.pick(project: offered[2])
+        form.manager = true
+        XCTAssertEqual(form.rows["g1"]?.noPick, "A manager starts in your own projects only")
+        XCTAssertNil(form.rows["shop"]?.noPick)
+        XCTAssertTrue(form.blocked)
+    }
+
     /// Chats names no project nor folder, even where the server lists it with
     /// one: the worker makes each new chat its own.
     func testChatsIsOfferedOnceWithNoFolder() {

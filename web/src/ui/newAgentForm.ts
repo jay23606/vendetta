@@ -19,6 +19,9 @@ export function heldProject(projects: readonly LaunchProject[] | undefined, pick
   return projects?.find((p) => launchKey(p) === key) ?? (projects ? { ...picked, gone: true } : picked);
 }
 
+/** Whether one's own project's chats run in a sandbox; a shared one's do, at its sharer's. */
+const inSandbox = (project: LaunchProject | undefined) => !!project && !project.group && store.sandboxGroup(project.name);
+
 /** The app's own computer by name, once its worker says one. */
 export function useOwnName(): string | undefined {
   return useApp((s) => {
@@ -38,7 +41,7 @@ export function useNewAgent({ project, manager, place: startOn }: { project?: La
   const harnesses = useApp((s) => s.harnesses);
   const own = useOwnName();
   const key = project && launchKey(project);
-  const sandbox = useApp(() => !!project && store.sandboxGroup(project.name));
+  const sandbox = useApp(() => inSandbox(project));
   const [placed, setPlaced] = useState<{ project: string; place: string; seen?: Wire.ProjectPlace } | undefined>(startOn);
   const [provider, setProvider] = useState(() => readLocal(PROVIDER, ""));
   const [picks, setPicks] = useState<{ harness: string; login?: Login; choice: Choice; team: Choice }>({ harness: "", choice: { model: "", effort: "" }, team: { model: "", effort: "" } });
@@ -93,21 +96,21 @@ export function useNewAgent({ project, manager, place: startOn }: { project?: La
     setChoice: (choice: Choice) => setPicks({ ...kept, choice }),
     setTeam: (team: Choice) => setPicks({ ...kept, team }),
     /** The form for a tap on another project's row: its own place. */
-    formFor: (p: LaunchProject): NewAgentForm => (launchKey(p) === key ? form : newAgentForm({ ...ask, provider: form.provider, project: p, sandbox: store.sandboxGroup(p.name), place: undefined, seen: undefined }, options, harnesses)),
+    formFor: (p: LaunchProject): NewAgentForm => (launchKey(p) === key ? form : newAgentForm({ ...ask, provider: form.provider, project: p, sandbox: inSandbox(p), place: undefined, seen: undefined }, options, harnesses)),
   };
 }
 
 /** Each project's row for the harness picked, `provider`, and the one the form shows, by the project's key. */
-export function useProjectRows(projects: readonly LaunchProject[] | undefined, provider: string, shown: string): (p: LaunchProject) => ProjectRow {
+export function useProjectRows(projects: readonly LaunchProject[] | undefined, provider: string, shown: string, manager: boolean): (p: LaunchProject) => ProjectRow {
   const options = useApp((s) => s.launchOptions);
   const harnesses = useApp((s) => s.harnesses);
   const groups = useApp((s) => s.state.groups);
   const own = useOwnName();
   const rows = useMemo(() => {
     const list = projects ?? [];
-    const read = projectRows(list.map((project) => ({ project, sandbox: store.sandboxGroup(project.name) })), { provider, shown, own }, options, harnesses);
+    const read = projectRows(list.map((project) => ({ project, sandbox: inSandbox(project) })), { provider, shown, manager, own }, options, harnesses);
     return new Map(list.map((p, i) => [launchKey(p), read[i]]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, provider, shown, own, options, harnesses, groups]);
+  }, [projects, provider, shown, manager, own, options, harnesses, groups]);
   return (p) => rows.get(launchKey(p))!;
 }

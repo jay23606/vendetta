@@ -8,10 +8,16 @@ import UIKit
 extension AppModel {
     // MARK: Agents
 
+    /// The project lists title `title`: one another person shares names its sharer (`ProjectGroup.title`).
+    func projectGroup(_ title: String) -> ProjectGroup? { listing.groups.values.first { $0.title == title } }
+
+    /// Whether New agent starts one in the project titled `title`: at its sharer's only while they answer.
+    func startsAgents(in title: String) -> Bool { projectGroup(title)?.startsAgents ?? true }
+
     /// Whether a project runs in a sandbox, as its group or its record says.
     func isSandboxProject(_ name: String) -> Bool {
         // By its chats' sandbox, or with none yet, by its record starting in one.
-        listing.groups.values.contains { $0.name == name && $0.sandbox != nil }
+        listing.groups.values.contains { $0.title == name && $0.sandbox != nil }
             || record(name).map { record in record.places.first { $0.place == record.defaultPlace }?.kind == .sandbox } ?? false
     }
 
@@ -20,7 +26,7 @@ extension AppModel {
     /// person with only the apps, gets plain words.
     func speaksTerminal(_ project: String?) -> Bool {
         guard state.admin else { return false }
-        return project.map { !isSandboxProject($0) } ?? true
+        return project.map { projectGroup($0)?.sharedBy == nil && !isSandboxProject($0) } ?? true
     }
 
     /// What resuming a conversation does, in words for whoever reads it.
@@ -219,9 +225,11 @@ extension AppModel {
         await options
     }
 
-    /// The record a project's screen shows: by its group's record, else by name.
+    /// The record a project's screen shows: by its group's record, else by name; none for another person's.
     func record(_ project: String) -> ProjectSession? {
-        let id = listing.groups.values.first { $0.name == project && $0.sharedBy == nil }?.projectId
+        let group = projectGroup(project)
+        guard group?.sharedBy == nil else { return nil }
+        let id = group?.projectId
         return projects.first { $0.record != nil && ($0.record == id || $0.name == project) }
     }
 
@@ -271,8 +279,8 @@ extension AppModel {
     /// What a new agent's form chooses from.
     var newAgentKnown: NewAgentForm.Known {
         NewAgentForm.Known(
-            projects: ProjectSession.launchable(projects), listed: projectsLoaded,
-            sandboxed: Set(listing.groups.values.filter { $0.sandbox != nil }.map(\.name)), options: launchOptions, harnesses: harnesses,
+            projects: offeredProjects, listed: projectsLoaded,
+            sandboxed: Set(listing.groups.values.filter { $0.sharedBy == nil && $0.sandbox != nil }.map(\.name)), options: launchOptions, harnesses: harnesses,
             own: ownWorkerName)
     }
 
@@ -376,7 +384,7 @@ extension AppModel {
                 return (nil, true)
             }
             Haptics.success()
-            let project = state.topics[topic]?.group.flatMap { state.groups[$0]?.name }
+            let project = state.topics[topic]?.group.flatMap { state.groups[$0] }.flatMap { $0.sharedBy == nil ? $0.name : nil }
             let fallback = launchOptions.flatMap { options in options.choices(for: provider).map { options.team($0, in: project) } }
             say("set_team_choice", "done", subject: .about("\(state.displayName(topic))'s \(name)", detail: choices.summary(provider, fallback: fallback)))
             return (choices, false)
