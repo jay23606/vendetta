@@ -57,7 +57,21 @@ mod workflows;
 /// build in the same target folder replaces it while tests still run, and a
 /// fixture started from its path would then never start.
 pub(crate) fn own_program() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return std::env::current_exe().unwrap();
+    }
     PathBuf::from(format!("/proc/{}/exe", std::process::id()))
+}
+
+/// Puts this test binary at `program`, whose name its process then has. macOS
+/// names a process after what a symlink points to, and gives a hard link's path as
+/// any of its names, so there it is a copy.
+pub(crate) fn place_own_program(program: &Path) {
+    if cfg!(target_os = "macos") {
+        std::fs::copy(own_program(), program).unwrap();
+    } else {
+        std::os::unix::fs::symlink(own_program(), program).unwrap();
+    }
 }
 
 /// Writes `dir/launch-fixture`, the fixture harness's program for the calling
@@ -69,7 +83,7 @@ pub(crate) fn fixture_launcher(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(&agent).unwrap();
     let program = agent.join(vendetta_layers_testing::fixture::ID);
     let _ = std::fs::remove_file(&program);
-    std::os::unix::fs::symlink(own_program(), &program).unwrap();
+    place_own_program(&program);
     let launcher = dir.join("launch-fixture");
     let state = PathBuf::from(vendetta_protocol_rt::dirs::var_os("XDG_STATE_HOME").unwrap());
     let quote = |path: &Path| format!("'{}'", path.display());
@@ -146,10 +160,7 @@ impl Agent {
 
     /// It still runs the process it started as, whatever its name.
     pub(crate) fn alive_as_started(&self) -> bool {
-        vendetta_protocol_rt::process::process_start(self.pid) == self.start
-            && std::fs::read_to_string(format!("/proc/{}/stat", self.pid)).is_ok_and(|stat| {
-                stat.rsplit(')').next().unwrap().split_whitespace().next() != Some("Z")
-            })
+        vendetta_protocol_rt::process::running_start(self.pid).as_deref() == Some(&self.start)
     }
 
     /// The arguments it was started with.
@@ -662,7 +673,14 @@ fn pty() -> (OwnedFd, OwnedFd) {
     };
     assert_eq!(opened, 0, "openpty");
     // SAFETY: both were just opened and are owned here alone.
-    unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) }
+    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+    // macOS holds an ending process until its terminal's output is read, as every
+    // terminal does. The read ends once the program's end of it closes.
+    if cfg!(target_os = "macos") {
+        let mut shown = std::fs::File::from(master.try_clone().unwrap());
+        std::thread::spawn(move || std::io::copy(&mut shown, &mut std::io::sink()));
+    }
+    (master, slave)
 }
 
 /// Starts `program` in `cwd` on terminal `slave`, in a session of its own,
