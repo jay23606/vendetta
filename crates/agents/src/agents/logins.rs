@@ -322,10 +322,14 @@ pub fn read_marker(value: &str) -> Logins {
 /// The logins process `pid` of harness `provider` was started with, from its
 /// environment: with no marker, its own; with no pick, the first it uses.
 pub fn of_process(provider: &str, pid: u32) -> Taken {
-    let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) else {
-        return Taken::default();
-    };
-    of_environ(&uses(provider), &environ)
+    started_with(&uses(provider), pid)
+}
+
+/// [`of_process`] for a harness that uses `uses`.
+fn started_with(uses: &[LoginProvider], pid: u32) -> Taken {
+    vendetta_protocol_rt::process::environment(pid)
+        .map(|environ| of_environ(uses, &environ))
+        .unwrap_or_default()
 }
 
 /// [`of_process`] over a NUL-separated environment, for a harness that uses
@@ -359,6 +363,25 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use vendetta_base::logins::{check_uses, parse};
+
+    #[test]
+    fn a_running_process_names_the_logins_it_was_started_with() {
+        let mut child = vendetta_instance::command("sleep")
+            .arg("30")
+            .env(MARKER, "claude=coordinator")
+            .spawn()
+            .unwrap();
+        let taken = started_with(&[LoginProvider::Claude, LoginProvider::Codex], child.id());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(
+            taken.logins,
+            Logins::from([
+                (LoginProvider::Claude, Login::Coordinator),
+                (LoginProvider::Codex, Login::Own),
+            ])
+        );
+    }
 
     #[test]
     fn config_names_known_logins_and_sources() {
