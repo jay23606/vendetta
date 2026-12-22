@@ -5,7 +5,7 @@
 //! owning agent's transcript).
 
 use crate::git::{Commit, Mirror};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -197,6 +197,18 @@ pub struct Change {
     /// checked again, after a restart too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked: Option<(String, String)>,
+    /// Reading it failed: when it is tried again.
+    #[serde(skip)]
+    pub wait: Option<Wait>,
+}
+
+/// A change put off after reading it failed; a restart tries it at once.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd)]
+pub struct Wait {
+    tries: u32,
+    pub until_ms: i64,
+    /// What the merged check said; none when it did not get that far.
+    check: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,6 +272,79 @@ impl Change {
                 Some(latest) => mirror.on_no_branch(&latest.tip)?,
                 None => true,
             })
+    }
+
+    /// Whether the base holds its latest revision, asked once for each pair of
+    /// the two: a check that failed is not one.
+    fn check_merged(&mut self, mirror: &mut Mirror, base_tip: &str, now: i64) -> Result<()> {
+        let pair = self
+            .latest()
+            .map(|latest| (latest.tip.clone(), base_tip.to_owned()));
+        if self.state != State::Closed
+            && self.checked != pair
+            && let Some(latest) = self.latest().cloned()
+        {
+            match merged(mirror, &latest, base_tip)? {
+                Some((how, landed)) if how != "partial" => {
+                    if self.merged.as_ref().is_none_or(|m| m.how != how) {
+                        self.merged = Some(Merged {
+                            how: how.into(),
+                            at_ms: now,
+                            landed,
+                        });
+                    }
+                    self.state = State::Merged;
+                }
+                Some((how, landed)) => {
+                    self.merged = Some(Merged {
+                        how: how.into(),
+                        at_ms: self.merged.as_ref().map_or(now, |m| m.at_ms),
+                        landed,
+                    });
+                    self.state = State::Open;
+                }
+                // A pull request the forge merged stays merged.
+                None if self.merged.as_ref().is_some_and(|m| m.how == "pr") => {}
+                None => {
+                    self.merged = None;
+                    self.state = State::Open;
+                }
+            }
+            self.checked = pair;
+        }
+        // Its branch went once the base held it all, or `origin`'s, ahead of
+        // the repo's own: merged, whatever it had left to count.
+        if self.state == State::Open
+            && !self.branch_gone
+            && self.unnamed(mirror)
+            && let Some(latest) = self.latest()
+            && mirror.in_base(&latest.tip, &self.base)?
+        {
+            self.merged = Some(Merged {
+                how: "ancestor".into(),
+                at_ms: now,
+                landed: latest.commit_count(),
+            });
+            self.state = State::Merged;
+        }
+        Ok(())
+    }
+
+    /// Reading it failed, and it is not to be tried again yet.
+    pub fn put_off(&self, now: i64) -> Option<&Wait> {
+        self.wait.as_ref().filter(|wait| now < wait.until_ms)
+    }
+
+    /// Puts it off after a failure, each time for longer: a repo that always
+    /// fails costs a try a day.
+    pub fn wait_after(&mut self, now: i64, check: Option<String>) {
+        let tries = self.wait.as_ref().map_or(0, |wait| wait.tries + 1);
+        let minutes = (1_i64 << tries.min(11)).min(24 * 60);
+        self.wait = Some(Wait {
+            tries,
+            until_ms: now + minutes * 60_000,
+            check,
+        });
     }
 
     /// Closes it: its branch, work tree and commits stay as they are.
@@ -344,57 +429,15 @@ impl Change {
             });
             self.keep();
         }
-        let pair = self
-            .latest()
-            .map(|latest| (latest.tip.clone(), base_tip.clone()));
-        if self.state != State::Closed
-            && self.checked != pair
-            && let Some(latest) = self.latest().cloned()
-        {
-            self.checked = pair;
-            let merged = merged(mirror, &latest, &base_tip)?;
-            match merged {
-                Some((how, landed)) if how != "partial" => {
-                    if self.merged.as_ref().is_none_or(|m| m.how != how) {
-                        self.merged = Some(Merged {
-                            how: how.into(),
-                            at_ms: now,
-                            landed,
-                        });
-                    }
-                    self.state = State::Merged;
-                }
-                Some((how, landed)) => {
-                    self.merged = Some(Merged {
-                        how: how.into(),
-                        at_ms: self.merged.as_ref().map_or(now, |m| m.at_ms),
-                        landed,
-                    });
-                    self.state = State::Open;
-                }
-                // A pull request the forge merged stays merged.
-                None if self.merged.as_ref().is_some_and(|m| m.how == "pr") => {}
-                None => {
-                    self.merged = None;
-                    self.state = State::Open;
-                }
-            }
+        // Put off after it failed, it says so again, at no cost.
+        if let Some(error) = self.put_off(now).and_then(|wait| wait.check.as_ref()) {
+            bail!("{error}");
         }
-        // Its branch went once the base held it all, or `origin`'s, ahead of
-        // the repo's own: merged, whatever it had left to count.
-        if self.state == State::Open
-            && !self.branch_gone
-            && self.unnamed(mirror)
-            && let Some(latest) = self.latest()
-            && mirror.in_base(&latest.tip, &self.base)?
-        {
-            self.merged = Some(Merged {
-                how: "ancestor".into(),
-                at_ms: now,
-                landed: latest.commit_count(),
-            });
-            self.state = State::Merged;
+        if let Err(error) = self.check_merged(mirror, &base_tip, now) {
+            self.wait_after(now, Some(format!("{error:#}")));
+            return Err(error);
         }
+        self.wait = None;
         if self.state == State::Merged {
             self.branch_gone = self.unnamed(mirror);
         }
@@ -576,6 +619,7 @@ mod tests {
             comments: Vec::new(),
             active_ms: 0,
             checked: None,
+            wait: None,
         };
         Fixture {
             _temp: temp,
@@ -714,6 +758,28 @@ mod tests {
         let mut f = fixture();
         f.read();
         assert_eq!(f.change.merged, None);
+    }
+
+    #[test]
+    fn a_merged_check_that_fails_is_tried_again_later_not_each_time() {
+        let mut f = fixture();
+        f.read();
+        git(&f.repo, &["checkout", "-q", "main"]);
+        git(&f.repo, &["merge", "-q", "--squash", "feature"]);
+        git(&f.repo, &["commit", "-q", "-m", "Feature, squashed"]);
+        f.mirror.fetch(&f.change.repo.common).unwrap();
+        let before = f.change.checked.clone();
+        let latest = f.change.revisions.last_mut().unwrap();
+        let fork = std::mem::replace(&mut latest.merge_base, "0".repeat(40));
+        let failed = f.change.refresh(&mut f.mirror, 2).unwrap_err().to_string();
+        assert_eq!(f.change.checked, before, "it was not checked");
+        // It could be read now, but its time has not come: it says the same.
+        f.change.revisions.last_mut().unwrap().merge_base = fork;
+        let again = f.change.refresh(&mut f.mirror, 3).unwrap_err().to_string();
+        assert_eq!((again, f.change.state), (failed, State::Open));
+        let until = f.change.wait.as_ref().unwrap().until_ms;
+        assert!(f.change.refresh(&mut f.mirror, until).unwrap());
+        assert_eq!((f.change.state, &f.change.wait), (State::Merged, &None));
     }
 
     #[test]

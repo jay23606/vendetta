@@ -67,12 +67,14 @@ impl Plugin {
             self.save_said();
             return true;
         }
+        let now = now_ms();
         let mut changed = false;
         let mut repos: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
         for change in self.store.changes.values_mut() {
             if change.chat_deleted
                 || !self.context.deleted.contains(&change.owner)
                 || self.unread.contains(&change.id)
+                || change.put_off(now).is_some()
             {
                 continue;
             }
@@ -117,22 +119,25 @@ impl Plugin {
                 }
                 let mirror = self.mirrors.get_mut(&common).expect("fetched");
                 let change = self.store.changes.get_mut(&id).expect("listed above");
-                if change.unnamed(mirror) {
-                    // Merged just before its branch went, it is merged, not closed.
-                    let now = now_ms();
-                    let read = change.refresh(mirror, now);
+                looked = true;
+                changed = true;
+                if !change.unnamed(mirror) {
+                    change.chat_deleted = true;
+                    continue;
+                }
+                // Merged just before its branch went, it is merged, not closed:
+                // while that cannot be told it stays open, and is tried again.
+                let now = now_ms();
+                let read = change.refresh(mirror, now);
+                if read.is_ok() {
+                    change.chat_deleted = true;
                     if change.state == State::Open && change.branch_gone {
                         change.close(now);
                     }
-                    self.say(&format!("change {id}"), read.as_ref().err());
+                } else if change.put_off(now).is_none() {
+                    change.wait_after(now, None);
                 }
-                self.store
-                    .changes
-                    .get_mut(&id)
-                    .expect("listed above")
-                    .chat_deleted = true;
-                looked = true;
-                changed = true;
+                self.say(&format!("change {id}"), read.as_ref().err());
             }
         }
         if changed {

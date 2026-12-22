@@ -112,6 +112,9 @@ absence from a listing, which an ended chat or a worker out of reach has too.
 - The journal is read at start and on `deletions` and `resync`, by generation. Each
   change is judged once: its repo fetched (once for all of them), closed when open with
   its branch gone. A repo that cannot be read is tried at the next deletion or start.
+  While it cannot be told whether a change is merged (its base is missing, git fails), it
+  stays open and is tried again after a minute, then twice as long each time, up to a day;
+  a read that succeeds, or a start, ends the wait.
 - The first read ever only sets `chat_deleted`, so an update closes nothing that was
   left open before.
 - The owner closes the rest on the `changes` page: `close_deleted {set, close}`, `set`

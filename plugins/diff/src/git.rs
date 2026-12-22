@@ -455,6 +455,8 @@ pub struct Mirror {
     branches: Option<HashSet<String>>,
     /// Commits asked about since the branches last moved: whether none holds them.
     loose: HashMap<String, bool>,
+    /// Asking failed since last fetched: the rest are not asked for one by one.
+    loose_error: Option<String>,
 }
 
 impl Mirror {
@@ -486,6 +488,7 @@ impl Mirror {
             scratches: 0,
             branches: None,
             loose: HashMap::new(),
+            loose_error: None,
         })
     }
 
@@ -580,6 +583,7 @@ impl Mirror {
             .map(str::to_owned)
             .collect();
         self.branches = Some(branches);
+        self.loose_error = None;
         if before != after {
             self.loose.clear();
         }
@@ -596,6 +600,9 @@ impl Mirror {
 
     /// Learns in one call which of `commits` no branch holds, local or on a remote.
     pub fn read_loose<'a>(&mut self, commits: impl Iterator<Item = &'a str>) -> Result<()> {
+        if let Some(error) = &self.loose_error {
+            bail!("{error}");
+        }
         let unknown: Vec<&str> = commits
             .filter(|commit| !self.loose.contains_key(*commit))
             .collect();
@@ -604,7 +611,13 @@ impl Mirror {
             let mut args = vec!["rev-list", "--ignore-missing"];
             args.extend(unknown);
             args.extend(["--not", "--branches", "--remotes"]);
-            let out = self.git(&args)?;
+            let out = match self.git(&args) {
+                Ok(out) => out,
+                Err(error) => {
+                    self.loose_error = Some(format!("{error:#}"));
+                    return Err(error);
+                }
+            };
             let loose: HashSet<&str> = out.lines().collect();
             for commit in unknown {
                 self.loose
@@ -617,7 +630,9 @@ impl Mirror {
     /// Whether no branch holds `commit`: a renamed branch, one built on it, and
     /// any remote's copy still do.
     pub fn on_no_branch(&mut self, commit: &str) -> Result<bool> {
-        self.read_loose(std::iter::once(commit))?;
+        if !self.loose.contains_key(commit) {
+            self.read_loose(std::iter::once(commit))?;
+        }
         Ok(self.loose[commit])
     }
 

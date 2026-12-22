@@ -225,7 +225,7 @@ impl Plugin {
     }
 
     /// Learns in one call which open changes of a fetched repo are on no branch
-    /// any more. One it cannot tell is asked for alone, and says why.
+    /// any more. Where it cannot tell, each says why as it is read.
     pub(crate) fn read_loose(&mut self, common: &Path) {
         let mirror = self.mirrors.get_mut(common).expect("fetched");
         let tips: Vec<&str> = self

@@ -304,6 +304,47 @@ fn a_repo_that_cannot_be_read_keeps_its_changes_open_until_it_can() {
 }
 
 #[test]
+fn a_change_not_known_merged_stays_open_until_it_is() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["landed", "gone"]);
+    let mut rig = Rig::followed(temp);
+    let [landed, gone] = ["landed", "gone"].map(|b| rig.change(&repo, KEY, b));
+    git(&repo, &["merge", "-q", "--squash", "landed"]);
+    git(&repo, &["commit", "-q", "-m", "Landed, squashed"]);
+    git(&repo, &["branch", "-q", "-D", "landed", "gone"]);
+    git(&repo, &["branch", "-q", "-m", "main", "trunk"]);
+
+    let mut journal = vec![receipt(KEY, "deleted")];
+    rig.journal(&journal);
+    rig.deletions();
+    let states = |rig: &Rig| [&landed, &gone].map(|id| rig.state(id));
+    assert_eq!(states(&rig), ["open", "open"]);
+    // Put off: other deletions do not try it again.
+    let waits = |rig: &Rig| [&landed, &gone].map(|id| rig.plugin.store.changes[id].wait.clone());
+    let first = waits(&rig);
+    assert!(first.iter().all(Option::is_some));
+    journal.push(receipt(OTHER, "deleted"));
+    rig.journal(&journal);
+    rig.deletions();
+    assert_eq!(waits(&rig), first);
+    // Once its time has come it is, and waits longer.
+    for id in [&landed, &gone] {
+        let change = rig.plugin.store.changes.get_mut(id).unwrap();
+        change.wait.as_mut().unwrap().until_ms = 0;
+    }
+    rig.deletions();
+    assert!(waits(&rig).iter().all(|wait| *wait > first[0]));
+    assert_eq!(states(&rig), ["open", "open"]);
+
+    // The base is back: its refs moved, so each is read again, then judged.
+    git(&repo, &["branch", "-q", "-m", "trunk", "main"]);
+    rig.plugin.refresh_repo(&repo.join(".git")).unwrap();
+    assert_eq!(states(&rig), ["merged", "open"]);
+    rig.deletions();
+    assert_eq!(states(&rig), ["merged", "closed"]);
+}
+
+#[test]
 fn a_deleted_chat_run_again_keeps_the_changes_it_opens_then() {
     let temp = tempfile::tempdir().unwrap();
     let repo = repo(temp.path(), &["again"]);

@@ -350,6 +350,7 @@ impl Plugin {
             comments: Vec::new(),
             active_ms: now,
             checked: None,
+            wait: None,
         };
         change.refresh(self.mirror(&place.common)?, now)?;
         ensure!(
