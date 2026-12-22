@@ -3,6 +3,7 @@
 # Cross-builds locally with cargo-zigbuild when TARGET is set, or builds remotely over SSH.
 # Usage: build_ssh.sh WORKTREE SSH_DEST TARGET GLIBC REMOTE_STAGE_DIR REMOTE_BIN_DIR PACKAGES_CSV
 set -euo pipefail
+. "$(dirname "$(readlink -f "$0")")/remote.sh"
 
 worktree="${1:?}"
 ssh_dest="${2:?}"
@@ -38,19 +39,19 @@ if [ -n "$target" ]; then
         b="${p%-plugin}"
         [ -f "$out/$b" ] && bins+=("$out/$b")
     done
-    ssh "$ssh_dest" "mkdir -p $remote_stage"
-    rsync -z --checksum "${bins[@]}" "$ssh_dest:$remote_stage/"
+    ssh "${ssh_options[@]}" "$ssh_dest" "mkdir -p $remote_stage"
+    rsync -e "ssh ${ssh_options[*]}" -z --checksum "${bins[@]}" "$ssh_dest:$remote_stage/"
     bin_names=$(printf '%s ' "${bins[@]##*/}")
-    ssh "$ssh_dest" "cd $remote_stage && for b in $bin_names; do rm -f $remote_bin/.\$b.new; cmp -s \$b $remote_bin/\$b || { cp -f \$b $remote_bin/.\$b.new && echo staged remote \$b; }; done"
+    ssh "${ssh_options[@]}" "$ssh_dest" "cd $remote_stage && for b in $bin_names; do rm -f $remote_bin/.\$b.new; cmp -s \$b $remote_bin/\$b || { cp -f \$b $remote_bin/.\$b.new && echo staged remote \$b; }; done"
 else
     # Remote native build over SSH using git archive (tar xzmf resets mtime so cargo rebuilds cleanly).
     pkg_args=""
     for p in "${packages[@]}"; do
         pkg_args="$pkg_args -p $p"
     done
-    git archive HEAD | ssh "$ssh_dest" "rm -rf $remote_stage && mkdir -p $remote_stage && tar xzmf - -C $remote_stage"
-    ssh "$ssh_dest" "cd $remote_stage && VENDETTA_REVISION=$VENDETTA_REVISION VENDETTA_IMAGE_SOURCES=$VENDETTA_IMAGE_SOURCES cargo build --release --locked $pkg_args"
-    ssh "$ssh_dest" "cd $remote_stage/target/release && for b in *; do [ -x \"\$b\" ] && [ -f \"\$b\" ] || continue; rm -f $remote_bin/.\$b.new; cmp -s \$b $remote_bin/\$b || { cp -f \$b $remote_bin/.\$b.new && echo staged remote \$b; }; done"
+    git archive HEAD | ssh "${ssh_options[@]}" "$ssh_dest" "rm -rf $remote_stage && mkdir -p $remote_stage && tar xzmf - -C $remote_stage"
+    ssh "${ssh_options[@]}" "$ssh_dest" "cd $remote_stage && VENDETTA_REVISION=$VENDETTA_REVISION VENDETTA_IMAGE_SOURCES=$VENDETTA_IMAGE_SOURCES cargo build --release --locked $pkg_args"
+    ssh "${ssh_options[@]}" "$ssh_dest" "cd $remote_stage/target/release && for b in *; do [ -x \"\$b\" ] && [ -f \"\$b\" ] || continue; rm -f $remote_bin/.\$b.new; cmp -s \$b $remote_bin/\$b || { cp -f \$b $remote_bin/.\$b.new && echo staged remote \$b; }; done"
 fi
 
 echo "ssh-build-done"

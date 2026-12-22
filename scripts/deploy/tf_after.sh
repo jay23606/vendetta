@@ -94,8 +94,8 @@ with urllib.request.urlopen(req, timeout=30) as resp:
 
 # The build, as run on the build host.
 build_script() {
-    local copy_cmd
-    copy_cmd="scp -q \"\$O\" \"$upload_host:$stage_dir/vendetta-\$N.ipa\" && scp -q \"\$O.sha256\" \"$upload_host:$stage_dir/vendetta-\$N.ipa.sha256\""
+    local copy_cmd scp="scp -q ${ssh_options[*]}"
+    copy_cmd="$scp \"\$O\" \"$upload_host:$stage_dir/vendetta-\$N.ipa\" && $scp \"\$O.sha256\" \"$upload_host:$stage_dir/vendetta-\$N.ipa.sha256\""
     locked_script "$build_worktree" <<EOF
 C=$commit; N=$build_num; W=$build_worktree
 TMP=\$(mktemp -d)

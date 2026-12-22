@@ -139,7 +139,7 @@ exec /usr/bin/flock "$@"
     "timeout": '[ ! -e "$T/hangs" ] || [[ "$*" != *"$(cat "$T/hangs")"* ]] || exit 124; exec /usr/bin/timeout "$@"',
     "launchctl": '[ ! -e "$T/launchctl.rc" ] || exit "$(cat "$T/launchctl.rc")"; [ -e "$T/down" ] || echo "	pid = 42"',
     "plutil": 'cat "${@: -1}"',  # the test's plist is the PATH itself
-    "scp": 'cp "$2" "${3#*:}"',
+    "scp": 'to="${@: -1}"; cp "${@: -2:1}" "${to#*:}"',
     "shasum": 'shift 2; exec sha256sum "$@"',
 }
 
@@ -488,11 +488,15 @@ def the_round_reaches_every_host(r: Remote) -> None:
         hosts = {re.sub(r"^(-o \S+ )+", "", c).split()[0] for c in r.read("ssh.calls").splitlines()}
         assert hosts == {"one", "two"}, f"{step} reached {hosts}: {res.stdout}{res.stderr}"
     # What any loop runs could read the list the loop reads.
-    text = (SCRIPTS / "round.sh").read_text()
-    assert not re.search(r"^[^#\n]*\bwhile\b.*\bread\b", text, re.M)
+    assert not re.search(r"^[^#\n]*\bwhile\b.*\bread\b", (SCRIPTS / "round.sh").read_text(), re.M)
+
+
+def every_connection_has_the_shared_options(r: Remote) -> None:
     # A connection that drops is noticed only with the shared options.
-    calls = [c for c in text.splitlines() if re.search(r'''(^|[\s("])(ssh|scp) +["$-]''', c)]
-    assert calls and all("ssh_options" in c for c in calls), [c for c in calls if "ssh_options" not in c]
+    calls = [f"{p.name}: {line}" for p in SCRIPTS.glob("*.sh") for line in p.read_text().splitlines()
+             if re.search(r'''^(?!\s*(#|echo )).*?(^|[\s("])(ssh|scp|rsync) +["$-]''', line)]
+    assert {c.split(":")[0] for c in calls} >= {"round.sh", "build_ssh.sh", "tf_after.sh"}, calls
+    assert all("ssh_options" in c for c in calls), [c for c in calls if "ssh_options" not in c]
 
 
 def the_round_verifies_every_host(r: Remote) -> None:
@@ -778,6 +782,7 @@ REMOTE_TESTS = [
     a_failed_testflight_build_is_made_up_for,
     the_round_says_what_did_not_start,
     the_round_reaches_every_host,
+    every_connection_has_the_shared_options,
     the_round_verifies_every_host,
     a_rollback_names_what_failed,
     a_check_that_reads_nothing_fails,

@@ -1,6 +1,8 @@
 # Shared by the steps that go on after a round (sourced): detaching one, running a script on another
 # host over SSH or through an agent with the script's exit status as the result, and saying how it ended.
 
+# For every ssh, scp and rsync here: a connection that drops is noticed within about two minutes. The SSH
+# server itself answers the keepalives, so a command may be silent for as long as it likes.
 ssh_options=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
 
 # Prints `VAR=value` lines, quoted for eval, for keys of the JSON object: KEY, KEY=DEFAULT, or VAR:KEY.
