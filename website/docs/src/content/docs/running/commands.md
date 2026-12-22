@@ -23,6 +23,7 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 
 | Command | What it does |
 | --- | --- |
+| [`vendetta status`](#vendetta-status) | This host at a glance: the worker, config, plugins, agents, and coordinator, and what to run for each thing wrong. Exits 1 when something is |
 | [`vendetta snapshot`](#vendetta-snapshot) | Print a live snapshot as JSON |
 | [`vendetta agent`](#vendetta-agent) | Control other agents through the Vendetta worker |
 | [`vendetta service`](#vendetta-service) | Services plugins serve: list them, or call one's method through the worker |
@@ -69,6 +70,19 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 | [`vendetta git-proxy`](#vendetta-git-proxy) | The git proxy: the admin's git login for sandboxes and instances (status) |
 | [`vendetta telegram`](#vendetta-telegram) | Inspect or retire Telegram's uncertain operations (recovery) |
 | [`vendetta tui`](#vendetta-tui) | The chooser in this terminal: projects, agents, history, and preview |
+
+## `vendetta status`
+
+This host at a glance: the worker, config, plugins, agents, and coordinator, and what to run for each thing wrong. Exits 1 when something is
+
+```text
+vendetta status [OPTIONS]
+```
+
+```text
+Options:
+      --json             Print it as JSON
+```
 
 ## `vendetta snapshot`
 
