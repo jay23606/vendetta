@@ -240,17 +240,23 @@ struct CommandCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                StateGlyph(state: card.kind == .approval ? .approval : .question, size: 14)
-                Text(card.kind == .approval ? "Approval" : "Question")
-                    .secondFont(.semibold)
-                    .foregroundStyle(card.kind == .approval ? Quiet.alarmInk : Quiet.askInk)
-                if more > 0 {
-                    Text("· \(more) more waiting").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+            // The two links beneath what it is, where large text leaves no room beside it.
+            AdaptiveStack(spacing: 8) {
+                HStack {
+                    StateGlyph(state: card.kind == .approval ? .approval : .question, size: 14)
+                    Text(card.kind == .approval ? "Approval" : "Question")
+                        .secondFont(.semibold)
+                        .foregroundStyle(card.kind == .approval ? Quiet.alarmInk : Quiet.askInk)
+                    if more > 0 {
+                        Text("· \(more) more waiting").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                    }
                 }
-                Spacer()
-                CommandLink(title: "Open", id: "command-open-card") { command.open(card) }
-                CommandLink(title: "Back to call", id: "command-later") { command.setCardsAside() }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 16) {
+                    CommandLink(title: "Open", id: "command-open-card") { command.open(card) }
+                    CommandLink(title: "Back to call", id: "command-later") { command.setCardsAside() }
+                }
             }
             Spacer(minLength: 0)
             Text(card.headline)
