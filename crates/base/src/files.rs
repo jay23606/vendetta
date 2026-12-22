@@ -85,7 +85,9 @@ mod tests {
         child.wait().unwrap();
         assert_eq!(unchanged, None);
         assert_eq!(replaced.as_ref(), Some(&binary));
-        assert_eq!(removed.as_ref(), Some(&binary));
+        // macOS no longer names a program whose file is gone.
+        let named = cfg!(not(target_os = "macos")).then_some(&binary);
+        assert_eq!(removed.as_ref(), named);
         assert_eq!(super::replaced_binary(child.id()), None);
     }
 
