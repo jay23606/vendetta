@@ -325,17 +325,16 @@ runs it only with its own `[plugins.local-secrets]` table. `enabled = false` tur
 ```toml
 [plugins.proton-pass]
 # pass_cli = "~/.local/bin/pass-cli"   # default: pass-cli on PATH, else this; any other program waits for `vendetta secret confirm`
-# keyring = { application = "vendetta", credential = "proton-pass" }  # its token's attributes in your keyring
+# keyring = { application = "vendetta", credential = "proton-pass" }  # its token's attributes in your keyring; on macOS { service = "vendetta", account = "proton-pass" }
 ```
 
 The plugin serves the worker your Proton Pass vaults as `secrets-pass`, so references are
 `pass://VAULT/ITEM[/FIELD]` ([protocol](/building/protocol/#secrets)). It runs
 [pass-cli](https://protonpass.github.io/pass-cli/) with a token of its own, read from your
-GNOME keyring, in its own session under `~/.local/state/vendetta/proton-pass`; your own
-pass-cli session is never touched. It needs that keyring over D-Bus, so it is Linux-only:
-on macOS each call fails saying so. It runs on demand: a secret call starts it and waits
-for it, and it stops after 10 minutes without one; meanwhile the Secrets page shows what it
-said last.
+GNOME keyring or, on macOS, your login keychain, in its own session under
+`~/.local/state/vendetta/proton-pass`; your own pass-cli session is never touched. It runs
+on demand: a secret call starts it and waits for it, and it stops after 10 minutes without
+one; meanwhile the Secrets page shows what it said last.
 
 Make the token once, from a pass-cli you are signed in to, and store it without showing it:
 
@@ -345,6 +344,17 @@ pass-cli agent create vendetta --expiration 1y --vault Agents | jq -r .token \
 pass-cli agent access grant vendetta --vault-name Agents --role editor   # a vault agents save to
 ```
 
+On macOS, store it in the login keychain instead, where `keyring` names its `service` and
+`account`. Run this in a terminal on the Mac itself: over ssh the keychain refuses it. If only
+the storing failed, use the renewal below rather than making another. An item `security` may
+not read, such as one made in Keychain Access, stays so when stored over: run `security
+delete-generic-password -s vendetta -a proton-pass` first.
+
+```sh
+pass-cli agent create vendetta --expiration 1y --vault Agents \
+  | jq -r '"add-generic-password -U -s vendetta -a proton-pass -w \"\(.token)\""' | security -i
+```
+
 `--vault` gives it a vault to read (repeat it for more, or grant one later with `pass-cli
 agent access grant`); saving needs `editor`. Grant it only the vaults Vendetta needs: any
 program you run, agents included, can read the token from your keyring and reach those
@@ -352,17 +362,23 @@ vaults itself, outside Vendetta's approvals and audit. An agent token has Proton
 each read and save with the reason Vendetta gives; a personal access token (`pass-cli pat
 create`, then `pass-cli pat access grant`) works too, without that log. Before it expires, run
 `pass-cli agent renew vendetta --expiration 1y --output json | jq -r .token` into the same
-`secret-tool store`; the plugin signs in with the new one when its session next ends.
+`secret-tool store`; the plugin signs in with the new one when its session next ends. On
+macOS:
+
+```sh
+pass-cli agent renew vendetta --expiration 1y --output json \
+  | jq -r '"add-generic-password -U -s vendetta -a proton-pass -w \"\(.token)\""' | security -i
+```
 
 - Before work it checks that the login keyring is unlocked and that its session holds
-  (`pass-cli info`). When pass-cli says the session ended (they last two hours), it signs
-  in again with the keyring's token, in a new session folder, the token in pass-cli's
-  environment, never its arguments. It never logs out, signs in any other way, or keeps
-  pass-cli's key anywhere but the keyring over D-Bus. pass-cli keys its keyring entry by
-  session folder, so your own sessions keep theirs. One risk remains: when pass-cli finds
-  one of the plugin's sessions unusable it clears that session's entry and also the old
-  shared `cli-local-key` entry, which only a session not opened since pass-cli moved to
-  per-session entries still reads.
+  (`pass-cli info`). When pass-cli says the session ended (they last two hours), it
+  signs in again with the keyring's token, in a new session folder, the token in
+  pass-cli's environment, never its arguments. It never logs out, signs in any other
+  way, or keeps pass-cli's key anywhere but the keyring (over D-Bus on Linux). pass-cli
+  keys its keyring entry by session folder, so your own sessions keep theirs. One risk
+  remains: when pass-cli finds one of the plugin's sessions unusable it clears that
+  session's entry and also the old shared `cli-local-key` entry, which only a session
+  not opened since pass-cli moved to per-session entries still reads.
 - Every reveal reads the value from pass-cli, after checking the keyring and the session,
   so Proton Pass logs each one. Values pass through pipes only, are kept in no file, and
   are zeroed in the plugin's memory once answered; vault and item lists are kept for five

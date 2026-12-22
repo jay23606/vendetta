@@ -1,14 +1,20 @@
 //! The provider against `tests/fake.py`, a stand-in pass-cli, secret-tool,
-//! and busctl over fixture vaults: every method and error, the session's
+//! busctl, and macOS's security over fixture vaults: every method and error, the session's
 //! setup, and what never reaches argv, an error, or another backend.
 
 use super::*;
 use crate::{
     pass::Provider,
-    session::{Session, Tools, base_environment},
+    session::{Keyring, Session, Tools, base_environment},
 };
 use serde_json::{Value, json};
-use std::{ffi::OsString, fs, os::unix::fs::PermissionsExt};
+use std::{
+    ffi::OsString,
+    fs,
+    os::unix::fs::PermissionsExt,
+    sync::atomic::AtomicBool,
+    time::{Duration, Instant},
+};
 use tempfile::TempDir;
 use vendetta_protocol::{Caller, secrets::MAX_VALUE};
 
@@ -106,8 +112,10 @@ fn tools(root: &std::path::Path, bus: bool) -> Tools {
     ));
     Tools {
         pass_cli: tool("pass-cli"),
-        secret_tool: tool("secret-tool"),
-        busctl: tool("busctl"),
+        keyring: Keyring::SecretService {
+            secret_tool: tool("secret-tool"),
+            busctl: tool("busctl"),
+        },
         base_env: base_environment(inherited.into_iter()),
     }
 }
@@ -357,6 +365,65 @@ fn status_says_locked_signed_out_or_error_without_vaults() {
     let mut busless = Fixture::with(false, pass::KEPT, Duration::from_secs(10));
     assert_eq!(status_of(&mut busless)["state"], "error");
     assert!(busless.calls().is_empty());
+}
+
+/// The macOS login keychain's token, read by `security`, never one that is locked.
+#[test]
+fn a_keychain_gives_the_token_unless_it_is_locked() {
+    let keychain = |locked: fn() -> Option<bool>| {
+        let mut fixture = Fixture::new();
+        fixture.write(
+            "keyring.json",
+            &json!({"attributes": {"service": "vendetta", "account": "proton-pass"}, "token": TOKEN})
+                .to_string(),
+        );
+        let root = fixture.dir.path();
+        let mut tools = tools(root, false);
+        tools.keyring = Keyring::Keychain {
+            security: vec![
+                "python3".into(),
+                fake().into(),
+                root.into(),
+                "security".into(),
+            ],
+            locked,
+        };
+        let session = Session::new(root.join("state/proton-pass"), tools, default_keyring(true));
+        fixture.provider = Provider::with_lifetime(session, pass::KEPT);
+        fixture
+    };
+    let mut open = keychain(|| Some(false));
+    assert_eq!(status_of(&mut open)["state"], "ready");
+    assert_eq!(open.calls()[0]["tool"], "security");
+    open.clean();
+
+    // An item that is not there, and one `security` may not read.
+    let mut empty = keychain(|| Some(false));
+    fs::remove_file(empty.dir.path().join("keyring.json")).unwrap();
+    assert_eq!(status_of(&mut empty)["state"], "signed_out");
+    let mut refusing = keychain(|| Some(false));
+    refusing.write("refuse", "");
+    assert_eq!(status_of(&mut refusing)["state"], "error");
+    assert!(refusing.runs(&[]).is_empty());
+    // Refused outright, and by a dialog nobody answers.
+    for how in ["", "ask"] {
+        refusing.write("refuse", how);
+        let started = Instant::now();
+        let fault = refusing
+            .provider
+            .session
+            .token(started + Duration::from_secs(1), &AtomicBool::new(false))
+            .unwrap_err();
+        assert!(fault.words.contains("delete the item"), "{how}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    let mut locked = keychain(|| Some(true));
+    assert_eq!(status_of(&mut locked)["state"], "locked");
+    assert!(locked.calls().is_empty(), "a locked keychain was read");
+    let mut gone = keychain(|| None);
+    assert_eq!(status_of(&mut gone)["state"], "error");
+    assert!(gone.calls().is_empty());
 }
 
 #[test]
@@ -887,22 +954,39 @@ fn its_table_is_checked_whole() {
         )
     };
     let defaults = parse("").unwrap();
-    assert_eq!(keyring(defaults.keyring).unwrap(), default_keyring());
+    for keychain in [false, true] {
+        assert_eq!(
+            keyring(defaults.keyring.clone(), keychain).unwrap(),
+            default_keyring(keychain)
+        );
+    }
     let set = parse(
         "[plugins.proton-pass]\nenabled = true\npass_cli = '~/bin/pass-cli'\n\
          keyring = { service = 'vendetta', account = 'pass' }\n[plugins.app]\nx = 1\n",
     )
     .unwrap();
-    assert_eq!(
-        keyring(set.keyring).unwrap(),
-        [
-            ("account".to_owned(), "pass".to_owned()),
-            ("service".to_owned(), "vendetta".to_owned())
-        ]
-    );
+    for keychain in [false, true] {
+        assert_eq!(
+            keyring(set.keyring.clone(), keychain).unwrap(),
+            [
+                ("account".to_owned(), "pass".to_owned()),
+                ("service".to_owned(), "vendetta".to_owned())
+            ]
+        );
+    }
+    // A keychain item has these two alone.
+    let other = BTreeMap::from([("application".to_owned(), "vendetta".to_owned())]);
+    assert!(keyring(Some(other.clone()), false).is_ok());
+    assert!(keyring(Some(other), true).is_err());
     assert!(parse("[plugins.proton-pass]\nunknown = 1\n").is_err());
-    assert!(keyring(Some(BTreeMap::new())).is_err());
-    assert!(keyring(Some(BTreeMap::from([("a".to_owned(), String::new())]))).is_err());
+    assert!(keyring(Some(BTreeMap::new()), false).is_err());
+    assert!(
+        keyring(
+            Some(BTreeMap::from([("a".to_owned(), String::new())])),
+            false
+        )
+        .is_err()
+    );
 
     let home = Path::new("/home/you");
     let path = std::ffi::OsString::from("/nonexistent/a:/nonexistent/b");

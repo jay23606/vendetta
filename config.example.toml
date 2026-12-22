@@ -134,10 +134,10 @@ include_reply = false # Opt in to the start of each final reply in desktop and n
 # token = { env = "VENDETTA_NTFY_TOKEN" } # Or { command = [...] } or { secret = "pass://..." }; omit for an open topic.
 # app_links = false # Tapping opens the chat in the Vendetta app; sends only a hash.
 # Optional Proton Pass for secrets (pass://VAULT/ITEM): the vendetta-proton-pass plugin,
-# with a pass-cli token of its own in your GNOME keyring. See docs/plugins.md.
+# with a pass-cli token of its own in your GNOME keyring or macOS login keychain. See docs/plugins.md.
 # [plugins.proton-pass]
 # pass_cli = "~/.local/bin/pass-cli"   # default: pass-cli on PATH, else this
-# keyring = { application = "vendetta", credential = "proton-pass" }
+# keyring = { application = "vendetta", credential = "proton-pass" }  # on macOS: { service = "vendetta", account = "proton-pass" }
 # Sealed local secrets (local://VAULT/ITEM): the vendetta-local-secrets plugin, items in
 # private encrypted files on this host. It runs with no table on a coordinator and on a worker
 # with none; a joined worker runs it only with this table. See docs/secrets.md.

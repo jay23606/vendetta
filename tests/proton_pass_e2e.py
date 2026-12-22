@@ -281,6 +281,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, default=build.BIN / 'vendetta')
     args = parser.parse_args()
+    assert sys.platform != 'darwin', 'Linux only: on macOS the plugin reads the real login keychain'
     binary = args.binary.resolve()
     assert binary.is_file() and (binary.parent / 'vendetta-proton-pass').is_file(), \
         f'Build the test binaries first: {build.BUILD}'
