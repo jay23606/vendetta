@@ -219,8 +219,6 @@ fn an_agent_outside_every_terminal_is_listed_named_refused_input_and_closed() {
     assert_eq!(closed["terminated"], true, "{closed}");
     wait("the agent ended", || {
         vendetta_protocol_rt::process::process_start(agent.pid) != agent.start
-            || std::fs::read_to_string(format!("/proc/{}/stat", agent.pid)).is_ok_and(|stat| {
-                stat.rsplit(')').next().unwrap().split_whitespace().next() == Some("Z")
-            })
+            || vendetta_protocol_rt::process::zombie(agent.pid)
     });
 }

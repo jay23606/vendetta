@@ -50,14 +50,13 @@ std::thread_local! {
 }
 
 /// Counts one open of a process's kernel data on this thread.
-#[cfg(target_os = "linux")]
 fn opened() {
     #[cfg(feature = "test-hooks")]
     OPENS.with(|opens| opens.set(opens.get() + 1));
 }
 
-/// The opens of processes' `/proc` files this thread has made: what tests
-/// and benches hold a read's cost to.
+/// The opens of processes' `/proc` files this thread has made, on macOS its
+/// questions to the kernel about one process: what tests and benches hold a read's cost to.
 #[cfg(feature = "test-hooks")]
 pub fn opens() -> u64 {
     OPENS.with(std::cell::Cell::get)

@@ -143,6 +143,7 @@ const PROC_PIDFDVNODEPATHINFO: c_int = 2;
 const ENDED_TOO: u64 = 1;
 
 fn bsd(pid: u32) -> Option<libc::proc_bsdinfo> {
+    super::opened();
     // SAFETY: an all-zero proc_bsdinfo is valid, and the kernel writes at
     // most `size` bytes into it.
     let mut info: libc::proc_bsdinfo = unsafe { mem::zeroed() };

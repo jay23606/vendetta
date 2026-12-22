@@ -79,7 +79,7 @@ fn every_worker_is_a_place_that_clones_first_and_one_gone_is_refused() {
     assert_eq!(offered["clonable"], true, "{offered}");
     assert!(offered["checkout"].is_null(), "{offered}");
     assert!(offered["reason"].is_null(), "{offered}");
-    assert_eq!(offered["os"], "linux", "{offered}");
+    assert_eq!(offered["os"], std::env::consts::OS, "{offered}");
     assert_eq!(offered["worker"], mac_id.as_str(), "{offered}");
     assert_eq!(offered["kind"], "host", "{offered}");
 

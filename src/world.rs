@@ -57,6 +57,9 @@ mod workflows;
 /// build in the same target folder replaces it while tests still run, and a
 /// fixture started from its path would then never start.
 pub(crate) fn own_program() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return std::env::current_exe().unwrap();
+    }
     PathBuf::from(format!("/proc/{}/exe", std::process::id()))
 }
 
@@ -147,9 +150,7 @@ impl Agent {
     /// It still runs the process it started as, whatever its name.
     pub(crate) fn alive_as_started(&self) -> bool {
         vendetta_protocol_rt::process::process_start(self.pid) == self.start
-            && std::fs::read_to_string(format!("/proc/{}/stat", self.pid)).is_ok_and(|stat| {
-                stat.rsplit(')').next().unwrap().split_whitespace().next() != Some("Z")
-            })
+            && !vendetta_protocol_rt::process::zombie(self.pid)
     }
 
     /// The arguments it was started with.
