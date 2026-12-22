@@ -38,6 +38,27 @@ def flagged(path, text):
     return [number for number, _ in sleeps.findings(path, text, set(range(1, text.count('\n') + 2)))]
 
 
+def temporary_folder_cases():
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder).resolve()
+        (root / 'tmp').mkdir()
+        (root / 'bin').mkdir()
+        cargo = root / 'bin/cargo'
+        cargo.write_text('#!/bin/sh\necho stand-in cargo\n')
+        cargo.chmod(0o755)
+        env = {name: value for name, value in os.environ.items() if not name.startswith('GIT_')}
+        env |= {'TMPDIR': str(root / 'tmp'), 'PATH': f'{root / "bin"}:{env["PATH"]}'}
+        run = lambda: subprocess.run([ROOT / 'tests/rust-tests', '-p', 'x'], env=env, capture_output=True,
+                                     text=True, timeout=30)
+        clean = run()
+        check('the Rust tests run in a temporary folder outside git',
+              clean.returncode == 0 and 'stand-in cargo' in clean.stdout, clean.stderr)
+        (root / '.git').mkdir()
+        refused = run()
+        check('a .git above the temporary folder is named, and nothing runs',
+              refused.returncode == 2 and str(root / '.git') in refused.stderr and not refused.stdout, refused.stderr)
+
+
 def sleeps_cases():
     check('a Python sleep in a test is refused', flagged('tests/x.py', 'import time\ntime.sleep(1)\n') == [2])
     check('a sleep outside test code is not linted', flagged('src/x.py', 'time.sleep(1)\n') == [])
@@ -397,6 +418,7 @@ def creds_cases():
 def main():
     creds_cases()
     tools_cases()
+    temporary_folder_cases()
     sleeps_cases()
     after_cases()
     budget_cases()
