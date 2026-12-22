@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 import VendettaKit
 
-/// Pushes on the phone; on wide screens, shows the route in the detail column.
 /// A chat in a list: opens it; swipe left to delete, stop, or pin, right to mark read.
 /// A member of a team sits one level in, under its manager. While the list
 /// chooses agents, a tap chooses it instead.
@@ -33,6 +32,8 @@ struct ChatListRow: View {
     var stop: (Topic) -> Void
 
     var body: some View {
+        // While choosing, a tap anywhere chooses: the team's fold is neither drawn nor tapped.
+        let team = choice == nil ? team : nil
         let row = TopicRow(topic: topic, title: title, depth: depth, inProject: inProject, folded: team?.folded, rule: rule).equatable()
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
@@ -43,13 +44,17 @@ struct ChatListRow: View {
         }
     }
 
-    /// The row; a manager's team control lies over its end, so each takes its own taps, and hides
-    /// while a row is dragged. The drag sits inside the indent, which sets the list row's insets:
-    /// outside it, the list loses them.
+    /// The row; a manager's team control lies over where the row draws it, so each takes its own taps.
+    /// The drag sits inside the indent, which sets the list row's insets: outside it, the list loses them.
     private func content(_ row: some View) -> some View {
         link(row)
-            .overlay(alignment: .bottomTrailing) {
-                if let team, choice == nil, model.rowDrag?.shown != true { TeamFoldButton(team: team) }
+            .overlayPreferenceValue(TeamFoldPlace.self) { place in
+                if let team, let place {
+                    GeometryReader { row in
+                        let area = TeamFoldButton.area(row[place], in: row.size)
+                        TeamFoldButton(team: team).frame(width: area.width, height: area.height).offset(x: area.minX, y: area.minY)
+                    }
+                }
             }
             .modifier(RowReorder(topic: topic.id, siblings: siblings))
             .modifier(TeamIndent(depth: depth))
@@ -300,6 +305,7 @@ struct SelectionBar: View {
     }
 }
 
+/// Pushes on the phone; on wide screens, shows the route in the detail column.
 struct RouteLink<Label: View>: View {
     @Environment(AppModel.self) private var model
     let route: Route
@@ -311,7 +317,7 @@ struct RouteLink<Label: View>: View {
 
     var body: some View {
         if button && !model.wide {
-            TagTapButton {
+            Button {
                 Haptics.select()
                 model.push(route)
             } label: {
@@ -323,7 +329,7 @@ struct RouteLink<Label: View>: View {
             .buttonStyle(.plain)
         } else if model.wide {
             let selected = model.selection == route
-            TagTapButton {
+            Button {
                 Haptics.select()
                 model.selection = route
             } label: {

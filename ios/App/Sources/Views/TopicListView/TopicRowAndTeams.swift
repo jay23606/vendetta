@@ -83,10 +83,7 @@ struct TopicRow: View, Equatable {
     private func first(_ feed: ChatFeed, _ look: RowLook, shrunk: Bool) -> some View {
         HStack(spacing: Quiet.Metrics.iconGap) {
             if topic.master {
-                Image(systemName: "crown")
-                    .font(.system(size: 15 * min(scale, 2), weight: .medium))
-                    .foregroundStyle(Quiet.ink2)
-                    .frame(width: Quiet.Metrics.icon * min(scale, 2))
+                ColumnIcon("crown", size: 15, weight: .medium)
             } else {
                 StateGlyph(state: look.state, size: Quiet.Metrics.icon)
             }
@@ -110,6 +107,8 @@ struct TopicRow: View, Equatable {
                             .fixedSize()
                             .accessibilityHidden(true)
                     }
+                    // A row of one line has its team's fold here, before the time, which keeps its column.
+                    if folded != nil, topic.master || resting(look) { TeamFoldMark(folded: folded) }
                     if let waited = feed.right.waited {
                         Text(waited).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1).fixedSize()
                             .frame(minWidth: timeWidth, alignment: .trailing)
@@ -132,19 +131,11 @@ struct TopicRow: View, Equatable {
                 Color.clear.frame(width: 0, height: 0)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
-            if let team = feed.words.team {
-                HStack(spacing: 4) {
-                    Text(team.text).foregroundStyle(team.tone.ink)
-                    if let folded {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Quiet.faint)
-                            .rotationEffect(.degrees(folded ? -90 : 0))
-                    }
-                }
-                .fixedSize()
-            } else if let subagents = feed.words.subagents {
+            if feed.words.team == nil, let subagents = feed.words.subagents {
                 Text(subagents).foregroundStyle(Quiet.ink2).fixedSize()
+            }
+            if feed.words.team != nil || folded != nil {
+                TeamFoldMark(words: feed.words.team.map { Text($0.text).foregroundStyle($0.tone.ink) }, folded: folded)
             }
             if let git = feed.right.git { Text(git).foregroundStyle(Quiet.muted).fixedSize() }
         }
@@ -202,8 +193,7 @@ struct AgentRow<Trailing: View, Detail: View>: View {
         HStack(alignment: .top, spacing: Quiet.Metrics.iconGap) {
             Group {
                 if topic?.master == true {
-                    Image(systemName: "crown").font(.system(size: 15, weight: .medium)).foregroundStyle(Quiet.ink2)
-                        .frame(width: Quiet.Metrics.icon)
+                    ColumnIcon("crown", size: 15, weight: .medium)
                 } else {
                     StateGlyph(state: state, size: Quiet.Metrics.icon)
                 }
@@ -302,14 +292,45 @@ struct TeamFold {
     var summary: String { words.summary }
 }
 
-/// Folds and unfolds a manager's team: a tap area over the end of its row's last line, where the team's words
-/// and chevron are drawn. It sits beside the row's own tap, never under it.
+/// Where a row draws its team's fold, for the button over it; nil where it draws none.
+struct TeamFoldPlace: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
+/// A team's words at the end of its manager's row, and the chevron that folds it where its members are listed.
+struct TeamFoldMark: View {
+    var words: Text?
+    var folded: Bool?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            words
+            if let folded { FoldMark(folded: folded) }
+        }
+        .fixedSize()
+        .anchorPreference(key: TeamFoldPlace.self, value: .bounds) { folded == nil ? nil : $0 }
+    }
+}
+
+/// Folds and unfolds a manager's team: a tap area over the words and chevron its row draws, beside the row's own
+/// tap, never under it.
 struct TeamFoldButton: View {
     var team: TeamFold
 
+    /// A finger's room around what is `drawn`, inside the row.
+    static func area(_ drawn: CGRect, in row: CGSize) -> CGRect {
+        let width = min(max(44, drawn.width + 16), row.width)
+        let height = min(max(44, drawn.height), row.height)
+        return CGRect(
+            x: min(max(0, drawn.midX - width / 2), row.width - width),
+            y: min(max(0, drawn.midY - height / 2), row.height - height), width: width, height: height)
+    }
+
     var body: some View {
         Button(action: team.toggle) {
-            Color.clear.frame(width: 132, height: 36).contentShape(Rectangle())
+            Color.clear.contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(team.actionName)
@@ -334,185 +355,19 @@ struct TeamFoldActions: ViewModifier {
     }
 }
 
-/// The tag beside a member's name drawn anywhere but beneath its manager: the
-/// manager's name. Nothing for the Master, a manager (its avatar's badge marks
-/// it), an agent in no team, or one whose manager is unknown here.
+/// A member's manager, before a line of its chat's words. Nothing for the Master, a manager, an agent in no
+/// team, or one whose manager is unknown here.
 struct TeamTagMark: View {
     @Environment(AppModel.self) private var model
     var topic: Topic?
-    /// The manager it is drawn beneath, whom the member tag leaves out.
-    var under: String? = nil
-    var size: CGFloat? = nil
-    /// Before the tag on a details line, after what is already there.
-    var separated = false
-    /// At the start of a second line, before what follows it there.
-    var followed = false
-    /// A tap on the member tag opens the managers' chats it names.
-    var opens = true
 
     var body: some View {
         let topics = model.listing.topics
-        if let topic, let tag = TeamTag.of(topic, in: topics, under: under) {
-            let others = TeamTag.others(of: topic, in: topics, under: under)
-            if separated { Text("·").foregroundStyle(Quiet.faint) }
+        if let topic, let tag = TeamTag.of(topic, in: topics) {
             // In its first named manager's colour.
-            TeamTagLabel(words: model.listing.words(tag), size: size, color: model.managerColor(id: others.first?.id))
-                .modifier(OpensManagers(managers: opens ? others : []))
-            if followed { Text("·").foregroundStyle(Quiet.faint) }
+            TeamTagLabel(words: model.listing.words(tag), color: model.managerColor(id: TeamTag.others(of: topic, in: topics).first?.id))
+            Text("·").foregroundStyle(Quiet.faint)
         }
-    }
-}
-
-/// A member's tag opens its managers' chats: one at a tap, several from a
-/// short list of their names. Inside a row that opens on a tap, the row
-/// decides (`TagTapButton`): only a tap on the tag's drawn icon and words
-/// opens a manager, using window coordinates resolved lazily at tap time so
-/// scrolling never triggers geometry updates.
-struct OpensManagers: ViewModifier {
-    @Environment(AppModel.self) private var model
-    @Environment(\.tagTargets) private var targets
-    @Environment(\.chatModals) private var modals
-    var managers: [Topic]
-    @State private var choosing = false
-
-    func body(content: Content) -> some View {
-        if managers.isEmpty {
-            content
-        } else if let targets {
-            let open = { openManagers() }
-            content
-                .background { TagTrackerView(targets: targets, open: open) }
-                .accessibilityIdentifier("team-tag-managers")
-        } else {
-            content
-                .contentShape(Rectangle())
-                .onTapGesture { openManagers() }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint(managers.count == 1 ? "Opens its manager's chat" : "Opens one of its managers' chats")
-                .accessibilityIdentifier("team-tag-managers")
-                .modifier(OptionalManagerChoice(hasHost: modals != nil, managers: managers, choosing: $choosing))
-        }
-    }
-
-    private func openManagers() {
-        Haptics.select()
-        if managers.count == 1 {
-            model.push(.topic(managers[0].id))
-        } else if let modals {
-            modals.dialog = .openManagers(managers)
-        } else {
-            choosing = true
-        }
-    }
-}
-
-private struct OptionalManagerChoice: ViewModifier {
-    var hasHost: Bool
-    var managers: [Topic]
-    @Binding var choosing: Bool
-
-    func body(content: Content) -> some View {
-        if hasHost {
-            content
-        } else {
-            content.modifier(ManagerChoice(managers: managers, choosing: $choosing))
-        }
-    }
-}
-
-private struct TagTrackerView: UIViewRepresentable {
-    var targets: TagTargets
-    var open: () -> Void
-
-    func makeUIView(context: Context) -> TrackerView { TrackerView() }
-
-    func updateUIView(_ uiView: TrackerView, context: Context) {
-        uiView.targets = targets
-        targets.tag = (.zero, open)
-        targets.resolveFrame = { [weak uiView] in
-            guard let uiView, uiView.window != nil else { return nil }
-            return uiView.convert(uiView.bounds, to: nil)
-        }
-    }
-
-    static func dismantleUIView(_ uiView: TrackerView, coordinator: ()) {
-        uiView.targets?.tag = nil
-        uiView.targets?.resolveFrame = nil
-    }
-
-    final class TrackerView: UIView {
-        weak var targets: TagTargets?
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            isUserInteractionEnabled = false
-            backgroundColor = .clear
-        }
-        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-    }
-}
-
-private struct ManagerChoice: ViewModifier {
-    @Environment(AppModel.self) private var model
-    var managers: [Topic]
-    @Binding var choosing: Bool
-
-    func body(content: Content) -> some View {
-        content.confirmationDialog("Open a Manager's Chat", isPresented: $choosing, titleVisibility: .visible) {
-            ForEach(managers) { manager in
-                Button(manager.title) { model.push(.topic(manager.id)) }
-            }
-        }
-    }
-}
-
-/// Where a row's member tag is drawn, in the window's coordinates, so the
-/// row can tell a tap on the tag from one beside it.
-@MainActor final class TagTargets {
-    var tag: (frame: CGRect, open: () -> Void)?
-    var resolveFrame: (() -> CGRect?)?
-
-    /// Opens the manager when the tap fell on the tag; otherwise does what the row does.
-    func resolve(at point: CGPoint?, otherwise action: () -> Void) {
-        if let point, let tag {
-            let rect = resolveFrame?() ?? tag.frame
-            if rect.contains(point) {
-                tag.open()
-                return
-            }
-        }
-        action()
-    }
-}
-
-private struct TagTargetsKey: EnvironmentKey {
-    static let defaultValue: TagTargets? = nil
-}
-
-extension EnvironmentValues {
-    var tagTargets: TagTargets? {
-        get { self[TagTargetsKey.self] }
-        set { self[TagTargetsKey.self] = newValue }
-    }
-}
-
-/// A row that opens on a tap and leaves taps on its member tag to the tag:
-/// exactly the tag's drawn bounds, nothing around them. One tap gesture
-/// takes the whole row and its location decides, as a gesture on the tag
-/// itself would also take taps beside it.
-struct TagTapButton<Label: View>: View {
-    var action: () -> Void
-    @ViewBuilder var label: Label
-    @State private var targets = TagTargets()
-
-    var body: some View {
-        label
-            .environment(\.tagTargets, targets)
-            .contentShape(Rectangle())
-            .onTapGesture(coordinateSpace: .global) { point in
-                targets.resolve(at: point, otherwise: action)
-            }
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { action() }
     }
 }
 
@@ -538,18 +393,15 @@ struct ManagerMenuItems: View {
 /// own name gives up any.
 struct TeamTagLabel: View {
     var words: TeamTag.Words
-    var size: CGFloat? = nil
     /// The manager's colour, the glyph's.
     var color: UInt32? = nil
-    /// The glyph as muted as the words.
-    var faintGlyph = false
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: "person.2.fill").imageScale(.small).foregroundStyle(faintGlyph ? Quiet.muted : color.map(Quiet.project) ?? Quiet.faint)
+            Image(systemName: "person.2.fill").imageScale(.small).foregroundStyle(color.map(Quiet.project) ?? Quiet.faint)
             Text(words.drawn).foregroundStyle(Quiet.muted)
         }
-        .font(size.map { .system(size: $0, weight: .medium) } ?? Quiet.Fonts.meta.weight(.medium))
+        .font(Quiet.Fonts.meta.weight(.medium))
         .lineLimit(1)
         // At most 24 characters: the agent's own name gives way first.
         .fixedSize()

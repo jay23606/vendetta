@@ -147,7 +147,7 @@ struct HistoryList: View {
     private func row(_ entry: HistoryEntry) -> some View {
         // One this device is resuming opens its chat, if any, rather than resuming again.
         let exited = model.shownState(entry) == .exited
-        return TagTapButton {
+        return Button {
             if let topic = entry.topic, model.listing.topics[topic] != nil, !exited {
                 model.show(.topic(topic))
             } else if exited {
