@@ -38,7 +38,7 @@ Content {
   counters? [{label ≤ 12, value ≤ 8}]          // at most 3
   icon?                       // an SF Symbol name; unknown draws a square
   tone?                       // ask | alarm | ok | accent | muted
-  summary?  {needs, working, approvals?}       // the status activity only: the headline
+  summary?  {needs, working, approvals?, limited?}  // the status activity only: the headline
   asks?     [{kind: question|approval, topic, message, agent ≤ 48, host? ≤ 16, text? ≤ 100, since?, options ≤ 2 [{label ≤ 20, data ≤ 64}]}]   // the status activity's two longest waits, an approval always among them
   failure?                    // ≤ 60; the phone's own update when an answer did not go through; the next push clears it
   usage?    [{name ≤ 18, used 0–100, window ≤ 8, resets?}]  // the status activity only, at most 3

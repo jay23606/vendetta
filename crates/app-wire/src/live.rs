@@ -113,12 +113,15 @@ pub struct Counter {
 )]
 #[serde(deny_unknown_fields)]
 pub struct Summary {
-    /// Agents that need the owner: questions and approvals.
+    /// Agents that need the owner: questions, approvals, and those out of usage.
     pub needs: u32,
     pub working: u32,
     /// Of `needs`, those waiting on an approval.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub approvals: u32,
+    /// Of `needs`, those out of usage.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub limited: u32,
 }
 
 fn is_zero(value: &u32) -> bool {

@@ -49,6 +49,8 @@ pub struct StatusAgent {
     pub destination: Option<Destination>,
     /// It waits on an approval, not a question.
     pub approval: bool,
+    /// It is out of usage: it waits with nothing to answer.
+    pub limited: bool,
 }
 
 /// The Overview's live lanes, as the dashboard draws them.
@@ -399,11 +401,19 @@ impl Router {
                 title: overview_title(agent),
                 destination,
                 approval: agent["state"] == "approval",
+                limited: agent["state"] == "limited",
             }
         };
+        // As the Overview shows them: muted ones left out.
+        let shown = |lane: &[&serde_json::Value]| {
+            lane.iter()
+                .filter(|agent| !vendetta_protocol::overview::quiet(agent))
+                .map(agent)
+                .collect()
+        };
         let mut source = StatusSource {
-            needs: lanes.needs.iter().map(agent).collect(),
-            working: lanes.working.iter().map(agent).collect(),
+            needs: shown(&lanes.needs),
+            working: shown(&lanes.working),
             usage: Vec::new(),
         };
         let master = self.personal_master.as_ref().map(|(key, _)| key.clone());

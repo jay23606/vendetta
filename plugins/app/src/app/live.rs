@@ -29,6 +29,7 @@ pub(crate) struct LaneAgent {
     pub title: String,
     pub topic: Option<String>,
     pub approval: bool,
+    pub limited: bool,
 }
 
 /// The Overview's live lanes as the router last read them.
@@ -91,26 +92,15 @@ fn source(
 }
 
 impl State {
-    /// `lanes {asking, approvals, working}`: the Overview's Needs you lane
-    /// split into questions and approvals, and its Working lane, counted as
-    /// the status activity counts them; `None` until the router has read the
-    /// overview.
-    pub(crate) fn lanes_frame(&self) -> Option<serde_json::Value> {
-        let lanes = self.lanes.as_ref()?;
-        let approvals = lanes.needs.iter().filter(|agent| agent.approval).count();
-        Some(serde_json::json!({
-            "type": "lanes",
-            "asking": lanes.needs.len() - approvals,
-            "approvals": approvals,
-            "working": lanes.working.len(),
-        }))
-    }
-
     /// What a chat asks: its newest open question or approval, as the lock
     /// screen answers it. A question carries its options only when one press
     /// answers it and they fit; an approval carries Allow once. Without
-    /// `preview` the text is left out and a question's options with it.
+    /// `preview` the text is left out and a question's options with it. One
+    /// out of usage asks nothing.
     fn ask(&self, agent: &LaneAgent, preview: bool) -> Option<Ask> {
+        if agent.limited {
+            return None;
+        }
         let topic = agent.topic.as_deref()?;
         let wanted = if agent.approval {
             AskKind::Approval
@@ -214,8 +204,8 @@ impl State {
         })
     }
 
-    /// The status activity, counted as the Overview's lanes count, muted
-    /// agents and all: the fleet's counts, and the longest waits, an approval
+    /// The status activity, counted as the Overview's lanes count, without
+    /// muted agents: the fleet's counts, and the longest waits, an approval
     /// always among them, each with the answers a press sends (its text only
     /// with `preview`). A tap opens the chat that waits longest, else the most
     /// recently active working agent's. Each plan's usage follows.
@@ -227,6 +217,7 @@ impl State {
             needs: lanes.needs.len() as u32,
             working: lanes.working.len() as u32,
             approvals,
+            limited: lanes.needs.iter().filter(|agent| agent.limited).count() as u32,
         };
         let mut asks: Vec<Ask> = lanes
             .needs
@@ -281,27 +272,14 @@ impl App {
                 .and_then(|destination| Self::check(state, destination).ok())
                 .flatten(),
             approval: agent.approval,
+            limited: agent.limited,
         };
         let lanes = Lanes {
             needs: source.needs.iter().map(|a| agent(a, &state)).collect(),
             working: source.working.iter().map(|a| agent(a, &state)).collect(),
             usage: source.usage.clone(),
         };
-        let before = state.lanes_frame();
         state.lanes = Some(lanes);
-        // The home screen's counts follow the Overview's lanes, as the status
-        // activity does: every open device hears of a change at once.
-        let after = state.lanes_frame();
-        if before != after
-            && let Some(frame) = after
-        {
-            let open: Vec<u64> = state.open.iter().copied().collect();
-            for connection in open {
-                state.reply(connection, frame.clone());
-            }
-            drop(state);
-            self.hub.changed.notify_all();
-        }
     }
 
     /// Keeps the worker's list for the push thread, each with its chat.
@@ -372,6 +350,7 @@ mod tests {
             title: title.into(),
             destination,
             approval,
+            limited: false,
         }
     }
 
@@ -531,6 +510,7 @@ mod tests {
                 needs: 2,
                 working: 2,
                 approvals: 1,
+                limited: 0,
             })
         );
         assert_eq!(content.title, "2 need you");
@@ -594,6 +574,7 @@ mod tests {
                 needs: 0,
                 working: 2,
                 approvals: 0,
+                limited: 0,
             })
         );
         assert_eq!(
@@ -605,6 +586,46 @@ mod tests {
         app.live_status(&StatusSource::default());
         let content = hub.lock().live_status(true).unwrap().content;
         assert_eq!(content.title, "Nothing running");
+    }
+
+    #[test]
+    fn one_out_of_usage_needs_the_owner_with_nothing_to_answer() {
+        let (_directory, hub, mut app) = app();
+        let group = app.create_group("vendetta", "vendetta").unwrap();
+        let chat = app.create("vendetta / import", Some(&group)).unwrap();
+        // A question it left open before it ran out is not what it waits for.
+        let mut message = wire::Message::new(
+            "m1".into(),
+            chat.thread.clone(),
+            wire::Sender::Agent,
+            1_000,
+            wire::Kind::Text,
+            "Which one?".into(),
+        );
+        message.question = Some(question("Which one?"));
+        hub.lock().push_message(message);
+        app.live_status(&StatusSource {
+            needs: vec![StatusAgent {
+                limited: true,
+                ..agent("import", Some(chat.clone()), false)
+            }],
+            ..StatusSource::default()
+        });
+        let content = hub.lock().live_status(true).unwrap().content;
+        assert_eq!(
+            content.summary,
+            Some(Summary {
+                needs: 1,
+                working: 0,
+                approvals: 0,
+                limited: 1,
+            })
+        );
+        assert_eq!(
+            (content.title.as_str(), content.asks.len()),
+            ("1 needs you", 0)
+        );
+        assert_eq!(content.topic, chat.thread, "a tap opens its chat");
     }
 
     #[test]
@@ -688,35 +709,6 @@ mod tests {
             "Migrate the adapter…"
         );
         assert_eq!(line(&"x".repeat(9), 5), "xxxx…");
-    }
-
-    #[test]
-    fn open_devices_hear_the_overviews_counts_once_per_change() {
-        let (_directory, hub, mut app) = app();
-        hub.lock().open.insert(7);
-        let source = StatusSource {
-            needs: vec![agent("a", None, false), agent("b", None, true)],
-            working: vec![agent("muted member", None, false)],
-            usage: Vec::new(),
-        };
-        app.live_status(&source);
-        app.live_status(&source);
-        let frames: Vec<_> = std::mem::take(&mut hub.lock().direct)
-            .into_iter()
-            .map(|direct| (direct.connection, direct.payload))
-            .collect();
-        assert_eq!(
-            frames,
-            [(
-                7,
-                serde_json::json!({"type": "lanes", "asking": 1, "approvals": 1, "working": 1})
-            )]
-        );
-        app.live_status(&StatusSource::default());
-        assert_eq!(
-            hub.lock().direct[0].payload,
-            serde_json::json!({"type": "lanes", "asking": 0, "approvals": 0, "working": 0})
-        );
     }
 
     #[test]

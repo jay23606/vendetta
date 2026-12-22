@@ -182,7 +182,7 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
   }
   for (const s of o.schedules.problems) {
     const key = `notice:schedule:${s.id}`;
-    nodes[key] = { kind: "notice", ...problemOf(s), on: { navigate: { schedule: { id: s.id } } } };
+    nodes[key] = { kind: "notice", ...problemOf(s), ...(s.project ? { project: { name: s.project } } : {}), on: { navigate: { schedule: { id: s.id } } } };
     notices.push(key);
   }
   for (const f of o.project_files ?? []) {
@@ -236,7 +236,7 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
     kind: "row",
     kicker: "Next",
     label: "Next runs",
-    spans: next.length ? [...(next[0].next_ms !== undefined ? [{ time: next[0].next_ms, style: "run" }] : []), { text: next[0].name ?? next[0].id }, ...more(next.length)] : [{ text: "Nothing scheduled", faint: true }],
+    spans: next.length ? [...(next[0].next_ms !== undefined ? [{ time: next[0].next_ms, style: "run" }] : []), { text: next[0].name ?? next[0].id }, ...(next[0].project ? [{ text: next[0].project, faint: true }] : []), ...more(next.length)] : [{ text: "Nothing scheduled", faint: true }],
     on: { navigate: { schedules: {} } },
   };
   const overdue = tasks.filter((t: J) => t.overdue).length;

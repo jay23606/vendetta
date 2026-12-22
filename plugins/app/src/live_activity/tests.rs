@@ -441,6 +441,7 @@ fn a_full_status_with_usage_fits_apples_limit() {
         needs: 99,
         working: 99,
         approvals: 99,
+        limited: 99,
     });
     content.failure = Some("f".repeat(kit::MAX_FAILURE));
     content.asks = [kit::AskKind::Question, kit::AskKind::Approval]

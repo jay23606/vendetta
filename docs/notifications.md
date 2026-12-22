@@ -111,8 +111,8 @@ memory; restarting it drops them. An agent in a sandbox can't sound one.
 ## Live Activities
 
 On an iPhone with push set up ([The iPhone app](https://docs.vendetta.sh/running/iphone-app/)),
-the lock screen and Dynamic Island show a status activity for all your agents. It leads with
-"3 need you", with "12 working" beside it, then the two longest waits: the agent, the machine
+the lock screen and Dynamic Island show a status activity for the agents the Overview counts:
+all but muted ones. It leads with "3 need you", with "12 working" beside it, then the two longest waits: the agent, the machine
 it runs on, how long it waits, and what it asks (only with `preview` on). One that waits alone
 has up to two answer buttons and Open; with two, tap a row to open its chat, or hold the island
 to answer there. Allow sits behind Face ID. An answer sends what the chat's card sends, and one

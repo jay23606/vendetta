@@ -487,6 +487,13 @@
 .dash-strip__faint {
   color: var(--ink-3);
 }
+/* A project after its run's name gives way first. */
+.dash-strip__name ~ .dash-strip__faint:not(.num) {
+  flex: 0 9 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .dash-strip__part.dash-usage {
   flex: none;
   gap: 10px;

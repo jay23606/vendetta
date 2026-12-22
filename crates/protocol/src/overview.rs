@@ -1,8 +1,8 @@
 //! The Overview's lanes, read from the worker's `overview`: Needs you
-//! (`attention`), Working (`running`), and Ready (`ready`), each in the
-//! worker's order, a conversation counted once, in the first lane that holds
-//! it. Messaging's status Live Activity counts them; the dashboard plugin
-//! draws them, those out of usage among the ones that need the owner.
+//! (`attention`, and those out of usage), Working (`running`), and Ready
+//! (`ready`), each in the worker's order, a conversation counted once, in the
+//! first lane that holds it. Messaging's status Live Activity counts them,
+//! the dashboard plugin draws them, and both leave out the same ones ([`quiet`]).
 
 use serde_json::Value;
 use std::collections::HashSet;
@@ -108,6 +108,14 @@ pub fn json_order_key(agent: &Value) -> (std::cmp::Reverse<i64>, std::cmp::Rever
     )
 }
 
+/// Whether an agent is left out until muted ones are asked for: a muted one,
+/// unless an approval waits, which alerts the owner anyway. The apps' chat
+/// list leaves the same ones out.
+pub fn quiet(agent: &Value) -> bool {
+    agent["muted"] == true && agent["state"] != "approval"
+}
+
+/// The lanes. One out of usage waits on the owner, after those that ask.
 pub fn lanes(overview: &Value) -> Lanes<'_> {
     let mut seen = HashSet::new();
     let mut lanes = Lanes::default();
@@ -125,6 +133,11 @@ pub fn lanes(overview: &Value) -> Lanes<'_> {
             }
         }
     }
+    let (limited, ready): (Vec<&Value>, Vec<&Value>) = std::mem::take(&mut lanes.ready)
+        .into_iter()
+        .partition(|agent| agent["state"] == "limited");
+    lanes.needs.extend(limited);
+    lanes.ready = ready;
     lanes
 }
 
@@ -142,7 +155,8 @@ mod tests {
                 {"id": "a2", "conversation_key": "c-a"},
                 {"id": "", "conversation_key": ""},
             ],
-            "ready": [{"id": "d", "conversation_key": ""}, {"id": "e", "conversation_key": "c-e"}],
+            "ready": [{"id": "d", "conversation_key": ""}, {"id": "e", "conversation_key": "c-e"},
+                {"id": "f", "conversation_key": "c-f", "state": "limited"}],
             "ended": [{"id": "x", "conversation_key": "c-b"}, {"id": "y", "conversation_key": "c-y"}],
         });
         let lanes = lanes(&overview);
@@ -151,7 +165,7 @@ mod tests {
                 .map(|a| a["id"].as_str().unwrap().to_owned())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(ids(&lanes.needs), ["a"]);
+        assert_eq!(ids(&lanes.needs), ["a", "f"]);
         assert_eq!(ids(&lanes.working), ["b"]);
         assert_eq!(ids(&lanes.ready), ["d", "e"]);
         assert_eq!(ids(&lanes.ended), ["y"]);
