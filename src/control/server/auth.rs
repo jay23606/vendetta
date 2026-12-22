@@ -5,6 +5,7 @@ use crate::control::methods::Control;
 
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
+use vendetta_agents::agents::owner::Refusal;
 use vendetta_plugins::Supervision;
 use vendetta_protocol::{Caller, CallerKind};
 /// Who calls on a connection: the kernel's peer, checked against the
@@ -229,8 +230,9 @@ pub(super) fn secrets_caller(
         return Ok(Ok(vendetta_secrets::Who::Agent(agent_ref(&agent))));
     }
     let owner = control.terminal_owner_check();
-    if owner.is_err() {
+    if let Err(why) = &owner {
         listed?;
+        ensure!(*why != Refusal::Starting, "{why}");
     }
     Ok(owner
         .map(|()| vendetta_secrets::Who::Owner)
@@ -294,6 +296,7 @@ pub(super) fn service_caller(
     if allowed.contains(&CallerKind::Owner) {
         match control.owner_check() {
             Ok(()) => return Ok(caller(CallerKind::Owner, None)),
+            Err(why @ Refusal::Starting) => return Err(format!(": {why}")),
             Err(refusal) => why = format!(": owner_only: {refusal}"),
         }
     }

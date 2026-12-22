@@ -314,7 +314,7 @@ impl Control {
         }
         if let Some(caller) = self.launcher().filter(|_| !self.supervised_caller()) {
             vendetta_agents::agents::relay::acted(Some(&caller), &members);
-        } else if self.is_owner() {
+        } else if self.owner_check().is_ok() {
             vendetta_agents::agents::relay::acted(None, &members);
         }
     }

@@ -800,6 +800,7 @@ fn resume_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<
             Ok(()) => {
                 vendetta_agents::agents::bindings::claim_owner_resume(&[&conversation, &process])?
             }
+            Err(why @ Refusal::Starting) => bail!("{why}"),
             Err(why) => {
                 match vendetta_agents::agents::bindings::claim_wake(&[&conversation, &process])? {
                     Some(claim) => Some(claim),

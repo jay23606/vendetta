@@ -376,7 +376,7 @@ impl Control {
         let keys = self.identity_keys(id)?;
         if vendetta_agents::agents::bindings::is_declared(&keys.0, &keys.1) {
             // A schedule or a shell is no owner either.
-            if !self.is_owner() {
+            if !self.is_owner()? {
                 return Ok(Closed {
                     reason: Some(
                         "declared: its project's vendetta.toml keeps it running; only the owner stops it"

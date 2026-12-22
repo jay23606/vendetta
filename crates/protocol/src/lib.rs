@@ -91,6 +91,15 @@ pub fn timer(name: &str, real: std::time::Duration) -> std::time::Duration {
     explicit(name).unwrap_or_else(|| scaled(real))
 }
 
+/// The code of an error that passes by itself: a worker just started knows its
+/// agents before it answers, and nothing was done yet.
+pub const WORKER_STARTING: &str = "worker_starting";
+
+/// How long after its start a worker may answer [`WORKER_STARTING`].
+pub fn starting_limit() -> std::time::Duration {
+    deadline("WORKER_STARTING", std::time::Duration::from_secs(10))
+}
+
 /// A product deadline or silence: how long something may take before it is
 /// given up on. Shortened only by `VENDETTA_TEST_<NAME>_MS`, never by a
 /// test's time scale, which work under load does not follow.

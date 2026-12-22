@@ -616,7 +616,8 @@ pub(super) fn scan_agents(
     // record written here changes none of theirs.
     let found = host.backends();
     let mut kinds = vendetta_agents::agents::terminal::plugin_kinds().into_iter();
-    let complete = kinds.all(|kind| found.iter().any(|terminal| terminal.kind() == kind));
+    let complete = !vendetta_agents::agents::harness_plugins::undeclared()
+        && kinds.all(|kind| found.iter().any(|terminal| terminal.kind() == kind));
     let Ok(listing) = control.call_inner("list_agents", json!({})) else {
         return;
     };

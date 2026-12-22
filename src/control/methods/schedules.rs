@@ -34,7 +34,7 @@ fn schedule_sync(control: &mut Control, _name: &str, arguments: Value) -> Result
         matches!(method.as_str(), "schedules_commit" | "schedules_claim"),
         "schedule_sync carries schedules_commit or schedules_claim"
     );
-    if !control.is_owner() && !control.scheduler_caller() {
+    if !control.is_owner()? && !control.scheduler_caller() {
         let master = |record: &Value| record["schedule"]["master"] == true;
         let touches = params["record"].is_object() && master(&params["record"])
             || params["changes"].as_array().is_some_and(|changes| {
@@ -230,7 +230,7 @@ fn commanded(name: &str, arguments: Value) -> Result<Commanded> {
 }
 
 fn schedule_command(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
-    let owner = control.is_owner();
+    let owner = control.is_owner()?;
     ensure!(
         arguments
             .as_object()

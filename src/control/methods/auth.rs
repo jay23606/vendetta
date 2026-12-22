@@ -344,8 +344,18 @@ impl Control {
         matches!(&self.owner, Some(Owner::Gate(gate)) if gate.not_agent().is_ok() && gate.scheduler())
     }
 
-    pub(super) fn is_owner(&self) -> bool {
-        self.owner_check().is_ok()
+    /// Whether the owner calls; an error while that is not known.
+    pub(super) fn is_owner(&self) -> Result<bool> {
+        match self.owner_check() {
+            Err(why @ Refusal::Starting) => Err(anyhow::anyhow!("{why}")),
+            checked => Ok(checked.is_ok()),
+        }
+    }
+
+    /// Whether this call was refused because the worker does not know its agents yet
+    /// ([`Refusal::Starting`]): its error is answered as that.
+    pub(crate) fn take_starting(&self) -> bool {
+        matches!(&self.owner, Some(Owner::Gate(gate)) if gate.take_starting())
     }
 
     /// [`Self::terminal_owner_check`], refused `owner_only:` as [`Self::require_owner`] is.

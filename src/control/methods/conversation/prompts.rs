@@ -63,7 +63,7 @@ fn send_once(
     // and five quits read as a crash loop: only the owner stops one.
     // From every source but the owner's own clients, schedules included.
     if quits(&args.text)
-        && !control.is_owner()
+        && !control.is_owner()?
         && let Ok((conversation, process)) = control.identity_keys(&args.id)
         && vendetta_agents::agents::bindings::is_declared(&conversation, &process)
     {
@@ -824,7 +824,7 @@ pub(super) fn caller_identity(
     arguments: Value,
 ) -> Result<Value> {
     let _: CallerIdentity = serde_json::from_value(arguments)?;
-    let owner = control.is_owner();
+    let owner = control.is_owner()?;
     let agent = if owner { None } else { control.launcher() };
     let cwd = control
         .peer
@@ -855,7 +855,7 @@ pub(super) fn acknowledge_members(
         let down = vendetta_agents::agents::shared::down(own.as_deref()?, key);
         (down != *key).then_some(down)
     }));
-    if control.is_owner() {
+    if control.is_owner()? {
         vendetta_agents::agents::relay::acted(None, &keys);
         return Ok(serde_json::to_value(Acknowledged {
             agents: request.agents,

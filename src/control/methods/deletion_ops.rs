@@ -1,8 +1,8 @@
 //! Conversation deletion, kept/ephemeral marking, and process-exit verification helpers.
 
 use super::{
-    Context, Control, Duration, Instant, MAX_TEAM_CALL, Result, bail, conversation_of, discovery,
-    ensure, history, process_identity,
+    Context, Control, Duration, Instant, MAX_TEAM_CALL, Refusal, Result, bail, conversation_of,
+    discovery, ensure, history, process_identity,
 };
 use serde_json::{Value, json};
 
@@ -76,6 +76,7 @@ impl Control {
         };
         let caller = match self.owner_check() {
             Ok(()) => None,
+            Err(why @ Refusal::Starting) => bail!("{why}"),
             Err(why) => {
                 let Some(caller) = self.launcher() else {
                     return Ok(rejected(&format!(

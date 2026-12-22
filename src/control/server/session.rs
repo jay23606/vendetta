@@ -20,8 +20,11 @@ use std::{
     sync::{Arc, Mutex, atomic::Ordering},
     time::Duration,
 };
+use vendetta_agents::agents::owner::Refusal;
 use vendetta_base::conduit::{Reply, respond, respond_raw};
-use vendetta_protocol::{Event, Frame, Subscribe, Topic, rpc::plugins as rpc_plugins};
+use vendetta_protocol::{
+    Event, Frame, Subscribe, Topic, WORKER_STARTING, rpc::plugins as rpc_plugins,
+};
 
 /// How long a connection waits with no request before it lets go of its
 /// last scan ([`Control::release_idle`]): past the longest window a read
@@ -414,6 +417,15 @@ impl Session {
             },
         };
         let raw_reply = control.take_raw_reply();
+        // Whatever words a method refuses in: it asked who calls, and did nothing.
+        let starting = control.take_starting();
+        let result = result.map_err(|error| {
+            if starting && !vendetta_protocol_rt::uncertain(&error) {
+                anyhow::anyhow!("{WORKER_STARTING}: {}", Refusal::Starting)
+            } else {
+                error
+            }
+        });
         if let Some(ticket) = ticket {
             ticket.finish(&result);
         }

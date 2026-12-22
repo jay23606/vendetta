@@ -543,9 +543,18 @@ class Control:
                 assert chunk, 'The worker closed the control connection'
                 self.buffer.extend(chunk)
 
+    def frame(self, method, params=None, timeout=10):
+        """The answer's frame; a worker just started is asked again, as Vendetta's own client does."""
+        deadline = time.monotonic() + timeout
+        while True:
+            frame = self.receive(self.send(method, params), timeout)
+            if not str(frame.get('error')).startswith('worker_starting:') or time.monotonic() > deadline:
+                return frame
+            time.sleep(.05)
+
     def call(self, method, params=None, *, error=False, timeout=60):
         """The method's result; with `error`, assert it fails and return its message."""
-        frame = self.receive(self.send(method, params), timeout)
+        frame = self.frame(method, params, timeout)
         if error:
             assert frame.get('error') is not None, frame
             return frame['error']
