@@ -84,8 +84,13 @@ paths = ["**"]
 
 [[test]]
 run = "python3 tests/slot_folders.py"
-paths = ["tests/slot", "tests/fixtures/own_folders.py", "tests/fixtures/procs.py", "tests/fixtures/reaper.py", "tests/fixtures/relay.py", "tests/fixtures/slot_hold.py", "tests/fixtures/portable/**", "tests/run.py", "tests/slot_folders.py", "tests/portable_tools.py"]
+paths = ["tests/slot", "tests/fixtures/own_folders.py", "tests/fixtures/procs.py", "tests/fixtures/reaper.py", "tests/fixtures/relay.py", "tests/fixtures/slot_hold.py", "tests/fixtures/slot_queue.py", "tests/run.py", "tests/slot_folders.py", "tests/portable_tools.py"]
 note = "tests/slot --integration: each check's own XDG folders, the desktop linked, a file left in the real runtime folder fails it; its slot free and its leftovers ended after; again without /proc and util-linux."
+
+[[test]]
+run = "python3 tests/slot_order.py"
+paths = ["tests/slot", "tests/fixtures/slot_hold.py", "tests/fixtures/slot_queue.py", "tests/fixtures/procs.py", "tests/slot_order.py"]
+note = "A free slot goes to whoever waited longest, past waiters killed, stopped or waiting for a resource of their own, whatever slot count each came with; nested checks never wait."
 
 [[test]]
 run = "python3 tests/own_folders_stale.py"
@@ -99,8 +104,8 @@ note = "An owned worker keeps VENDETTA_TEST_HARNESS_HOME: no test env filter str
 
 [[test]]
 run = "python3 tests/portable_tools.py"
-paths = ["tests/slot", "tests/fixtures/reaper.py", "tests/fixtures/procs.py", "tests/fixtures/slot_hold.py", "tests/fixtures/portable/**", "tests/portable_tools.py"]
-note = "macOS's paths forced on Linux: the flock stand-in, tests/slot without nproc/flock/systemd, the reaper through ps."
+paths = ["tests/slot", "tests/fixtures/reaper.py", "tests/fixtures/procs.py", "tests/fixtures/slot_hold.py", "tests/fixtures/slot_queue.py", "tests/portable_tools.py"]
+note = "macOS's paths forced on Linux: tests/slot without nproc/flock/systemd, the reaper through ps."
 
 [[test]]
 run = "python3 tests/warm_worktrees.py"

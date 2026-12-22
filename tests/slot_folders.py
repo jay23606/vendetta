@@ -181,7 +181,7 @@ class Started(subprocess.Popen):
 def held(locks):
     """The names of the locks there that somebody holds."""
     names = set()
-    for lock in locks.iterdir():
+    for lock in filter(Path.is_file, locks.iterdir()):
         with open(lock) as file:
             try:
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -192,7 +192,7 @@ def held(locks):
 
 def freed(locks):
     """Waits until nobody holds any of them."""
-    for lock in locks.iterdir():
+    for lock in filter(Path.is_file, locks.iterdir()):
         with open(lock) as file:
             fcntl.flock(file, fcntl.LOCK_EX)
 

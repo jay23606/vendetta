@@ -7,8 +7,8 @@
 # VENDETTA_DEPLOY_ROUND=1 tests/slot ...      a Deploy round's: its builds wait for no shared slot, its checks
 #                                             run weighted as the gate's (the round is the one heavy job)
 #
-# Waits for a free slot. Every checkout of this repo shares the locks, so agents in separate
-# worktrees take turns. VENDETTA_SLOTS sets the build slots (2).
+# Waits for a free slot, first come, first served in each pool (tests/fixtures/slot_queue.py). Every
+# checkout of this repo shares them. VENDETTA_SLOTS sets the build slots (2).
 #
 # Integration tests run up to VENDETTA_INTEGRATION_SLOTS (6) at once, across all checkouts: each
 # owns its state directory, tmux socket, worker, and loopback ports, so they do not meet. A test
@@ -48,8 +48,8 @@ set -u
 # name --slice; a libvirt session daemon a check starts stays in its scope, its VMs with it, and
 # `virsh` there moves a VM that one already running elsewhere starts into the slice.
 #
-# Elsewhere (macOS: no systemd, /proc, cgroups or util-linux) it runs bare: flock is
-# tests/fixtures/portable/flock, and a new integration test waits on the load average instead of
+# Elsewhere (macOS: no systemd, /proc, cgroups or util-linux) it runs bare, and a new integration
+# test waits on the load average (VENDETTA_MAX_LOAD, the core count) instead of
 # the slice's CPU pressure. VENDETTA_PORTABLE=1 takes those paths on Linux too, to test them.
 portable=${VENDETTA_PORTABLE:-0}
 [ -d /proc/self ] || portable=1
@@ -92,7 +92,6 @@ unset VENDETTA_DEPLOY_ROUND
 here=$(cd "$(dirname "$0")" && pwd)/fixtures
 shim=$here/slice
 case ":$PATH:" in *":$shim:"*) ;; *) export PATH=$shim:$PATH ;; esac
-command -v flock >/dev/null || export PATH=$here/portable:$PATH
 # A build takes an eighth of the cores and a Rust test run a quarter, so two builds fit the
 # slice's quarter of the host without a queue of runnable threads.
 eighth=$(( VENDETTA_CORES / 8 > 0 ? VENDETTA_CORES / 8 : 1 ))
@@ -182,9 +181,12 @@ esac
 export VENDETTA_FIXED_ROOT=${VENDETTA_FIXED_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/vendetta/checkout}
 dir=${VENDETTA_SLOT_LOCKS:-${XDG_RUNTIME_DIR:-/tmp}/vendetta-slots}
 mkdir -p "$dir"
-# Locks are held on this script's descriptors 5 to 9: 5 the slot, the others as each kind says.
-# take NAME: whether the slot NAME was free, and is now held.
-take() { exec 5>>"$dir/$1"; flock -n 5; }
+# line POOL [OPTION...] NAME...: `run` waits in POOL's line for one of the slots NAME, and the locks
+# that go with it.
+queue=()
+line() { queue=("$dir" "$@"); }
+# numbered NAME N: NAME1 to NAMEN.
+numbered() { local i; for i in $(seq 1 "$2"); do echo "$1$i"; done; }
 # check: the command is a check or a build, so what it leaves running is ended after it. tests/run.py
 # gives its checks a token of its own; one run by a marked check is left to who marked that.
 token=${VENDETTA_SLOT_TOKEN:-}
@@ -194,13 +196,8 @@ check() { [ -n "$token${VENDETTA_TEST_RUN:-}" ] || token=slot-$$-$RANDOM$RANDOM;
 given() { [ $# -gt 0 ] || { echo "tests/slot: no command" >&2; exit 64; }; }
 # run CMD...: becomes the command. The locks stay with a holder (tests/fixtures/slot_hold.py) until
 # it and what it left have ended; without one nothing runs.
-run() {
-  python3 "$here/slot_hold.py" $$ "$token" "$@" || exit
-  [ -z "$token" ] || export VENDETTA_TEST_RUN=$token
-  # Apart from the command's exec: bash 3.2 (macOS) would leave the command copies of them.
-  exec 5>&- 6>&- 7>&- 8>&- 9>&-
-  exec "$@"
-}
+# ${queue[@]+...}: macOS's bash 3.2 calls an empty array unbound under set -u.
+run() { exec python3 "$here/slot_queue.py" "$token" ${queue[@]+"${queue[@]}"} -- "$@"; }
 # A gate check that builds nothing and starts no worker, browser, or container (tests/run.py's
 # light checks: a type check, unit tests, a docs check) runs at once, in the slice, without a slot,
 # with folders of its own as an integration test's (the web's unit tests start their own mocks).
@@ -226,6 +223,11 @@ if [ "${1:-}" = "--integration" ]; then
   done
   given "$@"
   check
+  # A check run by a check runs in place, as a build does: the outer one keeps its slot until this one
+  # ends, so waiting behind one that waits for the outer would never end. The mark names the locks,
+  # as a test of tests/slot has its own.
+  nested=${VENDETTA_CHECK_HELD:-}
+  export VENDETTA_CHECK_HELD=$dir
   case "$*" in
     *isim*|*swift*|*xcodebuild*) lock=ios ;;
     # A Python check (a .py file however it is run, or pytest) is an integration test with
@@ -244,101 +246,46 @@ if [ "${1:-}" = "--integration" ]; then
     if [ -f "$web/package.json" ] && [ -f "$web/scripts/deps.sh" ]; then
       sh "$web/scripts/deps.sh" || exit 1
     fi
-    n=${VENDETTA_WEB_SLOTS:-2}
-    while :; do
-      for i in $(seq 1 "$n"); do
-        name=web; [ "$i" -gt 1 ] && name=web$i
-        take "$name" || continue
-        off=$(( (i - 1) * 10 ))
-        export E2E_MOCK_PORT=${E2E_MOCK_PORT:-$((8798 + off))} E2E_WEB_PORT=${E2E_WEB_PORT:-$((5181 + off))} \
-          E2E_WEBKIT_PORT=${E2E_WEBKIT_PORT:-$((8796 + off))}
-        run "$@"
-      done
-      sleep 3
-    done
+    [ "$nested" != "$dir" ] || run "$@"
+    # The first slot's file is `web`. Its number, once it is known, gives the ports.
+    line web web $(numbered web "${VENDETTA_WEB_SLOTS:-2}" | tail -n +2)
+    run bash -c 'off=$(( (VENDETTA_SLOT_NUMBER - 1) * 10 ))
+      export E2E_MOCK_PORT=${E2E_MOCK_PORT:-$((8798 + off))} E2E_WEB_PORT=${E2E_WEB_PORT:-$((5181 + off))} \
+        E2E_WEBKIT_PORT=${E2E_WEBKIT_PORT:-$((8796 + off))}
+      exec "$@"' ports "$@"
   fi
   if [ "$lock" = ios ]; then
+    [ "$nested" != "$dir" ] || run "$@"
     # One iOS check at a time per checkout: its build, device data, and results share the
     # checkout's target/ios-linux (or LINUX_CHECK_OUT).
     top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
     key=$(printf %s "${LINUX_CHECK_OUT:-$top}" | { md5sum 2>/dev/null || md5 -q; } | cut -c1-16)
-    exec 7>"$dir/ios-checkout-$key"
-    flock 7
-    # Every holder takes `ios` shared, so a tests/slot from before slots (exclusive on `ios`)
-    # never runs beside one; while one of those waits for it, new checks let it go first.
-    ios=$dir/ios
-    : >>"$ios"
-    ino=$(stat -c %i "$ios" 2>/dev/null || stat -f %i "$ios")
-    exec 6<"$ios"
-    # By inode alone: on btrfs /proc/locks names another device than stat does.
-    while { [ -r /proc/locks ] && grep -Eq -- "-> FLOCK +ADVISORY +WRITE +[0-9]+ [0-9a-f]+:[0-9a-f]+:$ino " /proc/locks; } \
-      || ! flock -n -s 6; do sleep 3; done
-    n=${VENDETTA_IOS_SLOTS:-3}
-    while :; do
-      for i in $(seq 1 "$n"); do
-        take "ios-slot$i" && run "$@"
-      done
-      sleep 3
-    done
-  fi
-  set -- "${own[@]}" "$@"
-  if [ "$exclusive" = 1 ]; then
-    # The gate, held while waiting, keeps new parallel tests from starving this one.
-    exec 8>"$dir/integration-gate"
-    flock 8
-    exec 9>"$dir/integration"
-    flock 9
+    # `ios` is shared by all, so a tests/slot from before slots, which takes it alone, never runs
+    # beside one.
+    line ios --own "ios-checkout-$key" --shared ios $(numbered ios-slot "${VENDETTA_IOS_SLOTS:-3}")
     run "$@"
   fi
-  # A parallel test: past the gate, the integration lock shared, then a counted slot.
-  n=${VENDETTA_INTEGRATION_SLOTS:-6}
-  if [ -n "$resource" ]; then
-    # Exclusive to a resource (the container runtime, the desktop): one such check at a time,
-    # while other integration tests go on. It waits for the resource before taking a slot.
-    exec 8>"$dir/resource-$resource"
-    flock 8
+  set -- "${own[@]}" "$@"
+  [ "$nested" != "$dir" ] || run "$@"
+  if [ "$exclusive" = 1 ]; then
+    # No test runs beside it: it takes alone what they share.
+    line integration --first integration-gate integration
+    run "$@"
   fi
-  (exec 5>"$dir/integration-gate"; flock 5)
-  # Timing tests fail when starved of CPU, so a new one waits (up to 2 min) while the tests
-  # slice's CPU pressure (share of the last 10 s some task in it waited for a CPU) is above
-  # VENDETTA_MAX_CPU_PRESSURE percent. Not the load average: the slice's throttled threads
-  # count toward it, so it reads high while tests run fine under the slice's quota.
-  # Without the slice (macOS), it waits while the 1-minute load average is over
-  # VENDETTA_MAX_LOAD (the core count).
-  if [ "$portable" != 1 ]; then
-    cg=$(sed -n 's/^0:://p' /proc/self/cgroup)
-    pressure=/sys/fs/cgroup${cg%/*}/cpu.pressure
-    [ -r "$pressure" ] || pressure=/proc/pressure/cpu
-    max=${VENDETTA_MAX_CPU_PRESSURE:-30}
-    for _ in $(seq 60); do
-      some=$(sed -n 's/^some avg10=\([0-9]*\).*/\1/p' "$pressure")
-      [ "${some:-0}" -lt "$max" ] && break
-      sleep 2
-    done
-  else
-    max=${VENDETTA_MAX_LOAD:-$VENDETTA_CORES}
-    for _ in $(seq 60); do
-      load=$({ cut -d' ' -f1 /proc/loadavg || sysctl -n vm.loadavg | tr -d '{' | awk '{print $1}'; } 2>/dev/null)
-      [ "${load%%.*}" -lt "$max" ] 2>/dev/null && break
-      [ -n "$load" ] || break
-      sleep 2
-    done
-  fi
-  exec 9>"$dir/integration"
-  flock -s 9
-  while :; do
-    for i in $(seq 1 "$n"); do
-      take "integration-slot$i" && run "$@"
-    done
-    sleep 1
-  done
+  # A parallel test: past an exclusive one's gate, the integration lock shared, then a counted slot.
+  # Exclusive to a resource (the container runtime, the desktop), it runs beside the others, one such
+  # at a time. Timing tests fail when starved of CPU, so it waits (up to 2 min) while the tests
+  # slice's CPU pressure is above VENDETTA_MAX_CPU_PRESSURE percent.
+  line integration ${resource:+--own "resource-$resource"} --after integration-gate --shared integration --calm \
+    $(numbered integration-slot "${VENDETTA_INTEGRATION_SLOTS:-6}")
+  run "$@"
 fi
-pool=slot n=${VENDETTA_SLOTS:-2} pause=3
+pool=slot n=${VENDETTA_SLOTS:-2}
 # The gate's cargo checks (tests/run.py) have slots of their own, so a member's gate never queues
 # behind another's long build or test run; the slice still caps what all of them use.
 if [ "${1:-}" = "--gate" ]; then
   shift
-  pool=gate n=${VENDETTA_GATE_SLOTS:-4} pause=1
+  pool=gate n=${VENDETTA_GATE_SLOTS:-4}
   check
 fi
 given "$@"
@@ -363,8 +310,8 @@ if [ -n "$top" ] && [ -d "$top/target/debug" ]; then
 fi
 # A command run inside a slot already holds one: a second it waits for could be held by another
 # such command waiting for this one's (two `tests/config_docs.py --write` held both build slots,
-# each waiting on its own cargo test), so it runs in place.
-if [ -n "${VENDETTA_SLOT_HELD:-}" ]; then
+# each waiting on its own cargo test), so it runs in place; one inside a check too.
+if [ -n "${VENDETTA_SLOT_HELD:-}" ] || [ "${VENDETTA_CHECK_HELD:-}" = "$dir" ]; then
   run "$@"
 fi
 # A Deploy round's builds (its itest build, clippy, the release builds) take no shared slot: other
@@ -374,9 +321,5 @@ if [ "$deploy_round" = 1 ]; then
   run "$@"
 fi
 export VENDETTA_SLOT_HELD=$pool
-while :; do
-  for i in $(seq 1 "$n"); do
-    take "$pool$i" && run "$@"
-  done
-  sleep "$pause"
-done
+line "$pool" $(numbered "$pool" "$n")
+run "$@"
