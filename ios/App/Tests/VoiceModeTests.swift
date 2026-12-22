@@ -298,4 +298,18 @@ extension AppModelTests {
         XCTAssertTrue(input.listening)
         done(model)
     }
+
+    /// Listening over a reading begins, begins again where the microphone went, or leaves a turn alone.
+    func testListeningOverAReadingOpensAMicrophoneThatWent() {
+        let next = SpeechListener.Monitoring.next
+        for running in [true, false] {
+            XCTAssertEqual(next(true, false, running), .ignore, "a finished turn waits for its end")
+        }
+        XCTAssertEqual(next(false, false, true), .begin)
+        XCTAssertEqual(next(true, true, true), .ignore)
+        XCTAssertEqual(next(false, true, true), .ignore)
+        for (inTurn, monitoring) in [(false, false), (true, true), (false, true)] {
+            XCTAssertEqual(next(inTurn, monitoring, false), .reopen)
+        }
+    }
 }

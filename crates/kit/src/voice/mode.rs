@@ -475,7 +475,9 @@ pub struct VoiceMode {
     /// The agent was seen to stop, or to wait at its question, since it asked.
     seen_waiting: bool,
     seen_asking: bool,
-    /// The owner answered, and the agent does not show as working on yet.
+    /// A question the agent stopped at with its card still open, which may close yet.
+    left: Option<String>,
+    /// The card closed, and the agent does not show as working on yet.
     answered: bool,
     /// An open line reads what arrives after the newest message there was when it opened.
     since: i64,
@@ -513,6 +515,7 @@ impl VoiceMode {
             wanted: false,
             seen_waiting: false,
             seen_asking: false,
+            left: None,
             answered: false,
             since: 0,
             overhearing: false,
@@ -570,7 +573,12 @@ impl VoiceMode {
                 .max();
             self.since = newest.unwrap_or(now_ms as i64);
         }
-        self.listen(chat);
+        if let Some(wants) = self.wants(chat) {
+            self.wanted = true;
+            self.take_screen(wants);
+        } else {
+            self.listen(chat);
+        }
         self.done()
     }
 
@@ -865,6 +873,7 @@ impl VoiceMode {
             return self.done();
         };
         self.turn.sent(&client_id, self.options.continuous);
+        self.left = None;
         self.answered = false;
         self.sent_at = Some(now_ms);
         if !self.taken() {
@@ -1368,11 +1377,20 @@ impl VoiceMode {
         }
         let muted = self.phase == VoiceModePhase::Muted;
         let running = agent == Some(AgentState::Running);
+        let open = |id: &str| {
+            let mut messages = chat.messages(topic).iter();
+            messages.any(|m| m.id == id && asks(m))
+        };
+        if let Some(id) = &self.left {
+            self.answered |= !open(id);
+            if running || self.answered {
+                self.left = None;
+            }
+        }
         if let Some(id) = &self.asked {
             self.seen_waiting |= !running;
             self.seen_asking |= agent == Some(AgentState::Question);
-            let mut messages = chat.messages(topic).iter();
-            if !messages.any(|m| &m.id == id && asks(m)) {
+            if !open(id) {
                 self.asked = None;
                 self.answered = true;
             } else if match agent {
@@ -1385,7 +1403,8 @@ impl VoiceMode {
                 }
                 Some(_) => self.seen_asking,
             } {
-                self.asked = None;
+                let left = self.asked.take();
+                self.left = left.filter(|_| !running && agent != Some(AgentState::Exited));
             }
         }
         let still = matches!(
@@ -1437,13 +1456,12 @@ impl VoiceMode {
             self.seen_waiting = !running;
             self.seen_asking = agent == Some(AgentState::Question);
             self.answered = false;
+            self.left = None;
             self.asked = Some(id.clone());
             self.wanted = true;
-            match &mut self.sent_to {
-                // The agent showed as asking before its card came: said already.
-                Some((Wants::Answer, card @ None)) => *card = Some(id),
-                _ if muted => {}
-                _ => return self.take_screen(Wants::Answer),
+            // The agent showed as asking before its card came: said already.
+            if let Some((Wants::Answer, card @ None)) = &mut self.sent_to {
+                *card = Some(id);
             }
         }
         if self.wants(chat) == Some(Wants::Answer) && !muted && !self.at_screen(Wants::Answer) {
@@ -1501,10 +1519,14 @@ impl VoiceMode {
         }
     }
 
-    /// Whether the owner was sent to the screen for it.
+    /// Whether the owner was sent to the screen for it, and for this question if a card has it.
     fn at_screen(&self, wants: Wants) -> bool {
-        let sent = self.sent_to.as_ref().is_some_and(|(to, _)| *to == wants);
-        sent && self.phase == VoiceModePhase::NeedsScreen
+        let this = |card: &Option<String>| {
+            wants == Wants::Approval || self.asked.is_none() || *card == self.asked
+        };
+        let sent = self.sent_to.as_ref();
+        self.phase == VoiceModePhase::NeedsScreen
+            && sent.is_some_and(|(to, card)| *to == wants && this(card))
     }
 
     fn take_screen(&mut self, wants: Wants) {

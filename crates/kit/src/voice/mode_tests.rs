@@ -27,6 +27,11 @@ struct Line {
 
 impl Line {
     fn new(options: VoiceModeOptions) -> Line {
+        Line::started_at(options, "idle")
+    }
+
+    /// Voice mode that starts while the agent is in `state`.
+    fn started_at(options: VoiceModeOptions, state: &str) -> Line {
         let mut line = Line {
             chat: Chat::new(),
             voice: VoiceMode::new(Some(TOPIC.into()), options),
@@ -42,10 +47,11 @@ impl Line {
             words: None,
             log: Vec::new(),
         };
-        line.frame(
-            json!({"type": "snapshot", "epoch": "a", "groups": [], "messages": [], "queues": [],
-            "root_read": "0", "list": {"sections": []}, "topics": [topic("idle")]}),
+        line.chat.apply(
+            &json!({"type": "snapshot", "epoch": "a", "seq": 1, "groups": [], "messages": [], "queues": [],
+            "root_read": "0", "list": {"sections": []}, "topics": [topic(state)]}),
         );
+        line.chat.take_changes();
         let actions = line.voice.start(&line.chat, line.ts as f64);
         line.run(actions);
         line
@@ -1494,6 +1500,50 @@ fn a_question_has_the_screen_as_long_as_the_agent_shows_it() {
         line.agent("running");
         assert_eq!(line.phase(), VoiceModePhase::Waiting);
     }
+}
+
+#[test]
+fn voice_mode_that_starts_while_the_agent_waits_sends_the_owner_to_the_screen() {
+    for options in [VoiceModeOptions::default(), command_line()] {
+        for (state, text) in [("question", QUESTION_NOTICE), ("approval", APPROVAL_NOTICE)] {
+            let mut line = Line::started_at(options.clone(), state);
+            assert_eq!(line.phase(), VoiceModePhase::NeedsScreen, "{state}");
+            assert_eq!(line.spoken_text.as_deref(), Some(text));
+            assert!(!line.listening);
+            line.agent(state);
+            assert_eq!(line.read().len(), 1);
+            line.agent("idle");
+            assert_eq!(line.phase(), VoiceModePhase::Listening, "{state}");
+            assert!(line.listening);
+        }
+    }
+}
+
+#[test]
+fn a_question_that_comes_during_an_approval_is_told_once_after_it() {
+    for options in [VoiceModeOptions::default(), command_line()] {
+        let mut line = working(options);
+        line.agent("approval");
+        line.frame(question(&line, "5001", false));
+        line.agent("approval");
+        assert_eq!(line.read(), ["voice-approval"]);
+        line.agent("question");
+        line.agent("question");
+        assert_eq!(line.read(), ["voice-approval", "5001"]);
+        assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+    }
+}
+
+#[test]
+fn an_answer_in_the_chat_whose_card_closes_after_the_agent_stopped_is_waited_for() {
+    let mut line = working(VoiceModeOptions::default());
+    line.frame(question(&line, "5001", false));
+    line.agent("question");
+    line.agent("idle");
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+    line.frame(question(&line, "5001", true));
+    line.agent("running");
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
 }
 
 #[test]

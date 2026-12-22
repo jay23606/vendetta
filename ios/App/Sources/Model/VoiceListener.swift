@@ -240,17 +240,29 @@ final class SpeechListener: VoiceInput {
         _ = tap?.end()
     }
 
+    /// What listening over a reading takes.
+    enum Monitoring: Equatable {
+        case ignore, begin
+        /// The microphone went, with what listened over the reading.
+        case reopen
+
+        static func next(inTurn: Bool, monitoring: Bool, running: Bool) -> Monitoring {
+            // A finished turn waits for `finish`.
+            if inTurn, !monitoring { return .ignore }
+            if !running { return .reopen }
+            return monitoring ? .ignore : .begin
+        }
+    }
+
     /// While a reply is read, the recognizer listens for words: noise and
     /// the phone's own voice, which echo cancellation removes, bring none.
     func monitor(_ on: Bool) {
         guard fallback == nil, recognizer != nil else { return }
         if on {
-            // A finished turn waits for `finish`.
-            guard !inTurn || monitoring else { return }
-            if engine?.isRunning == true {
-                guard !monitoring else { return }
-            } else {
-                // The microphone went, with what listened over the reading.
+            switch Monitoring.next(inTurn: inTurn, monitoring: monitoring, running: engine?.isRunning == true) {
+            case .ignore: return
+            case .begin: break
+            case .reopen:
                 stopTurn()
                 closeEngine()
                 guard (try? open()) == true else { return }
