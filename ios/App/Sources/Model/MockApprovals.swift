@@ -60,10 +60,14 @@ extension MockSocket {
         ]),
     ]
 
-    /// `MUX_APPROVAL=command|lines|edit|long|args|padded|path|partial`: what Deploy's open dialog asks instead.
+    /// `MUX_APPROVAL=command|lines|edit|long|args|padded|path|partial|subagent`: what Deploy's open dialog asks instead.
     nonisolated(unsafe) static var openApproval = ProcessInfo.processInfo.environment["MUX_APPROVAL"]
 
     static let openApprovals: [String: [String: JSON]] = [
+        "subagent": [
+            "tool": "Bash", "title": "Make the notes folder", "code": "mkdir -p notes && ls notes",
+            "agent": "Release notes review", "terminal": true,
+        ],
         "command": [
             "tool": "Bash", "title": "Check every service, then release",
             "code": .string((1...60).map { "curl -fsS https://shop.example/health/\($0) >> checks.txt &&" }.joined(separator: "\n") + "\n./release.sh"),
@@ -130,7 +134,7 @@ extension MockSocket {
             "text": .string("Approval needed\n\n\(approval["tool"]?.string ?? ""): \(approval["code"]?.string?.split(separator: "\n").first ?? "")"),
             "approval": .object(approval),
         ]
-        if decision == nil {
+        if decision == nil, approval["terminal"]?.bool != true {
             value["buttons"] = [[
                 ["text": "Allow once", "data": .string("a:\(item.key):allow")],
                 ["text": "Deny", "data": .string("a:\(item.key):deny"), "role": "cancel"],

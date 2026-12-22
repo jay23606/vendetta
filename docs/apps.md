@@ -100,7 +100,10 @@ this device: agents, team members, and project headers. Chats keep their size.
   with **Send now**, **Edit** and **Remove** (**Cancel** on one the harness holds) where its harness
   allows them. While its host, its sandbox or whoever shares it is out of reach, a chat is read-only
   and says so there. Under the text are the model and effort, the permission mode, and how much of the
-  context is used (on a phone in the mode's place, from 80%).
+  context is used (on a phone in the mode's place, from 80%). On a phone held sideways, while you type,
+  they stand beside the text, or a note's warning in their place, and the line on its top edge, the pinned
+  pages, and an open search make room for the messages. A search you type in has the box's place; **Search
+  in chat** in the chat's menu brings it back.
 - **Changes** lists the chat's changes first when it has several (title and +/−), then reads the
   change one hunk at a time: switch between This turn, uncommitted work and the branch, step with the
   arrows or a swipe, long-press a line to comment, and **Send N comments** sends every comment on the
@@ -142,7 +145,7 @@ bubble says what the agent did with it:
 
 - **Queued**: the agent has not taken it yet, as while Claude holds it for its running
   turn. While a Claude or omp agent works, **Send now** stops the turn and sends what waits
-  as its next turn; if the turn took the message meanwhile, it goes on with it, and if it took an earlier one, this one goes when the turn ends. A message sent while a question is open waits for the answer. While
+  as its next turn; if the turn took the message meanwhile, it goes on with it, and if it took an earlier one, this one goes when the turn ends. A message sent while a question is open waits for the answer, and one sent while an approval is waits until the call it asks about is done. While
   it can still be kept from the agent, **Cancel** takes it back.
 - **Read**: it started a turn or joined the running one.
 - **Not delivered**: the agent will never read it, as when Escape in Claude's terminal
@@ -192,8 +195,9 @@ A Claude Code or omp agent's permission dialog shows as a card with the whole ca
 command or edit, the file, every other argument, and why it asks, with **Allow once** and
 **Deny**. Allowed, the call runs once; denied, it is refused. A call too long to show whole
 says so, and allowing it asks first. Outside the chat **Allow** stands only beside a request
-you can read whole; **Open** takes you to any other. Other providers' approvals, a Claude
-subagent's, and omp's while it has more than one open, wait in the terminal. A card that can no
+you can read whole; **Open** takes you to any other. A Claude subagent's shows the subagent and its
+call without buttons: answer it in the terminal. Other providers' approvals, and omp's while it has
+more than one open, wait in the terminal. A card that can no
 longer be answered loses its buttons and says why: the agent exited, the dialog closed or
 changed in the terminal, or Vendetta can no longer reach the session.
 

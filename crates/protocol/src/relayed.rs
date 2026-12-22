@@ -74,6 +74,12 @@ pub struct Approval {
     #[serde(default)]
     pub whole: bool,
     pub reason: Option<String>,
+    /// The subagent whose call asks, by its task; absent for the main loop's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Only the agent's terminal can answer it: `answer_agent_approval` refuses.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminal: bool,
 }
 
 /// Arguments [`Approval::full`] holds at most.
@@ -128,6 +134,12 @@ impl Approval {
                 .as_deref()
                 .is_none_or(|reason| line(reason, 300)),
             "Invalid approval reason"
+        );
+        ensure!(
+            self.agent
+                .as_deref()
+                .is_none_or(|agent| !agent.is_empty() && line(agent, 300)),
+            "Invalid approval agent"
         );
         Ok(())
     }
@@ -184,7 +196,9 @@ impl Approval {
             partial: !self.whole,
             reason: self.reason.clone().filter(|reason| !reason.is_empty()),
             decision: None,
-            answerable: Some(vendetta_app_wire::Answerable::NOW),
+            agent: self.agent.clone(),
+            terminal: self.terminal,
+            answerable: (!self.terminal).then_some(vendetta_app_wire::Answerable::NOW),
         }
     }
 }

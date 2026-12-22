@@ -12,4 +12,13 @@ public enum Approvals {
         guard let data = try? JSONEncoder().encode(approval) else { return nil }
         return approvalCard(approval: String(decoding: data, as: UTF8.self))
     }
+
+    /// Whether an open card in `messages` says what the agent waits on: it answers it here (`answers`), or
+    /// says that the terminal does.
+    public static func told(in messages: [Message], answers: (Message) -> Bool) -> Bool {
+        messages.contains { message in
+            guard let approval = message.approval, approval.decision == nil else { return false }
+            return approval.terminal == true || answers(message)
+        }
+    }
 }

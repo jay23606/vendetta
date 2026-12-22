@@ -851,6 +851,7 @@ const permission = async (harness, { id, agent, tool = 'Bash', input = { command
 
 test('a background subagent\'s permission dialog reads as an approval until its call ends', { timeout: 2000 }, async () => {
   const harness = await nativeHookHarness();
+  harness.$.agent = { list: async () => [{ id: 'child', status: 'running', description: 'Render\u2026\u0007the sheets' }] };
   const local = deferred();
   let call;
   try {
@@ -862,6 +863,8 @@ test('a background subagent\'s permission dialog reads as an approval until its 
     await permission(harness, { id: 'child-bash', agent: 'child' });
     const asking = await harness.stateWhere(state => state.state === 'approval');
     assert.equal(asking.can_submit, false);
+    assert.equal(asking.approval.agent, 'Render\u2026 the sheets');
+    assert.equal(asking.approval.terminal, true);
     harness.poll({ id: commandId, session_id: 'session', op: 'submit', text: 'next', require_idle: false });
     assert.equal((await harness.settled.promise).status, 'rejected');
     local.resolve({ result: 'done' });
@@ -885,8 +888,11 @@ test('a root permission dialog reads as an approval; a loop\'s end clears its ow
     call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: 'root-bash', command: 'make' }, () => local.promise);
     await permission(harness, { id: 'root-bash', input: { command: 'make' } });
     assert.equal((await harness.stateWhere(state => state.state === 'approval')).can_submit, false);
+    assert.equal(harness.states.at(-1).approval.terminal, undefined);
     // A subagent's dialog outlives the main loop's call, until its own turn ends.
     await permission(harness, { id: 'child-bash', agent: 'child' });
+    const both = await harness.stateWhere(state => state.approval?.terminal);
+    assert.equal(both.approval.input.command, 'make', 'the one open longest shows, for the terminal');
     local.resolve({ result: 'built' });
     await call;
     assert.equal(harness.states.at(-1).state, 'approval');
@@ -897,6 +903,20 @@ test('a root permission dialog reads as an approval; a loop\'s end clears its ow
     if (call) await call.catch(() => {});
     await harness.close();
   }
+});
+
+test('a question open beside a subagent\'s dialog shows alone, then the dialog', () => {
+  const bridge = new NativeBridge();
+  bridge.state = 'running';
+  bridge.checked({ tool: 'Bash', tool_use_id: 'child-bash', agentId: 'child', input: { command: 'ls' }, approver: 'person' }, { decision: 'ask' });
+  assert.equal(bridge.permissionShown({ agent_id: 'child', tool_name: 'Bash', tool_input: { command: 'ls' } }), true);
+  bridge.tools.set('ask', { tool: 'AskUserQuestion', wire: { id: 'question' }, visible: true, race: { winner: null } });
+  const both = bridge.snapshot();
+  assert.equal(both.state, 'input');
+  assert.equal(both.approval, undefined, 'the helper refuses an approval outside one');
+  bridge.tools.delete('ask');
+  assert.equal(bridge.snapshot().state, 'approval');
+  assert.equal(bridge.snapshot().approval.terminal, true);
 });
 
 test('asks no dialog follows read no approval: a settings hook decided, or no person is asked', { timeout: 2000 }, async () => {
@@ -2613,7 +2633,11 @@ test('an approval waits two minutes from Claude\'s next answer; a subagent\'s di
     const childCall = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: 'child-bash', agentId: 'child', command }, () => child.promise);
     await permission(harness, { id: 'child-bash', agent: 'child', input: { command } });
     const shown = await harness.stateWhere(state => state.state === 'approval');
-    assert.equal(shown.approval, undefined);
+    assert.deepEqual({ ...shown.approval, id: '' }, { id: '', tool: 'Bash', input: { command }, full: { command },
+      whole: true, reason: null, agent: 'Subagent', terminal: true });
+    harness.poll(approve(shown.approval.id, true));
+    assert.equal((await settledWhere(harness, harness.settles.length + 1)).status, 'rejected');
+    assert.equal(harness.states.at(-1).state, 'approval', 'its call goes on waiting');
     child.resolve({ result: 'done' });
     await childCall;
   } finally {

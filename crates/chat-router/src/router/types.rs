@@ -289,6 +289,9 @@ pub(super) struct ApprovalMenu {
     pub(super) message: String,
     /// Binds the buttons to this menu.
     pub(super) token: String,
+    /// Shown without buttons: only the agent's terminal answers it.
+    #[serde(default)]
+    pub(super) terminal: bool,
 }
 
 /// A dialog the agent waits on in its terminal that the chat was told of.
@@ -317,7 +320,11 @@ pub(super) fn approval_text(open: &vendetta_protocol::relayed::Approval) -> Stri
             others.next().map(|(_, value)| value)
         })
         .or(said);
-    let mut text = format!("Approval needed\n\n{}", open.tool);
+    let mut text = "Approval needed\n\n".to_owned();
+    if let Some(agent) = &open.agent {
+        text.push_str(&format!("Subagent: {agent}\n"));
+    }
+    text.push_str(&open.tool);
     if let Some(shown) = shown {
         text.push_str(&format!(": {shown}"));
     }
@@ -326,6 +333,9 @@ pub(super) fn approval_text(open: &vendetta_protocol::relayed::Approval) -> Stri
     }
     if let Some(reason) = open.reason.as_deref().filter(|reason| !reason.is_empty()) {
         text.push_str(&format!("\n\n{reason}"));
+    }
+    if open.terminal {
+        text.push_str("\n\nAnswer it in the agent's terminal.");
     }
     text
 }

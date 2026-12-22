@@ -133,8 +133,9 @@ Claude's own APIs, and bridges its questions and permission dialogs.
   ends first. A slash command runs as if typed; one sent mid-turn runs once the turn
   ends. A command Claude doesn't know is refused.
 - **Approvals.** The main loop's permission dialog reaches the iPhone and web apps as a
-  card with **Allow once** and **Deny**. A subagent's dialog stays in the terminal. While
-  a dialog is open the agent takes no other remote input.
+  card with **Allow once** and **Deny**. A subagent's shows as a card naming the
+  subagent and its call, and is answered in the terminal. What you send while a dialog is
+  open waits until its call is done.
 - **Titles.** A session started by a Vendetta prompt is titled at once with a short
   Haiku title, as is the first prompt after `/clear`, and a `/goal` session from its
   goal. A manager is titled from your request. A session started with `--name`, or

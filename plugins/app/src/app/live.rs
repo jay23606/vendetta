@@ -415,6 +415,8 @@ mod tests {
                 args: None,
                 partial: false,
                 reason: None,
+                agent: None,
+                terminal: false,
                 decision: None,
                 answerable: None,
             });
@@ -523,6 +525,8 @@ mod tests {
                 args: None,
                 partial: false,
                 reason: None,
+                agent: None,
+                terminal: false,
                 decision: None,
                 answerable: None,
             });
@@ -673,6 +677,8 @@ mod tests {
             args: None,
             partial: false,
             reason: None,
+            agent: None,
+            terminal: false,
             decision: None,
             answerable: None,
         };
@@ -848,6 +854,8 @@ mod tests {
                     args: None,
                     partial: false,
                     reason: None,
+                    agent: None,
+                    terminal: false,
                     decision: None,
                     answerable: None,
                 });
