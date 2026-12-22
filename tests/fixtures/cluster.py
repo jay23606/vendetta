@@ -205,6 +205,14 @@ def fetch(port, path, login=None, put=None, kind=None):
     return body, answer.headers['Content-Type']
 
 
+def marks(run):
+    """The marks of the clusters of which `run`'s runtime still holds anything."""
+    label = ('--filter', f'label={LABEL}', '--format')
+    names = [*run.ids('ps', '-a', *label, '{{.Names}}'), *run.ids('volume', 'ls', *label, '{{.Name}}'),
+             *run.ids('network', 'ls', *label, '{{.Name}}')]
+    return sorted({MARK.match(name).group() for name in names if MARK.match(name)})
+
+
 def folder(mark):
     if not MARK.fullmatch(mark):
         raise ValueError(f'not a cluster of these tests: {mark!r}')
@@ -220,14 +228,10 @@ def remove(mark, runtime):
         found = run.carrying(mark)
         if not found:
             break
-        for name in found.get('container', ()):
-            run('rm', '--force', '--volumes', *(['--time', '0'] if run.podman else []), name, check=False)
-        for name in found.get('volume', ()):
-            run('volume', 'rm', '--force', name, check=False)
-        for name in found.get('network', ()):
-            run('network', 'rm', name, check=False)
-        for name in found.get('image', ()):
-            run('image', 'rm', name, check=False)
+        for kind, words in (('container', ['rm', '--force', '--volumes', *(['--time', '0'] if run.podman else [])]),
+                            ('volume', ['volume', 'rm', '--force']), ('network', ['network', 'rm']), ('image', ['image', 'rm'])):
+            if kind in found:
+                run(*words, *found[kind], check=False)
     if (left := run.carrying(mark)):
         raise RuntimeError(f'cluster {mark} left behind: {left}')
     if place.exists():
@@ -255,8 +259,9 @@ class Cluster:
         reaper.at_end([sys.executable, str(Path(__file__).resolve()), 'remove', self.mark, self.runtime.name])
         try:
             self._start()
-        except BaseException:
-            self._say_why()
+        except BaseException as error:
+            if isinstance(error, Exception):
+                self._say_why()
             self.remove()
             raise
         return self
@@ -619,8 +624,7 @@ def main(argv):
     if argv[:1] == ['list'] and len(argv) == 1:
         for name in ('podman', 'docker'):
             if shutil.which(name):
-                run = Runtime(name)
-                for mark in run.ids('ps', '-a', '--filter', f'label={LABEL}', '--format', f'{{{{index .Labels "{LABEL}"}}}}'):
+                for mark in marks(Runtime(name)):
                     print(name, mark)
         return
     if argv[:1] != ['remove'] or len(argv) not in (2, 3):

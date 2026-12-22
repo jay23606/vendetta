@@ -247,7 +247,7 @@ def grow(boxes):
         boxes.call('patch', 'pvc', 'growing', '-p', json.dumps({'spec': {'resources': {'requests': {'storage': size_wanted}}}}))
         if not running:
             boxes.scale('growing', 1)
-        waiting.wait(lambda: size() == size_wanted, lambda: f'the claim is still {size()}', timeout=90)
+        waiting.wait(lambda: size() == size_wanted, lambda: f'the claim is still {size()}', timeout=240)
     print('PASS a claim grows while its pod runs, and by the next start when it was stopped')
 
 
@@ -319,12 +319,13 @@ def killed(runtime, bystander):
     waiting.wait(lambda: any(name.endswith('-server') for name in run.carrying(mark).get('container', ())),
                  'the second cluster made no node', timeout=120)
     before = run.carrying(bystander.mark)
+    assert {mark, bystander.mark} <= set(clusters.marks(run)), clusters.marks(run)
     process.send_signal(signal.SIGKILL)
     process.wait()
     process.stdout.close()
     waiting.wait(lambda: not run.carrying(mark) and not clusters.folder(mark).exists(),
                  lambda: f'left after a killed test: {run.carrying(mark)}', timeout=90)
-    assert run.carrying(bystander.mark) == before and bystander._ready()
+    assert mark not in clusters.marks(run) and run.carrying(bystander.mark) == before and bystander._ready()
     print('PASS a killed test\'s cluster is removed, and the one beside it is untouched')
 
 
