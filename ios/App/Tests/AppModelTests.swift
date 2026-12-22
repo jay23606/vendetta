@@ -2048,7 +2048,7 @@ final class AppModelTests: XCTestCase {
         let queued = await model.queue("add", topic: id, text: "Then run the suite")
         XCTAssertTrue(queued)
         // What waits stands under the start, over a call too.
-        let waits = await wait { model.feed(id).cards != nil || model.feed(id).queued }
+        let waits = await wait { model.feed(id).queued }
         XCTAssertTrue(waits)
         XCTAssertGreaterThan(Self.drawn(WorkEdge(topic: id).environment(model)).height, alone + 30)
         XCTAssertGreaterThan(Self.drawn(WorkEdge(topic: id, alone: true).environment(model)).height, alone + 30)
@@ -3687,9 +3687,9 @@ extension AppModelTests {
         let model = model()
         var state = ChatState()
         func put(_ id: String, _ status: String, under managers: [String] = []) {
-            _ = state.apply(["type": "topic", "seq": 1, "topic": [
-                "id": .string(id), "title": .string(id), "state": .string(status), "group": "g", "master": false, "manager": false,
-                "managers": .array(managers.map(JSON.string)), "read": "0", "created_ms": 0, "muted": false, "kept": false,
+            _ = state.apply(["type": "topic", "seq": .number(Double(state.seq + 1)), "topic": [
+                "id": .string(id), "title": .string(id), "state": .string(status), "group": "g", "master": false,
+                "manager": .bool(id == "boss" || id == "lead"), "managers": .array(managers.map(JSON.string)), "read": "0", "created_ms": 0, "muted": false, "kept": false,
                 "ephemeral": false, "reload_pending": false,
             ]])
         }
@@ -3700,6 +3700,7 @@ extension AppModelTests {
         put("gone", "exited", under: ["lead"])
         put("other", "running")
         model.replace(state)
+        XCTAssertEqual(model.listing.topics["a"]?.managers, ["lead", "boss"])
         XCTAssertEqual(model.teamStates("boss"), ["idle", "running"])
         XCTAssertEqual(model.teamStates("lead"), ["idle", "running"])
         XCTAssertEqual(model.teamStates("other"), [])

@@ -74,16 +74,22 @@ final class AccentStore {
 
     /// What reads drawn on the accent, such as Send's arrow: white or black, by contrast.
     var foreground: Color {
-        let shown = { (scheme: ColorScheme) -> UIColor in
-            var environment = EnvironmentValues()
-            environment.colorScheme = scheme
-            let accent = self.color.resolve(in: environment)
+        Color(uiColor: inEachLook { accent in
             let byte = { (part: Float) in UInt8(min(255, max(0, part * 255))) }
             let ink = ContextAccent.foreground(on: .init(r: byte(accent.red), g: byte(accent.green), b: byte(accent.blue)))
             return ink.r == 0 ? .black : .white
+        })
+    }
+
+    /// What `make` gives of the accent in light and in dark, as one colour.
+    private func inEachLook(_ make: (Color.Resolved) -> UIColor) -> UIColor {
+        func shown(_ scheme: ColorScheme) -> UIColor {
+            var environment = EnvironmentValues()
+            environment.colorScheme = scheme
+            return make(color.resolve(in: environment))
         }
         let (light, dark) = (shown(.light), shown(.dark))
-        return Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+        return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }
 
     static func uiColor(_ index: UInt32) -> UIColor {
@@ -96,7 +102,9 @@ final class AccentStore {
     /// UIKit draws some controls itself, such as the back button; they follow
     /// the window's tint. The default leaves the asset's ink.
     func applyToWindows() {
-        let tint: UIColor? = contextColor ?? (choice == .default ? nil : UIColor(color))
+        let tint: UIColor? = contextColor ?? (choice == .default ? nil : inEachLook {
+            UIColor(red: CGFloat($0.red), green: CGFloat($0.green), blue: CGFloat($0.blue), alpha: 1)
+        })
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows where window.tintColor != tint {
                 window.tintColor = tint

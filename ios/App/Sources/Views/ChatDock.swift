@@ -139,8 +139,10 @@ struct ChatStrip: View {
     /// What the strip leads with: the kit's words, else what waits in a chat whose agent is ready.
     private func head(_ feed: ChatFeed) -> StripLine? {
         guard let info = feed.topic else { return feed.strip }
-        // Its start stands above, so only what waits is left to say.
-        if info.starting { return Self.queued(feed).map { StripLine(state: .starting, text: $0) } }
+        // Its start stands above, and its first message in the chat: only what was queued after it is left to say.
+        if info.starting {
+            return feed.queued ? StripLine(state: .starting, text: queueSummary(feed.queue, dropped: feed.dropped?.count ?? 0)) : nil
+        }
         if let strip = feed.strip { return strip }
         let state = model.shownState(info)
         if let plan = feed.plan { return StripLine(state: state, text: plan.step ?? "Plan done") }
@@ -150,7 +152,7 @@ struct ChatStrip: View {
     }
 
     @ViewBuilder private func label(_ feed: ChatFeed, _ head: StripLine, more: Bool) -> some View {
-        let queued = Self.queued(feed).flatMap { $0 == head.text ? nil : $0 }
+        let queued = head.state == .starting ? nil : Self.queued(feed).flatMap { $0 == head.text ? nil : $0 }
         let subagents = feed.words.subagents.flatMap { head.text.hasPrefix($0) ? nil : $0 }
         // Its subagents beside a queue or a plan take a line of their own: the words above stay whole.
         // So does anything beside it in large letters.
