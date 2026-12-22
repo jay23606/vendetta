@@ -71,6 +71,7 @@ import os
 import re
 import shutil
 import shlex
+import signal
 import statistics
 import subprocess
 import sys
@@ -82,7 +83,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fixtures import gate_budget, reaper, real_harness, trend
+from fixtures import gate_budget, reaper, real_harness, relay, trend
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP = ROOT / 'tests/map.toml'
@@ -438,11 +439,14 @@ def held(entry, running):
 def run(command, integration, timings, exclusive=False, capture=False, real_dirs=False, light=None, timeout=None):
     """Runs `command` in a slot; returns its timing (`code`, `seconds`) and records it. The time
     counts from when the slot let it start, so waiting behind other checkouts is apart, as does
-    `timeout`, past which what it runs is stopped and it fails."""
+    `timeout`, past which what it runs is stopped and it fails. Once this process is signalled it
+    starts nothing, and what runs is sent the signal and waited for."""
+    relay.stop_if_heard()
     handle, name = tempfile.mkstemp(prefix='vendetta-run-')
     os.close(handle)
     started = Path(name)
-    marked = f'{STAMP} > {shlex.quote(str(started))}; {command}'
+    # The trap keeps bash until the command, sent the signal too, has cleaned up.
+    marked = f'trap "exit 143" TERM HUP; {STAMP} > {shlex.quote(str(started))}; {command}'
     flags = ['--light'] if light == 'light' else ['--gate'] if light == 'gate' else ['--integration', *([f'--exclusive={exclusive}' if isinstance(exclusive, str) else '--exclusive'] if exclusive else []),
              *(['--real-dirs'] if real_dirs else [])] if integration else []
     argv = [slot(), *flags, 'bash', '-c', marked]
@@ -451,23 +455,21 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
     asked = time.time()
     # tests/slot marks the check with it, and ends what the check leaves before its slot is free.
     token = uuid.uuid4().hex
-    timed_out = False
-    process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, 'VENDETTA_SLOT_TOKEN': token, 'PYTHONUNBUFFERED': '1'},
+    timed_out, told = False, 0
+    process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, 'VENDETTA_SLOT_TOKEN': token, 'PYTHONUNBUFFERED': '1'}, start_new_session=True,
                                **({'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if capture else {}))
-    try:
-        while True:
-            try:
-                output, _ = process.communicate(timeout=1)
-                break
-            except subprocess.TimeoutExpired:
-                with contextlib.suppress(OSError, ValueError):
-                    # Asked to end once, and killed if it has not in 3 s; tests/slot ends what it leaves.
-                    if timeout and time.time() - float(started.read_text()) > timeout + 3 * timed_out:
-                        (process.kill if timed_out else process.terminate)()
-                        timed_out = True
-    except KeyboardInterrupt:
-        process.communicate()  # It had the Ctrl-C too, and may be cleaning up.
-        raise
+    while True:
+        try:
+            output, _ = process.communicate(timeout=0.5)
+            break
+        except subprocess.TimeoutExpired:
+            told = relay.pass_on(process, told)
+            with contextlib.suppress(OSError, ValueError):
+                # Asked to end once, and killed if it has not in 3 s; tests/slot ends what it leaves.
+                if timeout and time.time() - float(started.read_text()) > timeout + 3 * timed_out:
+                    relay.send(process, signal.SIGKILL if timed_out else signal.SIGTERM)
+                    timed_out = True
+    relay.stop_if_heard()
     code = TIMED_OUT if timed_out else process.returncode
     ended = time.time()
     if capture:
@@ -760,26 +762,29 @@ def gate(before):
     over_budget = []
     timings = []
     began = time.time()
+    relay.listen()
     sweep()
     order_tests(selected, config)
     done = {}  # before name -> passed
     wake = threading.Condition()
 
     def builds():
-        for name in befores:
-            # Installs build nothing: no slot to wait for.
-            ok = run(config['before'][name], integration=False, timings=timings, light='light' if name in LIGHT_BEFORE else None)['code'] == 0
-            if not ok:
-                failed.append(config['before'][name])
-            with wake:
-                done[name] = ok
-                wake.notify_all()
-            if not ok:
-                break
-        with wake:
+        try:
             for name in befores:
-                done.setdefault(name, False)
-            wake.notify_all()
+                # Installs build nothing: no slot to wait for.
+                ok = run(config['before'][name], integration=False, timings=timings, light='light' if name in LIGHT_BEFORE else None)['code'] == 0
+                if not ok:
+                    failed.append(config['before'][name])
+                with wake:
+                    done[name] = ok
+                    wake.notify_all()
+                if not ok:
+                    break
+        finally:
+            with wake:
+                for name in befores:
+                    done.setdefault(name, False)
+                wake.notify_all()
 
     def light(entry):
         """'light' for a gate check that builds nothing heavy and starts no worker (no slot to wait
@@ -835,12 +840,14 @@ def gate(before):
         return None
 
     # Each test starts once its own [before] commands are built, not after all of them.
-    threading.Thread(target=builds, daemon=True).start()
+    threads = [threading.Thread(target=builds, daemon=True)]
+    threads[0].start()
     pending = [entry for entry, _ in selected]
     running = {}  # command -> its `exclusive`
-    threads = []
     with wake:
         while pending or running:
+            if relay.heard:
+                pending.clear()
             entry = ready() if len(running) < max(1, args.jobs) else None
             if entry is None:
                 if pending or running:
@@ -852,6 +859,7 @@ def gate(before):
             threads[-1].start()
     for thread in threads:
         thread.join()
+    relay.stop_if_heard()
     # Each failed check once more, alone: one that then passes failed only under load.
     flakes = []
     entries = {entry['run']: entry for entry, _ in selected}
@@ -1027,6 +1035,8 @@ def main():
         for name in real_harness.changed(before):
             print(f'failed: a check changed {name}, which no test may touch (tests/fixtures/real_harness.py)',
                   file=sys.stderr)
+        if relay.heard:
+            relay.end(relay.heard[0])
         raise
 
 

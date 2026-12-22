@@ -45,6 +45,10 @@ from portable_tools import stub_path  # noqa: E402
 # The environment of the run: the portable pass adds its own.
 EXTRA = {}
 
+# A process to leave behind, which tests/slot or the test ends. Not `sleep`: macOS shows no mark of its
+# own programs.
+STAY = 'import time; time.sleep(60)'  # sleep-ok: as above
+
 CHECK = r'''
 import json, os, subprocess, sys
 from pathlib import Path
@@ -60,14 +64,15 @@ control.mkdir(parents=True, exist_ok=True)
 (control / f"{state_hash(seen['XDG_STATE_HOME'])}.lock").write_text("")
 (control / sys.argv[1]).write_text("")
 # Left running, as a worker: the wrapper finds it once the check has ended, and tests/slot ends it.
-subprocess.Popen(["sleep", "60"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+subprocess.Popen([sys.executable, "-c", os.environ["STAY"]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 print(json.dumps(seen))
 '''
 
 
 def slot_env(locks, **more):
     env = {**os.environ, 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101',
-           'VENDETTA_TEST_OWN_FOLDERS_MS': '50', **EXTRA, 'VENDETTA_SLOT_LOCKS': str(locks), **more}
+           'VENDETTA_MAX_LOAD': '100000', 'VENDETTA_TEST_OWN_FOLDERS_MS': '50', 'PYTHON': sys.executable, 'STAY': STAY,
+           **EXTRA, 'VENDETTA_SLOT_LOCKS': str(locks), **more}
     # An outer run's mark would leave the ending to it.
     for name in ('VENDETTA_SLOT', 'VENDETTA_SLOT_HELD', 'VENDETTA_TEST_RUN'):
         env.pop(name, None)
@@ -82,15 +87,18 @@ def slot(real, locks, state, *flags):
                           env=env, capture_output=True, text=True, timeout=120)
 
 
-# Leaves a `vendetta` of the check's (a copy of `sleep` so named, in folder `sys.argv[2]`) running with
-# a state folder of `sys.argv[1]` bytes.
+# Leaves a `vendetta` of the check's running with a state folder of `sys.argv[1]` bytes: a copy of
+# `sleep` so named, in folder `sys.argv[2]`; on macOS, where the name it is called by counts, Python.
 LONG = r'''
 import os, shutil, subprocess, sys
 state = "/tmp/" + "s" * (int(sys.argv[1]) - 5)
-core = os.path.join(sys.argv[2], sys.argv[1], "vendetta")
-os.mkdir(os.path.dirname(core))
-shutil.copy(shutil.which("sleep"), core)
-subprocess.Popen([core, "60"], env={**os.environ, "XDG_STATE_HOME": state}, stdin=subprocess.DEVNULL,
+core, argv = os.path.join(sys.argv[2], sys.argv[1], "vendetta"), ["vendetta", "60"]
+if sys.platform == "darwin":
+    core, argv = sys.executable, ["vendetta", "-c", os.environ["STAY"]]
+else:
+    os.mkdir(os.path.dirname(core))
+    shutil.copy(shutil.which("sleep"), core)
+subprocess.Popen(argv, executable=core, env={**os.environ, "XDG_STATE_HOME": state}, stdin=subprocess.DEVNULL,
                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 '''
 
@@ -123,9 +131,9 @@ LEAVES = r'''
 echo running
 read -r _
 exec 3>&1 >/dev/null 2>&1 </dev/null
-sleep 60 3>&- &  # sleep-ok: a process left behind; tests/slot or the test ends it
+"$PYTHON" -c "$STAY" 3>&- &
 echo "left $!" >&3
-env -u VENDETTA_TEST_RUN sh -c 'sleep 60 3>&- & echo "kept $!" >&3'  # sleep-ok: as above
+env -u VENDETTA_TEST_RUN sh -c '"$PYTHON" -c "$STAY" 3>&- & echo "kept $!" >&3'
 "$PROGRAMS/sccache" 60 3>&- &
 echo "shared $!" >&3
 bash -c 'exec -a pasta "$PROGRAMS/passt.avx2" 60' 3>&- &
@@ -189,7 +197,7 @@ def leaves(directory, kind):
         freed(locks)
         alive = {name for name, pid in pids.items() if procs.alive(pid)}
         assert alive == {'kept', 'shared', 'network'} | (set() if ends else {'left'}), (kind, alive, err)
-        assert (f'{pids["left"]} sleep' in err) == ends, (kind, err)
+        assert (f'{pids["left"]} ' in err) == ends, (kind, err)
     finally:
         for pid in pids.values():
             if procs.alive(pid):
@@ -220,33 +228,48 @@ while True:
 '''
 
 
-# tests/run.py running one check, stopped after `sys.argv[2]` seconds.
+# tests/run.py with a map of its own that has one check, stopped after `limit` seconds. With that it
+# only runs the check: main() would run it again.
 RUN = f'''
-import sys
+import json, sys
+from pathlib import Path
 sys.path.insert(0, {str(ROOT / 'tests')!r})
 import run
-run.run(sys.argv[1], True, [], timeout=float(sys.argv[2]))
+folder, check, limit = sys.argv[1:]
+run.slot = lambda: {str(ROOT / 'tests/slot')!r}
+run.ROOT, run.MAP = Path(folder), Path(folder, "map.toml")
+run.record = lambda timing: None
+run.MAP.write_text(f"[before]\\n[helpers]\\nfiles = []\\n[[test]]\\nrun = {{json.dumps(check)}}\\npaths = ['x']\\ntier = 'nightly'\\n")
+sys.argv[1:] = ["--tier", "nightly", "--run", "--jobs", "1", "x"]
+run.run(check, True, [], timeout=float(limit)) if float(limit) else run.main()
 '''
 
 
 def cut_off(directory, how, flags):
     """tests/slot is sent a signal: with its group (then `both`: a second, other one), alone, by
-    `timeout`, by tests/run.py at Ctrl-C (`run`) or its time limit, or SIGKILL, after which the
-    check goes on without it until the holder ends it."""
+    `timeout`, or SIGKILL, after which the check goes on without it until the holder ends it. Or
+    tests/run.py is, `run` with its group, `runpid` alone or `runkilled`; at its time `limit` it sends one."""
     case = f'{how}{flags[0]}'
     folder, locks = directory / f'cut-{case}', directory / f'locks-cut-{case}'
     folder.mkdir()
     for name in ('command', 'left'):
         os.mkfifo(folder / name)
-    how = how.split('-')[0]
-    number = {'alone': signal.SIGTERM, 'timeout': signal.SIGTERM, 'killed': signal.SIGKILL, 'limit': 0}.get(how, signal.SIGINT)
+    how, _, term = how.partition('-')
+    number = {'killed': signal.SIGKILL, 'runkilled': signal.SIGKILL, 'limit': 0}.get(how, signal.SIGTERM if term else signal.SIGINT)
     command = [sys.executable, '-c', CUT, CUT, 'command', str(folder)]
-    if how in ('run', 'limit'):
-        command = [sys.executable, '-c', RUN, shlex.join(command), '5' if how == 'limit' else '60']
+    runs = how in ('run', 'runpid', 'runkilled', 'limit')
+    if runs:
+        if flags == ['cargo']:
+            (folder / 'cargo').write_text(f'#!/bin/sh\nexec {shlex.join(command)}\n')
+            (folder / 'cargo').chmod(0o755)
+        check = 'cargo test' if flags == ['cargo'] else shlex.join(command)
+        command = [sys.executable, '-c', RUN, str(folder), check, '5' if how == 'limit' else '0']
     else:
         command = [*(['timeout', '60'] if how == 'timeout' else []), str(ROOT / 'tests/slot'), *flags, *command]
-    with subprocess.Popen(command, cwd=directory, env=slot_env(locks, VENDETTA_TIMINGS=str(folder / 'timings')),
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True) as process:
+    env = slot_env(locks, RUSTC_WRAPPER='true')
+    env['PATH'] = f'{folder}:{env["PATH"]}'
+    with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          text=True, start_new_session=True) as process:
         # Less what tests/run.py says.
         lines = (line.split() for line in process.stdout if line.startswith(('command ', 'left ')))
         pids = dict(next(lines) for _ in range(2))
@@ -262,10 +285,11 @@ def cut_off(directory, how, flags):
                     os.killpg(process.pid, signal.SIGTERM)
                 time.sleep(0.5)  # sleep-ok: no second signal may arrive in this window
                 (folder / name).write_text('')
-            elif name == 'command' or how not in ('run', 'limit'):  # Its reaper ends what is left as well.
+            # tests/run.py's reaper ends what is left as well, and all of it when that was killed.
+            elif how != 'runkilled' and (name == 'command' or not runs):
                 assert what == ['got', '2' if how == 'both' and name == 'command' else '1'], (case, name, what)
         assert sorted(said) == ['command', 'command', 'left', 'left'], (case, said)
-        assert how == 'killed' or said[0] == said[1] == 'command', (case, said)
+        assert number == signal.SIGKILL or said[0] == said[1] == 'command', (case, said)
         # A script that called tests/slot stops, as it would had the signal ended a plain command.
         assert process.wait(timeout=30) == -number or how == 'timeout', (case, process.returncode)
         freed(locks)
@@ -274,7 +298,7 @@ def cut_off(directory, how, flags):
 
 def nested(directory):
     """A check run inside another ends nothing of the outer one's, which its own tests/slot does."""
-    inner = (f'sleep 60 </dev/null >/dev/null 2>&1 & "{ROOT}/tests/slot" --light true; '  # sleep-ok: ended by tests/slot
+    inner = (f'"$PYTHON" -c "$STAY" </dev/null >/dev/null 2>&1 & "{ROOT}/tests/slot" --light true; '
              'kill -0 $! && echo $!')
     done = subprocess.run([str(ROOT / 'tests/slot'), '--gate', 'sh', '-c', inner], cwd=directory,
                           env=slot_env(directory / 'nested'), capture_output=True, text=True, timeout=60)
@@ -289,7 +313,7 @@ def main():
     signal.signal(signal.SIGINT, signal.default_int_handler)
     if sys.argv[1:] == ['--portable']:
         with tempfile.TemporaryDirectory(prefix='vt-path-') as directory:
-            EXTRA.update(PATH=stub_path(Path(directory) / 'bin'), VENDETTA_PORTABLE='1', VENDETTA_MAX_LOAD='100000')
+            EXTRA.update(PATH=stub_path(Path(directory) / 'bin'), VENDETTA_PORTABLE='1')
             checks()
         return
     # Both passes at once: each has a runtime folder and locks of its own.
@@ -416,7 +440,9 @@ def checks():
             if not EXTRA:
                 cases += [pool.submit(leaves, temp, kind) for kind in KINDS if kind != 'build']
                 cases += [pool.submit(cut_off, temp, how, ['--integration'])
-                          for how in ('group', 'both', 'alone', 'killed', 'run', 'limit')]
+                          for how in ('group', 'both', 'alone-term', 'killed', 'limit', 'run', 'run-term', 'runpid-term',
+                                      'runkilled')]
+                cases += [pool.submit(cut_off, temp, how, ['cargo']) for how in ('run', 'run-term')]
                 cases += [pool.submit(cut_off, temp, f'timeout-{again}', [flag]) for again in range(4)
                           for flag in ('--gate', '--integration') if shutil.which('timeout')]
                 cases += [pool.submit(nested, temp)]

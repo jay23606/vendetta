@@ -30,22 +30,21 @@ its tools (`vendetta-harness-NAME tools-home`): one that does not answer a folde
 `VENDETTA_TEST_HARNESS_HOME` (a build from before the hook) is refused, so no worker started on it
 registers in the user's files (tests/own_folders_stale.py).
 
-Processes are sampled from /proc; without it (macOS) from `ps` (procs.py).
+Processes are sampled from /proc; without it (macOS) from `ps` (procs.py), which
+shows no environment of macOS's own programs.
 """
 
-import contextlib
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
-import time
 import uuid
 from pathlib import Path
 
 import procs
 import real_harness
+import relay
 
 FOLDERS = ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME')
 MARK = 'VENDETTA_OWN_FOLDERS'
@@ -280,17 +279,6 @@ def main(argv):
             if folder is not None:
                 shutil.rmtree(folder, ignore_errors=True)
 
-    sent = {}
-
-    def cut(number, _):
-        # The check has a session of its own, so it gets only what is passed on. `timeout` signals
-        # this process and then its group: the same signal twice within a second is one.
-        now = time.monotonic()
-        if child.returncode is None and now - sent.get(number, -9) > 1:
-            sent[number] = now
-            with contextlib.suppress(OSError):
-                os.killpg(child.pid, number)
-
     if command[0] != 'cargo':
         try:
             for folder in binary_folders():
@@ -300,9 +288,9 @@ def main(argv):
             raise
     try:
         token = uuid.uuid4().hex
+        relay.listen()
         child = subprocess.Popen(command, env={**env, MARK: token}, start_new_session=True)
-        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(number, cut)
+        told = 0
         states, used = set(), set()
         while True:
             sample(token, real, states, used)
@@ -310,7 +298,7 @@ def main(argv):
                 code = child.wait(timeout=SAMPLE_SECONDS)
                 break
             except subprocess.TimeoutExpired:
-                pass
+                told = relay.pass_on(child, told)
         sample(token, real, states, used)
         clean()
         own_paths = {str(root)} if root is not None else set()
@@ -355,8 +343,6 @@ def main(argv):
 
 if __name__ == '__main__':
     code = main(sys.argv[1:])
-    if -code in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        # The check's end is this one's, so a script that was interrupted with it stops too.
-        signal.signal(-code, signal.SIG_DFL)
-        os.kill(os.getpid(), -code)
+    if -code in relay.SIGNALS:
+        relay.end(-code)
     sys.exit(code if code >= 0 else 128 - code)

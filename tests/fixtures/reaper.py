@@ -21,7 +21,8 @@ worker reach a host over SSH ends its masters itself (`end_ssh_masters`).
 
     python3 tests/fixtures/reaper.py sweep   lists and stops those servers and masters
 
-Processes are read from /proc; without it (macOS) from `ps` (tests/fixtures/procs.py).
+Processes are read from /proc; without it (macOS) from `ps` (tests/fixtures/procs.py),
+which shows no environment, so no mark, of macOS's own programs.
 """
 
 import os
