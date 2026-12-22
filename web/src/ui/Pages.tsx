@@ -358,7 +358,8 @@ export function PageCard({ blob, topic }: { blob: Blob; topic?: string }) {
     <div className="page-card">
       <div className="page-card__bar">
         <span className="page-card__title">{title}</span>
-        {pin.pinned && <PinIcon size={13} className="page-card__pinned" aria-label="Pinned" />}
+        {pin.pinned && <PinIcon size={14} className="page-card__pinned" aria-label="Pinned" />}
+        <span className="screen__spacer" />
         <Button variant="ghost" size="sm" label="Open full size" icon={<Maximize2 size={15} />} onClick={() => setFull(true)} disabled={!html} />
         <Button variant="ghost" size="sm" label="Page actions" icon={<MoreHorizontal size={15} />} onClick={menu.fromButton} />
       </div>
