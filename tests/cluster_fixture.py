@@ -221,7 +221,7 @@ def volumes(boxes):
     folder = '/run/copied/skills'
     boxes.sh('shared', f'cd {folder}; mkdir one .next; echo 1 > one/f; echo 2 > .next/f; mv one .old; mv .next one; rm -r .old', 'files')
     assert boxes.sh('shared', f'cat {folder}/one/f').stdout == '2\n'
-    assert boxes.sh('shared', f'echo 3 > {folder}/one/f', check=False).returncode != 0
+    assert 'Read-only file system' in boxes.sh('shared', f'echo 3 > {folder}/one/f', check=False).stderr
     boxes.sh('shared', 'kill 1', check=False)
     waiting.wait(lambda: boxes.container('shared').get('restartCount') == 1 and 'running' in boxes.container('shared')['state'],
                  lambda: f'the container did not start again: {boxes.container("shared")}', timeout=60)
@@ -237,12 +237,12 @@ def widened(boxes, name, root):
     boxes.sh(name, '''set -e; cd ~/clone; git init -q repository; cd repository; mkdir -p src/bin
         echo a > src/a; echo '#!/bin/sh' > src/bin/run; chmod 755 src/bin/run; ln -s src/a link; git add -A
         git -c user.name=a -c user.email=a@example.com commit -qm one
-        umask 077; mkdir ~/state/private; echo b > ~/state/private/key''')
+        umask 077; mkdir ~/state/private; echo b > ~/state/private/key; echo c > ~/state/private/kept; chmod 400 ~/state/private/kept''')
     look = 'cd ~; find clone state claude share -printf "%m %u:%g %y %p\\n" | sort -k4'
     # What was read-only for its owner too, as git's objects, comes back writable by the owner.
-    owned = boxes.sh(name, look).stdout.replace('\n444 ', '\n644 ')
+    owned = boxes.sh(name, look).stdout.replace('\n444 ', '\n644 ').replace('\n400 ', '\n600 ')
     mode, group = f'chmod 0755 {root}', f'chgrp 0 {root}'
-    for reset in (mode, mode, f'{group} && {mode}', ''):
+    for reset in (mode, mode, group, ''):
         boxes.scale(name, 0)
         made.node('server', 'sh', '-ec', reset)
         boxes.scale(name, 1)
@@ -290,25 +290,38 @@ def policy(boxes):
         lines = made.kubectl('exec', name, '-c', 'client', '--', 'bash', '-c', f'{script}:', timeout=90).stdout.split('\n')
         return [(host, int(port)) for host, port in (line.split() for line in lines if line)]
     everything = inside + outside
+
+    def named(name):
+        """The addresses, IPv4 and IPv6, pod `name` gets for the service's name."""
+        host = f'near.{made.namespace}.svc.cluster.local'
+        said = made.kubectl('exec', name, '-c', 'client', '--', 'sh', '-c', f'getent ahostsv4 {host}; getent ahostsv6 {host}')
+        return sorted({line.split()[0] for line in said.stdout.split('\n') if line})
+    service = sorted(made.get('service', 'near')['spec']['clusterIPs'])
     waiting.wait(lambda: reached('policed', everything) == everything, lambda: f'only {reached("policed", everything)} open at first', timeout=60)
+    assert reached('near', of_pod('policed')) == of_pod('policed') and named('policed') == service
     made.apply(POLICY)
     waiting.wait(lambda: reached('policed', everything) == outside, lambda: f'still open: {reached("policed", everything)}', timeout=60)
     assert reached('near', everything) == everything and reached('near', of_pod('policed')) == [] == reached('far', of_pod('policed'))
-    boxes.call('exec', 'policed', '-c', 'client', '--', 'getent', 'hosts', 'kubernetes.default.svc.cluster.local')
+    assert named('policed') == named('near') == service, (named('policed'), named('near'), service)
+    boxes.call('exec', 'policed', '-c', 'client', '--', 'true')
     print('PASS the policy keeps a sandbox from pods, a service, nodes and private addresses, IPv6 too; names, the internet and exec work, and a bystander is untouched')
 
 
 def grow(boxes):
     """A claim grows under a running pod and a stopped one."""
-    def size():
-        return json.loads(boxes.call('get', 'pvc', 'growing', '-o', 'json').stdout)['status']['capacity']['storage']
+    def status():
+        return json.loads(boxes.call('get', 'pvc', 'growing', '-o', 'json').stdout)['status']
+
+    def pending():
+        return any(each['type'] == 'FileSystemResizePending' for each in status().get('conditions', ()))
     for size_wanted, running in (('2Gi', True), ('3Gi', False)):
         if not running:
             boxes.scale('growing', 0)
         boxes.call('patch', 'pvc', 'growing', '-p', json.dumps({'spec': {'resources': {'requests': {'storage': size_wanted}}}}))
+        waiting.wait(pending, lambda: f'the claim waits for no node: {status()}', timeout=60)
         if not running:
             boxes.scale('growing', 1)
-        waiting.wait(lambda: size() == size_wanted, lambda: f'the claim is still {size()}', timeout=240)
+        waiting.wait(lambda: status()['capacity']['storage'] == size_wanted, lambda: f'the claim did not grow: {status()}', timeout=240)
     print('PASS a claim grows while its pod runs, and by the next start when it was stopped')
 
 
@@ -337,7 +350,7 @@ def reasons(boxes):
     """Why a pod is not up, in the fields the Role may read."""
     boxes.create('vast', memory=1 << 42)
     boxes.create('imageless', image='registry:5000/none:1')
-    boxes.create('crashing', command=('sh', '-c', 'echo the last words >&2; exit 3'))
+    boxes.create('crashing', command=('sh', '-c', 'head -c 5000 /dev/zero | tr "\\0" x >&2; echo the last words >&2; exit 3'))
     boxes.create('hungry', memory=64 << 20)
     boxes.create('greedy', memory=64 << 20, command=('tail', '/dev/zero'))
 
@@ -345,13 +358,18 @@ def reasons(boxes):
         return next((each.get('message', '') for each in boxes.pod('vast')['status'].get('conditions', ())
                      if each['type'] == 'PodScheduled' and each.get('reason') == 'Unschedulable'), '')
     waiting.wait(lambda: 'Insufficient memory' in unscheduled(), 'nothing says no node has the memory', timeout=60)
-    waiting.wait(lambda: 'not found' in boxes.container('imageless', 'volumes').get('state', {}).get('waiting', {}).get('message', ''),
+
+    def held_back():
+        waits = boxes.container('imageless', 'volumes').get('state', {}).get('waiting', {})
+        return waits.get('reason') == 'ImagePullBackOff' and 'not found' in waits.get('message', '')
+    waiting.wait(held_back,
                  lambda: f'nothing says the image is missing: {boxes.container("imageless", "volumes")}', timeout=60)
 
     def ended(name):
         status = boxes.container(name)
         return status.get('state', {}).get('terminated') or status.get('lastState', {}).get('terminated') or {}
-    waiting.wait(lambda: ended('crashing').get('message') == 'the last words\n' and ended('crashing')['exitCode'] == 3,
+    last = 'the last words\n'.rjust(2048, 'x')
+    waiting.wait(lambda: ended('crashing').get('message') == last and ended('crashing')['exitCode'] == 3,
                  lambda: f'the crash left no last words: {boxes.container("crashing")}', timeout=60)
     waiting.wait(lambda: 'BackOff' in boxes.call('get', 'events', '--field-selector', 'involvedObject.name=crashing-0',
                                                  '-o', 'jsonpath={.items[*].reason}').stdout.split(),
@@ -359,13 +377,14 @@ def reasons(boxes):
     boxes.ready('hungry')
     assert boxes.sh('hungry', 'tail /dev/zero', check=False).returncode == 137
     for name in ('hungry', 'greedy'):
-        waiting.wait(lambda: (ended(name).get('reason'), ended(name).get('exitCode')) == ('OOMKilled', 137),
+        waiting.wait(lambda: (ended(name).get('reason'), ended(name).get('exitCode')) == ('OOMKilled', 137) and boxes.container(name)['restartCount'],
                      lambda: f'not OOMKilled: {boxes.container(name)}', timeout=60)
     print('PASS the pod says no memory on any node, no image, a crash and its last words, out of memory by an exec and by its own command')
     for words in (('logs', 'crashing-0'), ('scale', 'statefulset/hungry', '--replicas=1')):
         done = boxes.call(*words, check=False)
         assert done.returncode == 1 and 'Forbidden' in done.stderr, (words, done.stderr)
-    print('PASS the Role reads no logs, and scales only with the version read')
+    boxes.call('scale', 'statefulset/hungry', '--replicas=1', '--current-replicas=1')
+    print('PASS the Role reads no logs, and scales only with the version read or the number there is')
 
 
 def pull_secret(boxes):

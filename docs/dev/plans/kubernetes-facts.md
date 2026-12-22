@@ -156,26 +156,26 @@ All with `K get pod NAME-0 -o json` and `K get events --field-selector involvedO
 
 ## Network policy
 
-On two dual-stack nodes, by k3s's own controller, the same on both runtimes. ✓ Ingress none; egress to
+On two dual-stack nodes, by k3s's own controller, the same on both runtimes. Ingress none; egress to
 `0.0.0.0/0` except 10/8, 172.16/12, 192.168/16, 100.64/10 and 169.254/16, to `2000::/3`, and port 53 to
 `k8s-app=kube-dns` in `kube-system`; chosen by `app.kubernetes.io/managed-by=vendetta`. On IPv4 alone it was
 in force within 1.2 s.
 
 | Opened, IPv4 / IPv6 | No policy | A sandbox | A bystander |
 | --- | --- | --- | --- |
-| Pods on both nodes, a service | yes / yes | no / no | yes / yes |
-| Both nodes' :10250 | yes / yes | no / no | yes / yes |
-| 100.64.0.1 / fd99::1 | yes / yes | no / no | yes / yes |
-| 169.254.169.254, held by the node | yes | no | yes |
-| Public addresses kept for documentation, held by the node | yes / yes | yes / yes | yes / yes |
+| Pods on both nodes, a service ✓ | yes / yes | no / no | yes / yes |
+| Both nodes' :10250 ✓ | yes / yes | no / no | yes / yes |
+| 100.64.0.1 / fd99::1 ✓ | yes / yes | no / no | yes / yes |
+| 169.254.169.254, held by the node ✓ | yes | no | yes |
+| Public addresses kept for documentation, held by the node ✓ | yes / yes | yes / yes | yes / yes |
 | 1.1.1.1 / a public IPv6 host | yes / not to be had here | yes / – | yes / – |
-| Names, A and AAAA | yes | yes | yes |
-| Into it, by its pod addresses | yes / yes | no / no | yes / yes |
+| The service's name, A and AAAA ✓ | yes | yes | yes |
+| Into it, by its pod addresses ✓ | yes / yes | no / no | yes / yes |
 
 - **IPv6 is written `2000::/3`,** all that is public. `::/0` except `fc00::/7` and `fe80::/10` left pods,
   nodes, services and private addresses open: this controller makes `::/0` into `2000::/3` and `fd00::/8`,
   and the narrower range wins over the exception.
-- Exec works under it.
+- Exec works under it. ✓
 
 ## Growing a claim
 

@@ -136,16 +136,26 @@ def killed():
 
 def refused():
     with Standin() as standin:
-        with started(standin, lambda: '\nexec ' in standin.calls.read_text()):
-            (standin.state / 'refuse-once').write_text('ps -a*')
+        def waits():
+            """Its nodes run and it asks after them; the first look after its end is refused."""
+            return '\nexec ' in standin.calls.read_text() and (standin.state / 'refuse-once').write_text('ps -a*')
+        with started(standin, waits):
+            pass
         assert (standin.state / 'refused').exists()
         print('PASS a killed test\'s cluster is removed though the runtime refuses once')
 
         # One of a test that is gone: its folder, a volume, and an image alone in having its mark.
-        mark, place = 'vt-k8s-0123abcd', clusters.folder('vt-k8s-0123abcd')
-        assert not place.exists(), place
+        made = clusters.Cluster(runtime='podman')
+        mark, place = made.mark, made.folder
         place.mkdir()
         try:
+            with mock.patch.object(clusters.reaper, 'at_end') as at_end:
+                try:
+                    made.__enter__()
+                except FileExistsError:
+                    assert not at_end.called and place.exists(), 'a mark in use is up for removal'
+                else:
+                    raise AssertionError('a cluster took a mark in use')
             for name in (f'volume/{mark}-shared', f'image/localhost+{mark}-standin:latest'):
                 (standin.state / name).touch()
             (standin.state / 'refuse').write_text('* rm *')

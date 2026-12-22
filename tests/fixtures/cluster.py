@@ -320,9 +320,10 @@ class Cluster:
 
     def __enter__(self):
         self.runtime.refuse_remote()
+        # First: it fails where the mark is another cluster's, which the removal would take.
+        self.folder.mkdir(mode=0o700)
         # Not the test's own processes: they end with it, this removal comes after.
         reaper.at_end([sys.executable, str(Path(__file__).resolve()), 'remove', self.mark, self.runtime.name])
-        self.folder.mkdir(mode=0o700)
         try:
             self._start()
         except BaseException as error:
