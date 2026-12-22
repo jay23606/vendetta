@@ -54,7 +54,7 @@ export function Limits({ title, limits, now }: { title: string; limits: UsageLim
           {shared && <span className="limits__age"> · {shared}</span>}
         </span>
         <span>used</span>
-        <span>resets in</span>
+        <span>resets</span>
       </li>
       {limits.map((limit, index) => {
         const label = limitLabel(limit);
@@ -66,7 +66,7 @@ export function Limits({ title, limits, now }: { title: string; limits: UsageLim
             <span className="limits__name">{label}</span>
             <Meter percent={percent} label={label} text={`${percent}% used`} />
             <span className="limits__used num">{percent}%</span>
-            <span className="limits__reset num">{resets?.replace(/^resets (in )?/, "")}</span>
+            <span className="limits__reset num">{resets?.replace(/^resets /, "")}</span>
             {read && !shared && <span className="limits__read">{read}</span>}
           </li>
         );
