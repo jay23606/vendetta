@@ -194,19 +194,33 @@ extension ChatScroll {
 
     func pin() { set(rest) }
 
+    /// The bars or the keyboard changed the room while a row the reader folded settles: the end stays above them.
+    func pinHeld() {
+        guard held, stood, following || resumes, let view, !view.isDragging, !view.isDecelerating, !scrollAnimating, !animatingToEnd
+        else { return }
+        centering = nil
+        pin()
+    }
+
     /// Where a chat that follows rests: its end, short of what grew below a request in sight.
     var rest: CGFloat { max(end - layout.grown, top) }
 
-    /// Whether it stands where a chat that follows rests, or at the very end.
-    private var atRest: Bool {
-        guard let offset = view?.contentOffset.y else { return false }
-        return abs(offset - rest) <= Self.pinned || offset >= end - Self.pinned
+    /// Whether it stands where a chat that follows rests, or at the very end, or scrolls there now.
+    /// At the end, what grew below a request counts no more: the chat rests where it stands.
+    private func atRest() -> Bool {
+        guard let view else { return false }
+        var offset = view.contentOffset.y
+        if let centering, Date.now < centering.until { offset = target(of: centering.id, center: centering.center) ?? offset }
+        if abs(offset - rest) <= Self.pinned { return true }
+        guard offset >= end - Self.pinned else { return false }
+        reachedEnd()
+        return true
     }
 
     /// Follows on once the chat stands at its rest again, after what the reader opened took it off.
     private func resume() {
         guard resumes, !held, Date.now >= heldUntil, let view, !view.isDragging, !view.isDecelerating, !scrollAnimating, !animatingToEnd,
-            atRest
+            atRest()
         else { return }
         (following, resumes) = (true, false)
     }
@@ -336,9 +350,11 @@ extension ChatScroll {
     }
 
     /// The row the reader opens or closes grows or shrinks below what shows;
-    /// a chat that followed goes on only where it still stands at its rest, then or once
-    /// it does again (`resume`).
+    /// a chat that followed goes on only where it still stands at its rest, as the row settled
+    /// or once it does again (`resume`). What a turn adds after the row settled takes it off no more.
     func holdPlace() {
+        let height = layout.collectionViewContentSize.height
+        stood = false
         heldUntil = .now.addingTimeInterval(1)
         holds += 1
         let hold = holds
@@ -349,12 +365,21 @@ extension ChatScroll {
                 guard let self else { return }
                 self.measure(fresh: true)
                 let last = delay == 1.05 && hold == self.holds
-                guard last || Date.now >= self.heldUntil, let view = self.view else { return }
-                if !view.isDragging, !view.isDecelerating, self.following || self.resumes {
-                    self.following = self.atRest
+                guard let view = self.view else { return }
+                let decides = !view.isDragging && !view.isDecelerating && (self.following || self.resumes)
+                // A row that folded has its height at once; one that opened may take until its animation ends.
+                if decides, hold == self.holds, !self.stood, delay != 0.05 || self.layout.collectionViewContentSize.height < height {
+                    self.stood = self.atRest()
+                }
+                guard last || Date.now >= self.heldUntil else { return }
+                if decides {
+                    self.following = self.stood || self.atRest()
                     self.resumes = !self.following
                 }
-                if last { self.held = false }
+                if last {
+                    self.held = false
+                    view.setNeedsLayout()
+                }
             }
         }
         held = true
@@ -425,7 +450,7 @@ extension ChatScroll {
     private func rested() {
         guard let view else { return }
         following = view.contentOffset.y >= end - Self.pinned
-        resumes = false
+        (resumes, stood) = (false, following)
         measure()
         if following {
             reachedEnd()

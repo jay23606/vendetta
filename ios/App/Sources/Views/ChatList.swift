@@ -418,6 +418,7 @@ final class ChatScroll: NSObject {
             if view.contentInset != inset {
                 view.contentInset = inset
                 view.verticalScrollIndicatorInsets = inset
+                pinHeld()
             }
         }
         // Drawn ahead in another environment: drawn again as they show.
@@ -701,6 +702,8 @@ final class ChatScroll: NSObject {
     /// Holds placed by the reader opening rows, and whether the last has yet to decide if the chat follows.
     @ObservationIgnored var holds = 0
     @ObservationIgnored var held = false
+    /// Whether the chat stood at its rest once the row of the last hold settled.
+    @ObservationIgnored var stood = false
     @ObservationIgnored var revealing: (id: String, until: Date)?
     static let revealWait: TimeInterval = 10
 
