@@ -34,7 +34,7 @@ Each chat's row says:
   team ("2 of 4 working"), its subagents or its manager, then its changes (`+14 −2`) or pull
   request (`#412`).
 
-Tap the list's title, **Inbox**, to group it on this device and for History, Select Agents and Mark
+Tap the list's title, **Inbox**, to group it on this device and for History, Select agents and Mark
 All as Read (it asks first). **By state**, the list has Needs you, Review and Working, then Snoozed
 and Settled, folded; muted chats are left out, except one waiting on an approval. **By project**,
 Chats come first, then pinned projects, then the rest. The Master stays on top either way. Tap a
@@ -111,18 +111,18 @@ A chat's menu holds, among others:
   reply brings it back sooner; **Unsnooze** brings it back now. **Settle** moves a chat you are
   done with to the folded Settled section; **Unsettle** returns it. The web palette offers the
   same for the chat in view.
-- **Notify on Team Updates** / **Quiet Team Updates** (on a manager): whether its replies to
+- **Notify on team updates** / **Quiet team updates** (on a manager): whether its replies to
   its team's updates alert you, over the Manager updates setting in Settings
   ([manager updates](notifications.md#manager-updates)).
-- **Mark as Read**, **Mute**, **Keep**, **Make Ephemeral**: see [unread](notifications.md#unread),
+- **Mark as read**, **Mute**, **Keep**, **Make ephemeral**: see [unread](notifications.md#unread),
   [muted agents](notifications.md#muted-agents), and
   [keeping and deleting](agents.md#keeping-and-deleting).
 - **Delete**: asks right there, then stops the agent if it is idle and deletes its chat,
   history, Telegram topics, and Discord channels; its files stay. Refused for the Master, a
   kept chat, a manager whose team has members, and an agent working or asking.
-- **Managers…**: add and remove its managers. **Remove from Manager** beneath a manager
+- **Managers…**: add and remove its managers. **Remove from manager** beneath a manager
   leaves that team.
-- **Restart agent**, **Usage & Context**, **Team model & effort**, the chat's picture, and
+- **Restart agent**, **Usage & context**, **Team model & effort**, the chat's picture, and
   plugins' items such as **Changes**.
 
 Agents link other chats, or one reply in one, as `vendetta://conversation/…`. Tapping
@@ -223,7 +223,7 @@ running turn to end, omp takes it only while idle.
 ## Media
 
 A video shows its first frame and length, plays in place, and opens in the viewer, which
-pages through every photo and video in the chat (**Photos and Videos** in the menu):
+pages through every photo and video in the chat (**Photos and videos** in the menu):
 zoom, a filmstrip to scrub, frame steps, speeds from 0.25× to 2×, Picture in Picture,
 Share, and Save. A video or audio file played once is kept on the device (1 GiB, least
 recently used dropped first). A copy Vendetta removed reads "No longer kept".
@@ -278,7 +278,7 @@ have not read, then what runs next, what is due today, and your plan's usage; wi
 it says "All caught up".
 
 On a touch screen it takes the iPhone app's gestures: swipe a message right to reply; a
-chat right for Read, or left for Delete, Stop, Pin, and Voice Note; a history row left for
+chat right for Read, or left for Delete, Stop, Pin, and Voice note; a history row left for
 Resume, Delete, and Keep; a task right for Done or left to snooze it. Keys:
 [Search and keyboard](https://docs.vendetta.sh/using/search-keyboard/).
 

@@ -240,7 +240,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
                 })}
               </ul>
             ) : (
-              <p className="field__help">No agents yet. It can start its own, or take some with Add to Manager.</p>
+              <p className="field__help">No agents yet. It can start its own, or take some with Add to manager.</p>
             )}
           </div>
           <label className="field">

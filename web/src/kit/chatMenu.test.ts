@@ -22,7 +22,7 @@ describe("a chat's menu from its topic", () => {
     expect(actions(topic({ state: "exited", start: { phase: "failed", since_ms: 0, retry: true } }), {})[0]).toContain("retry");
     expect(actions(topic({ shared: { by: "Ana", state: "unreachable" } }), { voice: true })).toEqual([["mute", "usage", "terminal", "snooze", "settle"]]);
     const restart = chatMenu(topic({ state: "running", stopping_ms: 1, stale_build: { running: "1" } }), {})[0].find((i) => i.action === "restart");
-    expect(restart).toMatchObject({ title: "Restart · Update Available", badge: "1", enabled: false });
+    expect(restart).toMatchObject({ title: "Restart · update available", badge: "1", enabled: false });
   });
 
   it("leaves the team it is drawn beneath, else its only one, and offers Restart as the bar does", () => {

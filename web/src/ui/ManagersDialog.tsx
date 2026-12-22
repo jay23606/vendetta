@@ -79,7 +79,7 @@ export function ManagersDialog({ topic, onClose }: { topic: string; onClose: () 
         </p>
       )}
       {theirs.length > 0 && (
-        <div role="group" aria-label="Its Managers">
+        <div role="group" aria-label="Its managers">
           <SectionLabel as="h3" title="Its managers" />
           <div className="rows">{theirs.map(row)}</div>
         </div>

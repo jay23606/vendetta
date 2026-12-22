@@ -3,7 +3,7 @@
 
 pub fn status_label(status: &str) -> &'static str {
     match status {
-        "in_progress" => "In Progress",
+        "in_progress" => "In progress",
         "blocked" => "Blocked",
         "done" => "Done",
         "canceled" => "Canceled",

@@ -489,7 +489,7 @@ Clients derive their views from the list, each keeping its order:
   and the Master's put none ahead: the Master, then the list. What is typed only filters.
 - **Resuming**: a chat this device resumes shows Starting in its row; the server's next
   `list` moves it once its agent runs.
-- **Mark as Read** covers the list's nesting, over the whole list whatever a view hides: on
+- **Mark as read** covers the list's nesting, over the whole list whatever a view hides: on
   a chat, the chat itself, though no row holds it (the Master), then each of its rows with
   every row beneath it, wherever they are; on a project, every
   row of its section; Mark all as read, the Master, then every row in list order, then any
@@ -755,7 +755,7 @@ A manager's final reply in the quiet turn a team update starts ([Manager updates
 
 A message counts as unread (`Chat.unread`, `unreadUpto`, `markable`) only when it is an agent's own, not a history copy, not `quiet`, not Progress or a card or update, and carries no `responses`. In a muted chat (`topic.muted`) a message counts only when it carries an approval, alert or timer and is not `quiet`; the kit applies this to messages the phone holds from before the chat was muted too.
 
-A row's busy facts carry `team_updating` while a team-updates change is on its way; the row shows "Changing Team Updates".
+A row's busy facts carry `team_updating` while a team-updates change is on its way; the row shows "Changing team updates".
 
 ## Requests
 
@@ -766,7 +766,7 @@ A row's busy facts carry `team_updating` while a team-updates change is on its w
 | `upload_chunk {upload, offset, data}` | `upload_status` |
 | `upload_cancel {upload}` | none |
 | `press {topic, message, data, vault?, value?, request?}` | later `toast {text, warning?}` and router output (`warning: true` when the press did nothing, or its outcome is unknown); `vault` with a [secret request](#secret-requests)'s choice, `value` with an ask's |
-| `read {topic, upto}`, or `read {reads:[{topic, upto}]}` for up to 2000 chats at once (a project's or a team's Mark as Read), saved once | a `read` event per chat that moved |
+| `read {topic, upto}`, or `read {reads:[{topic, upto}]}` for up to 2000 chats at once (a project's or a team's Mark as read), saved once | a `read` event per chat that moved |
 | `fetch {blob, request?}` | `blob {blob,mime,data,…}`; a refusal is `error` with that `request` as `id`; videos use `media` |
 | `media {request, blob}` | `media_result {request, ok, url?, expires_ms?, gone?, message?}` (see [Photos, videos, and audio](#photos-videos-and-audio)) |
 | `presence {foreground, topic?}` | none; foreground devices suppress pushes |

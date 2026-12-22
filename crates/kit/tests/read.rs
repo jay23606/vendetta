@@ -1,4 +1,4 @@
-//! Replays `fixtures/kit/read.json`: which chats Mark as Read and Mark all as
+//! Replays `fixtures/kit/read.json`: which chats Mark as read and Mark all as
 //! read cover, over the list the server computes for its chats.
 use serde_json::Value;
 use std::path::Path;

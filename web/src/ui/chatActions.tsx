@@ -158,7 +158,7 @@ export const stopManagingConfirmation = (topic: Topic): Confirmation => {
   return {
     title: `Stop managing ${name}'s team?`,
     message: `${size ? `${count(size, "agent")} leave the team and keep running on their own.` : "Its team is empty."} ${name} is told.`,
-    confirm: "Stop Managing",
+    confirm: "Stop managing",
     onConfirm: () => void store.releaseAgents([topic.id]),
   };
 };
@@ -184,7 +184,7 @@ export function removeFromManager(chosen: string[], onConfirm: (c: Confirmation)
       managers.length === 1 ? `Its members keep running, each on its own. Vendetta tells ${name(managers[0].id)}.` : "Their members keep running, each on its own. Vendetta tells the managers.",
       ...(members.length === 1 ? ["The chosen member leaves every team it is in, keeping any of its own."] : members.length > 1 ? ["The chosen members leave every team they are in, keeping any of their own."] : []),
     ].join(" "),
-    confirm: "Stop Managing",
+    confirm: "Stop managing",
     onConfirm: () => void release(),
   });
 }
@@ -389,7 +389,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   const now = useRef({ run, onConfirm, openAt: menu.openAt });
   now.current = { run, onConfirm, openAt: menu.openAt };
   const pendingKey = pending.join(" ");
-  // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice Note to the left.
+  // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice note to the left.
   // A new builder only when what the swipes show changes: an open row builds them again only then.
   const swipes = useCallback((): SwipeSet => {
     const confirm = (c: Confirmation) => now.current.onConfirm(c);
@@ -459,7 +459,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
 }
 
 /**
- * A member's Open Manager items, at the end of the menu's first group or after item
+ * A member's Open manager items, at the end of the menu's first group or after item
  * `at`: one manager's, or each of several by name. `leads` is the managers its tag
  * names, a line each, id and name.
  */

@@ -136,7 +136,7 @@ export function MemberTag({ tags, also = false, opens = false, member, className
         <Menu
           at={menu.at}
           onClose={menu.close}
-          title="Open a Manager's Chat"
+          title="Open a manager's chat"
           items={[
             ...tags.map(([id, name]): MenuItem => ({ label: name, onSelect: () => store.show({ kind: "topic", topic: id }) })),
             ...(editable && member ? [separator, { label: "Managers…", icon: <Users size={15} aria-hidden />, onSelect: () => store.editManagers(member) }] : []),

@@ -16,7 +16,7 @@ test("the chat picture dialog previews a drawn picture and offers no Remove; a m
   const chat = within(screen.getByRole("main", { name: "Web client parity" }));
   await waitFor(() => expect(document.querySelector(".chat__head .chat-picture img.avatar__image")).not.toBeNull());
   await user.click(chat.getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Change Picture…" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Change picture…" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Chat picture" }));
   await waitFor(() => expect(document.querySelector(".picture__preview img.avatar__image")).not.toBeNull());
   expect(dialog.queryByRole("button", { name: "Remove picture" })).toBeNull();
@@ -29,7 +29,7 @@ test("the chat picture dialog previews a drawn picture and offers no Remove; a m
   await waitFor(() => expect(document.querySelector(".chat__head .chat-picture img.avatar__image")).not.toBeNull());
   expect(document.querySelector(".chat__head .state-dot.tone-ask")).not.toBeNull();
   await again.click(lead.getByRole("button", { name: "More" }));
-  await again.click(await screen.findByRole("menuitem", { name: "Change Picture…" }));
+  await again.click(await screen.findByRole("menuitem", { name: "Change picture…" }));
   const picker = within(await screen.findByRole("dialog", { name: "Chat picture" }));
   await again.click(picker.getByRole("button", { name: "🦊" }));
   await waitFor(() => expect(agentsSent("avatar").at(-1)).toMatchObject({ topic: "t2", emoji: "🦊" }));
@@ -37,7 +37,7 @@ test("the chat picture dialog previews a drawn picture and offers no Remove; a m
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat picture" })).toBeNull());
   await waitFor(() => expect(document.querySelector(".chat__head .chat-picture")).toHaveTextContent("🦊"));
   await again.click(lead.getByRole("button", { name: "More" }));
-  await again.click(await screen.findByRole("menuitem", { name: "Change Picture…" }));
+  await again.click(await screen.findByRole("menuitem", { name: "Change picture…" }));
   expect(within(await screen.findByRole("dialog", { name: "Chat picture" })).getByRole("button", { name: "Remove picture" })).toBeInTheDocument();
 });
 

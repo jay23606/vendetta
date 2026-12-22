@@ -144,6 +144,6 @@ test("puts Interrupt first in an agent chat's menu, usable only mid-turn", async
   // Vendetta's own chat has no agent to interrupt.
   await page.goto("/#/root");
   await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
-  await expect(menu.getByRole("menuitem").first()).toHaveText("Voice Mode");
+  await expect(menu.getByRole("menuitem").first()).toHaveText("Voice mode");
   await expect(menu.getByRole("menuitem", { name: "Interrupt" })).toHaveCount(0);
 });

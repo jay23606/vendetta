@@ -421,7 +421,7 @@ pub fn team_summary(pick: &KitLaunchPick, fallback: &KitLaunchPick) -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct DeletionWords {
-    /// "Delete Release?", "Delete 3 Chats?".
+    /// "Delete Release?", "Delete 3 chats?".
     pub question: String,
     /// What goes, and what stays.
     pub message: String,
@@ -430,7 +430,7 @@ pub struct DeletionWords {
 pub fn deletion_words(titles: &[String]) -> DeletionWords {
     let question = match titles {
         [one] => format!("Delete {one}?"),
-        _ => format!("Delete {} Chats?", titles.len()),
+        _ => format!("Delete {} chats?", titles.len()),
     };
     let message = if titles.len() > 1 {
         "This deletes the chats and their history in Vendetta, with their Telegram topics and Discord channels. Files on disk stay."
@@ -587,7 +587,7 @@ mod tests {
         assert!(one.message.starts_with("This deletes the chat and its"));
         assert_eq!(
             deletion_words(&["a".into(), "b".into()]).question,
-            "Delete 2 Chats?"
+            "Delete 2 chats?"
         );
     }
 

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Context {
-    /// On the board: Open Chat and a voice note first.
+    /// On the board: Open chat and a voice note first.
     pub window: bool,
     /// Interrupt, which ends the turn, where the agent's terminal shows.
     pub interrupt: bool,
@@ -27,7 +27,7 @@ pub struct Context {
     pub unreachable: bool,
     /// The owner pinned its agent.
     pub pinned: bool,
-    /// The row's manager, beneath whom it is drawn: Remove from Manager leaves that one's team.
+    /// The row's manager, beneath whom it is drawn: Remove from manager leaves that one's team.
     pub under: Option<String>,
     /// Actions on their way to the server, chosen again only once answered.
     pub pending: Vec<String>,
@@ -168,49 +168,49 @@ fn base(action: &str) -> &str {
 /// What a chat's menus call an action.
 pub fn title(action: &str) -> &'static str {
     match action {
-        "open" => "Open Chat",
+        "open" => "Open chat",
         "interrupt" => "Interrupt",
-        "voiceNote" => "Send Voice Note",
-        "read" => "Mark as Read",
+        "voiceNote" => "Send voice note",
+        "read" => "Mark as read",
         "pin" => "Pin",
         "unpin" => "Unpin",
         "mute" => "Mute",
         "unmute" => "Unmute",
-        "teamUpdatesOn" => "Notify on Team Updates",
-        "teamUpdatesOff" => "Quiet Team Updates",
+        "teamUpdatesOn" => "Notify on team updates",
+        "teamUpdatesOff" => "Quiet team updates",
         "snooze" => "Snooze…",
         "unsnooze" => "Unsnooze",
         "settle" => "Settle",
         "unsettle" => "Unsettle",
         "keep" => "Keep",
-        "unkeep" => "Don’t Keep",
-        "ephemeral" => "Make Ephemeral",
-        "notEphemeral" => "Not Ephemeral",
-        "usage" => "Usage & Context",
-        "terminal" => "View Terminal",
-        "voiceMode" => "Voice Mode",
+        "unkeep" => "Don’t keep",
+        "ephemeral" => "Make ephemeral",
+        "notEphemeral" => "Not ephemeral",
+        "usage" => "Usage & context",
+        "terminal" => "View terminal",
+        "voiceMode" => "Voice mode",
         "rename" => "Rename…",
-        "picture" => "Change Picture…",
-        "removeFromManager" => "Remove from Manager",
+        "picture" => "Change picture…",
+        "removeFromManager" => "Remove from manager",
         "managers" => "Managers…",
-        "teamChoices" => "Team Model & Effort…",
-        "stopManaging" => "Stop Managing…",
-        "retry" => "Retry Start",
+        "teamChoices" => "Team model & effort…",
+        "stopManaging" => "Stop managing…",
+        "retry" => "Retry start",
         "start" => "Start",
         "restart" => "Restart",
-        "pause" => "Pause Agent",
-        "stop" => "Stop Agent",
-        "delete" => "Delete Agent…",
-        "photos" => "Photos and Videos",
+        "pause" => "Pause agent",
+        "stop" => "Stop agent",
+        "delete" => "Delete agent…",
+        "photos" => "Photos and videos",
         "refresh" => "Refresh",
-        "search" => "Search in Chat",
+        "search" => "Search in chat",
         "agents" => "Agents",
         "newInTeam" => "New agent in team…",
         _ => "",
     }
 }
 
-/// The manager whose team Remove from Manager leaves: the one it is drawn
+/// The manager whose team Remove from manager leaves: the one it is drawn
 /// beneath, else its only one; none for every team.
 pub fn leaving<'a>(topic: &'a Chat, under: Option<&str>) -> Option<&'a str> {
     under
@@ -219,7 +219,7 @@ pub fn leaving<'a>(topic: &'a Chat, under: Option<&str>) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-/// Notify on Team Updates, or Quiet Team Updates once they notify: a manager's
+/// Notify on team updates, or Quiet team updates once they notify: a manager's
 /// own setting, which overrides the global Manager updates one.
 fn team_updates(topic: &Chat) -> &'static str {
     if topic.team_updates {
@@ -240,7 +240,7 @@ fn lifecycle(topic: &Chat) -> Vec<&'static str> {
     ]
 }
 
-/// The actions of a chat's menu in sections: Open Chat and a voice note
+/// The actions of a chat's menu in sections: Open chat and a voice note
 /// where nothing else opens it, Interrupt where the agent's terminal shows,
 /// then the rest. The Master is never renamed, kept, or deleted, and an
 /// exited agent is not stopped. A declared agent is named and teamed by its
@@ -348,7 +348,7 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
 }
 
 /// The chat's menu as it shows now; `title_of` names another chat, for
-/// Remove from Manager.
+/// Remove from manager.
 pub fn menu(
     topic: &Chat,
     c: &Context,
@@ -385,7 +385,7 @@ fn item(
     let update = action == "restart" && topic.update;
     let title = match action {
         "removeFromManager" => match leaving(topic, c.under.as_deref()) {
-            None => "Remove from Every Team".to_owned(),
+            None => "Remove from every team".to_owned(),
             Some(from) => match title_of(from) {
                 Some(name) => format!(
                     "Remove from {}’s Team",
@@ -394,7 +394,7 @@ fn item(
                 None => title(action).to_owned(),
             },
         },
-        "restart" if update => "Restart · Update Available".to_owned(),
+        "restart" if update => "Restart · update available".to_owned(),
         _ => title(action).to_owned(),
     };
     Item {
@@ -567,7 +567,7 @@ pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
                     "delete" => "Delete",
                     "stop" => "Stop",
                     "pause" => "Pause",
-                    "voiceNote" => "Voice Note",
+                    "voiceNote" => "Voice note",
                     other => title(other),
                 }
                 .to_owned();

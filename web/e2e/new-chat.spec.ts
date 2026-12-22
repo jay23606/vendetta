@@ -103,7 +103,7 @@ for (const size of [
       await expect(chat.locator(".chat__head")).toBeVisible({ timeout: 10_000 });
       await expect(async () => {
         await chat.locator(".chat__head").getByRole("button", { name: /^More/ }).click();
-        await expect(page.getByRole("menuitem", { name: "Not Ephemeral" })).toBeVisible({ timeout: 1000 });
+        await expect(page.getByRole("menuitem", { name: "Not ephemeral" })).toBeVisible({ timeout: 1000 });
       }).toPass({ timeout: 10_000 });
       await page.keyboard.press("Escape");
     });

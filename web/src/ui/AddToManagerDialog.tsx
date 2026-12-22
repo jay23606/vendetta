@@ -26,7 +26,7 @@ export function AddToManagerDialog({ members, onClose }: { members: string[]; on
     onClose();
   };
   return (
-    <Dialog title="Add to Manager" className="dialog--picker" onClose={onClose}>
+    <Dialog title="Add to manager" className="dialog--picker" onClose={onClose}>
       <p className="dialog__lead">
         Pick who manages <strong>{names.length <= 3 ? names.join(", ") : count(names.length, "agent")}</strong>. Managers they already have stay.
       </p>

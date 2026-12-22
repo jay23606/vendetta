@@ -5,7 +5,7 @@ import { all, mock, openAbout, openApp, poll, screen, waitFor, within, type Open
 
 const managerSets = async () => JSON.parse(await mock("/managers")) as Record<string, unknown>[];
 const dialog = () => screen.queryByRole("dialog", { name: "Managers" });
-const its = () => within(within(dialog()!).getByRole("group", { name: "Its Managers" })).getAllByRole("checkbox");
+const its = () => within(within(dialog()!).getByRole("group", { name: "Its managers" })).getAllByRole("checkbox");
 const mux = () => screen.getByRole("region", { name: "vendetta" });
 const titled = (title: string) => all(".row", mux()).filter((r) => r.querySelector(".row__title")?.textContent === title);
 const rightClick = (user: Opened["user"], target: Element) => user.pointer({ keys: "[MouseRight]", target });

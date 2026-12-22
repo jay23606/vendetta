@@ -795,7 +795,7 @@ pub enum KitBand {
     Exited,
 }
 
-/// What Mark as Read covers of `chats` and the sections `projects` names by ID.
+/// What Mark as read covers of `chats` and the sections `projects` names by ID.
 #[uniffi::export]
 pub fn list_read_covers(
     list: KitChatList,

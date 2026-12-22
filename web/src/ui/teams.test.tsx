@@ -56,8 +56,8 @@ async function selectAgents(user: User) {
 const check = (user: User, name: string) => user.click(screen.getByRole("checkbox", { name: `Select ${name}` }));
 const barButton = (name: string) => within(bar()!).getByRole("button", { name });
 
-/** An agent in the Add to Manager dialog by its exact title, not by a member tag naming it. */
-const addDialog = () => screen.getByRole("dialog", { name: "Add to Manager" });
+/** An agent in the Add to manager dialog by its exact title, not by a member tag naming it. */
+const addDialog = () => screen.getByRole("dialog", { name: "Add to manager" });
 const choice = (title: string) => all(".project-option", addDialog()).filter((o) => o.querySelector(".project-option__title")?.textContent === title);
 
 async function openProjectPage(user: User, name: string) {
@@ -286,15 +286,15 @@ test("a sub-manager leaves its team keeping its own, and a manager never joins a
   // A manager joins another's team: the HUD manager and its team go beneath Docs lead.
   await selectAgents(user);
   await check(user, "Docs lead");
-  await user.click(barButton("Add to Manager…"));
+  await user.click(barButton("Add to manager…"));
   await waitFor(() => expect(all(".project-option", addDialog()).length).toBeGreaterThan(0));
   // Nothing in its own team, at any depth, can take it.
   for (const title of ["Docs lead", "API reference lead", "Endpoint examples", "Error codes table", "Changelog sweep", "Master"]) expect(choice(title)).toHaveLength(0);
   await user.click(within(addDialog()).getByRole("button", { name: "Close" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add to Manager" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add to manager" })).toBeNull());
   await check(user, "Docs lead");
   await check(user, "Fix the HUD resize");
-  await user.click(barButton("Add to Manager…"));
+  await user.click(barButton("Add to manager…"));
   await user.click(await waitFor(() => choice("Docs lead")[0] ?? Promise.reject(new Error("no Docs lead"))));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Added to Docs lead's team$/));
   await waitFor(() => expect(one(docs(), "Fix the HUD resize")).toHaveAttribute("data-depth", "1"));
@@ -302,7 +302,7 @@ test("a sub-manager leaves its team keeping its own, and a manager never joins a
   // A sub-manager's menu offers leaving its team, never dissolving its own.
   await rightClick(user, one(docs(), "API reference lead"));
   await screen.findByRole("menuitem", { name: "Remove from Docs lead’s Team" });
-  expect(screen.queryByRole("menuitem", { name: "Stop Managing" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Stop managing" })).toBeNull();
   await user.click(screen.getByRole("menuitem", { name: "Remove from Docs lead’s Team" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Removed from Docs lead's team$/));
   await waitFor(() => expect(one(docs(), "API reference lead")).not.toHaveClass("row--member"));
@@ -323,7 +323,7 @@ test("selects agents and starts a manager for them with a request", async () => 
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "Select Product photos" })).toHaveAttribute("aria-checked", "true"));
   expect(bar()).toHaveTextContent("2 selected");
   // Neither is in a team.
-  expect(within(bar()!).queryByRole("button", { name: "Remove from Manager" })).toBeNull();
+  expect(within(bar()!).queryByRole("button", { name: "Remove from manager" })).toBeNull();
   await user.click(barButton("New manager"));
   const dialog = () => within(screen.getByRole("dialog", { name: "New manager" }));
   await waitFor(() => expect(dialog().getByRole("list", { name: "Team" })).toBeInTheDocument());
@@ -355,7 +355,7 @@ test("adds agents to a manager from another project, and warns when it was not t
   const { user } = await openApp();
   await selectAgents(user);
   await check(user, "Checkout copy");
-  await user.click(barButton("Add to Manager…"));
+  await user.click(barButton("Add to manager…"));
   const choices = () => all(".project-option", addDialog());
   // Managers first; never the Master or the chosen. A member of a team may manage one.
   await waitFor(() => expect(choices()[0]).toHaveTextContent("Fix the HUD resize"));
@@ -363,7 +363,7 @@ test("adds agents to a manager from another project, and warns when it was not t
   for (const title of ["Master", "Checkout copy"]) expect(choices().filter((c) => c.textContent?.includes(title))).toHaveLength(0);
   expect(choices().filter((c) => c.textContent?.includes("Web client parity"))).toHaveLength(1);
   await user.click(choice("Fix the HUD resize")[0]);
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add to Manager" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add to manager" })).toBeNull());
   await waitFor(() => expect(toast()).toHaveTextContent(/^Added to Fix the HUD resize's team$/));
   expect(bar()).toBeNull();
   // It shows beneath its manager, and is left out of its own project's sidebar list.
@@ -374,7 +374,7 @@ test("adds agents to a manager from another project, and warns when it was not t
   await mock(`/fail?request=notice&message=${encodeURIComponent("It is waiting on an approval")}`);
   await selectAgents(user);
   await check(user, "Product photos");
-  await user.click(barButton("Add to Manager…"));
+  await user.click(barButton("Add to manager…"));
   await user.click(await waitFor(() => choice("Fix the HUD resize")[0] ?? Promise.reject(new Error("no choice"))));
   await waitFor(() => expect(document.querySelector(".toast--warning")).toHaveTextContent("was not told: It is waiting on an approval"));
   await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.team-fold[title="Hide 4 agents"]`)).not.toBeNull());
@@ -392,16 +392,16 @@ test("removes agents from their manager, and confirms before dissolving a team",
   await selectAgents(user);
   await check(user, "Fix the HUD resize");
   await waitFor(() => expect(barButton("New manager")).toBeEnabled());
-  expect(barButton("Add to Manager…")).toBeEnabled();
-  await user.click(barButton("Remove from Manager"));
+  expect(barButton("Add to manager…")).toBeEnabled();
+  await user.click(barButton("Remove from manager"));
   const name = "Stop managing Fix the HUD resize's team?";
   const confirm = () => within(screen.getByRole("dialog", { name }));
   await waitFor(() => expect(all(".confirm__items li", screen.getByRole("dialog", { name })).map((li) => li.textContent?.trim())).toEqual(["Fix the HUD resize: 1 agent"]));
   await user.click(confirm().getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name })).toBeNull());
   expect(byTitle("Web client parity")).toHaveClass("row--member");
-  await user.click(barButton("Remove from Manager"));
-  await user.click(await waitFor(() => confirm().getByRole("button", { name: "Stop Managing" })));
+  await user.click(barButton("Remove from manager"));
+  await user.click(await waitFor(() => confirm().getByRole("button", { name: "Stop managing" })));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Stopped managing$/));
   await waitFor(() => expect(memberRows(group("vendetta"))).toHaveLength(0));
   await waitFor(() => expect(managerTag(byTitle("Fix the HUD resize"))).toBeNull());
@@ -411,16 +411,16 @@ test("removes agents from their manager, and confirms before dissolving a team",
 test("stops a manager managing from its menu, once confirmed", async () => {
   const { user } = await openApp();
   await rightClick(user, byTitle("Fix the HUD resize"));
-  await user.click(await screen.findByRole("menuitem", { name: "Stop Managing…" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Stop managing…" }));
   const confirm = await screen.findByRole("dialog", { name: "Stop managing Fix the HUD resize's team?" });
   expect(confirm).toHaveTextContent("2 agents leave the team");
-  await user.click(within(confirm).getByRole("button", { name: "Stop Managing" }));
+  await user.click(within(confirm).getByRole("button", { name: "Stop managing" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Stopped managing$/));
   await waitFor(() => expect(memberRows(group("vendetta"))).toHaveLength(0));
   // The Master's menu never offers it.
   await rightClick(user, byTitle("Master"));
   await waitFor(() => expect(screen.getAllByRole("menuitem").length).toBeGreaterThan(0));
-  expect(screen.queryByRole("menuitem", { name: "Stop Managing" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Stop managing" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: /^Remove from / })).toBeNull();
 });
 
@@ -589,7 +589,7 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   // Its chat shows what its team runs on.
   await openTitled(user, "New claude manager");
   await user.click(await waitFor(() => main("New claude manager").getByRole("button", { name: "More" })));
-  await user.click(await screen.findByRole("menuitem", { name: "Team Model & Effort…" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Team model & effort…" }));
   await screen.findByRole("dialog", { name: "Team model & effort" });
   const teamDialog = () => screen.getByRole("dialog", { name: "Team model & effort" });
   await waitFor(() => expect(within(teamDialog()).getByLabelText("Claude model name")).toHaveValue("claude-opus-4-1"));
@@ -708,7 +708,7 @@ test("Team model & effort says so when Vendetta lists no providers, and Try agai
   await mock("/fail?request=agents.options&message=Busy");
   await openTitled(user, "Fix the HUD resize");
   await user.click(await waitFor(() => main("Fix the HUD resize").getByRole("button", { name: "More" })));
-  await user.click(await screen.findByRole("menuitem", { name: "Team Model & Effort…" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Team model & effort…" }));
   const dialog = () => within(screen.getByRole("dialog", { name: "Team model & effort" }));
   await waitFor(() => expect(dialog().getByText("Vendetta did not list the providers.")).toBeInTheDocument());
   expect(dialog().queryByText("Loading team settings")).toBeNull();

@@ -3,7 +3,7 @@ use super::*;
 
 impl State {
     /// Marks each chat read up to its message, saving once: a project's or a
-    /// team's Mark as Read. Each chat that moved gets its own `read` event.
+    /// team's Mark as read. Each chat that moved gets its own `read` event.
     pub(crate) fn mark_reads(&mut self, reads: &[(Option<String>, u64)]) -> Result<()> {
         let mut moved = Vec::new();
         for (topic, upto) in reads {

@@ -105,7 +105,7 @@ test("a voice note whose connection drops before Vendetta confirms it reads unco
   await page.keyboard.press("Escape");
   // Vendetta may have it: the mark asks first.
   await note.locator(".failed-mark").click();
-  await page.getByRole("dialog", { name: "Send this again?" }).getByRole("button", { name: "Send Again" }).click();
+  await page.getByRole("dialog", { name: "Send this again?" }).getByRole("button", { name: "Send again" }).click();
   await expect(note.locator(".transcript")).toContainText("transcribed");
   await expect(note).toHaveCount(1);
 });
@@ -201,8 +201,8 @@ test("offers no voice while Vendetta has no transcription", async ({ page }) => 
   await expect(chat.locator(".modes").getByRole("button", { name: /Voice/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Voice note to / })).toHaveCount(0);
   await row(page, "Checkout copy").click({ button: "right" });
-  await expect(page.getByRole("menuitem", { name: "Send Voice Note" })).toHaveCount(0);
-  await expect(page.getByRole("menuitem", { name: "Voice Mode" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Send voice note" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Voice mode" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(await actionOption(page, "Talk to Master")).toHaveCount(0);
   await page.keyboard.press("Escape");

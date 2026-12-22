@@ -1,4 +1,4 @@
-// Usage & Context kept current on the page's own clock while it shows, which needs a browser's
+// Usage & context kept current on the page's own clock while it shows, which needs a browser's
 // clock and visibility. The queue, search, history, new agents, pins, renames, and usage read
 // once: src/ui/chat-list.test.tsx.
 import { expect } from "@playwright/test";
@@ -31,7 +31,7 @@ test("keeps usage current while it shows, and says when its figures were read", 
   await expect(page.getByRole("main", { name: "Web client parity" })).toContainText("Opus");
   expect(reads.count).toBe(1);
   await page.getByRole("main", { name: "Web client parity" }).getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Usage & Context" }).click();
+  await page.getByRole("menuitem", { name: "Usage & context" }).click();
   const dialog = page.getByRole("dialog", { name: "Web client parity" });
   const updated = dialog.locator(".usage__read");
   const refresh = dialog.getByRole("button", { name: "Refresh" });

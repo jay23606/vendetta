@@ -35,11 +35,11 @@
           "enabled": true
         },
         "stop": {
-          "title": "Stop Agent",
+          "title": "Stop agent",
           "destructive": true
         },
         "delete": {
-          "title": "Delete Agent…",
+          "title": "Delete agent…",
           "destructive": true
         }
       }
@@ -68,7 +68,7 @@
       ]
     },
     {
-      "name": "on the board: Open Chat and a voice note first, then Interrupt",
+      "name": "on the board: Open chat and a voice note first, then Interrupt",
       "chat": {
         "running": true
       },
@@ -109,7 +109,7 @@
           "enabled": true
         },
         "read": {
-          "title": "Mark as Read"
+          "title": "Mark as read"
         }
       }
     },
@@ -231,10 +231,10 @@
           "title": "Unmute"
         },
         "unkeep": {
-          "title": "Don’t Keep"
+          "title": "Don’t keep"
         },
         "notEphemeral": {
-          "title": "Not Ephemeral"
+          "title": "Not ephemeral"
         }
       }
     },
@@ -279,7 +279,7 @@
       ]
     },
     {
-      "name": "a manager: its team's model and effort, then Stop Managing",
+      "name": "a manager: its team's model and effort, then Stop managing",
       "chat": {
         "manager": true
       },
@@ -412,7 +412,7 @@
       ],
       "items": {
         "removeFromManager": {
-          "title": "Remove from Every Team"
+          "title": "Remove from every team"
         }
       }
     },
@@ -476,7 +476,7 @@
       ],
       "items": {
         "pause": {
-          "title": "Pause Agent",
+          "title": "Pause agent",
           "destructive": true
         }
       }
@@ -563,7 +563,7 @@
       ],
       "items": {
         "retry": {
-          "title": "Retry Start"
+          "title": "Retry start"
         }
       }
     },
@@ -695,7 +695,7 @@
       ],
       "items": {
         "restart": {
-          "title": "Restart · Update Available",
+          "title": "Restart · update available",
           "badge": "1",
           "enabled": false
         },
@@ -842,7 +842,7 @@
       ],
       "items": {
         "restart": {
-          "title": "Restart · Update Available",
+          "title": "Restart · update available",
           "badge": "1"
         },
         "interrupt": {
@@ -1076,7 +1076,7 @@
           "title": "Unpin"
         },
         "voiceNote": {
-          "title": "Voice Note"
+          "title": "Voice note"
         }
       }
     },
@@ -1280,7 +1280,7 @@
       ],
       "items": {
         "teamUpdatesOff": {
-          "title": "Quiet Team Updates",
+          "title": "Quiet team updates",
           "enabled": true
         }
       }
@@ -1318,7 +1318,7 @@
       ],
       "items": {
         "teamUpdatesOn": {
-          "title": "Notify on Team Updates",
+          "title": "Notify on team updates",
           "enabled": false
         }
       }
@@ -1357,7 +1357,7 @@
       ],
       "items": {
         "teamUpdatesOff": {
-          "title": "Quiet Team Updates",
+          "title": "Quiet team updates",
           "enabled": false
         }
       }

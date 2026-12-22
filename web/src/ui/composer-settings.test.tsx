@@ -262,7 +262,7 @@ test("lists exited agents with the live ones, read or not, and search finds them
   await mock("/exit?topic=t5");
   await waitFor(() => expect(photos()[0]?.querySelector(".badge")).not.toBeNull());
   await rightClick(user, photos()[0]);
-  await user.click(await screen.findByRole("menuitem", { name: "Mark as Read" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Mark as read" }));
   await waitFor(() => expect(photos()[0]?.querySelector(".badge")).toBeNull());
   expect(photos()).toHaveLength(1);
   // The search finds it too.

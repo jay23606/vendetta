@@ -1715,18 +1715,18 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
             "Pin",
             "Mute",
             "Keep",
-            "Make Ephemeral",
-            "Usage & Context",
-            "View Terminal",
+            "Make ephemeral",
+            "Usage & context",
+            "View terminal",
             "Rename…",
-            "Change Picture…",
+            "Change picture…",
             "Snooze…",
             "Settle",
             "Managers…",
             "Pin to board",
             "Restart",
-            "Stop Agent",
-            "Delete Agent…"
+            "Stop agent",
+            "Delete agent…"
         ]
     );
     let screen = drawn(&mut view, 120, 30).join("\n");
@@ -1806,10 +1806,10 @@ fn the_masters_and_a_running_managers_menus_differ_as_the_apps() {
         .into_iter()
         .map(|e| e.label)
         .collect();
-    for never in ["Keep", "Rename…", "Delete Agent…", "Make Ephemeral"] {
+    for never in ["Keep", "Rename…", "Delete agent…", "Make ephemeral"] {
         assert!(!master.iter().any(|l| l == never), "{never}: {master:?}");
     }
-    // A running manager: Interrupt first, its team's model, and Stop Managing.
+    // A running manager: Interrupt first, its team's model, and Stop managing.
     view.model.chat.state.topics.get_mut("t1").unwrap().manager = true;
     view.open_chat("t1");
     view.key(alt_period);
@@ -1817,23 +1817,23 @@ fn the_masters_and_a_running_managers_menus_differ_as_the_apps() {
     let labels: Vec<String> = menu.entries.iter().map(|e| e.label.clone()).collect();
     assert_eq!(labels[1], "Interrupt", "{labels:?}");
     assert!(
-        labels.iter().any(|l| l == "Team Model & Effort…")
-            && labels.iter().any(|l| l == "Stop Managing…")
+        labels.iter().any(|l| l == "Team model & effort…")
+            && labels.iter().any(|l| l == "Stop managing…")
     );
     // Team model & effort is the switcher's dialog, for this agent.
     view.chat_menu = Some(menu);
     let at = labels
         .iter()
-        .position(|l| *l == "Team Model & Effort…")
+        .position(|l| *l == "Team model & effort…")
         .unwrap();
     view.chat_menu.as_mut().unwrap().at = at;
     assert!(matches!(
         press(&mut view, KeyCode::Enter),
         Outcome::TeamChoices { .. }
     ));
-    // Stop Managing asks, then releases the team.
+    // Stop managing asks, then releases the team.
     view.key(alt_period);
-    let at = labels.iter().position(|l| *l == "Stop Managing…").unwrap();
+    let at = labels.iter().position(|l| *l == "Stop managing…").unwrap();
     view.chat_menu.as_mut().unwrap().at = at;
     press(&mut view, KeyCode::Enter);
     assert!(matches!(view.dialog, Some(Dialog::Confirm { .. })));
@@ -1974,7 +1974,7 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
         json!({"topics": ["t2", "t1", "t3"]})
     );
     // An emoji sets the picture; an empty field removes it.
-    pick_from_menu(&mut view, "t2", "Change Picture…");
+    pick_from_menu(&mut view, "t2", "Change picture…");
     assert!(matches!(view.dialog, Some(Dialog::Picture { .. })));
     view.model.outbox.clear();
     typed(&mut view, "🦊");
@@ -1984,7 +1984,7 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
         view.model.outbox[0]["args"],
         json!({"topic": "t2", "emoji": "🦊"})
     );
-    pick_from_menu(&mut view, "t2", "Change Picture…");
+    pick_from_menu(&mut view, "t2", "Change picture…");
     view.model.outbox.clear();
     press(&mut view, KeyCode::Enter);
     assert_eq!(view.model.outbox[0]["args"], json!({"topic": "t2"}));
@@ -2050,7 +2050,7 @@ fn a_picture_file_goes_as_it_is_within_the_servers_limits() {
 #[test]
 fn usage_reads_the_agent_and_switches_its_model_and_effort_as_the_apps() {
     let mut view = view(&fixture("sync.json")[..1]);
-    pick_from_menu(&mut view, "t2", "Usage & Context");
+    pick_from_menu(&mut view, "t2", "Usage & context");
     assert!(matches!(&view.dialog, Some(Dialog::Usage(_))));
     let asked = view.model.outbox.last().unwrap().clone();
     assert_eq!(asked["action"], "info");
@@ -2233,7 +2233,7 @@ fn a_managers_menu_sets_whether_its_team_updates_alert_the_owner() {
     let at = menu
         .entries
         .iter()
-        .position(|e| e.label == "Notify on Team Updates")
+        .position(|e| e.label == "Notify on team updates")
         .unwrap_or_else(|| panic!("{:?}", menu.entries));
     view.chat_menu = Some(menu);
     view.model.outbox.clear();
@@ -2266,7 +2266,7 @@ fn a_managers_menu_sets_whether_its_team_updates_alert_the_owner() {
         .map(|e| e.label)
         .collect();
     assert!(
-        labels.contains(&"Quiet Team Updates".to_owned()),
+        labels.contains(&"Quiet team updates".to_owned()),
         "{labels:?}"
     );
 }
@@ -2572,7 +2572,7 @@ fn shows(view: &mut ChatView, text: &str) -> bool {
 fn agent_actions_toast_in_the_kits_words() {
     let mut view = view(&[teams()]);
     open_row(&mut view, "t3");
-    pick(&mut view, "Make Ephemeral");
+    pick(&mut view, "Make ephemeral");
     answer(&mut view, json!({"ok": true, "value": {}}));
     assert!(shows(&mut view, "Loose deletes after 30 min idle"));
     // A restart's refusal loses its code.
@@ -2614,7 +2614,7 @@ fn label_colour(view: &mut ChatView, label: &str) -> ratatui::style::Color {
 fn the_chat_menu_dims_what_the_kit_disables_and_runs_none_of_it() {
     let mut view = view(&[teams()]);
     open_row(&mut view, "t1");
-    pick(&mut view, "Stop Agent");
+    pick(&mut view, "Stop agent");
     assert!(matches!(view.dialog, Some(Dialog::Stop { .. })));
     press(&mut view, KeyCode::Char('y'));
     // The stop is on its way, and has reached the agent, which runs on:
@@ -2630,7 +2630,7 @@ fn the_chat_menu_dims_what_the_kit_disables_and_runs_none_of_it() {
     let shown = drawn(&mut view, 100, 40);
     assert!(shown.iter().any(|r| r.contains(" Restart ")), "{shown:#?}");
     assert_eq!(label_colour(&mut view, "Restart"), crate::dialog::MUTED);
-    assert_eq!(label_colour(&mut view, "Stop Agent"), crate::dialog::MUTED);
+    assert_eq!(label_colour(&mut view, "Stop agent"), crate::dialog::MUTED);
     assert_eq!(label_colour(&mut view, "Mute"), crate::dialog::FG);
     // Picked, it does nothing and the menu stays.
     view.chat_menu = None;
@@ -2649,11 +2649,11 @@ fn a_manager_with_only_a_members_unread_offers_mark_as_read_for_its_team() {
     assert!(
         drawn(&mut view, 100, 40)
             .iter()
-            .any(|r| r.contains(" Mark as Read "))
+            .any(|r| r.contains(" Mark as read "))
     );
     view.chat_menu = None;
     view.model.outbox.clear();
-    pick(&mut view, "Mark as Read");
+    pick(&mut view, "Mark as read");
     let read = view
         .model
         .outbox
@@ -2667,7 +2667,7 @@ fn a_manager_with_only_a_members_unread_offers_mark_as_read_for_its_team() {
     assert!(
         !drawn(&mut view, 100, 40)
             .iter()
-            .any(|r| r.contains(" Mark as Read "))
+            .any(|r| r.contains(" Mark as read "))
     );
 }
 

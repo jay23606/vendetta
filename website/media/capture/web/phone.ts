@@ -82,7 +82,7 @@ const takes: Take[] = [
     alt: "Usage and context on a phone, from a chat's menu: the model, how full its context is, and the 5-hour and weekly limits with their reset times",
     arrange: async (page) => {
       await page.getByRole("button", { name: "More", exact: true }).last().click();
-      await page.getByText("Usage & Context").first().click();
+      await page.getByText("Usage & context").first().click();
       await page.waitForTimeout(600);
     },
   },

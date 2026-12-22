@@ -129,7 +129,7 @@ pub fn look(facts: &RowFacts) -> RowLook {
         } else if busy.muting {
             Some(if facts.muted { "Unmuting" } else { "Muting" })
         } else if busy.team_updating {
-            Some("Changing Team Updates")
+            Some("Changing team updates")
         } else if busy.keeping {
             Some(if facts.kept {
                 "No longer keeping"

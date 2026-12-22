@@ -1,7 +1,7 @@
 ---
 title: "Telegram and Discord"
 description: "Messaging gives each conversation its own Telegram topic or Discord channel."
-lastUpdated: 2026-12-19
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -152,7 +152,7 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   ```
 
   The app always receives readable reasoning, marked as thinking, and the tool
-  call lines; each device's Show Thinking and Show Tool Calls settings show or
+  call lines; each device's Show thinking and Show tool calls settings show or
   hide them.
 - **Progress** is the agent's todo list. When the agent makes a plan, the chat gets it
   once in full, `Progress 0/5` and each item; each change after that posts one short

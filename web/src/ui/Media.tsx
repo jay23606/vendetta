@@ -132,7 +132,7 @@ export function ChatPhotos({ items, onClose }: { items: ViewerItem[]; onClose: (
   const newest = useMemo(() => items.slice().reverse(), [items]);
   const open = useCallback<Opener>((id) => openMedia({ items, start: id }), [items]);
   return (
-    <Dialog title="Photos and Videos" onClose={onClose} wide>
+    <Dialog title="Photos and videos" onClose={onClose} wide>
       {items.length ? (
         <div className="photo-grid">
           {newest.map((item) => (

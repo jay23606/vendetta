@@ -23,7 +23,7 @@ ASSETS = {
     "approval": "An approval card on iPhone: the agent wants to run the sessions migration on staging; the command and the reason are shown above Allow once and Deny",
     "voice-note": "A sent voice note on iPhone with its waveform, length, and transcript, and the agent's reply to it",
     "listen": "The Listen player bar on iPhone reading a reply aloud, with a scrubber, pause, skip back and forward, and speed",
-    "voice-mode": "Voice mode with the Master on iPhone: a sheet over the chat list with a microphone, Speak now, and Send Now",
+    "voice-mode": "Voice mode with the Master on iPhone: a sheet over the chat list with a microphone, Speak now, and Send now",
     "marks-video": "The marks editor on a video on iPhone: a box drawn around the logo on one frame with the note Wrong logo here, and an In and Out segment on the filmstrip with the note Cut this in half",
     "cue-sheet": "The narration cue sheet on iPhone: the video frame, its filmstrip, and the three narration lines with their times, each with a menu to suggest a change",
     "new-agent": "The new agent composer on iPhone: a first message field, the project, an ephemeral switch, and chips for Agent, Claude, model, and effort",
@@ -52,7 +52,7 @@ CLIPS = {
     "share-project": "On iPhone, the trail-maps project's menu opens the Share sheet; Rui is chosen as the person to share with, above Tom who has it already. Shown as a sequence of states.",
     "simple-advanced": "On iPhone, the chat list in Simple mode, then Settings where Advanced is switched on, then the same list with counts, history, and the full dock. Shown as a sequence of states.",
     "voice-note": "On iPhone, the microphone is held and a voice note is recorded; it appears in the chat with its waveform and length, then its transcript, and the agent replies. Shown as a sequence of states.",
-    "cue-sheet": "On iPhone, the marks editor lists a video's three narration lines with their times; one line's menu opens with Change, Remove, Add After, Add at Play Head, and Note. Shown as a sequence of states.",
+    "cue-sheet": "On iPhone, the marks editor lists a video's three narration lines with their times; one line's menu opens with Change, Remove, Add after, Add at play head, and Note. Shown as a sequence of states.",
     "new-agent": "On iPhone, the new agent composer with a first message typed and chips for type, provider, model, and effort; the provider menu opens with Claude, Codex, OMP, and OpenCode. Shown as a sequence of states.",
     "screen-iphone": "On iPhone, the chat list while an agent is working; it turns to a question, and the list shows the question and the count of agents that need you. Shown as a sequence of states.",
 }

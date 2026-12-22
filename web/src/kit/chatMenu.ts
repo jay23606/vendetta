@@ -63,7 +63,7 @@ export interface ChatMenuItem {
 
 /** Where the menu shows and what the app knows beyond the chat. */
 export interface ChatMenuContext {
-  /** On the board: Open Chat and a voice note first. */
+  /** On the board: Open chat and a voice note first. */
   window?: boolean;
   /** Interrupt, where the agent's terminal shows. */
   interrupt?: boolean;
@@ -93,7 +93,7 @@ export function chatMenu(topic: Topic | undefined, context: ChatMenuContext, nam
   return JSON.parse(kit.chatMenu(kind, topic && JSON.stringify(topic), JSON.stringify(context), JSON.stringify(names))) as ChatMenuItem[][];
 }
 
-/** The manager whose team Remove from Manager leaves, for a row drawn beneath `under`: that one, else its only one; none for every team. */
+/** The manager whose team Remove from manager leaves, for a row drawn beneath `under`: that one, else its only one; none for every team. */
 export function chatLeaving(topic: Topic, under: string | undefined): string | undefined {
   return kit.chatLeaving(JSON.stringify(topic), under) ?? undefined;
 }

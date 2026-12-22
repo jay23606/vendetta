@@ -1,13 +1,13 @@
-// A running agent's model and effort from its Usage & Context: switched where its
+// A running agent's model and effort from its Usage & context: switched where its
 // provider takes that live, queued behind a running turn, refused with the reason.
 import { expect, test } from "vitest";
 import { all, mock, openApp, screen, waitFor, within } from "../test/app";
 
-/** Opens a chat's Usage & Context, and gives its Model region and the page's user. */
+/** Opens a chat's Usage & context, and gives its Model region and the page's user. */
 async function usage(topic: string, title: string) {
   const { user, store } = await openApp(`#/topic/${topic}`);
   await user.click(within(screen.getByRole("main", { name: title })).getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const dialog = await screen.findByRole("dialog", { name: title });
   await within(dialog).findByRole("region", { name: "Model" });
   // The figures come once the agent's records are read, and the switches once the providers' choices are.

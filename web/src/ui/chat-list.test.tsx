@@ -299,7 +299,7 @@ test("renames an agent from its menus, and an empty name restores its title", as
 test("reads a Claude agent's model, context, session, and limits from its chat menu", async () => {
   const { user } = await openApp("#/topic/t1", { delays: { "agents.info": 600 } });
   await user.click(within(screen.getByRole("main", { name: "Web client parity" })).getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const dialog = () => within(screen.getByRole("dialog", { name: "Web client parity" }));
   expect(await dialog().findByText("Reading the agent’s records")).toBeInTheDocument();
   const model = () => dialog().getByRole("region", { name: "Model" });
@@ -342,19 +342,19 @@ test("reads a Claude agent's model, context, session, and limits from its chat m
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Web client parity" })).toBeNull());
   // Master has it too; the Vendetta commands chat does not.
   await rightClick(user, row("Master"));
-  expect(await screen.findByRole("menuitem", { name: "Usage & Context" })).toBeInTheDocument();
+  expect(await screen.findByRole("menuitem", { name: "Usage & context" })).toBeInTheDocument();
   await user.keyboard("{Escape}");
   go("#/root");
   await waitFor(() => expect(screen.getByRole("main")).not.toHaveAccessibleName("Web client parity"));
   await user.click(within(screen.getByRole("main")).getByRole("button", { name: "More" }));
   expect(await screen.findByRole("menuitem", { name: "Agents" })).toBeInTheDocument();
-  expect(screen.queryByRole("menuitem", { name: "Usage & Context" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Usage & context" })).toBeNull();
 });
 
 test("reads a Codex agent's limits from the chat list, and says when a provider keeps no records", async () => {
   const { user } = await openApp();
   await rightClick(user, row("Fix the HUD resize"));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const dialog = () => within(screen.getByRole("dialog", { name: "Fix the HUD resize" }));
   expect(await dialog().findByText("GPT-5.5 Codex")).toBeInTheDocument();
   expect(screen.getByRole("dialog", { name: "Fix the HUD resize" }).querySelector(".model-picks__effort")).toHaveTextContent(/^high$/);
@@ -371,7 +371,7 @@ test("reads a Codex agent's limits from the chat list, and says when a provider 
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Fix the HUD resize" })).toBeNull());
   // OMP: its cost, and a context with no known window.
   await rightClick(user, row("Release notes"));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const omp = () => within(screen.getByRole("dialog", { name: "Release notes" }));
   expect(await omp().findByText("Sonnet 5")).toBeInTheDocument();
   // Named by the harness whose usage it is, not the model's vendor.
@@ -384,7 +384,7 @@ test("reads a Codex agent's limits from the chat list, and says when a provider 
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Release notes" })).toBeNull());
   // OpenCode keeps nothing Vendetta reads.
   await rightClick(user, row("Product photos"));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const unsupported = () => within(screen.getByRole("dialog", { name: "Product photos" }));
   expect(await unsupported().findByText("Vendetta can’t read usage for OpenCode agents yet.")).toBeInTheDocument();
   expect(unsupported().queryByRole("region")).toBeNull();
@@ -394,7 +394,7 @@ test("shows why usage could not be read, and reads it again", async () => {
   const { user } = await openApp("#/topic/t4");
   await mock(`/fail?request=agents.info&message=${encodeURIComponent("The agent's records are unreadable")}`);
   await user.click(within(screen.getByRole("main", { name: "Checkout copy" })).getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Usage & Context" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Usage & context" }));
   const dialog = () => within(screen.getByRole("dialog", { name: "Checkout copy" }));
   await waitFor(() => expect(dialog().getByRole("alert")).toHaveTextContent("The agent's records are unreadable"));
   // Said once, in the sheet: no toast repeats it over it.

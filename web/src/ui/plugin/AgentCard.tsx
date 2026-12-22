@@ -270,7 +270,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
 
   // The card's own items, then its chat's menu, then its project's: as iOS's card.
   const cardExtras: MenuItem[] = [
-    ...(agent.topic ? [{ label: "Open Chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
+    ...(agent.topic ? [{ label: "Open chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
     ...(canReplyInline ? [{ label: "Reply…", icon: <CornerDownLeft size={15} />, onSelect: () => setReplying(true) }] : []),
     // Its turn, interrupted from the card: a card's own item, as the chat row's menu has none.
     ...(live?.state === "running" && allows(live.shared, "interrupt") && !away ? [{ label: "Interrupt", icon: <Hand size={15} />, disabled: interrupting, onSelect: () => void store.interruptAgent(live.id) }] : []),

@@ -38,7 +38,7 @@ pub struct KitRowMenuAsk {
     pub topic: String,
     /// The home list counts it unread: the Read swipe.
     pub unread: bool,
-    /// Mark as Read has something to mark, its team's chats included.
+    /// Mark as read has something to mark, its team's chats included.
     pub marked: bool,
     pub away: bool,
     pub pinned: bool,
@@ -119,7 +119,7 @@ impl ChatEngine {
     }
 }
 
-/// The manager whose team Remove from Manager leaves a chat with `managers`,
+/// The manager whose team Remove from manager leaves a chat with `managers`,
 /// drawn beneath `under` ([`chat_menu::leaving`]); none for every team.
 #[uniffi::export]
 pub fn chat_leaving(managers: Vec<String>, under: Option<String>) -> Option<String> {

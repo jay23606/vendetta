@@ -231,7 +231,7 @@ test.describe("on a computer", () => {
   test("buttons and menus show no keys of their own", async ({ page }) => {
     await open(page, "#/topic/t4");
     await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: "Search in Chat" })).not.toContainText("/");
+    await expect(page.getByRole("menuitem", { name: "Search in chat" })).not.toContainText("/");
     await page.keyboard.press("Escape");
   });
 });

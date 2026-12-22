@@ -39,8 +39,8 @@ test("lists a Chats member once in the sidebar, under its manager in another pro
 
   await startSelecting(user);
   await user.click(screen.getByRole("checkbox", { name: "Select Extra agent 1" }));
-  await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "Add to Manager…" }));
-  const addDialog = screen.getByRole("dialog", { name: "Add to Manager" });
+  await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "Add to manager…" }));
+  const addDialog = screen.getByRole("dialog", { name: "Add to manager" });
   const choice = all(".project-option", addDialog).find((o) => o.querySelector(".project-option__title")?.textContent === "Fix the HUD resize")!;
   await user.click(choice);
 

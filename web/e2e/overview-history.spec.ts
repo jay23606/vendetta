@@ -75,7 +75,7 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await expect(header).toHaveCount(0);
   // Typed or pasted, only the last emoji stays.
   await row(page, "Checkout copy").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Change Picture…" }).click();
+  await page.getByRole("menuitem", { name: "Change picture…" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { level: 2 })).toHaveText("Chat picture");
   await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(["Smileys & people", "Animals & nature", "Food", "Activities & travel", "Objects & tools", "Symbols"]);
@@ -94,7 +94,7 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await expect(row(page, "Checkout copy").locator(".chat-picture")).toHaveText("🚀");
   // From the chat's own menu, a header emoji is the picture at once.
   await page.getByRole("main", { name: "Checkout copy" }).getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Change Picture…" }).click();
+  await page.getByRole("menuitem", { name: "Change picture…" }).click();
   await expect(field).toHaveValue("");
   await expect(dialog.getByRole("button", { name: "🚀", exact: true })).toHaveAttribute("aria-pressed", "true");
   const fox = dialog.getByRole("region", { name: "Animals & nature" }).getByRole("button", { name: "🦊", exact: true });
@@ -104,7 +104,7 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await expect(header).toHaveText("🦊");
   // A file that is no image is refused here.
   await row(page, "Checkout copy").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Change Picture…" }).click();
+  await page.getByRole("menuitem", { name: "Change picture…" }).click();
   await dialog.locator("input[type=file]").setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") });
   await expect(page.locator(".toast--error")).toHaveText("That file is not an image this browser can read.");
   await expect(dialog).toBeVisible();
@@ -148,7 +148,7 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await expect(header.locator("img.avatar__image")).toBeVisible();
   // Removing it leaves the name alone.
   await row(page, "Checkout copy").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Change Picture…" }).click();
+  await page.getByRole("menuitem", { name: "Change picture…" }).click();
   await expect(dialog.locator(".picture__preview img.avatar__image")).toBeVisible();
   await dialog.getByRole("button", { name: "Remove picture" }).click();
   await expect(dialog).toHaveCount(0);
@@ -160,7 +160,7 @@ test("gives Master's chat a picture, but not the root chat", async ({ page }) =>
   await open(page, "#/topic/master");
   await page.getByRole("main", { name: "Master" }).getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Rename…" })).toHaveCount(0);
-  await page.getByRole("menuitem", { name: "Change Picture…" }).click();
+  await page.getByRole("menuitem", { name: "Change picture…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "🤖", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(row(page, "Master").locator(".chat-picture")).toHaveText("🤖");
@@ -168,5 +168,5 @@ test("gives Master's chat a picture, but not the root chat", async ({ page }) =>
   await page.goto("/#/root");
   await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Agents" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Change Picture…" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Change picture…" })).toHaveCount(0);
 });

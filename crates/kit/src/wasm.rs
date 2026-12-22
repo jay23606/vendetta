@@ -890,7 +890,7 @@ pub fn list_order(json: &str) -> String {
     serde_json::to_string(&crate::chat_list::compute(&chats, &inputs)).unwrap_or_default()
 }
 
-/// What Mark as Read covers: `{list, chats: [topic], projects: [section id]}`
+/// What Mark as read covers: `{list, chats: [topic], projects: [section id]}`
 /// in, topic IDs out, each once.
 #[wasm_bindgen(js_name = listReadCovers)]
 pub fn list_read_covers(json: &str) -> Vec<String> {

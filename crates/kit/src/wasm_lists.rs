@@ -218,7 +218,7 @@ impl WebChatEngine {
         self.chat.total_unread() as u32
     }
 
-    /// The chats Mark as Read would mark: of `among`, or every chat.
+    /// The chats Mark as read would mark: of `among`, or every chat.
     pub fn markable(&self, among: Option<Vec<String>>) -> Vec<String> {
         let ids: Option<Vec<&str>> = among
             .as_ref()

@@ -89,7 +89,7 @@
     {
       "name": "changing team updates shows pending",
       "facts": { "state": "idle", "busy": { "team_updating": true } },
-      "look": { "state": "idle", "tone": "ready", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Changing Team Updates" }, "spoken": "Ready" }
+      "look": { "state": "idle", "tone": "ready", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Changing team updates" }, "spoken": "Ready" }
     },
     {
       "name": "no state known",

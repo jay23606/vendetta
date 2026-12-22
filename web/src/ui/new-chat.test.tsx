@@ -58,7 +58,7 @@ for (const size of [
       await waitFor(() => expect(main.querySelector(".chat__head")).not.toBeNull(), { timeout: 10_000 });
       await waitFor(async () => {
         await user.click(within(main).getByRole("button", { name: "More" }));
-        expect(await screen.findByRole("menuitem", { name: "Not Ephemeral" }, { timeout: 500 })).toBeInTheDocument();
+        expect(await screen.findByRole("menuitem", { name: "Not ephemeral" }, { timeout: 500 })).toBeInTheDocument();
       }, { timeout: 10_000 });
       await user.keyboard("{Escape}");
     });

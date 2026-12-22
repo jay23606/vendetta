@@ -116,9 +116,9 @@ test("an agent on an older build says so and restarts; a busy one restarts after
   await user.click(moreButton()!);
   // The waiting update leads the menu, with the button's count.
   const first = (await screen.findAllByRole("menuitem"))[0];
-  expect(first).toHaveAccessibleName(/^Restart · Update Available ?, 1$/);
+  expect(first).toHaveAccessibleName(/^Restart · update available ?, 1$/);
   expect(first.querySelector(".menu__badge")).toHaveTextContent("1");
-  await pick(user, /^Restart · Update Available/);
+  await pick(user, /^Restart · update available/);
   await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted \S/));
   await waitFor(() => expect(moreButton()).toBeNull());
   expect(head().querySelector(".more-badge")).toBeNull();

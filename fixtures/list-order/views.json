@@ -1,5 +1,5 @@
 {
-  "about": "Views clients derive from the server's list without reordering it (docs/app-protocol.md, Chat list). `shown`: sections, each `{group, rows}`, a row `id` indented two spaces a level, ` *` when elsewhere; `hidden` the chats that hide, `groups` each chat's project; `want` the rows left shown. `matching`: rows the same way, `matched` the chats a search matched, `want` the rows kept. `covers`: Mark as Read of `chats` and the sections at `projects`, and Mark all as read with `everyone`.",
+  "about": "Views clients derive from the server's list without reordering it (docs/app-protocol.md, Chat list). `shown`: sections, each `{group, rows}`, a row `id` indented two spaces a level, ` *` when elsewhere; `hidden` the chats that hide, `groups` each chat's project; `want` the rows left shown. `matching`: rows the same way, `matched` the chats a search matched, `want` the rows kept. `covers`: Mark as read of `chats` and the sections at `projects`, and Mark all as read with `everyone`.",
   "shown": [
     {
       "name": "nothing hidden leaves every row in place",

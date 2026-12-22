@@ -1,4 +1,4 @@
-// Mark as Read reaches everything beneath what it is chosen on: a chat, a manager's team wherever it runs,
+// Mark as read reaches everything beneath what it is chosen on: a chat, a manager's team wherever it runs,
 // a project as it shows, and a selection; one toast says how many chats it marked.
 import { expect, test } from "vitest";
 import { all, openApp, screen, sentFrames, waitFor, within, startSelecting } from "../test/app";
@@ -35,18 +35,18 @@ test("a project's Mark as read marks every chat it shows, its manager's team els
 test("a manager's Mark as read marks its team at any depth, each chat once", async () => {
   const { user } = await openApp("#/");
   await user.pointer({ keys: "[MouseRight]", target: titledRow("Docs lead") });
-  await user.click(await screen.findByRole("menuitem", { name: "Mark as Read" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Mark as read" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Marked 5 chats as read$/));
   await waitFor(() => expect(unreadIn(team)).toEqual(["", "", "", "", ""]));
 });
 
-test("a selection's Mark as Read marks each chosen chat and a chosen manager's team", async () => {
+test("a selection's Mark as read marks each chosen chat and a chosen manager's team", async () => {
   const { user } = await openApp("#/");
   await waitFor(() => expect(unreadIn(["Checkout copy"])).toEqual(["2"]));
   await startSelecting(user);
   await user.click(screen.getByRole("checkbox", { name: "Select Checkout copy" }));
   await user.click(screen.getAllByRole("checkbox", { name: "Select API reference lead" })[0]);
-  await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "Mark as Read" }));
+  await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "Mark as read" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Marked 4 chats as read$/));
   expect(screen.queryByRole("toolbar", { name: "Selected agents" })).toBeNull();
   await waitFor(() => expect(unreadIn(["Checkout copy", "API reference lead", "Endpoint examples", "Error codes table", "Docs lead"])).toEqual(["", "", "", "", "1"]));

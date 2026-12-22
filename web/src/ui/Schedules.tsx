@@ -604,7 +604,7 @@ export function ScheduleEditor({ original, project, onClose }: { original?: Sche
                 {repeat === "custom" ? (
                   <label className="field">
                     <span className="field__label">Cron</span>
-                    <input className="mono" value={cron} onChange={(e) => setCron(e.target.value)} placeholder="Minute Hour Day Month Weekday" spellCheck={false} />
+                    <input className="mono" value={cron} onChange={(e) => setCron(e.target.value)} placeholder="Minute hour day month weekday" spellCheck={false} />
                   </label>
                 ) : repeat === "hourly" ? (
                   <label className="field">

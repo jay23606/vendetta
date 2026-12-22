@@ -188,7 +188,7 @@ export class Stream {
     return this.loading;
   }
 
-  /** The owner's Try Again: a fresh start, whatever failed before. */
+  /** The owner's Try again: a fresh start, whatever failed before. */
   retry(play = true) {
     this.retries = 0;
     this.resume = { at: this.element.currentTime || 0, play };

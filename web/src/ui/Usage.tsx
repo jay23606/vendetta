@@ -288,11 +288,11 @@ function Body({ topic, info, error, asked, now, refresh }: { topic: string; info
   );
 }
 
-/** Usage & Context in the inspector, as the dialog shows it, kept current beside the chat. */
+/** Usage & context in the inspector, as the dialog shows it, kept current beside the chat. */
 export function UsagePanel({ topic }: { topic: string }) {
   const usage = useAgentInfo(topic);
   return (
-    <section aria-label="Usage & Context">
+    <section aria-label="Usage & context">
       <Body topic={topic} {...usage} refresh={() => void usage.refresh()} />
       <footer className="usage__foot">
         <Source {...usage} />
@@ -302,7 +302,7 @@ export function UsagePanel({ topic }: { topic: string }) {
   );
 }
 
-/** The Usage & Context dialog for a chat's agent, read as `useAgentInfo` says; its foot says when the figures shown were read. */
+/** The Usage & context dialog for a chat's agent, read as `useAgentInfo` says; its foot says when the figures shown were read. */
 export function UsageDialog({ topic, onClose }: { topic: string; onClose: () => void }) {
   const exists = useApp((s) => !!s.state.topics[topic]);
   const name = useApp((s) => (s.state.topics[topic]?.master ? "Master" : displayName(s.state, topic)));

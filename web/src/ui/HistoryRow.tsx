@@ -48,7 +48,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
       ? [
           { label: entry.kept ? "Don’t keep" : "Keep", icon: entry.kept ? <BookmarkOff size={15} /> : <Bookmark size={15} />, disabled: keeping || !!deleting, onSelect: keep },
           // Ephemeral and kept exclude each other: Vendetta clears the other.
-          { label: entry.ephemeral ? "Not Ephemeral" : "Make Ephemeral", icon: entry.ephemeral ? <Lasting size={15} /> : <Flame size={15} />, disabled: ephemeraling || !!deleting, onSelect: () => void store.ephemeralAgent(chat ? { topic: chat } : { conversationKey: entry.conversationKey, title: entry.title }, !entry.ephemeral) },
+          { label: entry.ephemeral ? "Not ephemeral" : "Make ephemeral", icon: entry.ephemeral ? <Lasting size={15} /> : <Flame size={15} />, disabled: ephemeraling || !!deleting, onSelect: () => void store.ephemeralAgent(chat ? { topic: chat } : { conversationKey: entry.conversationKey, title: entry.title }, !entry.ephemeral) },
         ]
       : []),
     ...(entry.exited ? [separator, { label: "Delete conversation", icon: <Trash2 size={15} />, danger: true, disabled: !!deleting, onSelect: remove }] : []),
@@ -64,7 +64,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
                 { label: "Delete", icon: <Trash2 size={18} />, tone: "danger" as const, onSelect: remove },
               ]
             : []),
-          ...((entry.conversationKey || chat) && !master ? [{ label: entry.kept ? "Don’t Keep" : "Keep", icon: entry.kept ? <BookmarkOff size={18} /> : <Bookmark size={18} />, onSelect: () => !keeping && keep() }] : []),
+          ...((entry.conversationKey || chat) && !master ? [{ label: entry.kept ? "Don’t keep" : "Keep", icon: entry.kept ? <BookmarkOff size={18} /> : <Bookmark size={18} />, onSelect: () => !keeping && keep() }] : []),
         ],
   });
   return (

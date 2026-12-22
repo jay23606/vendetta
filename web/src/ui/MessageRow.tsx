@@ -248,7 +248,7 @@ function FailedMark({ message }: { message: Message }) {
                     void store.resend(message);
                   }}
                 >
-                  Send Again
+                  Send again
                 </Button>
               </>
             }
@@ -601,7 +601,7 @@ function OriginCard({ message, origin, onLink, gallery, highlighted, preview }: 
   );
 }
 
-/** Copy Link for each web link: one entry, or a list when there are several. */
+/** Copy link for each web link: one entry, or a list when there are several. */
 function copyLinks(urls: string[]): MenuItem[] {
   const copy = (url: string) => {
     navigator.clipboard?.writeText(url);

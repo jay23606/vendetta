@@ -455,10 +455,10 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
                       Segment {selectedMark.number}: {markTime(selectedMark.time.start)}–{markTime(selectedMark.time.end)}
                     </span>
                     <button type="button" className="btn btn--secondary btn--sm" onClick={() => onFrame(() => "start" in selectedMark.time! && setSegment(selectedMark.id, timeMs, selectedMark.time.end))}>
-                      In Here
+                      In here
                     </button>
                     <button type="button" className="btn btn--secondary btn--sm" onClick={() => onFrame(() => "start" in selectedMark.time! && setSegment(selectedMark.id, selectedMark.time.start, timeMs))}>
-                      Out Here
+                      Out here
                     </button>
                   </div>
                 )}

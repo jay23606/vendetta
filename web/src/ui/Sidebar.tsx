@@ -276,16 +276,16 @@ function SelectionBar({ chosen, onNewManager, onAddTo, onConfirm }: { chosen: re
           New manager
         </Button>
         <Button size="sm" icon={<UserRoundPlus size={14} />} disabled={!ids.length} onClick={() => onAddTo(ids)}>
-          Add to Manager…
+          Add to manager…
         </Button>
         {(members.length > 0 || managers.length > 0) && (
           <Button size="sm" icon={<UserRoundMinus size={14} />} onClick={() => removeFromManager(ids, onConfirm)}>
-            Remove from Manager
+            Remove from manager
           </Button>
         )}
         {/* A chosen manager's team with it, wherever it runs. */}
         <Button size="sm" icon={<MailOpen size={14} />} disabled={!store.hasUnread({ chats: ids })} onClick={() => store.markReadAll({ chats: ids }) > 0 && store.endSelecting()}>
-          Mark as Read
+          Mark as read
         </Button>
         <Button size="sm" variant="danger" icon={<Trash2 size={14} />} disabled={!ids.length} onClick={() => onConfirm(deleteChosen(ids))}>
           Delete

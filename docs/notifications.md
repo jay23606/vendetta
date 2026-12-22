@@ -63,7 +63,7 @@ ranks them after the unmuted.
 A manager's reply to a team update ([Managers](master.md#managers)) is quiet by default: it
 shows in its chat, and alerts you only when the manager flags it. **Manager updates** in
 Settings (or `vendetta agent team-updates on`) makes every manager's reply alert like any
-reply. A manager's own **Notify on Team Updates** or **Quiet Team Updates** in its chat
+reply. A manager's own **Notify on team updates** or **Quiet team updates** in its chat
 menu (or `vendetta agent team-updates AGENT on|off`) overrides the global setting, and
 stays when the global setting changes. A muted manager, a muted sub-manager included,
 always gets quiet updates: its replies never reach you or its managers unflagged. A change
@@ -81,7 +81,7 @@ unread. Telegram and Discord send it silently.
 
 ## Unread
 
-A chat counts unread replies until you open it, or mark it read: **Mark as Read** in its
+A chat counts unread replies until you open it, or mark it read: **Mark as read** in its
 menu (a manager's whole team with it), a project's menu, **Alt+r** in the chooser, or
 **Shift+R** in the web client for every chat. Every device follows. The app badge, project
 dots, and the browser tab count every unmuted chat's unread replies. With exited agents

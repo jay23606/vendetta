@@ -10,7 +10,7 @@ import { closeMedia } from "../viewer";
 import type { AppStore } from "../store";
 import { ALERT_NOTICE_MS, type AlertNotice, MESSAGE_NOTICE_MS, type Toast, nextToastId, pagesOpen } from "./types";
 
-/** What Mark as Read would mark, by state: menus and buttons ask on every render. */
+/** What Mark as read would mark, by state: menus and buttons ask on every render. */
 const unreadFor = new WeakMap<chat.ChatState, Map<string, boolean>>();
 const unreadChatsOf = new WeakMap<chat.ChatState, number>();
 
@@ -53,7 +53,7 @@ export class PresenceSlice {
     this.changed();
   }
 
-  /** Whether Mark as Read for these would mark anything. */
+  /** Whether Mark as read for these would mark anything. */
   hasUnread(this: AppStore, targets: { chats?: string[]; projects?: string[] }): boolean {
     const key = `${targets.chats?.join("\n") ?? ""}\t${targets.projects?.join("\n") ?? ""}`;
     let known = unreadFor.get(this.state);
@@ -67,7 +67,7 @@ export class PresenceSlice {
   }
 
   /**
-   * Mark as Read for chats, managers, projects, or a selection: every chat
+   * Mark as read for chats, managers, projects, or a selection: every chat
    * they cover, each once, in one `read`. The toast says how many had
    * anything unread; returns that.
    */

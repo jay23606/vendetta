@@ -673,7 +673,7 @@ fn alt_period_on_a_by_state_row_opens_its_chats_actions_and_unsettles_it() {
     // What needs the open chat is listed but does nothing: no digit moves.
     flow.key(&mut app, KeyCode::Char('1'));
     assert!(app.chats.as_ref().unwrap().overlay_open());
-    // Down to Unsettle (after Change Picture and Snooze) and Enter.
+    // Down to Unsettle (after Change picture and Snooze) and Enter.
     flow.key(&mut app, KeyCode::Home);
     for _ in 0..10 {
         flow.key(&mut app, KeyCode::Down);

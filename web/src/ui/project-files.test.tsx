@@ -156,8 +156,8 @@ test("a declared agent's menu offers no rename or leaving its team, pauses inste
   };
   await waitFor(() => expect(lead()).toBeInTheDocument());
   await user.click(within(lead()).getByRole("button", { name: "Actions for Billing lead" }));
-  await screen.findByRole("menuitem", { name: "Pause Agent" });
-  for (const name of ["Rename…", "Stop Agent", "Stop Managing…", "Start"]) expect(screen.queryByRole("menuitem", { name })).toBeNull();
+  await screen.findByRole("menuitem", { name: "Pause agent" });
+  for (const name of ["Rename…", "Stop agent", "Stop managing…", "Start"]) expect(screen.queryByRole("menuitem", { name })).toBeNull();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
   const failed = () => rowWith(within(main()).getByRole("region", { name: "Agents" }), "Ledger tests", ".row:not(.declared-row)");
@@ -167,7 +167,7 @@ test("a declared agent's menu offers no rename or leaving its team, pauses inste
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
   await user.click(within(lead()).getByRole("button", { name: "Actions for Billing lead" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Pause Agent" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Pause agent" }));
   const dialog = await screen.findByRole("dialog", { name: "Pause Billing lead?" });
   expect(dialog).toHaveTextContent("it stays stopped until you start it again");
   await user.click(within(dialog).getByRole("button", { name: "Pause agent" }));

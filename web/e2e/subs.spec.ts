@@ -155,9 +155,9 @@ test("in Marks, suggests changes cue by cue, each with its frame, a spoken note 
   await expect(panel.getByTestId("cue-1").locator("s")).toHaveText("One. Most people who hate them never drove one.");
   await expect(panel.getByTestId("cue-1")).toContainText("One. Most never drove one.");
   await expect(marks.getByTestId("mark-row-1")).toBeVisible();
-  // Selected, it keeps its cue's own times: no In Here or Out Here.
+  // Selected, it keeps its cue's own times: no In here or Out here.
   await expect(marks.getByTestId("mark-row-1")).toHaveClass(/is-selected/);
-  await expect(marks.getByRole("button", { name: "In Here" })).toHaveCount(0);
+  await expect(marks.getByRole("button", { name: "In here" })).toHaveCount(0);
 
   // Changed back to its own words: no mark.
   await menu(1, "Change");

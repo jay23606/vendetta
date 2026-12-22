@@ -79,7 +79,7 @@ pub fn chat_restart_offered(topic: &str, unreachable: bool) -> bool {
     chat_menu::restart_offered(&menu_chat(Some(topic)), unreachable)
 }
 
-/// The manager whose team Remove from Manager leaves a chat, given as its web
+/// The manager whose team Remove from manager leaves a chat, given as its web
 /// JSON, drawn beneath `under` ([`chat_menu::leaving`]); none for every team.
 #[wasm_bindgen(js_name = chatLeaving)]
 pub fn chat_leaving(topic: &str, under: Option<String>) -> Option<String> {

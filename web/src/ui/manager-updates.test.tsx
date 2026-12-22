@@ -1,5 +1,5 @@
 // The web client against the mock endpoint: the Manager updates setting in Settings, and a manager's own
-// Notify on Team Updates / Quiet Team Updates in its menus.
+// Notify on team updates / Quiet team updates in its menus.
 import { expect, test } from "vitest";
 import { type Opened, agentsSent, go, openApp, openRow, poll, row, screen, waitFor, within } from "../test/app";
 
@@ -26,16 +26,16 @@ test("the Manager updates switch reads the setting and writes it", async () => {
   await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
 });
 
-test("a manager's row menu offers Notify on Team Updates, then Quiet Team Updates", async () => {
+test("a manager's row menu offers Notify on team updates, then Quiet team updates", async () => {
   const { user } = await openApp("#/");
   await rightClick(user, row("Fix the HUD resize"));
-  await pick(user, "Notify on Team Updates");
+  await pick(user, "Notify on team updates");
   await poll(() => agentsSent("set_team_updates"), (sent) => expect([...sent]).toEqual([{ topic: "t2", on: true }]));
   await toasted("Fix the HUD resize notifies on team updates");
   await rightClick(user, row("Fix the HUD resize"));
-  expect(await screen.findByRole("menuitem", { name: "Quiet Team Updates" })).toBeInTheDocument();
-  expect(screen.queryByRole("menuitem", { name: "Notify on Team Updates" })).toBeNull();
-  await pick(user, "Quiet Team Updates");
+  expect(await screen.findByRole("menuitem", { name: "Quiet team updates" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Notify on team updates" })).toBeNull();
+  await pick(user, "Quiet team updates");
   await toasted("Fix the HUD resize keeps team updates quiet");
   await poll(() => agentsSent("set_team_updates"), (sent) => expect([...sent].at(-1)).toEqual({ topic: "t2", on: false }));
 });
@@ -51,6 +51,6 @@ test("the open manager chat's bar menu sends the same request", async () => {
   const { user } = await openApp("#/");
   await openRow(user, "Fix the HUD resize");
   await user.click(within(screen.getByRole("main", { name: "Fix the HUD resize" })).getByRole("button", { name: "More" }));
-  await pick(user, "Notify on Team Updates");
+  await pick(user, "Notify on team updates");
   await poll(() => agentsSent("set_team_updates"), (sent) => expect([...sent]).toEqual([{ topic: "t2", on: true }]));
 });

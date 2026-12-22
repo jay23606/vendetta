@@ -128,7 +128,7 @@ test("a send whose link died after it went goes again once on the next, and asks
   await expect(first).toHaveCount(0);
   const second = mine(page, "Second thought");
   await second.locator(".failed-mark").click();
-  await page.getByRole("dialog", { name: "Send this again?" }).getByRole("button", { name: "Send Again" }).click();
+  await page.getByRole("dialog", { name: "Send this again?" }).getByRole("button", { name: "Send again" }).click();
   await expect(second.locator(".receipt")).toHaveText("Read");
   await expect(second).toHaveCount(1);
   expect((await link()).heard).toHaveLength(1);

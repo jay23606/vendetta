@@ -1,7 +1,7 @@
 //! The chat list's order (docs/protocol.md, List order), which the worker and
 //! the app plugin compute and every client shows as given, and the views
 //! clients derive from it without reordering (docs/app-protocol.md, Chat
-//! list): hiding exited chats, search, and what Mark as Read covers.
+//! list): hiding exited chats, search, and what Mark as read covers.
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
