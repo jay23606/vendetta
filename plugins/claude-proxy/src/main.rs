@@ -98,6 +98,7 @@ struct Cli {
 enum Command {
     /// The login's expiry and refresh, and each target's state and use; never a token.
     Status {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },

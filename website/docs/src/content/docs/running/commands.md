@@ -478,7 +478,7 @@ vendetta providers list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta providers connect`
@@ -491,7 +491,7 @@ vendetta providers connect [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The provider's ID, such as github
 ```
 
 ```text
@@ -509,7 +509,7 @@ vendetta providers disconnect [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The provider's ID
 ```
 
 ### `vendetta providers cancel`
@@ -522,7 +522,7 @@ vendetta providers cancel [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The provider's ID
 ```
 
 ### `vendetta providers items`
@@ -535,13 +535,13 @@ vendetta providers items [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The provider's ID
 ```
 
 ```text
 Options:
-      --query <QUERY>    
-      --json             
+      --query <QUERY>    Only items matching these words
+      --json             Print JSON
 ```
 
 ## `vendetta secret`
@@ -562,7 +562,7 @@ vendetta secret status [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta secret search`
@@ -575,14 +575,14 @@ vendetta secret search [OPTIONS] <QUERY>
 
 ```text
 Arguments:
-  <QUERY>  
+  <QUERY>  Words to look for
 ```
 
 ```text
 Options:
       --scheme <SCHEME>  One provider's scheme, such as pass
-      --limit <LIMIT>    
-      --json             
+      --limit <LIMIT>    At most this many (default 20)
+      --json             Print JSON
 ```
 
 ### `vendetta secret requests`
@@ -595,7 +595,7 @@ vendetta secret requests [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta secret decide`
@@ -613,8 +613,8 @@ Arguments:
 
 ```text
 Options:
-      --allow              
-      --deny               
+      --allow              Allow it
+      --deny               Deny it
       --scope <SCOPE>      session (the default), once, project, or always [possible values: session, once, project, always]
       --minutes <MINUTES>  A project grant's minutes (480 by default, at most 7 days)
 ```
@@ -629,7 +629,7 @@ vendetta secret grants [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta secret revoke`
@@ -642,7 +642,7 @@ vendetta secret revoke [OPTIONS] <GRANT>
 
 ```text
 Arguments:
-  <GRANT>  
+  <GRANT>  The grant's id, from `vendetta secret grants`
 ```
 
 ### `vendetta secret audit`
@@ -655,9 +655,9 @@ vendetta secret audit [OPTIONS]
 
 ```text
 Options:
-      --limit <LIMIT>    [default: 50]
+      --limit <LIMIT>    At most this many [default: 50]
       --before <BEFORE>  Entries older than this sequence number
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta secret exec`
@@ -706,7 +706,7 @@ Options:
       --reason <REASON>  Why, shown to the owner (at most 200 characters)
       --wait <SECONDS>   Seconds to wait for the owner's decision (90 by default, at most 600)
       --request <ID>     Pick up the decision on a request an earlier run printed
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta secret save`
@@ -725,9 +725,9 @@ Arguments:
 ```text
 Options:
       --vault <VAULT>        The vault: its name or id, or SCHEME://VAULT when more than one manager runs
-      --title <TITLE>        
+      --title <TITLE>        The new item's title
       --field <FIELD>        The field the value goes in [default: password]
-      --username <USERNAME>  
+      --username <USERNAME>  The login's username
       --url <URLS>           Repeatable
       --note <NOTE>          Kept with the item and not secret: what it is for, its scope, when it expires
       --reason <REASON>      Why, shown to the owner (at most 200 characters)
@@ -778,7 +778,7 @@ vendetta secret sync add [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  What to call the credential
 ```
 
 ### `vendetta secret sync approve`
@@ -791,8 +791,8 @@ vendetta secret sync approve [OPTIONS] <NAME> <WORKER>
 
 ```text
 Arguments:
-  <NAME>    
-  <WORKER>  
+  <NAME>    The credential's name
+  <WORKER>  The worker's name or id
 ```
 
 ### `vendetta secret sync list`
@@ -805,7 +805,7 @@ vendetta secret sync list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta secret sync forget`
@@ -818,7 +818,7 @@ vendetta secret sync forget [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The credential's name
 ```
 
 ### `vendetta secret caller`
@@ -842,7 +842,7 @@ Options:
       --wait <SECONDS>   An agent's: seconds to wait for the owner (90 by default, at most 600)
       --request <ID>     An agent's: pick up the answer to a request an earlier run printed
       --hash <HASH>      Confirm without asking, if what waits still has this hash
-      --json             
+      --json             Print JSON
 ```
 
 ## `vendetta owner`
@@ -863,7 +863,7 @@ vendetta owner status [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta owner confirm`
@@ -879,7 +879,7 @@ Options:
       --yes              Confirm without asking, after reviewing `vendetta owner status`
       --wait <SECONDS>   An agent's: seconds to wait for the owner (90 by default, at most 600)
       --request <ID>     An agent's: pick up the answer to a request an earlier run printed
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta owner run`
@@ -892,7 +892,7 @@ vendetta owner run [OPTIONS] <METHOD> [JSON]
 
 ```text
 Arguments:
-  <METHOD>  
+  <METHOD>  The control method, such as host_start
   [JSON]    The method's arguments, a JSON object
 ```
 
@@ -1061,6 +1061,7 @@ vendetta agent find [OPTIONS] <TEXT>
 ```text
 Arguments:
   <TEXT>
+          Words to look for, or a `vendetta://conversation/…` link
 ```
 
 ```text
@@ -1117,11 +1118,13 @@ vendetta agent read [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
 ```
 
 ```text
 Options:
       --lines <LINES>
+          How many lines, from the end (default 200)
       --socket <SOCKET>
           Connect to a specific tmux socket
       --check-input
@@ -1148,11 +1151,13 @@ vendetta agent messages [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          An agent or exited conversation: its key, from `list` or `history`
 ```
 
 ```text
 Options:
       --cursor <CURSOR>
+          The `cursor` the last call printed
       --socket <SOCKET>
           Connect to a specific tmux socket
       --client <CLIENT>
@@ -1178,6 +1183,7 @@ vendetta agent transcript [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          An agent or exited conversation: its key, from `list` or `history`
 ```
 
 ```text
@@ -1213,11 +1219,13 @@ vendetta agent progress [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
 ```
 
 ```text
 Options:
       --cursor <CURSOR>
+          The `cursor` the last call printed
       --socket <SOCKET>
           Connect to a specific tmux socket
       --client <CLIENT>
@@ -1227,7 +1235,9 @@ Options:
       --tool-calls
           One line per tool call, as ⏺ Tool(summary)
       --no-commentary
+          Leave out its text between steps
       --no-reasoning
+          Leave out its readable thinking
   -h, --help
           Print help (see a summary with '-h')
 ```
@@ -1248,6 +1258,7 @@ vendetta agent todos [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
 ```
 
 ```text
@@ -1284,6 +1295,7 @@ vendetta agent plan set [OPTIONS] <ITEMS>...
 ```text
 Arguments:
   <ITEMS>...
+          The items, as STATUS:TEXT, or "-" for JSON on stdin
 ```
 
 ```text
@@ -1361,6 +1373,7 @@ vendetta agent question [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
 ```
 
 ```text
@@ -1391,9 +1404,11 @@ vendetta agent answer [OPTIONS] <AGENT> <QUESTION_ID> [ANSWERS]
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
   <QUESTION_ID>
           The question's id from `question`
   [ANSWERS]
+          The answers as a JSON array, or "-" for stdin
 ```
 
 ```text
@@ -1424,7 +1439,9 @@ vendetta agent send [OPTIONS] <AGENT> [TEXT]
 ```text
 Arguments:
   <AGENT>
+          An agent or exited conversation: its key, from `list` or `history`
   [TEXT]
+          The prompt; "-" or none reads stdin
 ```
 
 ```text
@@ -1455,7 +1472,9 @@ vendetta agent image [OPTIONS] <AGENT> <FILES>...
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
   <FILES>...
+          Image files, one to ten
 ```
 
 ```text
@@ -1463,6 +1482,7 @@ Options:
       --socket <SOCKET>
           Connect to a specific tmux socket
       --text <TEXT>
+          Text to send with them
           [default: ""]
       --client <CLIENT>
           Originating tmux client (set by the popup binding)
@@ -1486,6 +1506,7 @@ vendetta agent interrupt [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
 ```
 
 ```text
@@ -1514,6 +1535,7 @@ vendetta agent wait [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
 ```
 
 ```text
@@ -1521,6 +1543,7 @@ Options:
       --socket <SOCKET>
           Connect to a specific tmux socket
       --state <STATE>
+          The state to wait for (default: any change)
           [possible values: running, input, approval, idle, unknown]
       --client <CLIENT>
           Originating tmux client (set by the popup binding)
@@ -1556,6 +1579,7 @@ Options:
       --project <PROJECT>
           The real project session whose Agents window shows it (default: --cwd's git root's, or Chats outside any repository)
       --placement <PLACEMENT>
+          In the project's tmux session, or a new terminal window
           [possible values: tmux, terminal]
       --place <PLACE>
           Where it runs: `host` (this worker), a project sandbox, or, with a coordinator, another worker or one of its sandboxes (WORKER, WORKER/SANDBOX); `vendetta agent options` lists them (default: the project's default place). On another worker, --cwd is that worker's folder, and a manager's agent joins its team, muted, as here
@@ -1611,10 +1635,10 @@ vendetta agent team-defaults [OPTIONS]
 
 ```text
 Options:
-      --manager <MANAGER>    
+      --manager <MANAGER>    The manager, by key
       --provider <PROVIDER>  A launchable harness's id, as `vendetta agent options` lists them (default: [harnesses] default)
-      --model <MODEL>        
-      --effort <EFFORT>      
+      --model <MODEL>        The model they run with, or `default`
+      --effort <EFFORT>      The effort they run with, or `default`
 ```
 
 ### `vendetta agent team`
@@ -1628,6 +1652,7 @@ vendetta agent team [OPTIONS] [MANAGER]
 ```text
 Arguments:
   [MANAGER]
+          The manager, by key
 ```
 
 ```text
@@ -1657,6 +1682,7 @@ vendetta agent adopt [OPTIONS] <AGENTS>...
 ```text
 Arguments:
   <AGENTS>...
+          Agents, by key, from `vendetta agent list`
 ```
 
 ```text
@@ -1685,7 +1711,9 @@ vendetta agent assign [OPTIONS] <MANAGER> <AGENTS>...
 ```text
 Arguments:
   <MANAGER>
+          The manager they get, by key
   <AGENTS>...
+          Agents, by key, from `vendetta agent list`
 ```
 
 ```text
@@ -1714,6 +1742,7 @@ vendetta agent release [OPTIONS] <AGENTS>...
 ```text
 Arguments:
   <AGENTS>...
+          Agents, by key, from `vendetta agent list`
 ```
 
 ```text
@@ -1744,7 +1773,9 @@ vendetta agent managers [OPTIONS] <AGENT> [MANAGERS]...
 ```text
 Arguments:
   <AGENT>
+          The agent, by key
   [MANAGERS]...
+          Its managers, by key; none takes it out of every team
 ```
 
 ```text
@@ -1827,6 +1858,7 @@ vendetta agent ack [OPTIONS] <AGENTS>...
 ```text
 Arguments:
   <AGENTS>...
+          Members of your team, by key
 ```
 
 ```text
@@ -1855,6 +1887,7 @@ vendetta agent mute [OPTIONS] <AGENTS>...
 ```text
 Arguments:
   <AGENTS>...
+          Agents, by key, from `vendetta agent list`
 ```
 
 ```text
@@ -1883,6 +1916,7 @@ vendetta agent unmute [OPTIONS] <AGENTS>...
 ```text
 Arguments:
   <AGENTS>...
+          Agents, by key, from `vendetta agent list`
 ```
 
 ```text
@@ -1911,6 +1945,7 @@ vendetta agent keep [OPTIONS] <AGENTS>...
 ```text
 Arguments:
   <AGENTS>...
+          Conversations: their keys, from `list` or `history`
 ```
 
 ```text
@@ -1939,6 +1974,7 @@ vendetta agent unkeep [OPTIONS] <AGENTS>...
 ```text
 Arguments:
   <AGENTS>...
+          Conversations: their keys, from `list` or `history`
 ```
 
 ```text
@@ -1967,6 +2003,7 @@ vendetta agent ephemeral [OPTIONS] <AGENTS>...
 ```text
 Arguments:
   <AGENTS>...
+          Conversations: their keys, from `list` or `history`
 ```
 
 ```text
@@ -1997,6 +2034,7 @@ vendetta agent auto-delete [OPTIONS] --dry-run
 ```text
 Options:
       --dry-run
+          Required: this command only shows
       --socket <SOCKET>
           Connect to a specific tmux socket
       --client <CLIENT>
@@ -2021,6 +2059,7 @@ vendetta agent resume [OPTIONS] <CONVERSATION>
 ```text
 Arguments:
   <CONVERSATION>
+          The conversation's key, from `vendetta agent history`
 ```
 
 ```text
@@ -2049,7 +2088,9 @@ vendetta agent rename [OPTIONS] <AGENT> <NAME>
 ```text
 Arguments:
   <AGENT>
+          An agent or exited conversation: its key, from `list` or `history`
   <NAME>
+          The new name; "" removes it
 ```
 
 ```text
@@ -2078,6 +2119,7 @@ vendetta agent close [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
 ```
 
 ```text
@@ -2108,11 +2150,13 @@ vendetta agent restart [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
 ```
 
 ```text
 Options:
       --force
+          Even mid-turn, or with a question or approval open
       --socket <SOCKET>
           Connect to a specific tmux socket
       --client <CLIENT>
@@ -2137,6 +2181,7 @@ vendetta agent delete [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          The member, by key
 ```
 
 ```text
@@ -2165,6 +2210,7 @@ vendetta agent info [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          An agent or exited conversation: its key, from `list` or `history`
 ```
 
 ```text
@@ -2216,6 +2262,7 @@ vendetta agent commands [OPTIONS] <AGENT>
 ```text
 Arguments:
   <AGENT>
+          An agent or exited conversation: its key, from `list` or `history`
 ```
 
 ```text
@@ -2244,6 +2291,7 @@ vendetta agent bind-profile [OPTIONS] --profile <PROFILE> --launch-token <LAUNCH
 ```text
 Arguments:
   <AGENT>
+          A live agent: its conversation_key or process_key, from `vendetta agent list`
 ```
 
 ```text
@@ -2318,7 +2366,7 @@ vendetta project check [OPTIONS] <PATH>
 
 ```text
 Arguments:
-  <PATH>  
+  <PATH>  The vendetta.toml to check
 ```
 
 ### `vendetta project adopt`
@@ -2331,9 +2379,9 @@ vendetta project adopt [OPTIONS] <FOLDER> <ID> <AGENT>
 
 ```text
 Arguments:
-  <FOLDER>  
-  <ID>      
-  <AGENT>   
+  <FOLDER>  The project's folder
+  <ID>      The declared agent's id in vendetta.toml
+  <AGENT>   The running agent, by key
 ```
 
 ## `vendetta schedule`
@@ -2671,7 +2719,7 @@ vendetta workflow list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta workflow review`
@@ -2689,8 +2737,8 @@ Arguments:
 
 ```text
 Options:
-      --ref <GIT_REF>    
-      --json             
+      --ref <GIT_REF>    A branch or tag (default: the source's default branch)
+      --json             Print JSON
 ```
 
 ### `vendetta workflow install`
@@ -2703,16 +2751,16 @@ vendetta workflow install [OPTIONS] <SOURCE>
 
 ```text
 Arguments:
-  <SOURCE>  
+  <SOURCE>  Where it is, as `review` takes it
 ```
 
 ```text
 Options:
-      --ref <GIT_REF>       
+      --ref <GIT_REF>       A branch or tag (default: the source's default branch)
       --live                Read a local folder live instead of pinning a commit
       --project <PROJECTS>  Apply it only in these projects; every project when none
       --nowhere             Install it applying nowhere yet
-      --yes                 
+      --yes                 Skip the question
 ```
 
 ### `vendetta workflow update`
@@ -2725,13 +2773,13 @@ vendetta workflow update [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The workflow's name
 ```
 
 ```text
 Options:
       --check            Only say whether it changed
-      --yes              
+      --yes              Skip the question
 ```
 
 ### `vendetta workflow remove`
@@ -2744,12 +2792,12 @@ vendetta workflow remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The workflow's name
 ```
 
 ```text
 Options:
-      --yes              
+      --yes              Skip the question
 ```
 
 ### `vendetta workflow enable`
@@ -2762,7 +2810,7 @@ vendetta workflow enable [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The workflow's name
 ```
 
 ### `vendetta workflow disable`
@@ -2775,7 +2823,7 @@ vendetta workflow disable [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The workflow's name
 ```
 
 ### `vendetta workflow scope`
@@ -2788,14 +2836,14 @@ vendetta workflow scope [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The workflow's name
 ```
 
 ```text
 Options:
       --all                 Every project
-      --project <PROJECTS>  
-      --skip <SKIP>         
+      --project <PROJECTS>  Only this project; repeat for more
+      --skip <SKIP>         Every project but this one; repeat for more
       --role <ROLES>        master, manager, member, agent; every role when none
       --order <ORDER>       Its place among workflows of its scope: lower first
 ```
@@ -2810,9 +2858,9 @@ vendetta workflow add [OPTIONS] <NAME> <PART> <FILE>
 
 ```text
 Arguments:
-  <NAME>  
-  <PART>  
-  <FILE>  
+  <NAME>  The workflow's name
+  <PART>  all, master, manager, member, or agent
+  <FILE>  A text file, or `-` for stdin
 ```
 
 ### `vendetta workflow param`
@@ -2825,9 +2873,9 @@ vendetta workflow param [OPTIONS] <NAME> <PARAM> <VALUE>
 
 ```text
 Arguments:
-  <NAME>   
-  <PARAM>  
-  <VALUE>  
+  <NAME>   The workflow's name
+  <PARAM>  The param's name
+  <VALUE>  Its value
 ```
 
 ### `vendetta workflow show`
@@ -2846,8 +2894,8 @@ Arguments:
 ```text
 Options:
       --project <PROJECT>  The project, by name
-      --role <ROLES>       [default: agent]
-      --json               
+      --role <ROLES>       master, manager, member, or agent; repeat for a member that manages [default: agent]
+      --json               Print JSON
 ```
 
 ### `vendetta workflow mine`
@@ -2860,12 +2908,12 @@ vendetta workflow mine [OPTIONS] [KEY]
 
 ```text
 Arguments:
-  [KEY]  
+  [KEY]  An agent, by key (default: you)
 ```
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta workflow fork`
@@ -2878,8 +2926,8 @@ vendetta workflow fork [OPTIONS] <NAME> <FOLDER>
 
 ```text
 Arguments:
-  <NAME>    
-  <FOLDER>  
+  <NAME>    The workflow's name
+  <FOLDER>  A new folder for the copy
 ```
 
 ### `vendetta workflow new`
@@ -2892,8 +2940,8 @@ vendetta workflow new [OPTIONS] <FOLDER> <NAME>
 
 ```text
 Arguments:
-  <FOLDER>  
-  <NAME>    
+  <FOLDER>  The folder to write it in
+  <NAME>    What to call it
 ```
 
 ### `vendetta workflow check`
@@ -2906,7 +2954,7 @@ vendetta workflow check [OPTIONS] <FOLDER>
 
 ```text
 Arguments:
-  <FOLDER>  
+  <FOLDER>  The workflow's folder
 ```
 
 ## `vendetta skill`
@@ -2932,8 +2980,8 @@ Arguments:
 
 ```text
 Options:
-      --ref <GIT_REF>    
-      --json             
+      --ref <GIT_REF>    A branch or tag (default: the source's default branch)
+      --json             Print JSON
 ```
 
 ### `vendetta skill install`
@@ -2946,16 +2994,16 @@ vendetta skill install [OPTIONS] <SOURCE>
 
 ```text
 Arguments:
-  <SOURCE>  
+  <SOURCE>  Where it is, as `review` takes it
 ```
 
 ```text
 Options:
-      --ref <GIT_REF>      
+      --ref <GIT_REF>      A branch or tag (default: the source's default branch)
       --skill <NAMES>      Install only these of the source's skills; all when none
       --live               Read a folder of yours live, where it is: no commit is pinned
       --confirm <CONFIRM>  Confirm a flagged file, `PATH:SHA256`, PATH relative to SOURCE
-      --yes                
+      --yes                Skip the question
 ```
 
 ### `vendetta skill update`
@@ -2968,14 +3016,14 @@ vendetta skill update [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The skill's name
 ```
 
 ```text
 Options:
       --check              Only say whether it changed
       --confirm <CONFIRM>  Confirm a flagged file, `PATH:SHA256`
-      --yes                
+      --yes                Skip the question
 ```
 
 ### `vendetta skill import`
@@ -2995,7 +3043,7 @@ Arguments:
 Options:
       --confirm <CONFIRM>  Confirm a flagged file, `PATH:SHA256`
       --from <SOURCE>      Take the copy this one holds: `claude`, `codex`, `omp`, `opencode`, `agy` or `agents` (`~/.agents/skills`). Needed when harnesses hold different folders of one name; refused for a name it does not hold
-      --yes                
+      --yes                Skip the question
 ```
 
 ### `vendetta skill list`
@@ -3008,7 +3056,7 @@ vendetta skill list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta skill remove`
@@ -3021,12 +3069,12 @@ vendetta skill remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The skill's name
 ```
 
 ```text
 Options:
-      --yes              
+      --yes              Skip the question
 ```
 
 ## `vendetta mcp`
@@ -3047,8 +3095,8 @@ vendetta mcp add [OPTIONS] <NAME> <URL>
 
 ```text
 Arguments:
-  <NAME>  
-  <URL>   
+  <NAME>  What to call it here
+  <URL>   Its address, https://…
 ```
 
 ```text
@@ -3070,7 +3118,7 @@ vendetta mcp remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The server's name
 ```
 
 ### `vendetta mcp login`
@@ -3083,7 +3131,7 @@ vendetta mcp login [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The server's name
 ```
 
 ### `vendetta mcp import`
@@ -3101,7 +3149,7 @@ Arguments:
 
 ```text
 Options:
-      --yes              
+      --yes              Skip the question
 ```
 
 ### `vendetta mcp list`
@@ -3114,7 +3162,7 @@ vendetta mcp list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ## `vendetta tools`
@@ -3135,7 +3183,7 @@ vendetta tools status [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ## `vendetta master-start`
@@ -3176,7 +3224,7 @@ vendetta people add [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  A short name for their folder and address, such as ana
 ```
 
 ```text
@@ -3197,7 +3245,7 @@ vendetta people connect [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The person's name
 ```
 
 ### `vendetta people list`
@@ -3210,7 +3258,7 @@ vendetta people list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta people update`
@@ -3223,12 +3271,12 @@ vendetta people update [OPTIONS] [NAME]
 
 ```text
 Arguments:
-  [NAME]  
+  [NAME]  Only this person (default: everyone)
 ```
 
 ```text
 Options:
-      --master <MASTER>  [possible values: on, off]
+      --master <MASTER>  Whether they have a Master of their own [possible values: on, off]
       --dry-run          Print every step and run nothing
 ```
 
@@ -3242,7 +3290,7 @@ vendetta people remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The person's name
 ```
 
 ```text
@@ -3264,8 +3312,8 @@ vendetta people rename [OPTIONS] <NAME> <DISPLAY_NAME>
 
 ```text
 Arguments:
-  <NAME>          
-  <DISPLAY_NAME>  
+  <NAME>          The person's name
+  <DISPLAY_NAME>  What people see them called
 ```
 
 ## `vendetta share`
@@ -3287,6 +3335,7 @@ Arguments:
 ```text
 Options:
       --claude
+          Your Claude login
       --socket <SOCKET>
           Connect to a specific tmux socket
       --claude-login <SOURCE>
@@ -3299,7 +3348,9 @@ Options:
       --agy
           Your Antigravity (Google) login, from TARGET's Claude source
       --git
+          Your Git login, for the hosts you allow
       --voice
+          Transcription and reading aloud, through your worker
       --skill <NAME>
           One of your skills, by name
       --mcp <NAME>
@@ -3388,7 +3439,7 @@ vendetta sandbox create [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The sandbox project's name
 ```
 
 ### `vendetta sandbox start`
@@ -3401,7 +3452,7 @@ vendetta sandbox start [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The sandbox project's name
 ```
 
 ```text
@@ -3419,7 +3470,7 @@ vendetta sandbox stop [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The sandbox project's name
 ```
 
 ```text
@@ -3437,7 +3488,7 @@ vendetta sandbox recreate [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The sandbox project's name
 ```
 
 ```text
@@ -3456,7 +3507,7 @@ vendetta sandbox remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The sandbox project's name
 ```
 
 ```text
@@ -3483,12 +3534,12 @@ vendetta sandbox status [OPTIONS] [NAME]
 
 ```text
 Arguments:
-  [NAME]  
+  [NAME]  Only this sandbox project
 ```
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta sandbox login`
@@ -3501,7 +3552,7 @@ vendetta sandbox login [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The sandbox project's name
 ```
 
 ### `vendetta sandbox fetch`
@@ -3514,7 +3565,7 @@ vendetta sandbox fetch [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The sandbox project's name
 ```
 
 ```text
@@ -3532,7 +3583,7 @@ vendetta sandbox update [OPTIONS] <NAME> [REFERENCE]
 
 ```text
 Arguments:
-  <NAME>       
+  <NAME>       The sandbox project's name
   [REFERENCE]  The branch; your current one by default
 ```
 
@@ -3551,7 +3602,7 @@ vendetta sandbox shell [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The sandbox project's name
 ```
 
 ### `vendetta sandbox update-all`
@@ -3612,7 +3663,7 @@ vendetta sandbox project remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The sandbox project's name
 ```
 
 ```text
@@ -3634,7 +3685,7 @@ vendetta sandbox project set [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The sandbox project's name
 ```
 
 ```text
@@ -3726,7 +3777,7 @@ vendetta host list [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
       --at <WORKER>      On another worker of the fleet, by name: the one that makes or made the host
 ```
 
@@ -3738,7 +3789,7 @@ vendetta host start [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The host's name
 ```
 
 ```text
@@ -3754,7 +3805,7 @@ vendetta host stop [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The host's name
 ```
 
 ```text
@@ -3772,7 +3823,7 @@ vendetta host update [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The host's name
 ```
 
 ```text
@@ -3790,8 +3841,8 @@ vendetta host shell [OPTIONS] <NAME> [-- <COMMAND>...]
 
 ```text
 Arguments:
-  <NAME>        
-  [COMMAND]...  
+  <NAME>        The host's name
+  [COMMAND]...  A command to run instead of a shell, after `--`
 ```
 
 ### `vendetta host destroy`
@@ -3804,7 +3855,7 @@ vendetta host destroy [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The host's name
 ```
 
 ```text
@@ -3823,7 +3874,7 @@ vendetta host options [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
       --at <WORKER>      On another worker of the fleet, by name: the one that makes or made the host
 ```
 
@@ -3898,8 +3949,8 @@ vendetta coordinator join [OPTIONS] <URL> <CODE>
 
 ```text
 Arguments:
-  <URL>   
-  <CODE>  
+  <URL>   The coordinator's address, as `coordinator invite` prints it
+  <CODE>  The invite's code, or `-` to read it from stdin
 ```
 
 ```text
@@ -3926,7 +3977,7 @@ vendetta coordinator pair [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta coordinator status`
@@ -3939,7 +3990,7 @@ vendetta coordinator status [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta coordinator devices`
@@ -3960,7 +4011,7 @@ vendetta coordinator revoke [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The device's ID
 ```
 
 ### `vendetta coordinator remove`
@@ -3973,7 +4024,7 @@ vendetta coordinator remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The worker's name or id
 ```
 
 ### `vendetta coordinator workers`
@@ -3986,7 +4037,7 @@ vendetta coordinator workers [OPTIONS]
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ### `vendetta coordinator releases`
@@ -4007,12 +4058,12 @@ vendetta coordinator rollout [OPTIONS] [REVISION]
 
 ```text
 Arguments:
-  [REVISION]  
+  [REVISION]  The release, as `coordinator releases` lists it
 ```
 
 ```text
 Options:
-      --json             
+      --json             Print JSON
 ```
 
 ## `vendetta alert`
@@ -4212,9 +4263,9 @@ vendetta service call [OPTIONS] <SERVICE> <METHOD> [ARGS]
 
 ```text
 Arguments:
-  <SERVICE>  
-  <METHOD>   
-  [ARGS]     
+  <SERVICE>  The service, as `list` names it
+  <METHOD>   One of its methods
+  [ARGS]     The arguments, a JSON object, or "-" for stdin
 ```
 
 ## `vendetta snapshot`
@@ -4401,7 +4452,7 @@ vendetta apps list [OPTIONS] [QUERY]...
 
 ```text
 Arguments:
-  [QUERY]...  
+  [QUERY]...  Words to look for; none lists all
 ```
 
 ```text
@@ -4419,7 +4470,7 @@ vendetta apps show [OPTIONS] <APP>
 
 ```text
 Arguments:
-  <APP>  
+  <APP>  The app, as SOURCE/ID
 ```
 
 ```text
@@ -4437,7 +4488,7 @@ vendetta apps use [OPTIONS] <APP>
 
 ```text
 Arguments:
-  <APP>  
+  <APP>  The app, as SOURCE/ID
 ```
 
 ```text
@@ -4469,7 +4520,7 @@ vendetta apps state [OPTIONS] <PAGE>
 
 ```text
 Arguments:
-  <PAGE>  
+  <PAGE>  The page, as `active` lists it
 ```
 
 ```text
@@ -4488,7 +4539,7 @@ vendetta apps close [OPTIONS] <PAGE>
 
 ```text
 Arguments:
-  <PAGE>  
+  <PAGE>  The page, as `active` lists it
 ```
 
 ```text
@@ -4506,7 +4557,7 @@ vendetta apps new [OPTIONS] <DIR>
 
 ```text
 Arguments:
-  <DIR>  
+  <DIR>  The folder to write
 ```
 
 ```text
@@ -4524,7 +4575,7 @@ vendetta apps check [OPTIONS] <DIR>
 
 ```text
 Arguments:
-  <DIR>  
+  <DIR>  The app's folder
 ```
 
 ```text
@@ -4542,7 +4593,7 @@ vendetta apps add [OPTIONS] [DIR]
 
 ```text
 Arguments:
-  [DIR]  
+  [DIR]  The app's folder
 ```
 
 ```text
@@ -4561,7 +4612,7 @@ vendetta apps index [OPTIONS] [DIR]
 
 ```text
 Arguments:
-  [DIR]  
+  [DIR]  A folder of apps
 ```
 
 ```text
@@ -4606,8 +4657,8 @@ vendetta apps source add [OPTIONS] <NAME> <URL>
 
 ```text
 Arguments:
-  <NAME>  
-  <URL>   
+  <NAME>  What to call the source
+  <URL>   The address of its index.json
 ```
 
 ```text
@@ -4626,8 +4677,8 @@ vendetta apps source review [OPTIONS] <NAME> <STATE>
 
 ```text
 Arguments:
-  <NAME>   
-  <STATE>  [possible values: on, off]
+  <NAME>   The source's name
+  <STATE>  Whether each app waits for the owner [possible values: on, off]
 ```
 
 ```text
@@ -4645,7 +4696,7 @@ vendetta apps source remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The source's name
 ```
 
 ```text
@@ -4677,7 +4728,7 @@ vendetta claude-proxy status [OPTIONS]
 ```text
 Options:
       --config <CONFIG>  Config file; defaults to $VENDETTA_CONFIG, then the Vendetta config path
-      --json             
+      --json             Print JSON
 ```
 
 ## `vendetta diff`
@@ -4703,7 +4754,7 @@ vendetta diff open [OPTIONS] <TITLE>
 
 ```text
 Arguments:
-  <TITLE>  
+  <TITLE>  What the change does, in a few words
 ```
 
 ```text
@@ -4725,12 +4776,12 @@ vendetta diff update [OPTIONS] [ID]
 
 ```text
 Arguments:
-  [ID]  
+  [ID]  The change (default: your open one)
 ```
 
 ```text
 Options:
-      --title <TITLE>  
+      --title <TITLE>  A new title
       --json           Print the plugin's answer as JSON
 ```
 
@@ -4744,7 +4795,7 @@ vendetta diff list [OPTIONS]
 
 ```text
 Options:
-      --team  
+      --team  Your members' changes too
       --all   Every change (the owner's default)
       --json  Print the plugin's answer as JSON
 ```
@@ -4759,7 +4810,7 @@ vendetta diff show [OPTIONS] [ID]
 
 ```text
 Arguments:
-  [ID]  
+  [ID]  The change (default: your open one)
 ```
 
 ```text
@@ -4777,13 +4828,13 @@ vendetta diff addressed [OPTIONS] <ID> [NUMBERS]...
 
 ```text
 Arguments:
-  <ID>          
-  [NUMBERS]...  
+  <ID>          The change
+  [NUMBERS]...  The comments' numbers
 ```
 
 ```text
 Options:
-      --all   
+      --all   Every open comment
       --json  Print the plugin's answer as JSON
 ```
 
@@ -4797,7 +4848,7 @@ vendetta diff close [OPTIONS] [ID]
 
 ```text
 Arguments:
-  [ID]  
+  [ID]  The change (default: your open one)
 ```
 
 ```text
@@ -4815,7 +4866,7 @@ vendetta diff forget [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The change
 ```
 
 ```text
@@ -4903,7 +4954,7 @@ vendetta git-proxy status [OPTIONS]
 ```text
 Options:
       --config <CONFIG>  Config file; defaults to $VENDETTA_CONFIG, then the Vendetta config path
-      --json             
+      --json             Print JSON
 ```
 
 ## `vendetta telegram`

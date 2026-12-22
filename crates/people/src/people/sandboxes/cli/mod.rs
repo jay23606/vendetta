@@ -56,9 +56,13 @@ pub enum Command {
         command: ImageCommand,
     },
     /// Clone the project, create its volumes, and start its container.
-    Create { name: String },
+    Create {
+        /// The sandbox project's name.
+        name: String,
+    },
     /// Start a stopped sandbox.
     Start {
+        /// The sandbox project's name.
         name: String,
         /// In this person's Vendetta (the admin only), done there by their worker.
         #[arg(long, value_name = "PERSON")]
@@ -66,6 +70,7 @@ pub enum Command {
     },
     /// Stop a sandbox; its agents end and resume later.
     Stop {
+        /// The sandbox project's name.
         name: String,
         /// In this person's Vendetta (the admin only), done there by their worker.
         #[arg(long, value_name = "PERSON")]
@@ -74,6 +79,7 @@ pub enum Command {
     /// Move a stopped sandbox onto the current image, keeping its volumes and clone;
     /// with --stop, the conversations running in it resume after.
     Recreate {
+        /// The sandbox project's name.
         name: String,
         /// Stop it first if it runs.
         #[arg(long)]
@@ -84,6 +90,7 @@ pub enum Command {
     },
     /// Remove a sandbox's container.
     Remove {
+        /// The sandbox project's name.
         name: String,
         /// Also delete its volumes (login, transcripts, history) and its clone.
         #[arg(long)]
@@ -97,14 +104,20 @@ pub enum Command {
     Runtimes,
     /// State, image, memory, and unfetched branches.
     Status {
+        /// Only this sandbox project.
         name: Option<String>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// Run claude inside, to /login with your subscription.
-    Login { name: String },
+    Login {
+        /// The sandbox project's name.
+        name: String,
+    },
     /// Bring the sandbox's branches into your repo as refs/remotes/sandbox/*.
     Fetch {
+        /// The sandbox project's name.
         name: String,
         /// In this person's Vendetta (the admin only), done there by their worker.
         #[arg(long, value_name = "PERSON")]
@@ -112,6 +125,7 @@ pub enum Command {
     },
     /// Send a branch of your repo into the sandbox as refs/remotes/owner/*.
     Update {
+        /// The sandbox project's name.
         name: String,
         /// The branch; your current one by default.
         reference: Option<String>,
@@ -120,7 +134,10 @@ pub enum Command {
         person: Option<String>,
     },
     /// A shell in the sandbox's clone.
-    Shell { name: String },
+    Shell {
+        /// The sandbox project's name.
+        name: String,
+    },
     /// The host's attach pane: the attach command, run again whenever the
     /// sandbox runs again, a placeholder meanwhile.
     #[command(hide = true)]

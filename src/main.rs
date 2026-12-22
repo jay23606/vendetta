@@ -55,6 +55,7 @@ enum ToolsCommand {
     /// The gateway's servers, and each place
     /// that takes tools with the sessions using each server; never a definition.
     Status {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
@@ -906,6 +907,26 @@ mod cli_tests {
     fn the_command_line_is_consistent() {
         use clap::CommandFactory;
         super::Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn every_visible_argument_has_help() {
+        use clap::CommandFactory;
+        fn bare(command: &clap::Command, path: &str, out: &mut Vec<String>) {
+            out.extend(
+                command
+                    .get_arguments()
+                    .filter(|arg| !arg.is_hide_set())
+                    .filter(|arg| arg.get_help().or(arg.get_long_help()).is_none())
+                    .map(|arg| format!("{path}: {}", arg.get_id())),
+            );
+            for sub in command.get_subcommands().filter(|sub| !sub.is_hide_set()) {
+                bare(sub, &format!("{path} {}", sub.get_name()), out);
+            }
+        }
+        let mut found = Vec::new();
+        bare(&super::Cli::command(), "vendetta", &mut found);
+        assert!(found.is_empty(), "no help for:\n{}", found.join("\n"));
     }
 
     /// `vendetta agent`'s help names no harness: which there are is the
