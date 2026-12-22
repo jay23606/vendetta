@@ -640,6 +640,20 @@ fn loopback_end_to_end_baselines_history_prompts_agent_and_delivers_reply() {
     while Instant::now() < deadline && ctrl_state.lock().list_agents_calls == lists_before {
         thread::sleep(Duration::from_millis(20));
     }
+    // The reply and the 👍 go out one after the other: a stop between them is not this test's.
+    let answered = || {
+        let bot = bot_state.lock();
+        bot.sent_messages
+            .iter()
+            .any(|m| m["text"] == "All tests passed")
+            && bot
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 11 && r["reaction"][0]["emoji"] == "👍")
+    };
+    while Instant::now() < deadline && !answered() {
+        thread::sleep(Duration::from_millis(20));
+    }
 
     stop.store(true, Ordering::Release);
     handle.join().unwrap().unwrap();
