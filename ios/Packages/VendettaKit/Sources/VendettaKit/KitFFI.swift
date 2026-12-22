@@ -1616,6 +1616,8 @@ public protocol KitCommandLineProtocol: AnyObject, Sendable {
     
     func shownCard()  -> PriorityCard?
     
+    func speechBegan(lookingAt: String?, seen: [String]) 
+    
     func start(newest: Int64, cards: [PriorityCard]) 
     
     func step(ms: Double, phase: VoicePhase, heard: Bool)  -> [CommandAction]
@@ -1776,6 +1778,14 @@ open func shownCard() -> PriorityCard?  {
     uniffi_vendetta_kit_fn_method_kitcommandline_shown_card(self.uniffiClonePointer(),$0
     )
 })
+}
+    
+open func speechBegan(lookingAt: String?, seen: [String])  {try! rustCall() {
+    uniffi_vendetta_kit_fn_method_kitcommandline_speech_began(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(lookingAt),
+        FfiConverterSequenceString.lower(seen),$0
+    )
+}
 }
     
 open func start(newest: Int64, cards: [PriorityCard])  {try! rustCall() {
@@ -31603,6 +31613,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_shown_card() != 7553) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_kitcommandline_speech_began() != 2169) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_start() != 11031) {

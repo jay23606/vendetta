@@ -289,6 +289,7 @@ export class MediaAndVoiceSlice {
       words: line.words,
       transcribe: (note) => this.transcribe(note),
       intercept: (text) => line.intercept(text),
+      onSpeech: () => line.speechBegan(),
       onPhase: (phase) => line.onPhase(phase),
       onRead: (id) => line.onRead(id),
     });

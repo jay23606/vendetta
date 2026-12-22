@@ -593,6 +593,11 @@ void uniffi_vendetta_kit_fn_method_kitcommandline_set_aside(void*_Nonnull ptr, R
 RustBuffer uniffi_vendetta_kit_fn_method_kitcommandline_shown_card(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_SPEECH_BEGAN
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_SPEECH_BEGAN
+void uniffi_vendetta_kit_fn_method_kitcommandline_speech_began(void*_Nonnull ptr, RustBuffer looking_at, RustBuffer seen, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_START
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_START
 void uniffi_vendetta_kit_fn_method_kitcommandline_start(void*_Nonnull ptr, int64_t newest, RustBuffer cards, RustCallStatus *_Nonnull out_status
@@ -5211,6 +5216,12 @@ uint16_t uniffi_vendetta_kit_checksum_method_kitcommandline_set_aside(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITCOMMANDLINE_SHOWN_CARD
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITCOMMANDLINE_SHOWN_CARD
 uint16_t uniffi_vendetta_kit_checksum_method_kitcommandline_shown_card(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITCOMMANDLINE_SPEECH_BEGAN
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITCOMMANDLINE_SPEECH_BEGAN
+uint16_t uniffi_vendetta_kit_checksum_method_kitcommandline_speech_began(void
     
 );
 #endif

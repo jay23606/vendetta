@@ -389,6 +389,8 @@ export interface VoiceOptions {
   intercept?: (text: string) => boolean;
   /** While the agent works, the line still listens: words are matched, anything else is sent. */
   overhear?: boolean;
+  /** Speech began, in a turn or over a reading. */
+  onSpeech?: () => void;
   /** The phase changed. */
   onPhase?: (phase: VoicePhase) => void;
   /** A reading ended, read through or stopped. */
@@ -447,9 +449,15 @@ export class VoiceMode {
     readonly options: VoiceOptions = {},
   ) {
     this.input.onChange = () => this.onChange?.();
-    this.input.onHeard = () => this.run(this.engine.heard());
+    this.input.onHeard = () => {
+      options.onSpeech?.();
+      this.run(this.engine.heard());
+    };
     this.input.onEnded = () => this.run(this.engine.inputEnded(this.input.elapsed));
-    this.input.onBargeIn = () => this.run(this.engine.bargedIn());
+    this.input.onBargeIn = () => {
+      options.onSpeech?.();
+      this.run(this.engine.bargedIn());
+    };
     const set = readLocal<boolean | null>("voiceBargeIn", null);
     this.bargeIn = typeof set === "boolean" ? set : options.bargeIn === true;
     const flags = {

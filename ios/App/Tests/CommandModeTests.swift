@@ -79,16 +79,22 @@ final class FakeWordInput: VoiceInput {
         }
     }
 
-    /// The owner says `text`; over a reading, only where the line listens over it.
-    func say(_ text: String) {
+    /// The owner begins to speak; over a reading, only where the line listens over it.
+    func begin() {
         guard listening else { return }
-        words = text
         if monitoring {
             monitoring = false
             onBargeIn?()
         } else {
             onHeard?()
         }
+    }
+
+    /// The owner says `text`.
+    func say(_ text: String) {
+        guard listening else { return }
+        words = text
+        begin()
         onEnded?()
     }
 }
@@ -210,6 +216,24 @@ extension AppModelTests {
             await readThrough(model, command, input)
         }
         XCTAssertNil(MockSocket.approvalDecisions["deploy"])
+        endCommand(model)
+    }
+
+    /// Words begun before it came to the screen are not for it.
+    func testAllowByVoiceAnswersOnlyWhatStoodOnScreenAsItWasSaid() async throws {
+        let (model, command, input) = try await commandLine()
+        command.look(at: .init(topic: "t-running"))
+        input.begin()
+        command.look(at: nil)
+        let seen = await wait { !command.inSight.isEmpty }
+        XCTAssertTrue(seen)
+        input.words = "allow"
+        input.onEnded?()
+        XCTAssertNil(command.pending)
+        XCTAssertTrue(command.voice.read.last?.hasPrefix("unread-") == true)
+        await readThrough(model, command, input)
+        input.say("allow")
+        XCTAssertNotNil(command.pending)
         endCommand(model)
     }
 

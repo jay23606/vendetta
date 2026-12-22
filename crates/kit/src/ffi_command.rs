@@ -130,6 +130,10 @@ impl KitCommandLine {
         self.with(|line| line.read(&id));
     }
 
+    pub fn speech_began(&self, looking_at: Option<String>, seen: Vec<String>) {
+        self.with(|line| line.speech_began(looking_at.as_deref(), &seen));
+    }
+
     pub fn heard(
         &self,
         text: String,

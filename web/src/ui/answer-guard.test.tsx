@@ -116,6 +116,12 @@ const allow = () => fireEvent.keyDown(document.body, { key: "a", code: "KeyA" })
 /** Nothing can be seen until it is undone: scrolled away, or under something. */
 const hidden = () => vi.spyOn(document, "elementsFromPoint").mockReturnValue([]);
 const brought = () => vi.spyOn(HTMLElement.prototype, "scrollIntoView").mock.contexts;
+/** The owner says `text`; `meanwhile` comes between its first sound and the words made out. */
+async function say(store: Open["store"], text: string, meanwhile?: () => Promise<void>) {
+  act(() => store.commandLine!.speechBegan());
+  await meanwhile?.();
+  act(() => void store.commandLine!.intercept(text));
+}
 
 test("Command mode: A answers no approval that just took another's place", async () => {
   const { store, presses } = await open("#/");
@@ -163,13 +169,31 @@ test("Command mode: a spoken allow counts down on its own card, brought to the s
   settle();
   const came = brought();
   hidden();
-  act(() => void store.commandLine!.intercept("allow release notes"));
+  await say(store, "allow release notes");
   const countdown = () => within(card("Release notes")!).getByRole("status");
   await waitFor(() => expect(countdown()).toHaveTextContent(/^Allowing/));
   expect(came).toEqual([card("Release notes"), countdown()]);
   // Cancel takes a press at once.
   await user.click(within(countdown()).getByRole("button", { name: "Cancel" }));
   expect(store.commandLine!.pending).toBeUndefined();
+});
+
+test("Command mode: a spoken allow is not for a request that came after it was said", async () => {
+  const { store } = await open("#/");
+  act(() => store.enterCommand());
+  await waitFor(() => expect(card("Release notes")).toBeDefined());
+  settle();
+  await say(store, "allow", async () => {
+    // Answered by its key, and its agent asks again.
+    allow();
+    await waitFor(() => expect(card("Release notes")).toBeUndefined());
+    await mock("/command-approval?topic=t3");
+    await waitFor(() => expect(card("Release notes")).toHaveTextContent("deploy.sh"));
+    settle();
+  });
+  expect(store.commandLine!.pending).toBeUndefined();
+  await say(store, "allow");
+  expect(store.commandLine!.pending?.allow).toBe(true);
 });
 
 test("Command mode on a phone: the line counts down under an agent's sheet, and a card called to the screen closes it", async () => {
@@ -180,13 +204,13 @@ test("Command mode on a phone: the line counts down under an agent's sheet, and 
   await waitFor(() => screen.getByTestId("approval-card"));
   settle();
   const line = () => within(screen.getByRole("region", { name: "Command line" }));
-  act(() => void store.commandLine!.intercept("allow"));
+  await say(store, "allow");
   await waitFor(() => expect(line().getByRole("status")).toHaveTextContent(/^Allowing/));
   await user.click(line().getByRole("button", { name: "Cancel" }));
   expect(line().getByRole("status")).not.toHaveTextContent(/^Allowing/);
   expect(store.command?.lookingAt).toBe("t3");
   hidden();
-  act(() => void store.commandLine!.intercept("deny"));
+  await say(store, "deny");
   await waitFor(() => expect(store.command?.lookingAt).toBeUndefined());
   expect(within(card("Release notes")!).getByRole("status")).toHaveTextContent(/^Denying/);
 });

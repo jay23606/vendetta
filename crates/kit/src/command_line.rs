@@ -3,9 +3,9 @@
 //! word that always works does, an approval answered by voice read back and
 //! sent once its cancel window passes, and when the tick plays while the
 //! Master thinks. An approval is allowed only where all of it was on screen or
-//! said: one out of sight comes to the screen first. The app owns the timers,
-//! the voice and the buttons, and knows what is in sight: each call returns
-//! what it should do (`CommandAction`).
+//! said: one out of sight comes to the screen first. Words are for what waited
+//! as they began. The app owns the timers, the voice and the buttons, and knows
+//! what is in sight: each call returns what it should do (`CommandAction`).
 use crate::command::{self, CardKind, CommandWord, PriorityCard, Subject};
 use serde::Serialize;
 use std::collections::HashSet;
@@ -99,6 +99,45 @@ pub struct PendingAnswer {
 /// How long an answer by voice waits for "cancel", unless a test says.
 pub const CANCEL_MS: f64 = 3000.0;
 
+/// What waits, what is open and what is in sight at one moment, to tell which approval a word is for.
+#[derive(Debug, Default)]
+struct Moment {
+    /// Newest first.
+    approvals: Vec<PriorityCard>,
+    /// The one the line has just asked about.
+    asked: Option<String>,
+    looking_at: Option<String>,
+    seen: Vec<String>,
+}
+
+impl Moment {
+    /// Which of the approvals "allow" or "deny" answers: by its name, else the one just asked
+    /// about, else as `command::subject` tells.
+    fn subject(&self, named: &str) -> Subject {
+        let asked = |card: &PriorityCard| Some(&card.message) == self.asked.as_ref();
+        if named.is_empty()
+            && let Some(at) = self.approvals.iter().position(asked)
+        {
+            return Subject::One(at);
+        }
+        let pairs: Vec<(&str, &str)> = self
+            .approvals
+            .iter()
+            .map(|card| (card.topic.as_str(), card.title.as_str()))
+            .collect();
+        command::subject(&pairs, self.looking_at.as_deref(), named)
+    }
+
+    /// Whether they are for `card`.
+    fn meant(&self, named: &str, card: &PriorityCard) -> bool {
+        matches!(self.subject(named), Subject::One(at) if self.approvals[at].message == card.message)
+    }
+
+    fn sees(&self, card: &PriorityCard) -> bool {
+        self.seen.contains(&card.message)
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Line {
     cancel_ms: f64,
@@ -116,6 +155,8 @@ pub struct Line {
     /// The line asked for `front`'s "allow" again, now that it can be read, beside the chat open then:
     /// that word is meant for it, unless another chat was opened since.
     asked_beside: Option<Option<String>>,
+    /// As the words being heard began.
+    began: Moment,
     pending: Option<PendingAnswer>,
     /// Stop silenced the tick until the Master's next turn.
     hushed: bool,
@@ -253,6 +294,23 @@ impl Line {
         }
     }
 
+    /// Speech began, with `seen` in sight: "allow" and "deny" in it are for what they would have
+    /// answered now, never for what comes while they are said and made out.
+    pub fn speech_began(&mut self, looking_at: Option<&str>, seen: &[String]) {
+        self.began = self.moment(looking_at, seen);
+    }
+
+    fn moment(&self, looking_at: Option<&str>, seen: &[String]) -> Moment {
+        let asked = self.asked_beside.as_ref();
+        let asked = asked.filter(|beside| looking_at.is_none() || looking_at == beside.as_deref());
+        Moment {
+            approvals: self.approvals(),
+            asked: asked.and(self.front.clone()),
+            looking_at: looking_at.map(str::to_owned),
+            seen: seen.to_vec(),
+        }
+    }
+
     /// A short utterance: what it does when it was a word that always works,
     /// none when it is for the Master. `master_busy`: the Master runs, or
     /// what was said is on its way to it. `seen`: the approvals whose card
@@ -309,31 +367,10 @@ impl Line {
         self.said
     }
 
-    /// Which of `approvals` "allow" or "deny" answers: by its name, else the one the line has just
-    /// asked about, else as `command::subject` tells.
-    fn subject(
-        &self,
-        approvals: &[PriorityCard],
-        looking_at: Option<&str>,
-        named: &str,
-    ) -> Subject {
-        let asked = self.asked_beside.as_ref();
-        let asked = asked.filter(|beside| looking_at.is_none() || looking_at == beside.as_deref());
-        let asked = asked.and(self.front.as_ref());
-        let asked = approvals.iter().position(|a| Some(&a.message) == asked);
-        if let Some(at) = asked.filter(|_| named.is_empty()) {
-            return Subject::One(at);
-        }
-        let pairs: Vec<(&str, &str)> = approvals
-            .iter()
-            .map(|card| (card.topic.as_str(), card.title.as_str()))
-            .collect();
-        command::subject(&pairs, looking_at, named)
-    }
-
     /// "allow" or "deny": the subject's answer is read back and goes after the cancel window;
     /// never an ambiguous one. Its card comes to the screen, the countdown on it; one to allow that
-    /// was neither there nor can be said whole is only shown, to be read and allowed again.
+    /// was neither there nor can be said whole is only shown, to be read and allowed again, and so
+    /// is one the words were not begun for.
     fn by_voice(
         &mut self,
         allow: bool,
@@ -341,18 +378,19 @@ impl Line {
         looking_at: Option<&str>,
         seen: &[String],
     ) -> Vec<CommandAction> {
-        let approvals = self.approvals();
-        let subject = self.subject(&approvals, looking_at, named);
+        let now = self.moment(looking_at, seen);
+        let subject = now.subject(named);
         let Subject::One(at) = subject else {
             let id = match subject {
                 Subject::None => "no-approval".to_owned(),
                 _ => format!("ambiguous-{}", self.next()),
             };
-            let text = command::unanswered_text(&approvals, &subject).unwrap_or_default();
+            let text = command::unanswered_text(&now.approvals, &subject).unwrap_or_default();
             return vec![CommandAction::Say { id, text }];
         };
-        let card = approvals[at].clone();
-        let in_sight = seen.contains(&card.message);
+        let card = now.approvals[at].clone();
+        let meant = self.began.meant(named, &card);
+        let in_sight = now.sees(&card) && self.began.sees(&card);
         self.pending = None;
         self.show_first(Some(&card));
         let mut out = Vec::new();
@@ -366,12 +404,15 @@ impl Line {
             });
             return out;
         }
-        if allow && !in_sight && !card.said {
+        if !meant || (allow && !in_sight && !card.said) {
             self.asked_beside = Some(looking_at.map(str::to_owned));
-            out.push(CommandAction::Say {
-                id: format!("unread-{}-{}", card.message, self.next()),
-                text: format!("{} Read it, then say allow.", card.announcement),
-            });
+            let text = match (card.said, allow) {
+                (true, _) => card.announcement,
+                (false, true) => format!("{} Read it, then say allow.", card.announcement),
+                (false, false) => format!("{} Read it, then say deny.", card.announcement),
+            };
+            let id = format!("unread-{}-{}", card.message, self.next());
+            out.push(CommandAction::Say { id, text });
             return out;
         }
         let read_id = format!("readback-{}-{}", card.message, self.next());
@@ -397,13 +438,13 @@ impl Line {
         looking_at: Option<&str>,
         seen: &[String],
     ) -> (Vec<CommandAction>, Option<String>) {
-        let approvals = self.approvals();
-        let subject = self.subject(&approvals, looking_at, "");
+        let now = self.moment(looking_at, seen);
+        let subject = now.subject("");
         let Subject::One(at) = subject else {
-            return (vec![], command::unanswered_text(&approvals, &subject));
+            return (vec![], command::unanswered_text(&now.approvals, &subject));
         };
-        let card = approvals[at].clone();
-        if !seen.contains(&card.message) {
+        let card = now.approvals[at].clone();
+        if !now.sees(&card) {
             self.show_first(Some(&card));
             return (vec![show(&card)], Some(READ_IT.to_owned()));
         }

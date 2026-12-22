@@ -91,6 +91,7 @@ final class CommandMode {
             heardWhileMuted: { [weak self] text in
                 if commandUnmutes(text: text) { self?.setMuted(false) }
             },
+            onSpeech: { [weak self] in self?.speechBegan() },
             onPhase: { [weak self] phase in self?.onPhase(phase) },
             onRead: { [weak self] id in self?.onRead(id) })
         voice = VoiceMode(topic: master, model: model, speaker: speaker, input: input, options: options)
@@ -258,6 +259,9 @@ final class CommandMode {
     }
 
     // MARK: Words
+
+    /// The words that come of it are for what waits now.
+    private func speechBegan() { kit.speechBegan(lookingAt: lookingAt?.topic, seen: inSight) }
 
     /// A short utterance: true when it was a word that always works, handled here.
     func intercept(_ text: String) -> Bool {

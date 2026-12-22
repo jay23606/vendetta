@@ -68,6 +68,8 @@ struct VoiceOptions {
     var bargeIn = false
     /// What the phone recognized while muted: nothing is sent, but "unmute" said on its own lifts it.
     var heardWhileMuted: (@MainActor (String) -> Void)?
+    /// Speech began, in a turn or over a reading.
+    var onSpeech: (@MainActor () -> Void)?
     /// The phase changed.
     var onPhase: (@MainActor (VoiceMode.Phase) -> Void)?
     /// A reading ended, read through or stopped.
@@ -153,12 +155,20 @@ final class VoiceMode {
         AudioUse.hold(self, true)
         speaker.holdsSession = true
         speaker.onFinish = { [weak self] in self?.reading { $0.spoke(chat: $1) } }
-        input.onHeard = { [weak self] in self?.run(self?.engine.heard()) }
+        input.onHeard = { [weak self] in
+            guard let self else { return }
+            options.onSpeech?()
+            run(engine.heard())
+        }
         input.onEnded = { [weak self] in
             guard let self else { return }
             run(engine.inputEnded(elapsed: input.elapsed))
         }
-        input.onBargeIn = { [weak self] in self?.run(self?.engine.bargedIn()) }
+        input.onBargeIn = { [weak self] in
+            guard let self else { return }
+            options.onSpeech?()
+            run(engine.bargedIn())
+        }
         reading { $0.start(chat: $1, nowMs: Date().timeIntervalSince1970 * 1000) }
     }
 

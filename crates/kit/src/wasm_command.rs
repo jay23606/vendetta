@@ -170,6 +170,11 @@ impl WebCommandLine {
         self.line.read(id);
     }
 
+    #[wasm_bindgen(js_name = speechBegan)]
+    pub fn speech_began(&mut self, looking_at: Option<String>, seen: Vec<String>) {
+        self.line.speech_began(looking_at.as_deref(), &seen);
+    }
+
     pub fn heard(
         &mut self,
         text: &str,

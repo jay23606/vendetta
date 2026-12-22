@@ -156,6 +156,11 @@ export class CommandLine {
     this.refresh();
   }
 
+  /** The words that come of it are for what waits now. */
+  speechBegan() {
+    this.line.speechBegan(this.host.lookingAt(), this.inSight());
+  }
+
   /** A short utterance: true when it was a word that always works, handled here. */
   intercept(text: string): boolean {
     const voice = this.host.voice();
