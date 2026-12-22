@@ -289,7 +289,11 @@ struct ChatView: View {
         .onAppear {
             #if DEBUG
             let environment = ProcessInfo.processInfo.environment
-            if let shown = environment["MUX_OPEN_CHANGES"], shown == topic { viewingChanges = true }
+            // `MUX_CHANGED_FILE=path` opens them at that file, as a tap on it does.
+            if let shown = environment["MUX_OPEN_CHANGES"], shown == topic {
+                changedFile = environment["MUX_CHANGED_FILE"]
+                viewingChanges = true
+            }
             // `MUX_OPEN_INFO=agent|usage` opens the info sheet with the chat.
             if let page = environment["MUX_OPEN_INFO"] { inspecting = AgentInfoPage(rawValue: page) }
             if let mode = environment["MUX_CHAT_MODE"] { modeSetting = mode }
