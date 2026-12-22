@@ -501,6 +501,15 @@ describe("desktop", () => {
 });
 
 describe("phone", () => {
+  test("a page opened by its address has one way back: the shell's, to the page its own names", async () => {
+    const { user } = await openApp("#/p/dashboard/projects", PHONE);
+    const page = await waitFor(() => within(screen.getByRole("main", { name: "Projects" })));
+    await waitFor(() => expect(page.getByRole("button", { name: "New agent" })).toBeInTheDocument());
+    expect(page.queryByRole("button", { name: "Overview" })).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Back" }));
+    await waitFor(() => expect(location.hash).toBe("#/p/dashboard/overview"));
+  });
+
   /** A phone's overview, opened from the chat list. */
   async function openOverview() {
     const app = await openApp("#/p/dashboard/overview", PHONE);

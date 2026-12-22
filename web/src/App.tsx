@@ -4,10 +4,11 @@ import { ContextAccent } from "./ui/ContextAccent";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { pageKey } from "./model/slices/ui";
 import { routePath, store, useApp } from "./model/store";
 import { AlertBanner } from "./ui/AlertBanner";
 import { PluginScreen } from "./ui/plugin/PluginPage";
-import { useCameFrom } from "./ui/plugin/page/context";
+import { pageAbove, useCameFrom } from "./ui/plugin/page/context";
 import { Chat } from "./ui/Chat";
 import { Home } from "./ui/Home";
 import { cx } from "./ui/common";
@@ -94,10 +95,12 @@ export function App() {
     return (pages.find((c) => "page" in c.on && c.on.page === route.page) ?? pages[0])?.label;
   });
 
-  // A plugin's page or one in the viewer goes back to where it was opened from.
+  // A plugin's page or one in the viewer goes back to where it was opened from; one opened by its address, to the page its own way back names.
   const from = useCameFrom();
+  const above = useApp((s) => (route.kind === "plugin" ? pageAbove(s.uiPages.get(pageKey(route.plugin, route.page))?.data) : undefined));
   const back = (() => {
     if (from) return { href: from.href, label: from.title ?? "Back" };
+    if (route.kind === "plugin" && above) return { href: `#/${routePath({ ...route, page: above })}`, label: "Back" };
     if (route.kind === "schedule") return { href: `#/${routePath({ kind: "schedules", project: route.project })}`, label: "Schedules" };
     return { href: "#/", label: "Chats" };
   })();

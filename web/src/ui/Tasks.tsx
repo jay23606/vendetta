@@ -1,6 +1,6 @@
 // The Master's personal tasks: a list, a week calendar, and the editor. Every
 // change goes through the hub's own mutation, so Telegram shows the same thing.
-import { Check, ChevronLeft, ChevronRight, Circle, Flag, List, ListChecks, Moon, MoreHorizontal, Plus, RotateCw } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Circle, Flag, List, ListChecks, Moon, MoreHorizontal, Plus, RotateCw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AgendaEntry,
@@ -401,7 +401,13 @@ function TaskCalendar({ tasks, edit }: { tasks: TaskList; edit: (t: PersonalTask
       }}
     >
       <div className="calendar__bar">
-        <h2 className="calendar__month">{new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: zone }).format(day)}</h2>
+        <h2 className="calendar__month">
+          {(["long", "short"] as const).map((month) => (
+            <span key={month} className={`is-${month}`}>
+              {new Intl.DateTimeFormat(undefined, { month, year: "numeric", timeZone: zone }).format(day)}
+            </span>
+          ))}
+        </h2>
         <Button variant="ghost" size="sm" label={wide ? "Previous week" : "Previous day"} icon={<ChevronLeft size={16} />} onClick={() => step(wide ? -7 : -1)} />
         <Button variant="ghost" size="sm" label={wide ? "Next week" : "Next day"} icon={<ChevronRight size={16} />} onClick={() => step(wide ? 7 : 1)} />
         <Button size="sm" disabled={showsToday} onClick={() => setDay(new Date())}>
@@ -502,6 +508,11 @@ function TaskCalendar({ tasks, edit }: { tasks: TaskList; edit: (t: PersonalTask
   );
 }
 
+const VIEWS = [
+  { value: "list", name: "List", Icon: ListChecks },
+  { value: "calendar", name: "Calendar", Icon: CalendarDays },
+] as const;
+
 /** The hub's tasks by project, or with `project` only the tasks filed under it. */
 export function Tasks({ project, open }: { project?: string; open?: string }) {
   const all = useApp((s) => s.tasks);
@@ -587,10 +598,18 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
             label="View"
             value={calendar ? "calendar" : "list"}
             onChange={(v) => store.setTasksCalendar(v === "calendar")}
-            options={[
-              { value: "list", label: "List" },
-              { value: "calendar", label: "Calendar" },
-            ]}
+            // A phone's title says which it is, whole: the switch beside it is icons.
+            options={VIEWS.map(({ value, name, Icon }) => ({
+              value,
+              label: phone ? (
+                <>
+                  <Icon size={18} aria-hidden />
+                  <span className="visually-hidden">{name}</span>
+                </>
+              ) : (
+                name
+              ),
+            }))}
           />
         )}
         <Button variant="ghost" label="Refresh" icon={loading ? <Spinner /> : <RotateCw size={16} />} onClick={() => store.refreshTasks()} />

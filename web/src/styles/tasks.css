@@ -166,10 +166,32 @@ button.task__check:hover .task__box {
   font-size: var(--text-body);
   font-weight: 600;
 }
+.calendar__month > .is-short {
+  display: none;
+}
 .calendar__bar .late-label {
   margin-left: var(--space-sm);
   font-size: var(--text-sm);
   font-weight: 500;
+}
+/* On one line: the narrowest phones shorten the month. */
+.calendar__bar > :is(.calendar__month, .late-label) {
+  flex: none;
+  white-space: nowrap;
+}
+@media (max-width: 379px) {
+  .calendar__month {
+    margin-right: 0;
+  }
+  .calendar__month > .is-long {
+    display: none;
+  }
+  .calendar__month > .is-short {
+    display: inline;
+  }
+  .calendar__bar .late-label {
+    margin-left: var(--space-2xs);
+  }
 }
 .calendar__zone {
   overflow: hidden;
@@ -453,6 +475,14 @@ button.task__check:hover .task__box {
   }
   .screen--tasks .screen__sub {
     display: none;
+  }
+  .screen--tasks .screen__head {
+    gap: 6px;
+  }
+  .screen--tasks .screen__head .segmented__option {
+    width: 44px;
+    min-height: 40px;
+    padding: 0;
   }
 }
 

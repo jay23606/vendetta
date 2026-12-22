@@ -168,12 +168,11 @@ export function ButtonNode({ k, node }: { k: string; node: UiNode }) {
     );
   }
   const ask = readOf(node).ask;
-  // A way back (`back`): the web has no back of its own to the page this one came from, so it draws it, with an arrow. On a phone the shell's leads there.
+  // A way back (`back`): the web has no back of its own to the page this one came from, so it draws it, with an arrow. Where the shell has one, that leads there.
   const icon = node.icon ? <UiIcon icon={node.icon as { symbol?: string }} size={15} /> : node.back === true ? <ArrowLeft size={15} aria-hidden /> : undefined;
   const busy = useApp((s) => s.uiBusy.has(uiBusyKey(c.plugin, k, { page: c.pageId })));
   const [asking, setAsking] = useState<UiAsk>();
-  const from = useCameFrom();
-  if (node.back === true && c.narrow && !c.embedded && from) return null;
+  if (node.back === true && c.narrow && !c.embedded) return null;
   // A quiet one with an icon is its icon alone.
   const alone = style === "ghost" && !!node.icon;
   const run = () => {

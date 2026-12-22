@@ -48,6 +48,18 @@ test("shows tasks on a week calendar and opens them", async () => {
   await waitFor(() => expect(all("dialog[open]").some((el) => /edit task/i.test(el.textContent ?? ""))).toBe(true));
 });
 
+test("a phone's switch between the list and the calendar is icons with their names, beside the whole title", async () => {
+  const { user } = await openApp("#/tasks", { prefs: { tasksCalendar: "false" }, width: 390, height: 844 });
+  const view = (name: string) => screen.getByRole("radio", { name });
+  const title = () => within(screen.getByRole("main", { name: "Tasks" })).getByRole("heading", { level: 1 });
+  await user.click(await screen.findByRole("radio", { name: "Calendar" }));
+  await waitFor(() => expect(title()).toHaveTextContent(/^Calendar$/));
+  expect(view("Calendar")).toHaveAttribute("aria-checked", "true");
+  expect(view("Calendar").querySelector("svg")).not.toBeNull();
+  await user.click(view("List"));
+  await waitFor(() => expect(title()).toHaveTextContent(/^Tasks$/));
+});
+
 test("opens the calendar from the home list", async () => {
   const { user } = await openApp();
   await user.click(await screen.findByRole("button", { name: "Calendar" }));

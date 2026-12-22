@@ -35,6 +35,13 @@ export function useCameFrom(): { href: string; title?: string } | undefined {
   return href ? { href, title } : undefined;
 }
 
+/** The page a page's own way back (`back`) opens, by id. */
+export function pageAbove(page: UiPage | undefined): string | undefined {
+  const node = Object.values(page?.nodes ?? {}).find((n) => n.back === true);
+  const on = node && readOf(node).on;
+  return on && "page" in on ? on.page : undefined;
+}
+
 /** Opens a web link outside the app. */
 export const openUrl = (url: string) => void window.open(url, "_blank", "noopener,noreferrer");
 
