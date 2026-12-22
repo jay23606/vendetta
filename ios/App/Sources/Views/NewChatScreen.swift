@@ -214,7 +214,7 @@ struct NewChatScreen: View {
             else { return }
             if options.choices(for: provider, on: pickedLogin)?.suggests(id) != true { pick.model = nil }
         }
-        .alert("Other Model", isPresented: $typingModel) {
+        .alert("Other model", isPresented: $typingModel) {
             TextField("Model", text: $typedModel.text)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -362,7 +362,7 @@ struct NewChatScreen: View {
 
     /// Where the agent starts, under the project: its place, which opens the
     /// project's places; beside it what starting there does, or why it cannot.
-    /// With the projects never read, why not, and Try Again.
+    /// With the projects never read, why not, and Try again.
     @ViewBuilder
     private var placeLine: some View {
         if !model.projectsLoaded, let error = model.projectsError {
@@ -376,7 +376,7 @@ struct NewChatScreen: View {
                 if readingProjects {
                     ProgressView().frame(minWidth: 44, minHeight: 44)
                 } else {
-                    Button("Try Again") {
+                    Button("Try again") {
                         Haptics.select()
                         readingProjects = true
                         Task {

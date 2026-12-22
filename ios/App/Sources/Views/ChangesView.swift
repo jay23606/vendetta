@@ -66,7 +66,7 @@ struct ChangesScreen: View {
                     ChangesPager(topic: topic, pageID: page, change: Array(pages.values), file: file, dismiss: { dismiss() })
                         .id(page)
                 } else if let problem {
-                    ContentUnavailableView("No Changes", systemImage: "plusminus", description: Text(problem))
+                    ContentUnavailableView("No changes", systemImage: "plusminus", description: Text(problem))
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }

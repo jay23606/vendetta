@@ -675,7 +675,7 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
     func markRead(topic: String?, upto: UInt64)  -> KitReport
     
     /**
-     * The chats Mark as Read would mark: of `among`, or every chat.
+     * The chats Mark as read would mark: of `among`, or every chat.
      */
     func markable(among: [String]?)  -> [String]
     
@@ -1044,7 +1044,7 @@ open func markRead(topic: String?, upto: UInt64) -> KitReport  {
 }
     
     /**
-     * The chats Mark as Read would mark: of `among`, or every chat.
+     * The chats Mark as read would mark: of `among`, or every chat.
      */
 open func markable(among: [String]?) -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
@@ -13404,7 +13404,7 @@ public struct KitRowMenuAsk {
      */
     public var unread: Bool
     /**
-     * Mark as Read has something to mark, its team's chats included.
+     * Mark as read has something to mark, its team's chats included.
      */
     public var marked: Bool
     public var away: Bool
@@ -13427,7 +13427,7 @@ public struct KitRowMenuAsk {
          * The home list counts it unread: the Read swipe.
          */unread: Bool, 
         /**
-         * Mark as Read has something to mark, its team's chats included.
+         * Mark as read has something to mark, its team's chats included.
          */marked: Bool, away: Bool, pinned: Bool, voice: Bool, voiceMode: Bool, 
         /**
          * Its managers' titles, by chat.
@@ -26748,7 +26748,7 @@ public func chatActionTitle(action: String) -> String  {
 })
 }
 /**
- * The manager whose team Remove from Manager leaves a chat with `managers`,
+ * The manager whose team Remove from manager leaves a chat with `managers`,
  * drawn beneath `under` ([`chat_menu::leaving`]); none for every team.
  */
 public func chatLeaving(managers: [String], under: String?) -> String?  {
@@ -27289,7 +27289,7 @@ public func listReadAll(list: KitChatList, everyone: [String]) -> [String]  {
 })
 }
 /**
- * What Mark as Read covers of `chats` and the sections `projects` names by ID.
+ * What Mark as read covers of `chats` and the sections `projects` names by ID.
  */
 public func listReadCovers(list: KitChatList, chats: [String], projects: [String]) -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {

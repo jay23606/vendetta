@@ -2,7 +2,7 @@ import SwiftUI
 import VendettaKit
 
 /// A voice call: whom it talks to, an orb that follows whoever is speaking, what is
-/// happening, the last words, and Mute, Talk To, and End. In its chat it takes the
+/// happening, the last words, and Mute, Talk to, and End. In its chat it takes the
 /// composer's place; elsewhere it floats over the app.
 struct VoiceCallBar: View {
     @Environment(AppModel.self) private var model
@@ -57,7 +57,7 @@ struct VoiceCallBar: View {
             }
             .frame(minWidth: 44, minHeight: 44)
             .padding(10)
-            .accessibilityLabel("End Voice Mode")
+            .accessibilityLabel("End voice mode")
             .accessibilityIdentifier("voice-end")
         }
         .background(Quiet.paper)
@@ -75,7 +75,7 @@ struct VoiceCallBar: View {
                     withAnimation(.snappy) { drag = 0 }
                 })
         .animation(.snappy, value: phase)
-        .accessibilityAction(named: "End Call") { model.endVoiceCall() }
+        .accessibilityAction(named: "End call") { model.endVoiceCall() }
     }
 
     private var name: String { voiceCallName(model) }
@@ -202,7 +202,7 @@ private struct VoiceCallFocusMenu: View {
                 .disabled(model.callTalks(to: topic.id))
             }
         } label: {
-            Label("Talk To", systemImage: "arrow.left.arrow.right").frame(maxWidth: .infinity)
+            Label("Talk to", systemImage: "arrow.left.arrow.right").frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
         .tint(Quiet.ink)
@@ -265,7 +265,7 @@ struct VoiceCallPill: View {
             }
             .buttonStyle(.plain)
             .frame(minWidth: 44, minHeight: 44)
-            .accessibilityLabel("End Call")
+            .accessibilityLabel("End call")
         }
         .padding(.leading, 8)
         .padding(.trailing, 6)

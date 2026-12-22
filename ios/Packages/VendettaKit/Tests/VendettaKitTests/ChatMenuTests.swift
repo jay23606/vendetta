@@ -32,7 +32,7 @@ final class ChatMenuTests: XCTestCase {
         XCTAssertEqual(items.first { $0.action == .interrupt }?.enabled, false)
         XCTAssertEqual(items.first { $0.action == .open }, nil)
         XCTAssertEqual(items.filter(\.destructive).map(\.action), [.stop, .delete])
-        XCTAssertEqual(items.first { $0.action == .terminal }?.title, "View Terminal")
+        XCTAssertEqual(items.first { $0.action == .terminal }?.title, "View terminal")
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true, unread: true, unreachable: true), [[.read, .mute, .snooze, .settle]])
     }
@@ -41,7 +41,7 @@ final class ChatMenuTests: XCTestCase {
         let idle = engineTopic("t", "Fix", "idle")
         let sides = ChatAction.items(.swipes, for: idle, unread: true, pinned: true)
         XCTAssertEqual(sides.map { $0.map(\.action) }, [[.read], [.delete, .stop, .unpin, .snooze, .settle, .voiceNote]])
-        XCTAssertEqual(sides[1].map(\.title), ["Delete", "Stop", "Unpin", "Snooze…", "Settle", "Voice Note"])
+        XCTAssertEqual(sides[1].map(\.title), ["Delete", "Stop", "Unpin", "Snooze…", "Settle", "Voice note"])
         let bar = ChatAction.items(.bar, for: nil)
         XCTAssertEqual(bar.map { $0.map(\.action) }, [[.photos, .refresh, .search, .agents]])
     }

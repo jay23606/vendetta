@@ -94,11 +94,11 @@ struct ProjectView: View {
                 ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
             } else if topics.isEmpty && resumable.isEmpty {
                 ContentUnavailableView {
-                    Label("No Agents", systemImage: "terminal")
+                    Label("No agents", systemImage: "terminal")
                 } description: {
                     Text("Nothing is running in \(project) right now.")
                 } actions: {
-                    Button("New Agent") { newAgent = true }.buttonStyle(QuietButtonStyle(primary: true))
+                    Button("New agent") { newAgent = true }.buttonStyle(QuietButtonStyle(primary: true))
                 }
                 .listRowBackground(Color.clear)
             }
@@ -127,19 +127,19 @@ struct ProjectView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
-            // Pin, Mark as Read, and its settings or colour.
+            // Pin, Mark as read, and its settings or colour.
             ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button(pinned ? "Unpin Project" : "Pin Project", systemImage: pinned ? "pin.slash" : "pin") {
+                        Button(pinned ? "Unpin project" : "Pin project", systemImage: pinned ? "pin.slash" : "pin") {
                             Task { await model.setPinned(project: project, !pinned) }
                         }
                         .accessibilityIdentifier("project-pin")
                         if model.hasUnread(projects: [project]) {
-                            Button("Mark as Read", systemImage: "envelope.open") { model.markRead(projects: [project]) }
+                            Button("Mark as read", systemImage: "envelope.open") { model.markRead(projects: [project]) }
                                 .accessibilityIdentifier("project-read")
                         }
                         if hasRecord {
-                            Button("Project Settings…", systemImage: "slider.horizontal.3") { settings = true }
+                            Button("Project settings…", systemImage: "slider.horizontal.3") { settings = true }
                                 .accessibilityIdentifier("project-settings")
                         } else if let target = colorTarget {
                             ProjectColorMenu(project: target.project, person: target.person)
@@ -147,11 +147,11 @@ struct ProjectView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("Project Actions")
+                    .accessibilityLabel("Project actions")
                     .accessibilityIdentifier("project-actions")
             }
             ToolbarItem(placement: .primaryAction) {
-                Button("New Agent", systemImage: "square.and.pencil") { newAgent = true }
+                Button("New agent", systemImage: "square.and.pencil") { newAgent = true }
                     .accessibilityIdentifier("project-new-agent")
             }
         }
@@ -665,7 +665,7 @@ struct ProjectSettingsSheet: View {
                     }
                 }
             }
-            .navigationTitle(project.isChats ? project.name : "Project Settings")
+            .navigationTitle(project.isChats ? project.name : "Project settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

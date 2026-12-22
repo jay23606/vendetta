@@ -324,7 +324,7 @@ struct ChatPhotos: View {
             ScrollView {
                 if items.isEmpty {
                     ContentUnavailableView(
-                        "No Media", systemImage: "photo.on.rectangle",
+                        "No media", systemImage: "photo.on.rectangle",
                         description: Text("Photos and videos sent in this chat appear here."))
                         .padding(.top, 80)
                 }

@@ -559,7 +559,7 @@ struct VideoPage: View {
             case .failed(let message):
                 VStack(spacing: 12) {
                     Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.white)
-                    Button("Try Again") { Task { await playback.retry(model: model) } }
+                    Button("Try again") { Task { await playback.retry(model: model) } }
                         .buttonStyle(.bordered)
                         .tint(.white)
                 }

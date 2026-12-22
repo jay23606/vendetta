@@ -124,7 +124,7 @@ extension ChatAction {
     nonisolated(unsafe) private static var menus: [MenuKey: [[ChatMenuItem]]] = [:]
     private static let menusLock = NSLock()
 
-    /// A chat's menu in sections, as the kit decides it. `open` puts Open Chat
+    /// A chat's menu in sections, as the kit decides it. `open` puts Open chat
     /// and a voice note first, where nothing else opens the chat; `interrupt`
     /// lists Interrupt where the agent's terminal shows; `under` is the manager
     /// its row is drawn beneath, `names` its managers' titles; `pending` the

@@ -21,7 +21,7 @@ final class ChatFeed {
     /// The newest message, as the chat's row previews it.
     private(set) var latest: Message?
     private(set) var unread: Int
-    /// An agent's message is newer than what was read, as Mark as Read offers.
+    /// An agent's message is newer than what was read, as Mark as read offers.
     private(set) var markable: Bool
     /// Its unread count and whether it can be marked read, as the home list shows them:
     /// while a chat covers the list (`AppModel.homeCovered`), as they were when it last
@@ -309,7 +309,7 @@ struct RowMenu: Equatable {
         var topic: Topic
         /// The home list counts it unread: the Read swipe.
         var unread: Bool
-        /// Mark as Read has something to mark, its team's chats included.
+        /// Mark as read has something to mark, its team's chats included.
         var marked: Bool
         var away: Bool
         var pinned: Bool

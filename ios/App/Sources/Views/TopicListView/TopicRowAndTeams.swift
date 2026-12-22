@@ -457,7 +457,7 @@ private struct ManagerChoice: ViewModifier {
     @Binding var choosing: Bool
 
     func body(content: Content) -> some View {
-        content.confirmationDialog("Open a Manager's Chat", isPresented: $choosing, titleVisibility: .visible) {
+        content.confirmationDialog("Open a manager's chat", isPresented: $choosing, titleVisibility: .visible) {
             ForEach(managers) { manager in
                 Button(manager.title) { model.push(.topic(manager.id)) }
             }
@@ -516,7 +516,7 @@ struct TagTapButton<Label: View>: View {
     }
 }
 
-/// A row's Open Manager items: one manager's, or each of several by name.
+/// A row's Open manager items: one manager's, or each of several by name.
 struct ManagerMenuItems: View {
     @Environment(AppModel.self) private var model
     var topic: Topic?
@@ -526,7 +526,7 @@ struct ManagerMenuItems: View {
         let managers = topic == nil ? [] : TeamTag.others(of: topic!, in: model.listing.topics, under: under)
         ForEach(managers) { manager in
             Button { model.push(.topic(manager.id)) } label: {
-                Label(managers.count == 1 ? "Open Manager" : "Open \(manager.title)", systemImage: "person.2")
+                Label(managers.count == 1 ? "Open manager" : "Open \(manager.title)", systemImage: "person.2")
             }
             .accessibilityIdentifier("open-manager-\(manager.id)")
         }

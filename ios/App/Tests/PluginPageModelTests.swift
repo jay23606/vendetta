@@ -117,7 +117,7 @@ extension AppModelTests {
         XCTAssertEqual(model.current, .plugin(plugin: "dashboard", page: "projects"))
     }
 
-    /// A card's line and its Read More come from the same reply: the overview's peek follows the chat.
+    /// A card's line and its Read more come from the same reply: the overview's peek follows the chat.
     func testACardsPeekIsItsChatsNewestReply() async throws {
         let model = try await pageModel()
         let coach = try XCTUnwrap(try page(model).agents["agent:conv-t-coach"])

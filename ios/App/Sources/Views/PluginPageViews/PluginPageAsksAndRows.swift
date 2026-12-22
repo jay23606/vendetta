@@ -359,7 +359,7 @@ struct ForwardSheet: View {
                         Section(label: "Agents") { ForEach(live) { row($0) } }
                     } else {
                         ContentUnavailableView(
-                            query.isEmpty ? "No Live Agents" : "No Matches", systemImage: "bubble.left.and.bubble.right",
+                            query.isEmpty ? "No live agents" : "No matches", systemImage: "bubble.left.and.bubble.right",
                             description: Text(query.isEmpty ? "Start an agent, or use New agent on the page." : "No live agent matches “\(query)”."))
                     }
                 }
@@ -367,7 +367,7 @@ struct ForwardSheet: View {
             }
             .quietForm()
             .searchable(text: $query, prompt: "Agents")
-            .navigationTitle("Send to Agent")
+            .navigationTitle("Send to agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

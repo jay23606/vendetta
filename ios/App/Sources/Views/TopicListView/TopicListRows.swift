@@ -253,13 +253,13 @@ struct SelectionBar: View {
                 .lineLimit(1)
                 .accessibilityIdentifier("selection-count")
             HStack(spacing: 4) {
-                action("New Manager", symbol: "person.2", id: "selection-new-manager", enabled: joinable, newManager)
-                action("Add to Manager…", symbol: "person.badge.plus", id: "selection-add", enabled: joinable, addToManager)
+                action("New manager", symbol: "person.2", id: "selection-new-manager", enabled: joinable, newManager)
+                action("Add to manager…", symbol: "person.badge.plus", id: "selection-add", enabled: joinable, addToManager)
                 if inTeams {
-                    action("Remove from Manager", symbol: "person.badge.minus", id: "selection-remove", enabled: true, remove)
+                    action("Remove from manager", symbol: "person.badge.minus", id: "selection-remove", enabled: true, remove)
                 }
                 action("Read", symbol: "envelope.open", id: "selection-read", enabled: read != nil) { read?() }
-                    .accessibilityLabel("Mark as Read")
+                    .accessibilityLabel("Mark as read")
                 action(
                     "Delete", symbol: "trash", id: "selection-delete",
                     enabled: joinable && selected.allSatisfy(\.access.manages), delete)

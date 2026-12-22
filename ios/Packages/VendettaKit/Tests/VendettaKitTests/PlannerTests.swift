@@ -378,7 +378,7 @@ final class PlannerTests: XCTestCase {
         let chat = AgentDeletion.chat("t-lead", title: "Release lead")
         XCTAssertEqual(chat.args, ["topic": "t-lead"])
         XCTAssertEqual(AgentDeletion.question([chat]), "Delete Release lead?")
-        XCTAssertEqual(AgentDeletion.question([chat, coach]), "Delete 2 Chats?")
+        XCTAssertEqual(AgentDeletion.question([chat, coach]), "Delete 2 chats?")
         XCTAssertTrue(AgentDeletion.message([chat]).hasPrefix("This deletes the chat and its history"))
         XCTAssertTrue(AgentDeletion.message([chat, coach]).hasPrefix("This deletes the chats and their history"))
         XCTAssertEqual(AgentDeletion.outcome(deleted: [chat], of: 1, error: nil), "Deleted Release lead")

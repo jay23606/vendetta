@@ -11,7 +11,7 @@ final class VendettaUITests: XCTestCase {
     func launch(_ scenario: String = "paired", _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestScenario", scenario] + extra
-        // The project tree, which most tests walk; the By State list is `-homeGrouping state`.
+        // The project tree, which most tests walk; the By state list is `-homeGrouping state`.
         app.launchEnvironment["MUX_GROUPING"] = "projects"
         app.launch()
         launched = app
@@ -296,7 +296,7 @@ final class VendettaUITests: XCTestCase {
         openChat(app, "topic-t-running")
         XCTAssertTrue(app.buttons["chat-strip"].waitForExistence(timeout: 5))
         app.buttons["chat-actions"].tap()
-        app.buttons["Voice Mode"].tap()
+        app.buttons["Voice mode"].tap()
         let orb = app.descendants(matching: .any).matching(identifier: "voice-orb").firstMatch
         if !orb.waitForExistence(timeout: 5) { app.tap() }
         XCTAssertTrue(orb.waitForExistence(timeout: 5))
@@ -376,7 +376,7 @@ final class VendettaUITests: XCTestCase {
         let app = launch()
         openChat(app, "topic-t-running")
         app.buttons["chat-actions"].tap()
-        app.buttons["View Terminal"].tap()
+        app.buttons["View terminal"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'swift test'")).firstMatch.waitForExistence(timeout: 5))
         screenshot(app, "terminal")
         app.buttons["Done"].tap()
@@ -389,7 +389,7 @@ final class VendettaUITests: XCTestCase {
         app.buttons["chat-actions"].tap()
         let interrupt = app.buttons["Interrupt"]
         XCTAssertTrue(interrupt.waitForExistence(timeout: 5))
-        XCTAssertLessThan(interrupt.frame.minY, app.buttons["Voice Mode"].frame.minY)
+        XCTAssertLessThan(interrupt.frame.minY, app.buttons["Voice mode"].frame.minY)
         XCTAssertTrue(interrupt.isEnabled)
         screenshot(app, "interrupt-running")
         interrupt.tap()
@@ -540,12 +540,12 @@ final class VendettaUITests: XCTestCase {
         let grouping = app.buttons["home-grouping"]
         XCTAssertTrue(grouping.waitForExistence(timeout: 5))
         let start = grouping.value as? String ?? ""
-        for menu in start == "By State" ? ["By Project", "By State"] : ["By State", "By Project"] {
+        for menu in start == "By state" ? ["By project", "By state"] : ["By state", "By project"] {
             grouping.tap()
             app.buttons[menu].tap()
             let byState = app.buttons["state-needs_you"], byProject = app.buttons["project-new-vendetta"]
-            XCTAssertTrue((menu == "By State" ? byState : byProject).waitForExistence(timeout: 5), menu)
-            XCTAssertTrue((menu == "By State" ? byProject : byState).waitForNonExistence(timeout: 5), menu)
+            XCTAssertTrue((menu == "By state" ? byState : byProject).waitForExistence(timeout: 5), menu)
+            XCTAssertTrue((menu == "By state" ? byProject : byState).waitForNonExistence(timeout: 5), menu)
         }
     }
 
@@ -716,14 +716,14 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(weekly.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Paused"].exists)
         weekly.tap()
-        XCTAssertFalse(app.buttons["Run Now"].isEnabled, "blocked until its last run is checked")
-        app.buttons["I Checked It"].tap()
-        app.buttons["Start Again"].tap()
-        let run = app.buttons["Run Now"]
+        XCTAssertFalse(app.buttons["Run now"].isEnabled, "blocked until its last run is checked")
+        app.buttons["I checked it"].tap()
+        app.buttons["Start again"].tap()
+        let run = app.buttons["Run now"]
         XCTAssertTrue(run.waitForExistence(timeout: 5))
         XCTAssertTrue(run.isEnabled)
         run.tap()
-        app.sheets.buttons["Run Now"].tap()
+        app.sheets.buttons["Run now"].tap()
         // The mock's run outcome is uncertain: the schedule pauses again.
         XCTAssertTrue(app.staticTexts["Paused: check the last run"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Started, outcome unknown"].waitForExistence(timeout: 5))

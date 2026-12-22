@@ -16,11 +16,11 @@ enum HomeGrouping: String, CaseIterable, Identifiable {
     }
     var id: Self { self }
 
-    var menu: String { self == .state ? "By State" : "By Project" }
+    var menu: String { self == .state ? "By state" : "By project" }
     var symbol: String { self == .state ? "circle.dotted" : "folder" }
 }
 
-/// A section of the By State list, as the kit's `ListSections` decides it: Needs you, Review, Working, Snoozed and
+/// A section of the By state list, as the kit's `ListSections` decides it: Needs you, Review, Working, Snoozed and
 /// Settled, the last two folded.
 struct StateGroup: Identifiable, Equatable {
     var id: String
@@ -31,7 +31,7 @@ struct StateGroup: Identifiable, Equatable {
     var folds: Bool
 }
 
-/// The By Project list as the kit orders it: each project's Needs you blocks first, the blocks of snoozed and
+/// The By project list as the kit orders it: each project's Needs you blocks first, the blocks of snoozed and
 /// settled chats left out and shown after the projects as the kit's folded sections.
 struct ProjectLayout: Equatable {
     var tree = Tree()
@@ -105,7 +105,7 @@ extension AppModel {
     /// How many chats the Needs you section holds: the number on the Inbox tab, and the same everywhere.
     var needsYou: Int { stateGroups.first { $0.id == "needs_you" }?.topics.count ?? 0 }
 
-    /// Works the By State sections out again from what the home list shows, keeping them when nothing changed,
+    /// Works the By state sections out again from what the home list shows, keeping them when nothing changed,
     /// and again when the next snooze ends.
     func regroup() {
         guard !homeCovered else { return }
@@ -131,7 +131,7 @@ struct SnoozePick: Identifiable, Equatable {
 
 extension SnoozeOption: Identifiable {}
 
-/// Which sections of the By State list the owner folded or opened against how they start, kept on this device.
+/// Which sections of the By state list the owner folded or opened against how they start, kept on this device.
 struct SectionFolds: Equatable {
     static let storageKey = "toggledSections"
     private(set) var toggled: Set<String>
@@ -147,7 +147,7 @@ struct SectionFolds: Equatable {
     }
 }
 
-/// A By State section's label, its name and count: a tap folds and opens it.
+/// A By state section's label, its name and count: a tap folds and opens it.
 struct StateHeader: View {
     @Environment(\.rowSize) private var size
     var group: StateGroup
@@ -168,8 +168,8 @@ struct StateHeader: View {
     }
 }
 
-/// The home screen's top: "Inbox", whose menu holds how the list is grouped, History, Select Agents and
-/// Mark All as Read; then search and a new chat.
+/// The home screen's top: "Inbox", whose menu holds how the list is grouped, History, Select agents and
+/// Mark all as read; then search and a new chat.
 struct HomeHeader: View {
     @Environment(AppModel.self) private var model
     @Binding var grouping: HomeGrouping
@@ -206,11 +206,11 @@ struct HomeHeader: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("home-grouping")
                 .confirmationDialog("Mark all chats as read?", isPresented: $confirmingRead, titleVisibility: .visible) {
-                    Button("Mark All as Read") { _ = model.markAllRead() }
+                    Button("Mark all as read") { _ = model.markAllRead() }
                 }
                 Spacer(minLength: 0)
                 RoundButton("Search", symbol: "magnifyingglass") { model.openSearch() }.accessibilityIdentifier("home-search")
-                RoundButton("New Agent", symbol: "square.and.pencil", action: compose).accessibilityIdentifier("new-agent")
+                RoundButton("New agent", symbol: "square.and.pencil", action: compose).accessibilityIdentifier("new-agent")
             }
         }
         .foregroundStyle(Quiet.ink)
@@ -226,11 +226,11 @@ struct HomeHeader: View {
         Section {
             Button("History", systemImage: "clock.arrow.circlepath") { model.show(.history) }
                 .accessibilityIdentifier("home-history")
-            Button("Select Agents", systemImage: "checkmark.circle") {
+            Button("Select agents", systemImage: "checkmark.circle") {
                 withAnimation(.quietMotion) { selecting = true }
             }
             .accessibilityIdentifier("home-select-agents")
-            Button("Mark All as Read", systemImage: "checkmark.message") { confirmingRead = true }
+            Button("Mark all as read", systemImage: "checkmark.message") { confirmingRead = true }
                 .disabled(!model.hasHomeUnreadChats)
                 .accessibilityIdentifier("home-mark-all-read")
         }
@@ -271,7 +271,7 @@ struct MoreContent: View {
                 row("Schedules", "clock", "schedules", .schedules)
                 row("History", "clock.arrow.circlepath", "history", .history)
                 row("Pins", "pin", "edit-pins", .editPins)
-                if listing.transcription { row("Command Mode", "headphones", "command-enter", .command) }
+                if listing.transcription { row("Command mode", "headphones", "command-enter", .command) }
                 row("Settings", "gearshape", "dock-settings", .settings, rule: false)
             }
             .listRowInsets(TopicRow.insets)

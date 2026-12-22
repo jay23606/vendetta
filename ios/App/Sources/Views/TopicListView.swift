@@ -129,7 +129,7 @@ struct TopicListView: View {
             titleVisibility: .visible
         ) {
             if let topics = releasing {
-                Button("Stop Managing", role: .destructive) {
+                Button("Stop managing", role: .destructive) {
                     Task {
                         if await model.release(topics) { withAnimation(.quietMotion) { selecting = false } }
                     }
@@ -313,7 +313,7 @@ private struct ChatsTabView: View, Equatable {
                 } description: {
                     Text("Start one, or resume one from History.")
                 } actions: {
-                    Button("New Agent") { newAgent = .init() }.buttonStyle(QuietButtonStyle(primary: true))
+                    Button("New agent") { newAgent = .init() }.buttonStyle(QuietButtonStyle(primary: true))
                 }
                 .listRowBackground(Color.clear)
             }

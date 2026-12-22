@@ -156,7 +156,7 @@ struct AccentPicker: View {
         ColorPicker(
             selection: Binding(get: { store.custom }, set: { store.custom = $0; store.choice = .custom }),
             supportsOpacity: false
-        ) { SettingsLabel("Custom Color", symbol: "eyedropper") }
+        ) { SettingsLabel("Custom color", symbol: "eyedropper") }
         .accessibilityIdentifier("accent-custom")
     }
 

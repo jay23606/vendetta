@@ -10,11 +10,11 @@ struct ProjectMenu: View {
 
     var body: some View {
         Button { model.show(.project(project)) } label: {
-            Label("Open Project", systemImage: "folder")
+            Label("Open project", systemImage: "folder")
         }
         if model.hasUnread(projects: [project]) {
             Button { model.markRead(projects: [project]) } label: {
-                Label("Mark as Read", systemImage: "envelope.open")
+                Label("Mark as read", systemImage: "envelope.open")
             }
             .accessibilityIdentifier("project-read")
         }
@@ -22,20 +22,20 @@ struct ProjectMenu: View {
             Task { await model.setPinned(project: project, !model.pins.pinned(project: project)) }
         } label: {
             model.pins.pinned(project: project)
-                ? Label("Unpin Project", systemImage: "pin.slash") : Label("Pin Project", systemImage: "pin")
+                ? Label("Unpin project", systemImage: "pin.slash") : Label("Pin project", systemImage: "pin")
         }
         Button { newAgentHere() } label: {
-            Label("New Agent Here", systemImage: "plus.bubble")
+            Label("New agent here", systemImage: "plus.bubble")
         }
         if model.listing.personalHub {
             Button { model.show(.projectTasks(project)) } label: {
-                Label("Project Tasks", systemImage: "checklist")
+                Label("Project tasks", systemImage: "checklist")
             }
         }
         // Schedules stay with their owner.
         if model.listing.groups[group]?.sharedBy == nil {
             Button { model.show(.projectSchedules(project)) } label: {
-                Label("Project Schedules", systemImage: "clock")
+                Label("Project schedules", systemImage: "clock")
             }
         }
         // A shared project's, named with its sharer's person once the share says who.
@@ -165,7 +165,7 @@ struct SkeletonRow: View {
     }
 }
 
-/// A project's heading in the By Project list: its name, how many live agents, those that need the owner by
+/// A project's heading in the By project list: its name, how many live agents, those that need the owner by
 /// state, and what its project file or sandbox needs.
 struct ProjectHeader: View {
     var section: TreeSection

@@ -179,10 +179,10 @@ final class AppModel {
             regroup()
         }
     }
-    /// The By State list's sections, worked out when the home list's chats, their states, unread or newest
+    /// The By state list's sections, worked out when the home list's chats, their states, unread or newest
     /// messages change, never while drawing.
     var stateGroups: [StateGroup] = []
-    /// The By Project list as the kit orders it, worked out with the counts.
+    /// The By project list as the kit orders it, worked out with the counts.
     var projectLayout = ProjectLayout()
     /// The chat whose snooze time is being chosen.
     var snoozing: SnoozePick?
@@ -221,7 +221,7 @@ final class AppModel {
     var synced = false
     /// Each chat's part of the state, by chat key.
     @ObservationIgnored var feeds: [String: ChatFeed] = [:]
-    /// What Mark as Read covers, by target, as menus ask while they draw:
+    /// What Mark as read covers, by target, as menus ask while they draw:
     /// cleared whenever the chats or their groups change.
     @ObservationIgnored var covers: [String: [String]] = [:]
     /// History's coming reread after chats changed state, once for a burst.

@@ -48,7 +48,7 @@ check says read "publish v2.4.0"
 check says read "Agent "
 # Always asks first: an allow entry outlives the request.
 check says always-ask "Always allow"
-check has always-ask "alert-Always Allow"
+check has always-ask "alert-Always allow"
 
 check has save secret-vault-v-work
 check says save "Save to"
