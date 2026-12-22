@@ -96,8 +96,12 @@
   padding: 7px 11px;
   border-top: 1px solid var(--line);
 }
+/* What the agent runs on stays together: too long for the line, it takes the next. */
 .new-chat__agent {
-  display: contents;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
 }
 .new-chat__choices .picks__typed {
   flex-basis: 100%;

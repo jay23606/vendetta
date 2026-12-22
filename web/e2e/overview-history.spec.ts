@@ -85,7 +85,7 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await expect(field).toHaveValue("🚀");
   await field.pressSequentially("ab");
   await expect(field).toHaveValue("🚀");
-  await expect(dialog.locator(".picture__preview .avatar__emoji")).toHaveText("🚀");
+  await expect(dialog.locator(".picture__preview .chat-picture")).toHaveText("🚀");
   await dialog.getByRole("button", { name: "Use emoji" }).click();
   await expect(dialog.getByRole("button", { name: "Use emoji" })).toHaveAttribute("aria-busy", "true");
   await expect(dialog).toHaveCount(0);

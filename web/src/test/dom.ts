@@ -71,11 +71,14 @@ doc.execCommand ??= (command: string, _ui?: boolean, value = "") => {
 };
 
 // Escape cancels the top modal dialog, as a browser's does: a `cancel` event, then closing it
-// unless that was prevented.
+// unless that was prevented. Every listener has its say first: an open menu keeps its Escape.
 window.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || event.defaultPrevented) return;
-  const dialog = [...document.querySelectorAll("dialog")].filter((el) => el.open).at(-1);
-  if (dialog && dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+  if (event.key !== "Escape") return;
+  queueMicrotask(() => {
+    if (event.defaultPrevented) return;
+    const dialog = [...document.querySelectorAll("dialog")].filter((el) => el.open).at(-1);
+    if (dialog && dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+  });
 });
 
 // A selection moves by a character, as the rich composer's mention picker extends it back over what was typed.

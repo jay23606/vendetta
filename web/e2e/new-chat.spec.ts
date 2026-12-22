@@ -1,5 +1,5 @@
 import { holdToRecord, newAgent, settled, test, recordId, online } from "./helpers";
-// The new chat screen where a browser is needed: where its mic, To Master, and chips sit, Ctrl+B
+// The new chat screen where a browser is needed: where its mic, To Master, and menus sit, Ctrl+B
 // bold, a voice note, and a pasted photo. Projects, To Master, and a manager's request:
 // src/ui/new-chat.test.tsx.
 import { type Page, expect } from "@playwright/test";
@@ -68,11 +68,11 @@ for (const size of [
       await screen(page).getByRole("textbox", { name: "Find a project" }).fill("dot");
       await screen(page).getByRole("option", { name: /^dot/ }).click();
       await expect(projectButton).toHaveAccessibleName("Project: dot");
-      // Ephemeral: tinted, and the screen says when it goes.
-      const timer = screen(page).getByRole("button", { name: "Ephemeral" });
-      await expect(timer).toHaveAttribute("aria-pressed", "false");
+      // Ephemeral is a switch, and the screen says when it goes.
+      const timer = screen(page).getByRole("switch", { name: "Ephemeral" });
+      await expect(timer).toHaveAttribute("aria-checked", "false");
       await timer.click();
-      await expect(timer).toHaveAttribute("aria-pressed", "true");
+      await expect(timer).toHaveAttribute("aria-checked", "true");
       await expect(screen(page).getByRole("status")).toHaveText("Deletes after 30 min idle");
       await field.click();
       await field.pressSequentially("Summarize the ");
@@ -82,14 +82,14 @@ for (const size of [
       await field.pressSequentially(" issues");
       await expect(field.locator("b, strong")).toHaveText("open");
       await expect(toMaster).toBeEnabled();
-      // The chips show what it runs on.
-      await expect(screen(page).getByRole("group", { name: "Agent" }).getByRole("button")).toHaveText([/Claude/, /Claude · This worker/, /Default model · default effort/, /Agent/]);
+      // The menus show what it runs on.
+      await expect(screen(page).getByRole("group", { name: "Agent" }).getByRole("button")).toHaveText([/Claude/, /Claude · This worker/, "Default model", "Default effort"]);
       await shot(page, `new-chat-typed-${size.name}`);
-      // The chips never sit under To Master and Send.
-      const chips = (await screen(page).getByRole("group", { name: "Agent" }).boundingBox())!;
+      // The menus never sit under To Master and Send.
+      const menus = (await screen(page).getByRole("group", { name: "Agent" }).boundingBox())!;
       for (const name of ["To Master", "Start in dot"]) {
         const b = (await screen(page).getByRole("button", { name }).boundingBox())!;
-        const overlaps = chips.x < b.x + b.width && chips.x + chips.width > b.x && chips.y < b.y + b.height && chips.y + chips.height > b.y;
+        const overlaps = menus.x < b.x + b.width && menus.x + menus.width > b.x && menus.y < b.y + b.height && menus.y + menus.height > b.y;
         expect(overlaps, name).toBe(false);
       }
       await send.click();
