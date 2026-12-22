@@ -280,13 +280,23 @@ struct Code: View {
     @Environment(\.codeWraps) private var wraps
     private let scale = CodeScale()
 
-    /// The spaces a line starts with, a tab as four, and the rest of it.
+    /// The spaces a line starts with and the rest of it, a tab as the spaces up to the next fourth place.
     static func split(_ text: String) -> (indent: String, rest: String) {
         let blank = text.prefix { $0 == " " || $0 == "\t" }
-        return (spaced(blank), spaced(text.dropFirst(blank.count)))
+        let indent = spaced(blank, from: 0)
+        return (indent, spaced(text.dropFirst(blank.count), from: indent.count))
     }
 
-    private static func spaced(_ text: Substring) -> String { text.replacingOccurrences(of: "\t", with: "    ") }
+    private static func spaced(_ text: Substring, from start: Int) -> String {
+        guard text.utf8.contains(UInt8(ascii: "\t")) else { return String(text) }
+        var spaced = "", place = start
+        for letter in text {
+            let wide = letter == "\t" ? 4 - place % 4 : 1
+            spaced += letter == "\t" ? String(repeating: " ", count: wide) : String(letter)
+            place += wide
+        }
+        return spaced
+    }
 
     private static let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     private static let character = ("0" as NSString).size(withAttributes: [.font: font]).width
