@@ -217,9 +217,10 @@ extension ChatScroll {
         return target(of: centering.id, center: centering.center) ?? view.contentOffset.y
     }
 
-    /// Whether it stands where a chat that follows rests, but for `written`, or at the very end, or scrolls there now.
+    /// Whether it stands where a chat that follows rests, but for what was `written` below it, or at the very end, or
+    /// scrolls there now.
     /// At the end, what grew below a request counts no more: the chat rests where it stands.
-    private func atRest() -> Bool {
+    private func atRest(but written: CGFloat = 0) -> Bool {
         guard let offset = standing else { return false }
         if abs(offset - rest) <= Self.pinned || offset < rest && offset + written >= rest - Self.pinned { return true }
         guard offset >= end - Self.pinned else { return false }
@@ -362,8 +363,8 @@ extension ChatScroll {
 
     /// The row the reader opens or closes grows or shrinks below what shows, and below the `line` they tapped in it;
     /// a chat that followed goes on only where it still stands at its rest, as the row settled
-    /// or once it does again (`resume`). What a turn adds after the row settled takes it off no more, and is not held
-    /// against the next row the reader opens or closes either (`written`).
+    /// or once it does again (`resume`). What a turn adds after the row settled takes it off no more, and where the chat
+    /// stood at its rest by then, is not held against the next row the reader opens or closes either (`written`).
     func holdPlace(under line: RowLine? = nil) {
         let height = layout.collectionViewContentSize.height
         if held, stood {
@@ -387,12 +388,12 @@ extension ChatScroll {
                 let decides = !view.isDragging && !view.isDecelerating && (self.following || self.resumes)
                 // A row that folded has its height at once; one that opened may take until its animation ends.
                 if decides, hold == self.holds, !self.stood, delay != 0.05 || self.layout.collectionViewContentSize.height < height {
-                    self.stood = self.atRest()
+                    self.stood = self.atRest(but: self.written)
                 }
                 guard last || Date.now >= self.heldUntil else { return }
                 if decides {
                     // Asked even where it stood: at the very end by now, it stays there.
-                    let rests = self.atRest()
+                    let rests = self.atRest(but: self.written)
                     self.following = self.stood || rests
                     self.resumes = !self.following
                 }

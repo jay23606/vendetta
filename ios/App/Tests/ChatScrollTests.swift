@@ -1438,6 +1438,27 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
+    /// A row opened past the end after a fold stays where it is as what the turn wrote meanwhile folds.
+    func testARowOpenedAfterAFoldStaysAsTheTurnsRowsFold() {
+        let chat = Chat(rows: 40)
+        for _ in 0..<2 { chat.append(1, height: 250) }
+        chat.append(1, height: 60)
+        chat.scroll.holdPlace()
+        chat.resize("n40", to: 60)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        chat.append(1, height: 300)
+        chat.scroll.holdPlace()
+        chat.resize("n41", to: 450)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+        chat.settle()
+        XCTAssertFalse(chat.scroll.following)
+        let read = chat.screenY("n41")!
+        chat.resize("n43", to: 40)
+        chat.settle()
+        XCTAssertFalse(chat.scroll.following)
+        XCTAssertEqual(chat.screenY("n41")!, read, accuracy: 0.5)
+    }
+
     /// A long reply folded second, and scrolled to well above the end, stays in view as after a single fold.
     func testAReplyFoldedSecondAndScrolledToStaysInView() {
         for second in [false, true] {
