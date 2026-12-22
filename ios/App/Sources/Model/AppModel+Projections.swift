@@ -237,7 +237,9 @@ extension AppModel {
             place.away = away != nil
             place.sandbox = topic.sandbox?.name
             place.sandboxDown = topic.sandbox?.stateLabel
-            place.project = topic.group.flatMap { listing.groups[$0]?.title }
+            let project = topic.group.flatMap { listing.groups[$0] }
+            place.project = project?.name
+            place.sharedBy = project?.sharedBy
             place.branch = topic.checkout?.branch
             // The Master manages everyone: it goes unsaid.
             place.manager = topic.managers.lazy.compactMap { [listing] in listing.topics[$0] }.first { !$0.master }?.title

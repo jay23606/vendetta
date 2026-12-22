@@ -210,10 +210,14 @@ export function useChatScroll({
   // The bars beneath and late content (images, code, fonts) change heights; keep the bottom in view.
   // A row the reader opens or closes grows in place, below what shows. A chat
   // opened before its agent is known shows its messages only once it is.
+  const watch = useRef<ResizeObserver>(undefined);
+  /** How tall the chat's rows were together when last said to have changed. */
+  const tall = useRef(0);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const observer = new ResizeObserver(() => {
+      tall.current = column.current?.offsetHeight ?? 0;
       if (Date.now() < held.current) {
         // No scroll reports where that left the reader.
         const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -225,6 +229,7 @@ export function useChatScroll({
     });
     observer.observe(el);
     if (column.current) observer.observe(column.current);
+    watch.current = observer;
     return () => observer.disconnect();
   }, [follow, keep, hold, known]);
   // Scrolled up, what arrives, grows, or leaves the window above, and the
@@ -240,6 +245,12 @@ export function useChatScroll({
     }
     if (!bottom.current) hold();
     stood.current = el.scrollTop;
+    // A row drawn anew is as tall as a guess until this frame shows it, as when Vendetta's copy of a message takes the
+    // place of what was sent. Grown back to what they were, the rows would not be said to have changed: watched anew, they are.
+    if (watch.current && column.current && column.current.offsetHeight !== tall.current) {
+      watch.current.unobserve(column.current);
+      watch.current.observe(column.current);
+    }
   });
   // Opening settles over a moment; follow it while still at the bottom.
   useEffect(() => {
