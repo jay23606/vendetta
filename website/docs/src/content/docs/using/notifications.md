@@ -119,10 +119,12 @@ memory; restarting it drops them. An agent in a sandbox can't sound one.
 
 On an iPhone with push set up ([The iPhone app](https://docs.vendetta.sh/running/iphone-app/)),
 the lock screen and Dynamic Island show a status activity for all your agents, muted ones too;
-a muted one out of usage and the chats you snoozed or settled count nothing. It leads with "3 need you", with "12 working" beside it, then the two longest waits: the agent, the machine
-it runs on, how long it waits, and what it asks (only with `preview` on). One that waits alone
-has up to two answer buttons and Open; with two, tap a row to open its chat, or hold the island
-to answer there. An approval offers Allow only where all it allows can be read, else Open. Allow sits behind Face ID. An answer sends what the chat's card sends, and one
+a muted one out of usage and the chats you snoozed or settled count nothing. An agent that waits alone
+leads with its name, the machine it runs on, and since when it waits ("since 09:26", "since Mon"), then what
+it asks (only with `preview` on), up to two answer buttons and Open. When several wait it leads with
+"3 need you", with "12 working" beside it, then the two longest waits; tap a row to open its chat, or hold
+the island to answer there. An approval's answers are Allow and Deny, both behind Face ID, and they show only
+where all it asks can be read; in the island a second approval offers Allow alone. An answer sends what the chat's card sends, and one
 that does not go through says so on the activity. When nobody waits it says "12 working" or
 "Nothing running", with a row per plan: how much is used and when it resets. The bar turns amber
 at 80% used and red at 95%. Only a question, an approval, or an alert makes a
