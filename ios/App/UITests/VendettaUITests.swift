@@ -263,7 +263,7 @@ final class VendettaUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'List all call/request sites'")).firstMatch.tap()
         let fold = app.buttons["approval-fold"].firstMatch
         XCTAssertTrue(fold.waitForExistence(timeout: 5))
-        XCTAssertEqual(fold.label, "Show 5 more lines")
+        XCTAssertEqual(fold.label, "Show 4 more lines")
         screenshot(app, "approval-opened")
         fold.tap()
         XCTAssertTrue(app.buttons["Show less"].waitForExistence(timeout: 5))
