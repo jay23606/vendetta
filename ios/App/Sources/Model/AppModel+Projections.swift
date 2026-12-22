@@ -63,14 +63,13 @@ extension AppModel {
     func show(_ next: Listing) {
         if next.differsOnlyInActivity(from: listing) {
             lateListing = next
-            guard !homeCovered else { return }
             let wait = listingShown.addingTimeInterval(Self.activityEvery).timeIntervalSinceNow
             if wait <= 0 { return showLateListing() }
             guard lateListingTask == nil else { return }
             lateListingTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
                 self?.lateListingTask = nil
-                if self?.homeCovered == false { self?.showLateListing() }
+                self?.showLateListing()
             }
             return
         }

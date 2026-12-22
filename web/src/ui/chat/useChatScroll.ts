@@ -4,7 +4,7 @@ import * as chat from "../../kit/chatState";
 import type { ChatRows } from "../../kit/chatState";
 import type { Message } from "../../kit/models";
 import { type ChatMode, store, useApp } from "../../model/store";
-import { answersIn, scrollOurselves, scrolledItself } from "../answerGuard";
+import { answersIn, glideOurselves, scrollOurselves, scrolledItself } from "../answerGuard";
 import { GROWING_TEXT, filling } from "../opening";
 
 export const PAGE = 60;
@@ -106,7 +106,8 @@ export function useChatScroll({
   const scrollToBottom = useCallback((smooth = false) => {
     const el = scroller.current;
     if (!el) return;
-    scrollOurselves(el, () => el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" }), smooth);
+    if (smooth) glideOurselves(el, (behavior) => el.scrollTo({ top: el.scrollHeight, behavior }));
+    else scrollOurselves(el, () => el.scrollTo({ top: el.scrollHeight }));
     followed.current = smooth ? -1 : el.scrollTop;
     stood.current = el.scrollTop;
     if (smooth) return void (asked.current = undefined);
@@ -306,7 +307,7 @@ export function useChatScroll({
 
   const scrollTo = useCallback((id: string) => {
     const el = scroller.current?.querySelector(`[data-message="${CSS.escape(id)}"]`);
-    if (el && scroller.current) scrollOurselves(scroller.current, () => el.scrollIntoView({ block: "center", behavior: "smooth" }), true);
+    if (el && scroller.current) glideOurselves(scroller.current, (behavior) => el.scrollIntoView({ block: "center", behavior }));
   }, []);
   // A hit inside a folded run opens the run first, then scrolls once it draws.
   const afterOpen = useRef<string | undefined>(undefined);
