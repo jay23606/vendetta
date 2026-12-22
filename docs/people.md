@@ -211,7 +211,7 @@ directory.
 
 ## From the apps
 
-People has its own place in the web sidebar and the iOS app. Everyone is the row on top;
+People has its own screen in the web client and the iOS app. Everyone is the row on top;
 each person shows a status dot and one line of what they have ("Claude · Git · Voice · 3
 more · 2 projects"). A person's screen has their address, Connect a device, their
 projects, and their Sharing list; items from Everyone are dimmed and say so. Each project

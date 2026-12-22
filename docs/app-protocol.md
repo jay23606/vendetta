@@ -558,8 +558,8 @@ heard from the coordinator: while its link is down, every other worker reads `un
 A `workers` event carries the whole list again whenever it changes, as a worker links or
 drops off or its icon changes.
 
-Clients show each chat's worker at a glance by its icon, at its row's right-most end and in its header, with
-the worker's name on hover (web) or long press (iOS).
+Clients name each chat's worker in words, first in the line that says where it runs, wherever the chat
+is listed and in its header; its icon goes with the name where a worker is picked.
 
 A device paired with the coordinator is paired with each worker too: while the coordinator
 does not answer, a client connects to a worker's `url` (never to one without) with the same
@@ -630,10 +630,11 @@ first pending one), `last_done` the last done one, in list order.
 - **The strip.** `snapshot.progress` and `agent_progress` carry `{topic, progress?}`,
   `progress` absent when the plan was cleared or its conversation changed. A client
   keeps the newest per chat: one whose `progress.id` is the held one's and whose
-  `rev` is not above it changes nothing. Clients show the strip above the composer
-  while the chat has a `progress`, whatever the agent's state: collapsed `done`/`total`,
-  `now` (else `next`, else `last_done`), and `blocked` when not 0; opened, every item
-  with its status, `link`, `change`, and a reply button. The strip shows no tool call.
+  `rev` is not above it changes nothing. Clients show the plan on the
+  message box's top edge while the chat has a `progress`, whatever the agent's state: its
+  `done`/`total` and `blocked` when not 0, with `now` (else `next`, else `last_done`) in
+  words unless the agent waits; opened, every item with its status, `link`, `change`, and a
+  reply button.
 - **The card.** An agent message, `kind: "text"`, `format: "progress_card"`, with
   `progress`: the plan as it was when created or replaced, never changed after. `text`
   is the plain list: `Progress 0/7`, then one `mark text` line per item. Each item has

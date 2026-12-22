@@ -1,7 +1,7 @@
 ---
 title: "Overview"
 description: "The overview shows your agents in four lanes: Needs you, Working, Ready, and Ended today, ordered with the newest reply or finished turn first."
-lastUpdated: 2026-12-19
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -18,9 +18,9 @@ launch agents). With the plugin off, the web client opens on the chat list and
 the chooser's overview says to turn it on.
 
 Each card shows the agent's title; its question, approval, tool call, or last reply
-(expandable inline in the apps, with inline reply); its
-project's colour, provider, and team (**Manages N**, or its manager); how far it is
-through its Progress; the schedule that started it; and how long ago it last changed.
+(expandable inline in the apps, with inline reply); its harness and where it runs; its team
+or its manager; how far it is through its Progress; the schedule that started it; and how
+long ago it last changed.
 The header counts what needs you and what works, and holds the search; the filters hide
 muted agents by default (**Hide muted** / **Show muted**) and narrow the lanes by project,
 provider, or team. Notices list what waits for you: **Restart the

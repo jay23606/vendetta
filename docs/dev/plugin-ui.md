@@ -18,7 +18,7 @@ An app skips a contribution for a slot it doesn't know.
 
 | Slot | Where | Click context |
 |---|---|---|
-| `nav` | Web sidebar, iOS tab bar or sidebar, chooser tabs | none |
+| `nav` | Web rail, iOS More or sidebar, chooser tabs | none |
 | `chat_menu` | A chat's actions menu | `{topic}`; messaging adds `conversation_key` |
 | `connections`, `new_project`, `people` | [providers](plugin-ui-providers.md) (CLI only) | as there |
 

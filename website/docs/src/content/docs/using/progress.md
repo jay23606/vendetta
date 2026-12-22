@@ -3,26 +3,23 @@ title: Following an agent's progress
 description: See the step an agent is on from the working line, its plan, the overview, the lock screen, and its usage and context figures.
 ---
 
-Where to look to see what an agent is doing without reading every line it writes, for anyone using the web client or the iPhone app. The quickest answer is the :term[working line] above the message box; the rest of this page covers the :term[plan], what the chat shows of a turn, the overview, the lock screen, and :term[usage].
+Where to look to see what an agent is doing without reading every line it writes, for anyone using the web client or the iPhone app. The quickest answer is the :term[working line] on the message box; the rest of this page covers the :term[plan], what the chat shows of a turn, the overview, the lock screen, and :term[usage].
 
 ::clip{slug=working-line-web}
 
 ## The working line
 
-While an agent works, a line sits above the message box:
+Whenever an agent isn't simply ready, the message box's top edge says what it is at:
 
 | Part | Shows |
 | --- | --- |
-| Label | **Working** |
-| Elapsed time | How long this turn has run: `12s`, `1m 20s`, `1h 3m` |
-| Tool call | The call running now, when **Show live tool** is on |
-| `todo 3/7` | How many of the plan's items are done, when the agent has a plan |
-| Current step | The item in progress, else the next pending one |
-| Queue | How many of your messages wait for the turn to end |
+| Words | The plan's step in hand, else the tool call running now, such as `Running cargo test`; or what it waits for: your answer, your approval, its limit to reset, its team, its host to come back |
+| Time | How long it has worked, or waited: `12s`, `1m`, `1h 3m` |
+| Subagents | How many it runs |
+| Queue | `2 queued`: how many of your messages wait |
+| Plan | `3/7`: how many of its items are done, and any that are blocked |
 
-On a narrow iPhone line the parts shorten to fit, and the step shows only while no tool call is in flight.
-
-Tap or click the line to open it in place: the whole tool call and the plan as a list of steps. The device remembers whether you left it open.
+Tap or click the line for the plan as a list of steps, the messages that wait, and the subagents. The device remembers whether you left it open.
 
 ## The plan
 
@@ -45,16 +42,15 @@ A plan lasts while the agent's process runs that conversation. In Telegram and D
 
 ## What the chat shows of a turn
 
-Between your prompt and its :term[final reply] an agent writes :term[in-between responses]{id=in-between-response}, thinks, and calls tools. A chat's **view** decides how much of that shows: **Reply** shows your prompts, final replies, questions and approvals; **Normal** adds the agent's text and folds each run of tool calls into one line such as `Worked 9m · 17 tools · +14 −2`; **All** opens every call. The title menu changes it, and each browser and each phone keeps its own. Settings → **Chats** decides what Normal and All draw:
+Between your prompt and its :term[final reply] an agent writes :term[in-between responses]{id=in-between-response}, thinks, and calls tools. A chat's **view** decides how much of that shows: **Reply** shows your prompts, final replies, questions and approvals; **Normal** adds the agent's text and folds the work between two of its texts into one line, `Worked 9m` with how much it read, edited, ran and thought and the lines it changed; **All** opens every call. A switch at the top of the chat changes it, on the iPhone the ⋯ menu, and each browser and each phone keeps its own. Settings → **Chats** decides what Normal and All draw:
 
 | Setting | On | Off |
 | --- | --- | --- |
 | **Show thinking** | The agent's reasoning shows dimmed, under its own label | Hidden |
 | **Show tool calls** | One line per tool call, between replies | Hidden |
 | **Show live diffs** | Each file an agent edits shows as a card with its path and +N −M, opening to the changed lines, with a link to the turn's full uncommitted changes | The edits show as tool lines |
-| **Show live tool** | The working line names the call in flight | The working line leaves it out |
 
-All four start on. Thinking is never read aloud by [Listen](/using/voice-mode/).
+All three start on. Thinking is never read aloud by [Listen](/using/voice-mode/).
 
 ## On the overview
 
@@ -76,7 +72,7 @@ An agent can show an activity of its own with `vendetta live start`: a title, a 
 
 ### One chat's figures
 
-**Usage & Context** in a chat's menu opens that agent's figures, read from the agent's own records on your host:
+A chat's title opens the agent's host, model, effort, context and plan limits at a glance. **Usage details** there, or **Usage & Context** in the chat's menu, opens every figure, read from the agent's own records on your host:
 
 ::clip{slug=usage}
 
@@ -100,8 +96,9 @@ It refreshes while open, and **Refresh** reads it again.
 
 | Where | Shows |
 | --- | --- |
+| Web client, foot of the rail | How much of the fullest limit is used. Click it for the rest. |
 | Web client, overview strip | The Master's provider with its first two limits as meters, on a wide screen. Click it for the full figures. |
-| iPhone lock screen | With one provider, its weekly and 5-hour windows; with several, each one's weekly. The bar turns amber at 70% used and red at 90%. |
+| iPhone lock screen | With one provider, its weekly and 5-hour windows; with several, each one's weekly. The bar turns amber at 80% used and red at 95%, as everywhere. |
 
 The iPhone app's overview and the terminal overview do not show the strip.
 
