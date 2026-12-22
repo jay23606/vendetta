@@ -663,6 +663,7 @@ pub struct Removal {
     pub lines: Vec<String>,
     /// What would be lost: work not pushed anywhere, said plainly; also among `lines`.
     pub warnings: Vec<String>,
+    losing: Vec<Loss>,
     /// The project's own folder.
     pub folder: PathBuf,
     /// Whether the person chooses if the folder goes: only for a folder they
@@ -670,6 +671,49 @@ pub struct Removal {
     pub folder_optional: bool,
     /// Whether this plan deletes the folder.
     pub delete_folder: bool,
+}
+
+/// Something a removal would lose.
+#[derive(Debug, PartialEq, Eq)]
+struct Loss {
+    said: String,
+    /// What the consent is to: `said`, or without why it could not be read,
+    /// which differs from one reading to the next.
+    agreed: String,
+}
+
+/// What removing a project would lose: the work in its sandbox, and in
+/// `folder` when that goes too.
+fn losing(folder: Option<&Path>, left: &cli::Left) -> Vec<Loss> {
+    let same = |said: String| Loss {
+        agreed: said.clone(),
+        said,
+    };
+    let mut losing = Vec::new();
+    if let Some(folder) = folder {
+        match unpushed(folder) {
+            Ok(lost) => losing.extend(lost.map(same)),
+            Err(error) => losing.push(Loss {
+                said: format!(
+                    "Whether everything in {} is pushed could not be read ({error:#}): what is \
+                     not will be lost",
+                    folder.display()
+                ),
+                agreed: "folder not read".into(),
+            }),
+        }
+    }
+    if let Some((what, error)) = left.unread() {
+        losing.push(Loss {
+            said: format!(
+                "In the sandbox, {what} could not be read ({error}): work there that is nowhere \
+                 else will be lost"
+            ),
+            agreed: format!("{what} not read"),
+        });
+    }
+    losing.extend(clone_warning(left).map(same));
+    losing
 }
 
 /// The plan names its project, whether its folder goes, and a digest of the
@@ -768,39 +812,11 @@ pub fn removal(config: Option<PathBuf>, name: &str, delete_folder: bool) -> Resu
         (false, _) => format!("Your folder {} stays", entry.repo.display()),
     });
     // What would be lost, said before anything is confirmed.
-    let mut warnings = Vec::new();
-    if delete_folder {
-        match unpushed(&entry.repo) {
-            Ok(lost) => warnings.extend(lost),
-            Err(error) => {
-                keyed.push((lines.len() + warnings.len(), "folder not read".into()));
-                warnings.push(format!(
-                    "Whether everything in {} is pushed could not be read ({error:#}): what is \
-                     not will be lost",
-                    entry.repo.display()
-                ));
-            }
-        }
-    }
-    let cli::Left { branches, changes } = cli::left(&context, &sandbox, owned.as_ref());
-    let unread = match (&branches, &changes) {
-        (Err(error), Err(_)) => Some(("branches and uncommitted changes", error)),
-        (Err(error), Ok(_)) => Some(("branches", error)),
-        (Ok(_), Err(error)) => Some(("uncommitted changes", error)),
-        (Ok(_), Ok(_)) => None,
-    };
-    if let Some((what, error)) = unread {
-        // Why differs from one reading to the next: the consent is to losing
-        // what could not be read.
-        keyed.push((lines.len() + warnings.len(), format!("{what} not read")));
-        warnings.push(format!(
-            "The {what} in the sandbox could not be read ({error:#}): work there that was never \
-             fetched will be lost"
-        ));
-    }
-    let (changed, unfetched) = (changes.unwrap_or_default(), branches.unwrap_or_default());
-    if changed > 0 || !unfetched.is_empty() {
-        warnings.push(clone_warning(changed, &unfetched));
+    let left = cli::left(&context, &sandbox, owned.as_ref());
+    let losing = losing(delete_folder.then_some(entry.repo.as_path()), &left);
+    let warnings: Vec<String> = losing.iter().map(|loss| loss.said.clone()).collect();
+    for (at, loss) in losing.iter().enumerate() {
+        keyed.push((lines.len() + at, loss.agreed.clone()));
     }
     lines.extend(warnings.iter().cloned());
     let mut consented = lines.clone();
@@ -811,84 +827,109 @@ pub fn removal(config: Option<PathBuf>, name: &str, delete_folder: bool) -> Resu
         plan: format!("{name}:{}:{}", u8::from(delete_folder), digest(&consented)),
         lines,
         warnings,
+        losing,
         folder: entry.repo,
         folder_optional,
         delete_folder,
     })
 }
 
-fn plural(count: usize, one: &str, many: &str) -> String {
+pub(super) fn plural(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-/// A folder's work that is nowhere else: its uncommitted changes and its
-/// commits on no remote, as one sentence; none when all of it is pushed, or
-/// the folder is gone.
+/// A folder's work that is nowhere else, as one sentence: uncommitted changes,
+/// in its worktrees inside it too, stashes, and commits on no remote. Branches
+/// fetched from its sandbox are no remote's: the sandbox goes with it. `None`
+/// when all of it is pushed, or the folder is gone.
 fn unpushed(repo: &Path) -> Result<Option<String>> {
     if !repo.try_exists()? {
         return Ok(None);
     }
-    let read = |args: &[&str]| {
+    let read = |folder: &Path, args: &[&str]| {
         let mut command = git();
-        command.arg("-C").arg(repo).args(args);
+        command.arg("-C").arg(folder).args(args);
         run(command, "Reading it")
     };
-    let changes = read(&["status", "--porcelain", "--untracked-files=all"])?
+    let trees = read(repo, &["worktree", "list", "--porcelain"])?;
+    let real = std::fs::canonicalize(repo)?;
+    // One whose folder is gone already is `prunable`.
+    let inside: Vec<&Path> = trees
+        .split("\n\n")
+        .filter(|tree| !tree.lines().any(|line| line.starts_with("prunable")))
+        .filter_map(|tree| tree.lines().next()?.strip_prefix("worktree "))
+        .map(Path::new)
+        .filter(|tree| tree.starts_with(&real))
+        .collect();
+    let mut changes = 0;
+    for tree in &inside {
+        // One inside another is no change of that one's.
+        let nested: Vec<String> = inside
+            .iter()
+            .filter_map(|other| other.strip_prefix(tree).ok())
+            .filter(|under| !under.as_os_str().is_empty())
+            .map(|under| format!(":(exclude,literal){}", under.display()))
+            .collect();
+        let mut args = vec!["status", "--porcelain", "--untracked-files=all", "--", "."];
+        args.extend(nested.iter().map(String::as_str));
+        changes += read(tree, &args)?.lines().count();
+    }
+    let stashes = read(repo, &["stash", "list", "--format=%H"])?
         .lines()
         .count();
-    let commits = read(&["rev-list", "--count", "--branches", "--not", "--remotes"])?
-        .trim()
-        .parse()
-        .context("git's count of commits")?;
-    Ok(lost(changes, commits, &format!("in {}", repo.display())))
+    let commits = read(
+        repo,
+        &[
+            "rev-list",
+            "--count",
+            "--exclude=refs/stash",
+            "--exclude=refs/tags/*",
+            "--exclude=refs/remotes/*",
+            "--all",
+            "--remotes=sandbox",
+            "--not",
+            "--exclude=sandbox/*",
+            "--remotes",
+        ],
+    )?
+    .trim()
+    .parse()
+    .context("git's count of commits")?;
+    let place = format!("in {}", repo.display());
+    Ok(lost(changes, stashes, commits, &place))
 }
 
-/// "N changes and M commits WHERE aren't pushed anywhere and will be lost".
-fn lost(changes: usize, commits: usize, place: &str) -> Option<String> {
+/// "N changes, S stashes, and M commits WHERE aren't pushed anywhere and will
+/// be lost".
+fn lost(changes: usize, stashes: usize, commits: usize, place: &str) -> Option<String> {
     let parts: Vec<String> = [
-        (changes > 0).then(|| plural(changes, "change", "changes")),
-        (commits > 0).then(|| plural(commits, "commit", "commits")),
+        (changes, "change", "changes"),
+        (stashes, "stash", "stashes"),
+        (commits, "commit", "commits"),
     ]
     .into_iter()
-    .flatten()
+    .filter(|(count, ..)| *count > 0)
+    .map(|(count, one, many)| plural(count, one, many))
     .collect();
     (!parts.is_empty()).then(|| {
-        let verb = if changes + commits == 1 {
+        let verb = if changes + stashes + commits == 1 {
             "isn't"
         } else {
             "aren't"
         };
         format!(
             "{} {place} {verb} pushed anywhere and will be lost",
-            parts.join(" and ")
+            cli::listed(&parts)
         )
     })
 }
 
-fn clone_warning(changes: usize, unfetched: &[String]) -> String {
-    let mut parts = Vec::new();
-    if changes > 0 {
-        parts.push(format!(
-            "{} not committed",
-            plural(changes, "change", "changes")
-        ));
-    }
-    if !unfetched.is_empty() {
-        parts.push(format!(
-            "{} not fetched ({})",
-            plural(unfetched.len(), "branch", "branches"),
-            unfetched.join(", ")
-        ));
-    }
-    let verb = if changes + unfetched.len() == 1 {
-        "isn't"
-    } else {
-        "aren't"
-    };
-    format!(
-        "In the sandbox, {} {verb} pushed anywhere and will be lost",
-        parts.join(" and ")
-    )
+fn clone_warning(left: &cli::Left) -> Option<String> {
+    let (what, many) = left.said()?;
+    let verb = if many { "aren't" } else { "isn't" };
+    Some(format!(
+        "In the sandbox, {what} {verb} pushed anywhere and will be lost"
+    ))
 }
 
 /// The project's conversations, as the host last copied its sandbox's
@@ -953,6 +994,23 @@ pub fn remove(config: Option<PathBuf>, expected: &str) -> Result<()> {
     );
     let context = Sandboxes::load(config)?;
     let sandbox = context.sandbox(&name)?;
+    // An agent works on until it stops: what it adds after the plan was read
+    // is nobody's to lose.
+    let folder = current.delete_folder.then_some(current.folder.as_path());
+    let purge = cli::Purge::begin(
+        &context,
+        &sandbox,
+        Some(&|left| {
+            let now = losing(folder, left);
+            ensure!(
+                now.iter()
+                    .map(|loss| &loss.agreed)
+                    .eq(current.losing.iter().map(|loss| &loss.agreed)),
+                "What removing {name} would lose changed: look at the plan again"
+            );
+            Ok(())
+        }),
+    )?;
     step(&name, "shares");
     let ended = crate::people::peers::shares::update(|shares| {
         Ok(shares.retain(|share| share.project != name))
@@ -967,7 +1025,7 @@ pub fn remove(config: Option<PathBuf>, expected: &str) -> Result<()> {
         }
     }
     step(&name, "sandbox");
-    cli::remove(&context, &sandbox, true, true)?;
+    purge.finish()?;
     if current.delete_folder {
         step(&name, "folder");
         delete_folder_at(&current.folder)?;
@@ -1190,19 +1248,42 @@ mod tests {
 
     #[test]
     fn what_would_be_lost_is_said_plainly() {
-        assert_eq!(lost(0, 0, "in /p"), None);
+        assert_eq!(lost(0, 0, 0, "in /p"), None);
         assert_eq!(
-            lost(3, 2, "in /p").as_deref(),
-            Some("3 changes and 2 commits in /p aren't pushed anywhere and will be lost")
+            lost(3, 1, 2, "in /p").as_deref(),
+            Some("3 changes, 1 stash, and 2 commits in /p aren't pushed anywhere and will be lost")
         );
         assert_eq!(
-            lost(1, 0, "in /p").as_deref(),
+            lost(1, 0, 0, "in /p").as_deref(),
             Some("1 change in /p isn't pushed anywhere and will be lost")
         );
+        let branch = cli::Left {
+            branches: Ok(vec!["agent/work".into()]),
+            loose: Ok(Default::default()),
+        };
         assert_eq!(
-            clone_warning(0, &["agent/work".into()]),
-            "In the sandbox, 1 branch not fetched (agent/work) isn't pushed anywhere and will be lost"
+            clone_warning(&branch).as_deref(),
+            Some(
+                "In the sandbox, 1 branch not fetched (agent/work) isn't pushed anywhere and will be lost"
+            )
         );
+    }
+
+    #[test]
+    fn what_could_not_be_read_is_agreed_to_whatever_the_reason() {
+        let unread = |why: &str| cli::Left {
+            branches: Err(anyhow::anyhow!("{why}")),
+            loose: Err(anyhow::anyhow!("{why}")),
+        };
+        let (one, other) = (losing(None, &unread("gone")), losing(None, &unread("cut")));
+        assert!(one[0].said.contains("could not be read (gone)"), "{one:?}");
+        assert_ne!(one[0].said, other[0].said);
+        assert_eq!(one[0].agreed, other[0].agreed);
+        let read = cli::Left {
+            branches: Ok(vec!["late".into()]),
+            loose: Ok(Default::default()),
+        };
+        assert_ne!(one[0].agreed, losing(None, &read)[0].agreed);
     }
 
     #[test]
@@ -1239,6 +1320,29 @@ mod tests {
         git(&["push", "-q", "origin", "HEAD:refs/heads/main"]);
         git(&["fetch", "-q", "origin"]);
         assert_eq!(unpushed(&repo).unwrap(), None);
+        // What was only fetched from the sandbox, work on no branch, a stash,
+        // and a worktree inside it are nowhere else.
+        let said = || unpushed(&repo).unwrap().unwrap_or_default();
+        git(&["checkout", "-q", "--detach"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "loose"]);
+        assert!(said().starts_with("1 commit in "), "{}", said());
+        git(&["update-ref", "refs/remotes/sandbox/work", "HEAD"]);
+        git(&["checkout", "-q", "-"]);
+        assert!(said().starts_with("1 commit in "), "{}", said());
+        git(&["update-ref", "-d", "refs/remotes/sandbox/work"]);
+        assert_eq!(said(), "");
+        std::fs::write(repo.join("a.txt"), "b").unwrap();
+        git(&["stash", "-q"]);
+        assert!(said().starts_with("1 stash in "), "{}", said());
+        git(&["stash", "drop", "-q"]);
+        git(&["worktree", "add", "-q", "--detach", "trees/one"]);
+        assert_eq!(said(), "");
+        std::fs::write(repo.join("trees/one/a.txt"), "c").unwrap();
+        assert!(said().starts_with("1 change in "), "{}", said());
+        std::fs::write(repo.join(".git/info/exclude"), "trees\n").unwrap();
+        assert!(said().starts_with("1 change in "), "{}", said());
+        std::fs::remove_dir_all(repo.join("trees/one")).unwrap();
+        assert_eq!(said(), "");
         // One git cannot read says nothing about its work; one gone has none.
         std::fs::remove_file(repo.join(".git/HEAD")).unwrap();
         unpushed(&repo).unwrap_err();

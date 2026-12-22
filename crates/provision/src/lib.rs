@@ -298,10 +298,12 @@ pub enum Request {
     Containers {
         names: Vec<String>,
     },
-    /// Makes what `create` needs that no container is part of, so `create`
-    /// cannot fail for want of it once an earlier container is gone.
+    /// Makes what `create` needs that no container is part of, and looks
+    /// whether there is room for the container `name` once an earlier one of
+    /// that name is gone, so `create` does not fail for want of either then.
     Prepare {
         image: String,
+        name: String,
     },
     Create {
         spec: Spec,

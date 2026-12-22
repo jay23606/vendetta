@@ -58,11 +58,6 @@ fn a_sandboxs_folder_goes_with_the_read_only_skill_copies_in_it() {
     );
 }
 
-/// A person's refresh that leaves a sandbox on an old image fails, so
-/// the admin's people update does; the admin's own only says so.
-/// A container whose process is gone goes in one recreate: a stop that
-/// fails yet leaves it stopped, or a remove the runtime refuses until a
-/// stop settles it.
 /// Two at once would each make again what the other was making.
 #[test]
 fn one_command_at_a_time_holds_a_sandbox() {
@@ -129,6 +124,316 @@ fn a_clone_here_is_moved_in_whole() {
     assert!(sandbox.clone.join("work").exists());
 }
 
+/// A repository and a sandbox's clone of it, made in a folder of their own.
+struct Fetching {
+    _root: tempfile::TempDir,
+    repo: PathBuf,
+    clone: PathBuf,
+}
+
+impl Fetching {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let world = Self {
+            repo: root.path().join("repo"),
+            clone: root.path().join("clone"),
+            _root: root,
+        };
+        std::fs::create_dir(&world.repo).unwrap();
+        Self::git(&world.repo, &["init", "--quiet", "--initial-branch=main"]);
+        Self::commit(&world.repo, "one");
+        world.clone_again();
+        world
+    }
+
+    fn git(folder: &Path, words: &[&str]) -> String {
+        let ran = std::process::Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(["-c", "user.name=o", "-c", "user.email=o@example.com"])
+            .args(words)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{words:?}: {ran:?}");
+        String::from_utf8(ran.stdout).unwrap().trim().to_owned()
+    }
+
+    fn commit(folder: &Path, text: &str) -> String {
+        Self::git(folder, &["commit", "--quiet", "--allow-empty", "-m", text]);
+        Self::git(folder, &["rev-parse", "HEAD"])
+    }
+
+    /// As a purge and a fresh add make it.
+    fn clone_again(&self) {
+        let _ = std::fs::remove_dir_all(&self.clone);
+        let (from, to) = (self.repo.display(), self.clone.display());
+        let words = ["clone", "--quiet", "--no-tags"];
+        Self::git(
+            Path::new("/"),
+            &[&words[..], &[&from.to_string(), &to.to_string()]].concat(),
+        );
+    }
+
+    /// A branch of the clone's with a commit of its own, checked out.
+    fn branch(&self, name: &str) -> String {
+        Self::git(&self.clone, &["checkout", "--quiet", "-B", name, "main"]);
+        Self::commit(&self.clone, name)
+    }
+
+    /// The clone without its branch `name`.
+    fn delete(&self, name: &str) {
+        Self::git(&self.clone, &["checkout", "--quiet", "main"]);
+        Self::git(&self.clone, &["branch", "--quiet", "-D", name]);
+    }
+
+    fn fetch(&self) -> Result<lifecycle::Fetched> {
+        let from = format!("file://{}", self.clone.display());
+        lifecycle::fetch_from(&self.repo, Some(&from))
+    }
+
+    fn kept(&self) -> Vec<String> {
+        self.fetch().unwrap().kept
+    }
+
+    /// The branches fetched, by name.
+    fn fetched(&self) -> Vec<String> {
+        Self::git(
+            &self.repo,
+            &[
+                "for-each-ref",
+                "--format=%(refname:lstrip=3)",
+                "refs/remotes/sandbox/",
+            ],
+        )
+        .lines()
+        .map(str::to_owned)
+        .collect()
+    }
+}
+
+/// A purge and a fresh add: what was fetched of the old clone is nowhere else.
+#[test]
+fn a_fetched_branch_goes_only_while_something_else_has_its_commits() {
+    let world = Fetching::new();
+    let work = world.branch("work");
+    let fetched = world.fetch().unwrap();
+    assert_eq!((fetched.branches, fetched.kept.len()), (2, 0));
+    assert_eq!(
+        fetched.said(),
+        "Fetched 2 branches into refs/remotes/sandbox/"
+    );
+    world.clone_again();
+    let fetched = world.fetch().unwrap();
+    assert_eq!(
+        (fetched.branches, &fetched.kept[..]),
+        (1, &["work".to_owned()][..])
+    );
+    assert_eq!(
+        fetched.said(),
+        "Fetched 1 branch into refs/remotes/sandbox/\n\
+         Kept sandbox/work, which the sandbox no longer has: nothing else has the commits"
+    );
+    assert_eq!(world.fetched(), ["main", "work"]);
+    // A sandbox with no branches at all says nothing else of them.
+    let none = lifecycle::fetch_from(&world.repo, None).unwrap();
+    assert_eq!(
+        (none.branches, &none.kept[..]),
+        (0, &["work".to_owned()][..])
+    );
+    // Another ref of the owner's has them: it goes.
+    Fetching::git(&world.repo, &["branch", "mine", &work]);
+    assert!(world.kept().is_empty());
+    assert_eq!(world.fetched(), ["main"]);
+}
+
+/// Work done on the owner's own branch, which the new clone has again.
+#[test]
+fn a_fetched_branch_that_was_rewritten_says_what_it_had() {
+    let world = Fetching::new();
+    world.fetch().unwrap();
+    let work = Fetching::commit(&world.clone, "work on main");
+    assert!(world.fetch().unwrap().rewritten.is_empty());
+    // Of two that had them, the one the sandbox no longer has keeps them.
+    Fetching::git(&world.clone, &["branch", "copy"]);
+    world.fetch().unwrap();
+    world.clone_again();
+    let fetched = world.fetch().unwrap();
+    assert_eq!(fetched.kept, ["copy"]);
+    assert!(fetched.rewritten.is_empty());
+    Fetching::git(
+        &world.repo,
+        &["update-ref", "-d", "refs/remotes/sandbox/copy"],
+    );
+    Fetching::git(
+        &world.repo,
+        &["update-ref", "refs/remotes/sandbox/main", &work],
+    );
+    let fetched = world.fetch().unwrap();
+    assert_eq!(fetched.rewritten, [("main".to_owned(), work.clone())]);
+    assert_eq!(
+        fetched.said(),
+        format!(
+            "Fetched 1 branch into refs/remotes/sandbox/\n\
+             sandbox/main was rewritten there, and nothing else has the commits it had: \
+             git branch NAME {} keeps them",
+            &work[..12]
+        )
+    );
+    // With them in a branch of the owner's there is nothing to say.
+    Fetching::git(
+        &world.repo,
+        &["update-ref", "refs/remotes/sandbox/main", &work],
+    );
+    Fetching::git(&world.repo, &["branch", "mine", &work[..12]]);
+    assert!(world.fetch().unwrap().rewritten.is_empty());
+}
+
+/// Each would be the other's reason to go.
+#[test]
+fn two_fetched_branches_of_one_commit_do_not_both_go() {
+    let world = Fetching::new();
+    let work = world.branch("work");
+    Fetching::git(&world.clone, &["branch", "copy", &work]);
+    assert!(world.kept().is_empty());
+    world.clone_again();
+    assert_eq!(world.kept().len(), 1);
+    assert_eq!(world.fetched().len(), 2);
+}
+
+#[test]
+fn a_branch_renamed_in_the_sandbox_is_not_in_its_own_way() {
+    let world = Fetching::new();
+    let work = world.branch("work");
+    assert!(world.kept().is_empty());
+    // Merged on under another name, `work` a folder of git's now.
+    Fetching::git(&world.clone, &["branch", "-m", "work", "work/two"]);
+    Fetching::commit(&world.clone, "more");
+    assert!(world.kept().is_empty());
+    assert_eq!(world.fetched(), ["main", "work/two"]);
+    // One whose commits nothing else has is said, and nothing of either goes.
+    world.delete("work/two");
+    let other = world.branch("work");
+    assert_ne!(other, work);
+    let refused = world.fetch().err().unwrap().to_string();
+    assert!(
+        refused.contains("sandbox/work/two is in the way of the sandbox's branch work"),
+        "{refused}"
+    );
+    assert_eq!(world.fetched(), ["main", "work/two"]);
+    // As it says to.
+    Fetching::git(&world.repo, &["branch", "work/two", "sandbox/work/two"]);
+    assert!(world.kept().is_empty());
+    assert_eq!(world.fetched(), ["main", "work"]);
+}
+
+fn left(branches: &[&str], loose: super::super::clone::Loose) -> Left {
+    Left {
+        branches: Ok(branches.iter().map(|&name| name.to_owned()).collect()),
+        loose: Ok(loose),
+    }
+}
+
+#[test]
+fn a_purge_names_all_that_would_go_and_refuses() {
+    use super::super::clone::Loose;
+    let clean = || Loose {
+        changes: [("/c".to_owned(), 0)].into(),
+        ..Loose::default()
+    };
+    left(&[], clean()).nothing("demo").unwrap();
+    let all = Loose {
+        changes: [("/c".to_owned(), 1), ("/c/tree".to_owned(), 2)].into(),
+        stashes: 1,
+        commits: [("a".repeat(40), 2)].into(),
+        unseen: Vec::new(),
+    };
+    let refused = |left: Left| left.nothing("demo").unwrap_err().to_string();
+    let said = refused(left(&["work", "x"], all.clone()));
+    assert!(
+        said.starts_with(
+            "demo holds 3 changes not committed, 1 stash, 2 commits on no branch, and \
+             2 branches not fetched (work, x), nowhere else. Run vendetta sandbox fetch demo"
+        ),
+        "{said}"
+    );
+    // Any one of them is enough, and a fetch is no help to these.
+    for loose in [
+        Loose {
+            stashes: 1,
+            ..clean()
+        },
+        Loose {
+            commits: all.commits.clone(),
+            ..clean()
+        },
+        Loose {
+            changes: all.changes.clone(),
+            ..clean()
+        },
+    ] {
+        let said = refused(left(&[], loose));
+        assert!(
+            said.contains("Commit it to a branch") && said.contains("--force"),
+            "{said}"
+        );
+    }
+    let gone = || Err(anyhow::anyhow!("gone"));
+    let unread = [
+        Left {
+            branches: gone(),
+            ..left(&[], clean())
+        },
+        Left {
+            loose: Err(anyhow::anyhow!("gone")),
+            ..left(&[], clean())
+        },
+        left(
+            &[],
+            Loose {
+                unseen: vec!["/tmp/tree".into()],
+                ..clean()
+            },
+        ),
+    ];
+    for left in unread {
+        let said = refused(left);
+        assert!(
+            said.contains("could not be read") && said.contains("--force"),
+            "{said}"
+        );
+    }
+}
+
+/// Only the running sandbox reads a worktree outside its clone.
+#[test]
+fn a_stopped_sandboxes_worktrees_are_as_they_were_while_it_ran() {
+    use super::super::clone::Loose;
+    let unseen = |folders: &[&str]| Loose {
+        changes: [("/c".to_owned(), 0)].into(),
+        unseen: folders.iter().map(|&folder| folder.to_owned()).collect(),
+        ..Loose::default()
+    };
+    let ran = |count| {
+        let mut loose = unseen(&[]);
+        loose.changes.insert("/tmp/tree".into(), count);
+        left(&[], loose)
+    };
+    let now = left(&[], unseen(&["/tmp/tree"])).since(&ran(0));
+    now.nothing("demo").unwrap();
+    let now = left(&[], unseen(&["/tmp/tree"])).since(&ran(2));
+    assert_eq!(now.said().unwrap().0, "2 changes not committed");
+    assert_eq!(now.unread(), None);
+    // One made since is not known, nor one that was unknown before.
+    let now = left(&[], unseen(&["/tmp/tree", "/tmp/new"])).since(&ran(0));
+    assert_eq!(now.unread().unwrap().0, "changes in /tmp/new");
+    let before = left(&[], unseen(&["/tmp/tree"]));
+    let now = left(&[], unseen(&["/tmp/tree"])).since(&before);
+    assert_eq!(now.unread().unwrap().0, "changes in /tmp/tree");
+}
+
+/// A container whose process is gone goes in one recreate: a stop that
+/// fails yet leaves it stopped, or a remove the runtime refuses until a
+/// stop settles it.
 #[test]
 fn a_recreate_takes_down_a_container_whose_process_is_gone_in_one_go() {
     use std::cell::{Cell, RefCell};
@@ -193,6 +498,8 @@ fn a_persons_refresh_waits_for_their_worker_to_move_its_sandboxes() {
     assert_eq!(left, old);
 }
 
+/// A person's refresh that leaves a sandbox on an old image fails, so
+/// the admin's people update does; the admin's own only says so.
 #[test]
 fn a_persons_sandbox_left_on_an_old_image_fails_the_refresh() {
     let old = vec!["chats".to_owned()];

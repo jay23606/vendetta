@@ -339,7 +339,7 @@ impl Vms {
         virsh.destroy(name, self.left())?;
         virsh.undefine(name, self.left())?;
         net::remove(name)?;
-        if self.layout.disks(name).exists() {
+        if self.layout.disks(name).try_exists()? {
             disk::remove(&self.layout, name)?;
         }
         Ok(())
@@ -357,7 +357,7 @@ impl Vms {
         let virsh = self.virsh()?;
         valid_name(name)?;
         ensure!(
-            virsh.state(name, self.left())?.is_none() && !self.layout.disks(name).exists(),
+            virsh.state(name, self.left())?.is_none() && !self.layout.disks(name).try_exists()?,
             "{name} already exists"
         );
         let made = (|| -> Result<()> {

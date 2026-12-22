@@ -6,6 +6,7 @@
 
 mod build;
 mod image;
+mod left;
 mod lifecycle;
 mod project;
 #[cfg(test)]
@@ -29,16 +30,17 @@ use image::{
     Target, built_matches, context_files_of, context_hash, pinned_claude, refreshed, sources_of,
     tag_prefix, wait_moved,
 };
+pub(crate) use left::{Left, left, listed, unfetched_here};
 pub(super) use lifecycle::recreate;
 #[cfg(test)]
 use lifecycle::{
     Held, clone, mount_points_in_volumes, proxied_prefixes, remove_folder, take_down, valid_branch,
 };
-pub(crate) use lifecycle::{
-    Left, ensure_created, finished, left, proxies_ready, unfetched_here, untouched,
+pub(crate) use lifecycle::{Purge, ensure_created, finished, proxies_ready, untouched};
+use lifecycle::{
+    create, finish_box, linked, make_mount_points, remove, status, update, volumes_ready,
 };
-use lifecycle::{create, finish_box, linked, make_mount_points, status, update, volumes_ready};
-pub use lifecycle::{fetch, remove, start, updating};
+pub use lifecycle::{fetch, start, updating};
 pub use project::ProjectCommand;
 use project::project;
 #[cfg(test)]
@@ -97,7 +99,9 @@ pub enum Command {
         /// Also delete its volumes (login, transcripts, history) and its clone.
         #[arg(long)]
         purge: bool,
-        /// With --purge, even when branches were not fetched.
+        /// With --purge, even when work would be lost: branches not fetched,
+        /// uncommitted changes, stashes, commits on no branch, or what could
+        /// not be read.
         #[arg(long, requires = "purge")]
         force: bool,
     },
@@ -387,8 +391,9 @@ impl Sandboxes {
     }
 
     /// What `sandbox`'s container is made of, in place and checked before
-    /// anything of an earlier one goes: its image where it runs, its proxies'
-    /// folders and instructions, and its volumes.
+    /// anything of an earlier one goes: its image where it runs, with room
+    /// there for a container, its proxies' folders and instructions, and its
+    /// volumes.
     fn ready(&self, sandbox: &Sandbox) -> Result<Ready> {
         let images = self.images_for(sandbox)?;
         let image = images.image()?.tag;
@@ -403,7 +408,7 @@ impl Sandboxes {
         if sandbox.remote() {
             super::ssh_hosts::ensure_image(&images.runtime, &runtime, &sandbox, &image)?;
         }
-        runtime.prepare(&image)?;
+        runtime.prepare(&image, &sandbox.container)?;
         volumes_ready(self, &sandbox)?;
         make_mount_points(self, &sandbox, &image)?;
         Ok(Ready {
@@ -429,17 +434,26 @@ impl Sandboxes {
         let made = own.and_then(|()| {
             runtime.create(super::provisioner::spec(&sandbox, &image, &self.instance))
         });
-        if made.is_err() && matches!(self.owned(&sandbox), Ok(Some(_))) {
+        if let Err(error) = made {
             // Half made, the next create would find it and start it as it is.
-            let _ = runtime.remove(&sandbox.container, true);
+            let undone = self.owned(&sandbox).and_then(|half| match half {
+                Some(_) => runtime.remove(&sandbox.container, true),
+                None => Ok(()),
+            });
+            return Err(error.context(match undone {
+                Ok(()) => format!(
+                    "{0} has no container now, and what its volumes hold stays: \
+                     vendetta sandbox create {0} makes it",
+                    sandbox.name
+                ),
+                Err(unknown) => format!(
+                    "Whether {0} has a container now is not known ({unknown:#}), and what its \
+                     volumes hold stays: vendetta sandbox start {0} starts it if it has, and \
+                     says what makes it if not",
+                    sandbox.name
+                ),
+            }));
         }
-        made.with_context(|| {
-            format!(
-                "{0} has no container now, and keeps its volumes and clone: \
-                 vendetta sandbox create {0} makes it",
-                sandbox.name
-            )
-        })?;
         if !sandbox.mounts() {
             finish_box(self, &sandbox).with_context(|| {
                 format!(
@@ -583,8 +597,7 @@ pub fn command(config: Option<PathBuf>, command: Command) -> Result<()> {
         Command::Fetch { name, .. } => {
             let sandbox = context.sandbox(&name)?;
             refuse_attached(&sandbox, "fetched from")?;
-            let fetched = fetch(&context, &sandbox)?;
-            println!("Fetched {fetched} branches into refs/remotes/sandbox/");
+            println!("{}", fetch(&context, &sandbox)?.said());
             Ok(())
         }
         Command::Update {

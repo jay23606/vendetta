@@ -205,8 +205,9 @@ pub fn call<V: Backend>(vms: &V, request: Request) -> Result<Value> {
         }),
         Request::Containers { names } => json!(vms.containers(&names)?),
         Request::Stats { running, sized } => json!(vms.stats(&running, &sized)?),
-        Request::Prepare { image } => {
+        Request::Prepare { image, name } => {
             vms.prepare(&image)?;
+            crate::disk::room(vms.layout(), vms.budget(), &name)?;
             null()
         }
         Request::Create { spec } => {

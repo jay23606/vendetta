@@ -5,8 +5,9 @@ The sandboxes are the fake provisioner's behind an owned sshd on 127.0.0.1, as
 tests/sandbox_ssh_logic.py's, but only the CLI runs: no worker, no agent. The remote's shell makes
 chosen calls fail the way a remote does: the runtime cannot run the command (`gone`), the
 connection drops before it (`drop`), once it is done (`after`), while it reads (`cut`), or while
-it answers (`short`), which neither end is told. Each check has a project of its
-own, so they run at the same time, all of them, whichever fail.
+it answers (`short`), which neither end is told, its disk has no room for one more container
+(`full`), or an agent works on until the call comes (`first`). Each check has a project of its own,
+so they run at the same time, all of them, whichever fail.
 
 Usage: tests/sandbox_clone_safety.py [--keep] [CHECK...]
 """
@@ -43,10 +44,18 @@ for name in os.listdir(root + '/faults'):
         fault = json.load(open(root + '/faults/' + name))
     except FileNotFoundError:
         continue
-    if not all(word in command for word in fault['words']) or any(word in command for word in fault['but']):
+    gone = fault['stays'] and name in command and os.path.exists(root + '/hits/' + name)
+    if not gone and (not all(word in command for word in fault['words'])
+                     or any(word in command for word in fault['but'])):
         continue
     with open(root + '/hits/' + name, 'a') as hit:
         hit.write(command + '\\n')
+    if fault['how'] == 'full':
+        os.environ['VENDETTA_PROVISION_FAKE_FULL'] = '1'
+        break
+    if fault['how'] == 'first':
+        subprocess.run(fault['first'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
+        break
     if fault['how'] == 'gone':
         command = command.replace(name, name + '-gone')
         break
@@ -54,12 +63,15 @@ for name in os.listdir(root + '/faults'):
         # Its input or its output ends early, and it ends as if that were all.
         command = f'head -c 100 | {{command}}' if fault['how'] == 'cut' else f'{{command}} | head -c 100'
         break
-    if fault['how'] == 'after':
+    if fault['how'] == 'after' and not gone:
         subprocess.run(['/bin/sh', '-c', command], stdout=subprocess.DEVNULL)
     print('Connection to remote closed by remote host.', file=sys.stderr)
     sys.exit(255)
 os.execv('/bin/sh', ['/bin/sh', '-c', command])
 '''
+
+
+COMMIT = 'git -c user.name=a -c user.email=a@example.com commit'
 
 
 class World:
@@ -153,8 +165,8 @@ class Project:
 
     def work(self):
         """A commit on a branch, an uncommitted change, and a file git does not know."""
-        self.inside('git checkout -q -b work && git -c user.name=a -c user.email=a@example.com commit -q '
-                    '--allow-empty -m work && echo changed > a.txt && echo new > new.txt')
+        self.inside(f'git checkout -q -b work && {COMMIT} -q --allow-empty -m work && echo changed > a.txt '
+                    '&& echo new > new.txt')
 
     def assert_work(self):
         kept = self.inside('git log -1 --format=%s; cat a.txt new.txt; ls -A .git/.git 2>/dev/null; '
@@ -174,18 +186,35 @@ class Project:
     def status(self):
         return json.loads(self.world.sandbox('status', self.name, '--json').stdout)['sandboxes'][0]
 
+    def commit(self):
+        """All of its uncommitted work on the branch it is on."""
+        self.inside(f'git add -A && {COMMIT} -q -m all')
+
+    def refused_purge(self, *said):
+        """remove --purge refuses, naming all of `said`, and the plan warns of each too."""
+        refused = self.world.refused('remove', self.name, '--purge')
+        warnings = ' '.join(self.plan()['warnings'])
+        for what in said:
+            assert what in refused and what in warnings, (what, refused, warnings)
+        assert '--force' in refused, refused
+
+    def assert_gone(self):
+        assert self.made() is None and not self.volumes(), (self.made(), self.volumes())
+
     def plan(self):
         return json.loads(self.world.sandbox('project', 'remove', self.name, '--plan').stdout)
 
     @contextlib.contextmanager
-    def fault(self, how, *words, but=(), named=True):
+    def fault(self, how, *words, but=(), named=True, stays=False, first=''):
         """The remote's calls with all of `words` and none of `but` fail as `how` says; those
-        about this sandbox, unless not `named`."""
+        about this sandbox, unless not `named`. One that `stays` fails every later call about it.
+        `first` is what runs inside before a call that `how` leaves to it."""
         fault, hit = (self.world.remote.root / folder / self.container for folder in ('faults', 'hits'))
         hit.unlink(missing_ok=True)
         words = [*words, self.container] if named else words
         ready = fault.with_name(f'.{fault.name}')
-        ready.write_text(json.dumps({'how': how, 'words': words, 'but': but}))
+        inside = [*self.world.boxes.enter(self.container), 'sh', '-c', f'cd {self.clone} && {first}']
+        ready.write_text(json.dumps({'how': how, 'words': words, 'but': but, 'stays': stays, 'first': inside}))
         ready.rename(fault)
         try:
             yield
@@ -236,6 +265,8 @@ def a_failed_create_leaves_no_container(world):
         failed = demo.add('--memory', '512m', check=False)
     assert failed.returncode != 0, failed.stdout
     assert demo.made() is None, 'the half-made container stayed'
+    assert 'has no container now' in failed.stderr, failed.stderr
+    assert 'and clone' not in failed.stderr, f'it speaks of a clone nobody made: {failed.stderr}'
     demo.add('--memory', '2g')
     assert demo.made()['memory'] == '2g', demo.made()
 
@@ -296,17 +327,131 @@ def unread_is_not_none(world):
     demo.assert_work()
 
 
-def a_refused_purge_stops_nothing(world):
-    """remove --purge refuses while the sandbox goes on running."""
+def a_create_with_no_answer_is_not_called_gone(world):
+    """A recreate whose host is gone once it made the container says that is not known."""
+    demo = Project(world, 'noanswer')
+    demo.add()
+    demo.work()
+    with demo.fault('after', '"method":"create"', stays=True):
+        said = world.refused('recreate', demo.name, '--stop')
+    assert demo.made(), 'the fault made no container'
+    assert 'has no container now' not in said and 'not known' in said, said
+    assert f'vendetta sandbox start {demo.name}' in said, said
+    world.sandbox('start', demo.name)
+    demo.assert_work()
+
+
+def a_full_disk_keeps_the_container(world):
+    """A recreate where the disk has no room for a container leaves the sandbox running."""
+    demo = Project(world, 'fulldisk')
+    demo.add()
+    demo.work()
+    with demo.fault('full'):
+        said = world.refused('recreate', demo.name, '--stop')
+    assert 'no space left' in said, said
+    assert demo.running(), 'the sandbox went before there was room for another'
+    demo.assert_work()
+
+
+def a_purge_takes_only_what_is_elsewhere(world):
+    """remove --purge refuses while the sandbox goes on running, for each kind of work."""
     demo = Project(world, 'purges')
     demo.add()
     demo.work()
-    refused = world.refused('remove', demo.name, '--purge')
-    assert 'work' in refused, refused
-    assert demo.running(), 'the refused purge stopped it'
+    demo.refused_purge('2 changes not committed', '1 branch not fetched (work)')
+    world.sandbox('fetch', demo.name)
+    demo.refused_purge('2 changes not committed')
+    demo.commit()
+    demo.refused_purge('1 branch not fetched (work)')
+    world.sandbox('fetch', demo.name)
+    demo.inside('echo more > a.txt && git stash -q')
+    demo.refused_purge('1 stash')
+    demo.inside(f'git stash drop -q && git checkout -q --detach && {COMMIT} -q --allow-empty -m loose')
+    demo.refused_purge('1 commit on no branch')
+    demo.inside('git checkout -q work && git worktree add -q --detach /tmp/tree && echo x > /tmp/tree/x')
+    demo.refused_purge('1 change not committed')
+    assert demo.running(), 'a refused purge stopped it'
+    # Stopped, nothing reads what is outside the clone.
+    demo.inside('rm /tmp/tree/x')
+    world.sandbox('stop', demo.name)
+    demo.refused_purge('changes in /tmp/tree could not be read')
+    world.sandbox('start', demo.name)
+    world.sandbox('remove', demo.name, '--purge')
+    demo.assert_gone()
+
+
+def work_done_until_it_stops_is_kept(world):
+    """A purge and a project's removal read the clone again once it is stopped."""
+    for name, why, words in (
+            ('purging', '1 branch not fetched (late)', ['remove', 'purging', '--purge']),
+            ('removing', 'would lose changed', ['project', 'remove', 'removing', '--confirm', 'removing', '--expect'])):
+        demo = Project(world, name)
+        demo.add()
+        plan = [demo.plan()['plan']] if words[-1] == '--expect' else []
+        late = f'git checkout -q -b late && {COMMIT} -q --allow-empty -m late'
+        with demo.fault('first', '"method":"stop"', first=late):
+            refused = world.refused(*words, *plan)
+        assert why in refused and f'{name} is stopped now' in refused, refused
+        world.sandbox('start', name)
+        assert demo.inside('git log -1 --format=%s late') == 'late'
+        if plan:
+            again = demo.plan()
+            assert 'late' in ' '.join(again['warnings']), again
+            plan = [again['plan']]
+        else:
+            world.sandbox('fetch', name)
+        world.sandbox(*words, *plan)
+        demo.assert_gone()
+
+
+def a_fetch_keeps_what_only_it_has(world):
+    """A purge and a new clone lose no branch that was fetched."""
+    demo = Project(world, 'refetches')
+    demo.add()
+    demo.work()
+    demo.commit()
     world.sandbox('fetch', demo.name)
     world.sandbox('remove', demo.name, '--purge')
-    assert demo.made() is None and not demo.volumes(), demo.volumes()
+    world.sandbox('create', demo.name)
+    said = world.sandbox('fetch', demo.name).stdout.splitlines()
+    assert said[1:] == ['Kept sandbox/work, which the sandbox no longer has: nothing else has the commits'], said
+    assert demo.git('log', '-1', '--format=%s', 'refs/remotes/sandbox/work') == 'all'
+    demo.git('branch', 'mine', 'refs/remotes/sandbox/work')
+    assert len(world.sandbox('fetch', demo.name).stdout.splitlines()) == 1
+    assert demo.git('for-each-ref', '--format=%(refname:short)', 'refs/remotes/sandbox/') == 'sandbox/main'
+
+
+def words_beside_the_runtimes_say_nothing(world):
+    """Four calls at a time over one ssh connection, in a shell that warns: what is not there is none."""
+    folder = world.short / 'words'
+    folder.mkdir()
+    podman, ssh, log = folder / 'podman', folder / 'ssh', folder / 'ssh.log'
+    warning = 'bash: warning: setlocale: LC_ALL: cannot change locale (x): No such file or directory'
+    podman.write_text(f'#!/bin/sh\necho "{warning}" >&2\necho "Error: no such volume gone" >&2\nexit 125\n')
+    # What ssh itself says, kept to see that it said it.
+    log.touch()
+    ssh.write_text(f'#!/bin/bash\nexec 3>&2\nexec {shutil.which("ssh")} "$@" 2> >(tee -a {log} >&3)\n')
+    for program in (podman, ssh):
+        program.chmod(0o755)
+    settings = {'ssh': 'remote', 'ssh_config': str(world.remote.config), 'runtime': 'podman',
+                'runtime_path': str(podman)}
+    call = json.dumps({'method': 'volume', 'params': {'name': 'gone'}, 'program': None, 'deadline_ms': 60000,
+                       'settings': settings})
+
+    def ask(folder):
+        env = dict(world.env, XDG_RUNTIME_DIR=str(folder), PATH=f'{ssh.parent}:{world.env["PATH"]}')
+        return run([str(build.BIN / 'vendetta-provision-ssh'), 'call', call], env=env, check=False).stdout.strip()
+    # Those that find no shared connection each open one; all but the first say so.
+    for turn in range(20):
+        runtime = folder / str(turn)
+        runtime.mkdir(mode=0o700)
+        with ThreadPoolExecutor(4) as pool:
+            answers = list(pool.map(ask, [runtime] * 4))
+        reaper.end_ssh_masters(runtime)
+        assert [json.loads(answer) for answer in answers] == [{'ok': None}] * 4, (answers, log.read_text())
+        if 'disabling multiplexing' in log.read_text():
+            return
+    raise AssertionError(f'ssh never said that a connection was there: {log.read_text()}')
 
 
 def a_cut_fetch_is_an_error(world):
@@ -365,20 +510,28 @@ def an_unfinished_project_moves(world):
     assert not begun.made()['binds'], begun.made()
 
 
-def a_stopped_local_sandbox_says_its_changes(world):
-    """Removing a stopped sandbox of this host warns of what was never committed."""
+def a_local_sandboxes_changes_count(world):
+    """Purging a sandbox of this host, running, stopped or without a container, needs --force for them."""
     demo = Project(world, 'local', host=None)
     demo.add()
     (demo.clone / 'a.txt').write_text('changed\n')
+    demo.refused_purge('1 change not committed')
+    assert demo.running(), 'a refused purge stopped it'
     world.sandbox('stop', demo.name)
-    warnings = ' '.join(demo.plan()['warnings'])
-    assert '1 change' in warnings, warnings
+    demo.refused_purge('1 change not committed')
+    world.sandbox('remove', demo.name)
+    demo.refused_purge('1 change not committed')
+    world.sandbox('remove', demo.name, '--purge', '--force')
+    assert not demo.clone.exists()
+    demo.assert_gone()
 
 
 CHECKS = [start_keeps_the_clone, a_cut_clone_is_finished, a_failed_create_leaves_no_container,
-          recreate_has_the_image_first, a_failed_recreate_is_finished, unread_is_not_none,
-          a_refused_purge_stops_nothing, a_cut_fetch_is_an_error, a_cut_copy_changes_nothing,
-          an_unfinished_project_moves, a_stopped_local_sandbox_says_its_changes]
+          recreate_has_the_image_first, a_failed_recreate_is_finished, a_create_with_no_answer_is_not_called_gone,
+          a_full_disk_keeps_the_container, unread_is_not_none, a_purge_takes_only_what_is_elsewhere,
+          work_done_until_it_stops_is_kept, a_fetch_keeps_what_only_it_has, a_cut_fetch_is_an_error,
+          a_cut_copy_changes_nothing, an_unfinished_project_moves, a_local_sandboxes_changes_count,
+          words_beside_the_runtimes_say_nothing]
 
 
 def main():

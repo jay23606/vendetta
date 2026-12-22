@@ -1170,7 +1170,7 @@ listen = "{relay_socket}"
         run([*inside, 'git', '-C', str(clone), '-c', 'user.name=a', '-c', 'user.email=a@x',
              'commit', '-q', '--allow-empty', '-m', 'unfetched'], check=False)
         refused = run([*cli, 'remove', name, '--purge'], env=env, check=False)
-        assert refused.returncode != 0 and 'Not fetched yet' in refused.stderr, refused.stderr
+        assert refused.returncode != 0 and 'not fetched (' in refused.stderr, refused.stderr
         assert clone.exists()
         run([*cli, 'remove', name, '--purge', '--force'], env=env)
         assert not clone.exists() and f'{container}-claude' not in boxes.volumes(), boxes.volumes()

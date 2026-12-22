@@ -25,16 +25,37 @@ const SYNC_TIME: Duration = Duration::from_secs(30);
 /// The most one copied folder holds.
 const MAX_SYNC: u64 = 16 << 20;
 
-/// How a command ended: its exit code (-1 for a signal) and the last line it said.
+/// How a command ended: its exit code (-1 for a signal) and what it said last.
 pub(super) struct Ended {
     pub code: i32,
-    pub said: String,
+    said: String,
 }
 
 impl Ended {
+    pub(super) fn last(&self) -> &str {
+        self.said.trim().lines().last().unwrap_or_default().trim()
+    }
+
     pub(super) fn checked(self, what: &str) -> Result<()> {
-        ensure!(self.code == 0, "{what} failed: {}", self.said);
+        ensure!(self.code == 0, "{what} failed: {}", self.why());
         Ok(())
+    }
+
+    /// Why it failed: git's last errors, which its advice and what failed for
+    /// want of them come after, else its last line.
+    fn why(&self) -> String {
+        const ERRORS: usize = 4;
+        let errors: Vec<&str> = self
+            .said
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("error:") || line.starts_with("fatal:"))
+            .collect();
+        match (&errors[errors.len().saturating_sub(ERRORS)..], self.last()) {
+            ([], "") => "no error output".to_owned(),
+            ([], last) => last.to_owned(),
+            (errors, _) => errors.join("; "),
+        }
     }
 }
 
@@ -71,15 +92,9 @@ pub(super) fn run(
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    let said = said.join().unwrap_or_default();
     Ok(Ended {
         code: status.code().unwrap_or(-1),
-        said: said
-            .trim()
-            .lines()
-            .last()
-            .unwrap_or("no error output")
-            .to_owned(),
+        said: said.join().unwrap_or_default(),
     })
 }
 
@@ -466,6 +481,47 @@ mod tests {
         assert!(same_image("abc", "abc\n"));
         assert!(!same_image("", ""));
         assert!(!same_image("sha256:abc", "sha256:abd"));
+    }
+
+    #[test]
+    fn a_failure_says_what_git_failed_on_not_its_advice() {
+        let why = |said: &str| {
+            Ended {
+                code: 1,
+                said: said.into(),
+            }
+            .checked("Cloning")
+            .unwrap_err()
+            .to_string()
+        };
+        // A clone on a full disk, as git says it: its checkout, and before that.
+        let checkout = "error: unable to write file src/a.rs\n\
+            error: unable to write file src/b.rs\n\
+            fatal: unable to checkout working tree\n\
+            warning: Clone succeeded, but checkout failed.\n\
+            You can inspect what was checked out with 'git status'\n\
+            and retry with 'git restore --source=HEAD :/'\n\n";
+        assert_eq!(
+            why(checkout),
+            "Cloning failed: error: unable to write file src/a.rs; \
+             error: unable to write file src/b.rs; fatal: unable to checkout working tree"
+        );
+        let objects = "fatal: write error: No space left on device\n\
+            error: index-pack died\n\
+            fatal: remote transport reported error\n";
+        assert!(
+            why(objects).contains("No space left on device"),
+            "{}",
+            why(objects)
+        );
+        // One line for each file it could not write is too much.
+        let many = "error: x\n".repeat(1000);
+        assert_eq!(
+            why(&many),
+            "Cloning failed: error: x; error: x; error: x; error: x"
+        );
+        assert_eq!(why("one\ntwo\n"), "Cloning failed: two");
+        assert_eq!(why("\n"), "Cloning failed: no error output");
     }
 
     #[test]

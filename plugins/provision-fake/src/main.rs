@@ -33,6 +33,8 @@ use vendetta_provision::{
 /// `vendetta-provision-fake`.
 const ROOT_ENV: &str = "VENDETTA_PROVISION_FAKE_ROOT";
 const BWRAP: &str = "bwrap";
+/// Set, there is no room for one more container, as on a full disk.
+const FULL_ENV: &str = "VENDETTA_PROVISION_FAKE_FULL";
 
 struct FakeRunOnce<'a> {
     image: &'a str,
@@ -150,7 +152,17 @@ impl Fake {
         }))
     }
 
+    /// Fails where the disk is full, so nothing can be made.
+    fn has_room(&self) -> Result<()> {
+        ensure!(
+            std::env::var_os(FULL_ENV).is_none(),
+            "creating container storage: no space left on device"
+        );
+        Ok(())
+    }
+
     fn create(&self, spec: Spec) -> Result<()> {
+        self.has_room()?;
         let folder = self.container(&spec.name);
         ensure!(
             !folder.join("made.json").exists(),
@@ -481,6 +493,7 @@ impl Fake {
             root,
             deadline,
         } = run;
+        self.has_room()?;
         let found =
             image::find(self, image)?.with_context(|| format!("{image}: image not known"))?;
         let scratch = self.root.join("runs").join(std::process::id().to_string());
@@ -615,8 +628,18 @@ impl Provisioner for Fake {
                 }
                 json!(found)
             }
-            Request::Prepare { image } => {
-                image::find(self, &image)?.with_context(|| format!("{image}: image not known"))?;
+            Request::Prepare { image, .. } => {
+                self.run_once(FakeRunOnce {
+                    image: &image,
+                    entrypoint: "/bin/sh",
+                    args: &["-c".into(), "exit 0".into()],
+                    binds: &[],
+                    volumes: &[],
+                    network: false,
+                    root: false,
+                    deadline,
+                })?
+                .checked("Trying the image")?;
                 null()
             }
             Request::Create { spec } => {

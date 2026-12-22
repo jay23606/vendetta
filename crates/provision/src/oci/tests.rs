@@ -319,35 +319,55 @@ fn both_runtimes_describe_their_platform_in_gos_names() {
     assert_eq!(parse_description("linux"), None);
 }
 
-#[test]
-fn podmans_warnings_are_not_errors() {
-    let said =
-        "time=\"x\" level=warning msg=\"no systemd user session\"\nError: no such container \"c\"";
-    assert!(all_missing(said));
+fn failed(code: i32, stderr: &str) -> Ran {
+    Ran {
+        code,
+        stdout: String::new(),
+        stderr: stderr.into(),
+    }
 }
 
 #[test]
 fn only_what_the_runtime_says_is_missing_reads_as_none() {
-    for said in [
+    let none = [
         "Error: No such container: a\nError: No such container: b\n",
         "Error response from daemon: get v: no such volume\n",
         "Error: no such volume v\n",
         "Error response from daemon: No such image: i:1\n",
         "Error: i:1: image not known\n",
-    ] {
-        assert!(all_missing(said), "{said}");
-    }
-    for said in [
+    ];
+    // What comes among them and is not the runtime's word on the name.
+    for beside in [
         "",
         "time=\"x\" level=warning msg=\"no systemd user session\"\n",
-        "/bin/sh: podman: not found\n",
-        "podman: command not found\n",
-        "Error: stat /run/user/1000/containers: no such file or directory\n",
-        "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n",
-        "error during connect: lookup lab: no such host\n",
-        "Error: no such container a\nError: database is locked\n",
+        "ControlSocket /run/user/1000/vendetta/ssh/5f2 already exists, disabling multiplexing\r\n",
+        "bash: warning: setlocale: LC_ALL: cannot change locale (en_GB.UTF-8): No such file or directory\n",
+        "Warning: Permanently added 'lab' (ED25519) to the list of known hosts.\r\n",
     ] {
-        assert!(!all_missing(said), "{said}");
+        for said in none {
+            for said in [format!("{beside}{said}"), format!("{said}{beside}")] {
+                assert!(all_missing(&failed(125, &said)), "{said}");
+            }
+        }
+        for said in [
+            "",
+            "/bin/sh: podman: not found\n",
+            "podman: command not found\n",
+            "Error: stat /run/user/1000/containers: no such file or directory\n",
+            "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n",
+            "error during connect: lookup lab: no such host\n",
+            "Error: no such container a\nError: database is locked\n",
+            "Error: no such container a\ntime=\"x\" level=error msg=\"database is locked\"\n",
+            "Error: No such container: a\nCannot connect to the Docker daemon at unix:///x.\n",
+        ] {
+            for said in [format!("{beside}{said}"), format!("{said}{beside}")] {
+                assert!(!all_missing(&failed(125, &said)), "{said}");
+            }
+        }
+    }
+    // Cut off by its connection, or killed, the runtime had more to say.
+    for code in [255, -1, 0] {
+        assert!(!all_missing(&failed(code, none[0])), "{code}");
     }
 }
 
@@ -383,6 +403,25 @@ fn a_failed_read_of_a_volume_or_an_image_is_never_none() {
     assert_eq!(read(none, volume()).unwrap(), Value::Null);
     let none = "echo '[]'; echo 'Error: i:1: image not known' >&2; exit 125";
     assert_eq!(read(none, image()).unwrap(), Value::Null);
+}
+
+#[test]
+fn a_runtime_with_no_room_for_a_container_is_not_prepared() {
+    let folder = tempfile::tempdir().unwrap();
+    let prepare = |script: &str| {
+        scripted(folder.path(), script).call(
+            Request::Prepare {
+                image: "i:1".into(),
+                name: "m".into(),
+            },
+            Duration::from_secs(10),
+        )
+    };
+    let once = r#"while [ "$1" != --entrypoint ]; do shift; done; e=$2; shift 3; exec "$e" "$@""#;
+    assert_eq!(prepare(once).unwrap(), Value::Null);
+    let full = "echo 'Error: creating container storage: no space left on device' >&2; exit 125";
+    let error = prepare(full).unwrap_err().to_string();
+    assert!(error.contains("no space left on device"), "{error}");
 }
 
 #[test]

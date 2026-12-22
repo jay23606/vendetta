@@ -374,13 +374,15 @@ impl Runtime {
             .collect())
     }
 
-    /// What a container of `image` needs that can be made before it, so
-    /// `create` does not fail for want of it: a VM's base disk.
-    pub fn prepare(&self, image: &str) -> Result<()> {
+    /// What a container `name` of `image` needs that can be made before it, a
+    /// VM's base disk, and room for it once an earlier one is gone: `create`
+    /// then does not fail for want of either.
+    pub fn prepare(&self, image: &str, name: &str) -> Result<()> {
         self.driver
             .call::<serde_json::Value>(
                 Request::Prepare {
                     image: image.into(),
+                    name: name.into(),
                 },
                 CREATE_DEADLINE,
             )

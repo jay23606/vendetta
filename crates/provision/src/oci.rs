@@ -163,15 +163,15 @@ fn parse_description(text: &str) -> Option<Description> {
     })
 }
 
-/// Whether an `inspect` that failed only found nothing of the name: it says
-/// something, and every line but warnings says that.
-fn all_missing(stderr: &str) -> bool {
-    let said = stderr.to_ascii_lowercase();
-    let mut lines = said
-        .lines()
-        .filter(|line| !line.trim().is_empty() && !warning(line))
-        .peekable();
-    lines.peek().is_some() && lines.all(missing)
+/// Whether an `inspect` that failed only found nothing of the name: the
+/// runtime says that, and no other failure. Over SSH, ssh's own lines (another
+/// call has the shared connection) and the host's shell's (a locale it lacks)
+/// come among the runtime's, and say nothing of the name.
+fn all_missing(ran: &Ran) -> bool {
+    // 255 is ssh's own, its connection lost: the rest of what the runtime said with it.
+    let ended = (1..255).contains(&ran.code);
+    let said = ran.stderr.to_ascii_lowercase();
+    ended && said.lines().any(missing) && !said.lines().any(|line| failure(line) && !missing(line))
 }
 
 /// Named whole: a host with no runtime (`podman: not found`), a socket or a
@@ -188,9 +188,23 @@ fn missing(line: &str) -> bool {
     .any(|said| line.contains(said))
 }
 
-/// A line Podman warns on, such as a host with no systemd user session.
-fn warning(line: &str) -> bool {
-    line.contains("level=warning")
+/// A line on which Docker or Podman says that something failed.
+fn failure(line: &str) -> bool {
+    let line = line.trim_start();
+    [
+        "error",
+        "cannot connect to",
+        "failed to ",
+        "request returned",
+        "docker:",
+        "podman:",
+    ]
+    .iter()
+    .any(|start| line.starts_with(start))
+        || line.contains("permission denied while trying to connect")
+        || ["error", "fatal", "panic"]
+            .iter()
+            .any(|level| line.contains(&format!(" level={level}")))
 }
 
 fn null() -> Value {
@@ -358,7 +372,22 @@ impl Runtime {
             }
             Request::Describe => json!(self.describe(deadline)?),
             Request::Containers { names } => json!(self.containers(&names, deadline)?),
-            Request::Prepare { .. } => null(),
+            // A container that runs shows there is room for one.
+            Request::Prepare { image, .. } => {
+                let tried: Ran = serde_json::from_value(self.call(
+                    Request::RunOnce {
+                        image,
+                        entrypoint: "/bin/sh".into(),
+                        args: strings(&["-c", "exit 0"]),
+                        binds: Vec::new(),
+                        volumes: Vec::new(),
+                        network: false,
+                        user: None,
+                    },
+                    deadline,
+                )?)?;
+                unit(tried.checked("Trying the image"))?
+            }
             Request::Create { spec } => unit(self.checked(
                 &self.run_arguments(&spec, self.restarts(deadline)),
                 "Starting the container",
@@ -554,7 +583,7 @@ impl Runtime {
             .collect();
         // Missing containers are not a failure; anything else is.
         ensure!(
-            output.success() || all_missing(&output.stderr),
+            output.success() || all_missing(&output),
             "{} inspect failed: {}",
             self.kind.program(),
             output.stderr.trim()
@@ -571,7 +600,7 @@ impl Runtime {
         deadline: Duration,
     ) -> Result<Option<String>> {
         let output = self.output(arguments, deadline)?;
-        if !output.success() && all_missing(&output.stderr) {
+        if all_missing(&output) {
             return Ok(None);
         }
         output.checked(what).map(Some)
