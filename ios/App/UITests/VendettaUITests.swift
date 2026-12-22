@@ -275,7 +275,7 @@ final class VendettaUITests: XCTestCase {
         // Where Remove stands on the chip of a phone held upright.
         photo.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertTrue(element(app, "photo-editor").waitForExistence(timeout: 5))
-        app.buttons["photo-editor-cancel"].tap()
+        app.buttons["Cancel"].tap()
         XCTAssertTrue(photo.waitForExistence(timeout: 5))
         // The chat keeps what its box holds: nothing, for the next test to open it.
         app.buttons["Remove attachment"].tap()
