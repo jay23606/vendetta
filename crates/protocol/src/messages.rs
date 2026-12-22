@@ -214,7 +214,7 @@ pub enum InputBlockReason {
     /// The plugin that knows the agent's screens did not answer, so a dialog
     /// could be open there.
     HarnessUnavailable,
-    /// A program that only reports its status: it is sent nothing.
+    /// A program that only reports its status: it is sent no prompts or answers.
     StatusOnly,
     /// The command opens a panel only the agent's terminal shows; never run.
     TerminalOnly,
