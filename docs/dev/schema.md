@@ -6,4 +6,4 @@ The control socket's OpenRPC (`crates/protocol/src/schema.rs`) and the app proto
 
 - Every method's arguments and answer, and every app frame, are typed. A new method or frame gets both types, is registered in its group's `schemas()` (or `frames.rs` and `request()`), and is named in its docs page.
 - A part another party defines (a plugin's service result, a page's nodes) may be `serde_json::Value` with a doc comment saying whose; an answer is never left open.
-- Regenerate `docs/schema/` with `UPDATE_SCHEMA=1 cargo test -p vendetta-protocol -p vendetta-app-wire schema`. It is written one method or type per line to stay under `tests/large_files.mjs`'s 500 KiB.
+- Regenerate `docs/schema/` with `UPDATE_SCHEMA=1 cargo test -p vendetta-protocol -p vendetta-app-wire schema`. It is written one method or type per line to stay small; `tests/large_files.mjs` caps it.
