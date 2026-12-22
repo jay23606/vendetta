@@ -9,6 +9,7 @@ use std::{
 };
 
 use super::super::Kit;
+use super::progress::agent_text;
 use super::scan::{continued, links_continued, sent_back_maybe};
 use super::{complete_end, stamp};
 use crate::wire::{HistoryContent, HistoryEntry};
@@ -310,7 +311,7 @@ fn history_thinking(provider: &Kit, value: &Value) -> Vec<String> {
             ProgressItem::Commentary(_) => None,
         })
         .filter(|text| !text.is_empty())
-        .map(str::to_owned)
+        .map(|text| agent_text(text).into_owned())
         .collect()
 }
 
@@ -326,7 +327,7 @@ fn history_response(provider: &Kit, value: &Value) -> Option<String> {
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n");
-    (!text.is_empty()).then_some(text)
+    (!text.is_empty()).then(|| agent_text(&text).into_owned())
 }
 
 /// The text of a real user prompt; command wrappers, reminders, and empty input are not prompts.

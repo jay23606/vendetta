@@ -22,7 +22,6 @@ use {
     std::{sync::Arc, thread},
     transitions::{Observed, RUNNING_FRESH_MS, Released},
     vendetta_agents::agents::history::{Activity, Entry},
-    vendetta_base::files::replaced_binary,
     vendetta_base::settings::notifications::{Settings, visible},
 };
 

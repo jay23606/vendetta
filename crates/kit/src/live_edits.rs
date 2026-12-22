@@ -4,8 +4,19 @@
 use std::borrow::Cow;
 use vendetta_app_wire::{EDIT_MARK, LiveEdit, Part, PartKind};
 
+/// A line without the key it ends in, and that key: a mark, `k` with letters
+/// and digits, a mark, at the line's very end. Anything else is someone's words.
+fn keyed(line: &str) -> Option<(&str, &str)> {
+    let (rest, key) = line.strip_suffix(EDIT_MARK)?.rsplit_once(EDIT_MARK)?;
+    let named = key.starts_with('k')
+        && (2..=32).contains(&key.len())
+        && key.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    named.then_some((rest, key))
+}
+
 /// A response's text without its edit marks, and the keys its lines
-/// carried: `(line index, key)`.
+/// carried: `(line index, key)`. A mark that brackets no key at a line's end
+/// goes alone, never the words around it.
 pub fn split(text: &str) -> (Cow<'_, str>, Vec<(u32, String)>) {
     if !text.contains(EDIT_MARK) {
         return (Cow::Borrowed(text), Vec::new());
@@ -16,17 +27,14 @@ pub fn split(text: &str) -> (Cow<'_, str>, Vec<(u32, String)>) {
         if index > 0 {
             out.push('\n');
         }
-        match line.find(EDIT_MARK) {
-            Some(start) => {
-                let rest = &line[start + EDIT_MARK.len_utf8()..];
-                let key = rest.split(EDIT_MARK).next().unwrap_or_default();
-                if !key.is_empty() {
-                    keys.push((index as u32, key.to_owned()));
-                }
-                out.push_str(&line[..start]);
+        let words = match keyed(line) {
+            Some((words, key)) => {
+                keys.push((index as u32, key.to_owned()));
+                words
             }
-            None => out.push_str(line),
-        }
+            None => line,
+        };
+        out.extend(words.split(EDIT_MARK));
     }
     (Cow::Owned(out), keys)
 }

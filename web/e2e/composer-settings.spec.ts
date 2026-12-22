@@ -1,4 +1,4 @@
-// What needs a browser: a chat opening scrolled to its end and keeping it, a photo decoded as it
+// What needs a browser: a chat opening scrolled to its end and keeping it, the @ list at its top, a photo decoded as it
 // attaches, Settings scrolled to Connections, and a page's own script in full size. Mentions,
 // slash commands, settings, and links: src/ui/composer-settings.test.tsx.
 import { expect } from "@playwright/test";
@@ -13,6 +13,23 @@ test("opens a chat fully scrolled to its newest message", async ({ page }) => {
   const last = await page.locator(".message").last().boundingBox();
   const composer = await page.locator(".composer").boundingBox();
   expect(last!.y + last!.height).toBeLessThanOrEqual(composer!.y);
+});
+
+test("the @ list opens at its first row, the chat's project's, and again for another word", async ({ page }) => {
+  await open(page, "#/topic/t14");
+  await page.getByRole("textbox", { name: "Message" }).click();
+  await page.keyboard.type("@");
+  const list = page.getByRole("listbox", { name: "Mention" });
+  const first = list.getByRole("option").first();
+  await expect(first).toContainText("docs-site");
+  await expect(first).toBeInViewport({ ratio: 1 });
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(0);
+  // Scrolled away, then another letter: its first match shows.
+  await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.type("e");
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(first).toBeInViewport({ ratio: 1 });
 });
 
 test("a chat whose pages load as it opens still opens at its end", async ({ page }) => {

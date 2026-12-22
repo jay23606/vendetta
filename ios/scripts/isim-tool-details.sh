@@ -13,6 +13,8 @@ scenario tool-details "${1:-}"
 
 has() { grep -q "id=$2\b" "$out/$1.txt"; }
 says() { grep -q "text=.*$2" "$out/$1.txt"; }
+# No text of the screen holds a tool line's key or the marks around it.
+keyless() { [ -s "$out/$1.txt" ] && ! grep -Eq "text=.*($(printf '\uFDD1')|k(r0|c1|r1|g1|u1|a1|b2)\b)" "$out/$1.txt"; }
 
 chat=vendetta://topic/t-running
 
@@ -24,6 +26,7 @@ run unavailable "wait 8; openurl $chat; wait 10; taptext Working · 5 tools · +
 run off "wait 8; openurl vendetta://settings; wait 6; tapid show-tool-calls; wait 3; dump views $out/settings.txt; openurl $chat; wait 10; dump views $out/off.txt; shot $out/off.png; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
 cases_done
 
+for screen in folded parts bash closed failed unavailable off; do check keyless $screen; done
 check not has folded tool-line-kc1
 check says folded "Worked · 2 tools"
 check has parts tool-line-kc1

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Streamed over SSH to a remote host after the switch: checks that BIN_DIR holds the binaries built in
+# BUILD_DIR and that no process runs a replaced one, then records COMMIT there. Prints what is wrong, or
+# `verified` as its last line.
+# Usage: remote_verify.sh BUILD_DIR BIN_DIR COMMIT BINARY...
+set -uo pipefail
+
+build_dir="${1/#\~/$HOME}"
+bin_dir="${2/#\~/$HOME}"
+commit="$3"
+shift 3
+
+bad=0
+for name in "$@"; do
+    cmp -s "$build_dir/$name" "$bin_dir/$name"
+    case $? in
+        0) ;;
+        1) echo "$name differs from the build"; bad=1 ;;
+        *) echo "$name cannot be compared with the build"; bad=1 ;;
+    esac
+done
+pids=$(pgrep -u "$(id -u)" -f "$bin_dir/vendetta")
+[ $? -le 1 ] || { echo "cannot read what runs"; bad=1; }
+for pid in $pids; do
+    case "$(readlink "/proc/$pid/exe")" in
+        *deleted*) echo "$pid runs a replaced binary: $(tr '\0' ' ' < "/proc/$pid/cmdline" | cut -c1-80)"; bad=1 ;;
+    esac
+done
+[ "$bad" = 0 ] && echo "$commit" > "$bin_dir/.vendetta-commit" && echo verified

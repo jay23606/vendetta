@@ -952,7 +952,7 @@ fn a_message_naming_an_agent_or_task_sends_its_references() {
         ]}),
     ));
     let names: Vec<String> = view.mentionable().into_iter().map(|m| m.name).collect();
-    assert_eq!(names[0], "Master");
+    assert!(names.contains(&"Master".to_owned()), "{names:?}");
     assert!(names.contains(&"Review".to_owned()), "{names:?}");
     assert!(names.contains(&"Renew passport".to_owned()));
     assert!(!names.contains(&"Old one".to_owned()));
@@ -971,6 +971,91 @@ fn a_message_naming_an_agent_or_task_sends_its_references() {
         send["mentions"],
         json!([{"kind": "agent", "id": "t2"}, {"kind": "task", "id": "task-1"}])
     );
+}
+
+/// Chats, then vendetta with a pinned chat, a team whose member runs in
+/// website, and a manual order; then website, and chats in no project.
+fn projects() -> Value {
+    let mut s = fixture("sync.json").remove(0);
+    s["groups"] = json!([
+        {"id": "g0", "name": "Chats"}, {"id": "g1", "name": "vendetta"}, {"id": "g2", "name": "website"}
+    ]);
+    s["topics"] = json!([
+        team_topic("t0", "Master", "idle", Some("g0"), json!({})),
+        team_topic("t1", "Trip agent", "idle", Some("g0"), json!({})),
+        team_topic(
+            "t2",
+            "Lead agent",
+            "running",
+            Some("g1"),
+            json!({"manager": true})
+        ),
+        team_topic(
+            "t3",
+            "Near",
+            "idle",
+            Some("g1"),
+            json!({"managers": ["t2"]})
+        ),
+        team_topic(
+            "t4",
+            "Far agent",
+            "idle",
+            Some("g2"),
+            json!({"managers": ["t2"]})
+        ),
+        team_topic("t5", "Moved up", "idle", Some("g1"), json!({})),
+        team_topic("t6", "Pinned agent", "idle", Some("g1"), json!({})),
+        team_topic("t7", "Copy", "idle", Some("g2"), json!({})),
+        team_topic("t8", "Loose", "idle", None, json!({})),
+    ]);
+    let row = |t: &str, depth: u32| json!({"band": "live", "depth": depth, "topic": t});
+    s["list"] = json!({"master": "t0", "sections": [
+        {"id": "g0", "title": "Chats", "rows": [row("t1", 0)]},
+        {"id": "g1", "title": "vendetta", "rows": [
+            {"band": "pinned", "depth": 0, "topic": "t6"}, row("t5", 0), row("t2", 0), row("t4", 1), row("t3", 1),
+        ]},
+        {"id": "g2", "title": "website", "rows": [row("t7", 0), row("t4", 0)]},
+        {"id": "ungrouped", "title": "Other", "rows": [row("t8", 0)]},
+    ]});
+    s["messages"] = json!([]);
+    s
+}
+
+#[test]
+fn at_lists_the_open_chats_project_first_in_its_pages_order() {
+    let mut view = view(&[projects()]);
+    // The names on the @ menu, top to bottom, with `text` in the box.
+    let mut listed = |topic: &str, text: &str| -> Vec<String> {
+        view.open_chat(topic);
+        press(&mut view, KeyCode::Enter);
+        typed(&mut view, text);
+        drawn(&mut view, 120, 40);
+        let names = view.composer.shown_mentions().into_iter().map(|m| m.name);
+        let names = names.collect();
+        view.composer.clear();
+        view.focus = Focus::Chat;
+        names
+    };
+    let own = [
+        "Pinned agent",
+        "Moved up",
+        "Lead agent",
+        "Far agent",
+        "Near",
+    ];
+    let rest = ["Master", "Trip agent", "Copy", "Loose"];
+    // The open chat keeps its place among them.
+    assert_eq!(listed("t3", "@"), [&own[..], &rest[..]].concat());
+    assert_eq!(
+        listed("t3", "@agent"),
+        ["Pinned agent", "Lead agent", "Far agent", "Trip agent"]
+    );
+    assert_eq!(listed("t7", "@")[..3], ["Copy", "Far agent", "Master"]);
+    // In no project, and in the Master's chat, none goes ahead of the list.
+    let list = [&rest[..2], &own[..], &rest[2..]].concat();
+    assert_eq!(listed("t8", "@"), list);
+    assert_eq!(listed("t0", "@"), list);
 }
 
 #[test]

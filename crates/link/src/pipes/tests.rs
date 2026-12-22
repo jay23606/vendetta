@@ -50,25 +50,6 @@ fn deliver(lines: mpsc::Receiver<Pipe>, to: Arc<Pipes>, held: Arc<AtomicUsize>) 
     });
 }
 
-/// Both ends, the server, and every client live in this one process:
-/// several hundred descriptors, past macOS's default soft limit of 256.
-fn raise_open_files() {
-    let mut limit = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
-    // SAFETY: getrlimit writes one rlimit into `limit`; setrlimit reads it.
-    unsafe {
-        assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit), 0);
-        // macOS refuses more than OPEN_MAX (`<sys/syslimits.h>`).
-        let wanted = limit.rlim_max.min(10_240);
-        if limit.rlim_cur < wanted {
-            limit.rlim_cur = wanted;
-            assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &limit), 0);
-        }
-    }
-}
-
 fn pair() -> Pair {
     // Their threads end with their last pipe, as these tests check.
     pair_lingering(Duration::ZERO)
@@ -153,7 +134,8 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
 
 #[test]
 fn many_connections_at_once_each_carry_their_own_bytes_both_ways() {
-    raise_open_files();
+    // Both ends, the server, and every client live in this one process.
+    vendetta_protocol_rt::raise_open_files();
     let dir = tempfile::tempdir().unwrap();
     let server = echo(dir.path());
     let pair = pair();
@@ -522,7 +504,8 @@ fn half_open(pair: &Pair) -> (u32, UnixStream) {
 #[cfg(target_os = "linux")]
 #[test]
 fn one_thread_on_each_end_copies_every_pipe_and_ends_with_the_last() {
-    raise_open_files();
+    // Both ends, the server, and every client live in this one process.
+    vendetta_protocol_rt::raise_open_files();
     let dir = tempfile::tempdir().unwrap();
     let server = echo(dir.path());
     let pair = pair();

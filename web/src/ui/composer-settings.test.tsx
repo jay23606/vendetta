@@ -25,6 +25,88 @@ test("lists an agent once when its name is typed letter by letter", async () => 
   await waitFor(() => expect(options()).toHaveLength(1));
 });
 
+test("lists the open chat's project first after @, as its page does, then the rest", async () => {
+  // The server's order, which no sort of the client's would make: docs-site has a pinned agent, two in the
+  // owner's order, and a team whose member runs in another project.
+  const rows = (...ids: string[]) => ids.map((id) => ({ topic: id.trim(), depth: id.length - id.trimStart().length, band: id === "t15" ? "pinned" : "live" }));
+  const list = {
+    master: "master",
+    sections: [
+      { id: "g-chats", title: "Chats", rows: rows("t7") },
+      { id: "g-mux", title: "vendetta", rows: rows("t3", "t2", " t1") },
+      { id: "g-docs", title: "docs-site", rows: rows("t15", "t14", "t11", " t12", " t13") },
+      { id: "g-shop", title: "acme-art.shop", rows: rows("t5", "t12", "t4") },
+    ],
+  };
+  const { user } = await openApp("#/project/docs-site", { before: () => mock(`/list?set=${encodeURIComponent(JSON.stringify(list))}`) });
+  const own = ["Error codes table", "Endpoint examples", "Docs lead", "Changelog sweep", "API reference lead"];
+  await waitFor(() => expect(all(".project-page .row__title").map((el) => el.textContent)).toEqual(own));
+  /** What @ and `term` list in a chat, top to bottom. */
+  const listed = async (name: string, term = "") => {
+    await screen.findByRole("main", { name });
+    await fill(user, `@${term}`);
+    const options = within(await screen.findByRole("listbox", { name: "Mention" })).getAllByRole("option");
+    return options.map((el) => el.querySelector(".mention__name")!.textContent);
+  };
+  const rest = ["Master", "Training coach", "Release notes", "Fix the HUD resize", "Web client parity", "Product photos", "Checkout copy"];
+  go("#/topic/t13");
+  expect((await listed("API reference lead")).slice(0, 12)).toEqual([...own, ...rest]);
+  // A word typed keeps the project's matches first, though others' come before them in the list.
+  expect((await listed("API reference lead", "le")).slice(0, 5)).toEqual(["Error codes table", "Endpoint examples", "Docs lead", "API reference lead", "Release notes"]);
+  // The Master's chat is in no project's list: none goes ahead.
+  go("#/topic/master");
+  expect((await listed("Master")).slice(0, 5)).toEqual(rest.slice(0, 5));
+});
+
+test("keeps the @ list's highlight on the mention it was moved to as the rows move", async () => {
+  const list = (...ids: string[]) =>
+    mock(`/list?set=${encodeURIComponent(JSON.stringify({ master: "master", sections: [{ id: "g-docs", title: "docs-site", rows: ids.map((topic) => ({ topic, depth: 0, band: "live" })) }] }))}`);
+  const { user } = await openApp("#/topic/t11", { before: () => list("t15", "t14", "t11", "t13") });
+  const options = () => within(screen.getByRole("listbox", { name: "Mention" })).getAllByRole("option");
+  const name = (el?: Element | null) => el?.querySelector(".mention__name")?.textContent;
+  /** The first rows as they show now, the highlighted one, and the one the field tells a screen reader. */
+  const shows = (rows: string[], active: string) =>
+    waitFor(() => {
+      expect(options().slice(0, rows.length).map(name)).toEqual(rows);
+      expect(options().filter((el) => el.getAttribute("aria-selected") === "true").map(name)).toEqual([active]);
+      expect(name(document.getElementById(composer().getAttribute("aria-activedescendant")!))).toBe(active);
+    });
+  const [codes, examples, lead, reference] = ["Error codes table", "Endpoint examples", "Docs lead", "API reference lead"];
+
+  // Not moved: the first row, whichever agent comes to it.
+  await screen.findByRole("main", { name: lead });
+  await fill(user, "@");
+  await shows([codes, examples, lead, reference], codes);
+  await list("t14", "t15", "t11", "t13");
+  await shows([examples, codes, lead, reference], examples);
+
+  // Moved: the same agent wherever its row goes. A row that comes beneath a still pointer doesn't take it.
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  await shows([examples, codes, lead, reference], lead);
+  await list("t11", "t14", "t15", "t13");
+  await shows([lead, examples, codes, reference], lead);
+  fireEvent.pointerEnter(options()[2]);
+  await list("t14", "t15", "t13", "t11");
+  await shows([examples, codes, reference, lead], lead);
+
+  // Gone: the nearest row, and that agent from then on.
+  await list("t14", "t15", "t13");
+  await shows([examples, codes, reference, "Master"], "Master");
+  await user.keyboard("{ArrowUp}");
+  await list("t13", "t14", "t15");
+  await shows([reference, examples, codes, "Master"], reference);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(composer().textContent).toBe("@API reference lead "));
+
+  // Another word starts from its first row.
+  await fill(user, "@e");
+  await user.keyboard("{ArrowDown}");
+  await shows([reference, examples], examples);
+  await user.keyboard("n");
+  await user.keyboard("{Backspace}");
+  await shows([reference, examples], reference);
+});
+
 test("mentions agents and tasks with @ and sends their references", async () => {
   const { user } = await openApp("#/topic/t4");
   await user.type(composer(), "@");

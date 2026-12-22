@@ -15,7 +15,6 @@ import os
 import plistlib
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -53,11 +52,12 @@ class Client:
         head = b64url(json.dumps({"alg": "ES256", "kid": self.key_id, "typ": "JWT"}).encode())
         body = b64url(json.dumps({"iss": self.issuer, "iat": now, "exp": now + 1200,
                                   "aud": "appstoreconnect-v1"}).encode())
-        with tempfile.NamedTemporaryFile("w", delete=True) as key:
-            os.chmod(key.name, 0o600)
-            key.write(self.key_pem)
-            key.flush()
-            sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key.name],
+        # Through a pipe: the key is never on disk.
+        key, end = os.pipe()
+        os.write(end, self.key_pem.encode())
+        os.close(end)
+        with os.fdopen(key):
+            sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", f"/dev/fd/{key}"], pass_fds=(key,),
                                  input=f"{head}.{body}".encode(), capture_output=True, check=True).stdout
         self.token, self.expires = f"{head}.{body}.{b64url(der_to_raw(sig))}", now + 1200
         return self.token

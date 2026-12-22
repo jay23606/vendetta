@@ -189,7 +189,7 @@ In the message box:
 | Enter / Ctrl+Enter | Send / queue for after the turn |
 | Shift+Enter, Alt+Enter, Ctrl+J | New line |
 | Q | The chat's queue: edit, reorder, remove, resume, requeue what a restart dropped |
-| @ | Name another agent, an open task, an attachment (`@Photo 2`), or in a shared chat a person (a note only they see) |
+| @ | Name another agent (this project's first, in its order), an open task, an attachment (`@Photo 2`), or in a shared chat a person (a note only they see) |
 | Up | In an empty box, what you sent before |
 | Ctrl+V / Ctrl+F | Attach the clipboard's image or files / a file by path, Tab completing it |
 | Ctrl+z / Ctrl+c | Undo / clear the box; again when empty, quit |
