@@ -181,10 +181,9 @@ struct ChatApprovalBanner: View {
 
 extension AppModel {
     /// Where a chat's agent runs: its project, its place (`arch · sandbox home`), and
-    /// its provider, those the app knows. `provider: false` where the provider shows as
-    /// its icon instead. A worker out of reach says so apart, by name.
-    func runsIn(_ info: Topic, provider named: Bool = true) -> [String?] {
-        let provider = named ? history.first { $0.topic == info.id }?.provider : nil
+    /// its provider, those the app knows. A worker out of reach says so apart, by name.
+    func runsIn(_ info: Topic) -> [String?] {
+        let provider = history.first { $0.topic == info.id }?.provider
         let at = unreachableWorker(info) == nil ? place(of: info)?.full : nil
         return [info.group == nil ? nil : state.projectName(info), at, provider.map(harnessName)]
     }

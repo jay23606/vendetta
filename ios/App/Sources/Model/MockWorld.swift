@@ -573,6 +573,10 @@ extension MockSocket {
         if let topic = ProcessInfo.processInfo.environment["MUX_QUEUE_SENDING"] {
             queues.append(["topic": .string(topic), "items": [], "sending": "9", "paused": false])
         }
+        // `MUX_QUEUE_STOPPED=t-thinking`: a queue stopped by a refused message.
+        if let topic = ProcessInfo.processInfo.environment["MUX_QUEUE_STOPPED"] {
+            queues.append(["topic": .string(topic), "items": [["id": "p1", "text": "Then update the changelog"]], "paused": true])
+        }
         snapshot["queues"] = .array(queues)
         snapshot["seq"] = .number(Double(seq))
         if MockSharing.on, case .object(var features) = snapshot["features"] {

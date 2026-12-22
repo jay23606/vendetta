@@ -73,11 +73,11 @@ struct ToolPartRun: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ToolCallLine.gap) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+            ForEach(Array(parts.enumerated()), id: \.offset) { at, part in
                 if part.kind == .thinking {
                     ThoughtLine(text: part.text)
                 } else if let key = part.key, case .tool(let name, let detail)? = RenderedMarkdown.of(part.text).blocks.first?.kind {
-                    ToolPartLine(topic: topic, key: key, name: name, detail: detail)
+                    ToolPartLine(topic: topic, key: key, name: name, detail: detail, first: at == 0, last: at == parts.count - 1)
                 } else {
                     MarkdownView(text: part.text)
                 }
@@ -111,6 +111,9 @@ struct ToolPartLine: View {
     let key: String
     let name: String
     let detail: String?
+    /// No other line takes taps above or below it.
+    var first = false
+    var last = false
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
@@ -129,7 +132,8 @@ struct ToolPartLine: View {
                         .foregroundStyle(Quiet.faint)
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
-                .contentShape(Rectangle())
+                // Up to halfway to the lines beside it.
+                .tapArea(above: first ? 12 : ToolCallLine.gap / 2, below: open ? 6 : last ? 12 : ToolCallLine.gap / 2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(detail.map { "\(name): \($0)" } ?? name)

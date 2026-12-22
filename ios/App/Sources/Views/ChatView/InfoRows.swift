@@ -60,7 +60,7 @@ extension FactRow where Value == Text {
 /// A row that opens what it names.
 struct InfoOpens: View {
     var body: some View {
-        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Quiet.faint)
+        Image(systemName: "chevron.right").symbolSize(11, .semibold).foregroundStyle(Quiet.faint)
             .accessibilityHidden(true)
     }
 }
@@ -73,7 +73,7 @@ struct InfoPick<Words: View>: View {
         let shape = RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
         HStack(spacing: 6) {
             words
-            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Quiet.muted)
+            Image(systemName: "chevron.down").symbolSize(9, .bold).foregroundStyle(Quiet.muted)
                 .accessibilityHidden(true)
         }
         .lineLimit(1)
