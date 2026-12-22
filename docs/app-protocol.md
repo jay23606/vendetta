@@ -911,9 +911,12 @@ refused meanwhile, `terminal_prompt`.
 A Claude Code session's main-loop permission dialog comes as a message naming the
 call in its text, `Approval needed`, with `Allow once` and `Deny` buttons bound to that
 dialog of that process, and `approval`: `tool`, and when known `title` (what the call is
-for), `code` (the command or other argument), `path`, `old` and `new` (an edit's text
-and its replacement, or a write's content as `new`), and `reason` (why the provider
-asks). A press answers it once (`answer_agent_approval`): its buttons go and its
+for), `code` (the command or other text it acts on), `path`, `old` and `new` (an edit's
+text and its replacement, or a write's content as `new`), `args` (its other arguments,
+`name: value` a line each, a text of several lines set in beneath its name), and `reason`
+(why the provider asks). `partial` says some of the call is not there, being too long or
+beyond what its harness can say: a client shows that and asks before it allows one.
+A press answers it once (`answer_agent_approval`): its buttons go and its
 `approval` gains `decision`, `allowed` or `denied`. Allowed, the call ends unrun and the
 agent makes it again, which runs once; denied, it is refused. When the dialog closes in
 the terminal or changes, the buttons go with `decision: closed`; a `buttons_cleared`

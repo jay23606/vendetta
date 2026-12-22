@@ -161,9 +161,9 @@ pub use types::{
 };
 use types::{
     AgentState, ApprovalMenu, Batch, ClipKind, Commentary, DeleteConfirmation, DialogNotice,
-    LiveText, MAX_VOICE_RETRIES, OpenApproval, Progress, ProjectGroup, QuestionState,
-    RETRY_AGENT_GONE, Resumed, RetiredInput, RunningMessage, SpokenReceipt, SpokenSend, Todos,
-    UpdateClaim, VOICE_RETRY_LIFETIME, VoiceRetry, identity,
+    LiveText, MAX_VOICE_RETRIES, Progress, ProjectGroup, QuestionState, RETRY_AGENT_GONE, Resumed,
+    RetiredInput, RunningMessage, SpokenReceipt, SpokenSend, Todos, UpdateClaim,
+    VOICE_RETRY_LIFETIME, VoiceRetry, approval_text, identity,
 };
 
 pub struct Router {

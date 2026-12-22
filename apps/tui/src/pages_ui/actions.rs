@@ -1,14 +1,17 @@
 //! Card actions menu, agent prompt, project color picker, and worker-side agent calls.
 use super::{
-    Answers, Chosen, Entry, Item, MENU, Menu, Outcome, Picker, Prompt, SWATCH_ROW, Screen, list,
-    text, worker::Worker,
+    Allowing, Answers, Chosen, Entry, Item, MENU, Menu, Outcome, Picker, Prompt, SWATCH_ROW,
+    Screen, list, text, worker::Worker,
 };
 use crate::{
+    approvals::Request,
     keys::Action,
     plugin_page::{self, Act},
 };
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
+use std::cell::Cell;
+use vendetta_protocol::relayed::Approval;
 
 /// The items for an agent in overview `state`: each with its label and
 /// whether it can act. Interrupt only while it runs, as in the apps; an
@@ -92,10 +95,53 @@ impl Screen {
         if self.answering.is_some() || n >= answers.labels().len() {
             return;
         }
+        // Allowed at once only where its card says all of it.
+        if let (Answers::Approval(request), 0) = (&answers, n)
+            && !self.view.as_ref().is_some_and(|view| view.said.get())
+        {
+            self.allowing = Some(Allowing {
+                agent,
+                request: request.clone(),
+                scroll: 0,
+                end: Cell::new(None),
+            });
+            return;
+        }
+        self.send_picked(agent, answers, n);
+    }
+
+    fn send_picked(&mut self, agent: Chosen, answers: Answers, n: usize) {
         let worker = self.worker.clone();
         let key = agent.key.clone();
         let receiver = crate::background(move || (key, send_answer(&worker, &agent, &answers, n)));
         self.answering = Some(receiver);
+    }
+
+    /// The keys over an approval read in full: it is allowed once its end was on screen.
+    pub(super) fn allowing_key(&mut self, action: Option<Action>) {
+        let Some(allowing) = &mut self.allowing else {
+            return;
+        };
+        let end = allowing.end.get();
+        match action {
+            Some(Action::Down) => {
+                allowing.scroll = allowing.scroll.saturating_add(1).min(end.unwrap_or(0));
+            }
+            Some(Action::Up) => allowing.scroll = allowing.scroll.saturating_sub(1),
+            Some(Action::PageDown) => {
+                allowing.scroll = allowing.scroll.saturating_add(10).min(end.unwrap_or(0));
+            }
+            Some(Action::PageUp) => allowing.scroll = allowing.scroll.saturating_sub(10),
+            Some(Action::Confirm) if end.is_some_and(|end| allowing.scroll >= end) => {
+                if let Some(Allowing { agent, request, .. }) = self.allowing.take()
+                    && self.answering.is_none()
+                {
+                    self.send_picked(agent, Answers::Approval(request), 0);
+                }
+            }
+            Some(Action::Cancel | Action::Quit) => self.allowing = None,
+            _ => {}
+        }
     }
 
     // MARK: Secrets
@@ -464,19 +510,18 @@ pub(super) fn handle(worker: &Worker, process: &str, pid: u32) -> Result<String,
 }
 
 /// What the focused card can be answered with here: one question's
-/// options, picked at once, or an approval's two answers.
+/// options, picked at once, or the two answers of an approval all known.
 pub(super) fn read_answers(worker: &Worker, agent: &Chosen) -> Result<Answers, String> {
     let id = handle(worker, &agent.process_key, agent.pid)?;
     if agent.state == "approval" {
         let read = worker.call("read_agent_approval", json!({"id": id}))?;
-        let approval = &read["approval"];
-        return match approval["id"].as_str() {
-            Some(approval_id) => Ok(Answers::Approval {
-                approval: approval_id.to_owned(),
-                tool: text(&approval["tool"]).to_owned(),
-            }),
-            None => Ok(Answers::Elsewhere),
-        };
+        let open: Option<Approval> = serde_json::from_value(read["approval"].clone())
+            .map_err(|error| format!("Its approval could not be read: {error}"))?;
+        let request = open.as_ref().map(Request::of);
+        return Ok(match request {
+            Some(request) if request.partial.is_none() => Answers::Approval(request),
+            _ => Answers::Elsewhere,
+        });
     }
     let read = worker.call("read_agent_question", json!({"id": id}))?;
     let question = &read["question"];
@@ -533,12 +578,12 @@ pub(super) fn send_answer(
                 ))
             }
         }
-        Answers::Approval { approval, .. } => {
+        Answers::Approval(request) => {
             let allow = n == 0;
             let reply = worker
                 .call(
                     "answer_agent_approval",
-                    json!({"id": id, "approval_id": approval, "allow": allow}),
+                    json!({"id": id, "approval_id": request.id, "allow": allow}),
                 )
                 .map_err(unconfirmed)?;
             if reply["answered"] == true {

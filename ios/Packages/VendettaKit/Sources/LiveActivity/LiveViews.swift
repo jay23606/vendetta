@@ -294,38 +294,29 @@ struct LiveSingle: View {
     let presentation: LivePresentation
     let island: Bool
 
-    private var high: Bool { presentation.usage.contains(where: \.high) }
-
     var body: some View {
         ViewThatFits(in: .vertical) {
-            if ask.approval, !ask.answers.isEmpty {
-                card(.whole, foot: true)
-                card(.whole, small: true, foot: true)
-                card(.whole, foot: false)
-                card(.whole, small: true, foot: false)
+            ForEach(LiveSingleLayout.all(ask, failed: presentation.failure != nil, high: presentation.usage.contains(where: \.high)), id: \.self) {
+                card($0)
             }
-            card(.cut(2), foot: true)
-            if high || presentation.failure != nil { card(.cut(1), foot: true) }
-            card(.cut(2), foot: false)
-            card(.cut(1), foot: false)
         }
     }
 
-    private func card(_ words: LiveAskWords, small: Bool = false, foot: Bool) -> some View {
+    private func card(_ layout: LiveSingleLayout) -> some View {
         VStack(alignment: .leading, spacing: island ? 5 : 9) {
             LiveLink(url: ask.link) {
                 VStack(alignment: .leading, spacing: 1) {
                     head
-                    if let text = ask.text {
-                        LiveAskText(text: text, words: words, small: small)
+                    if let text = ask.text, layout.words != .none {
+                        LiveAskText(text: text, words: layout.words, small: layout.small)
                             .foregroundStyle(LiveTone.text(island: island))
                             .padding(.leading, island ? 0 : LiveStyle.icon + 8)
                     }
                 }
             }
             .accessibilityElement(children: .combine)
-            LiveAnswers(ask: ask, options: words.answers(ask), island: island)
-            if foot { self.foot }
+            LiveAnswers(ask: ask, options: layout.words.answers(ask), island: island)
+            if layout.foot { foot }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -398,21 +389,11 @@ struct LiveAskText: View {
             switch words {
             case .whole: Text(text).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
             case .cut(let lines): LiveText(text, lines: lines, height: small ? 18 : 20)
+            case .none: EmptyView()
             }
         }
         .font(small ? .footnote : .subheadline)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// How much of what an ask says is drawn: all of it, or cut at some lines.
-enum LiveAskWords {
-    case whole, cut(Int)
-
-    /// What it offers under these words: an approval's Allow only where all it allows can be read.
-    func answers(_ ask: LiveContent.Ask) -> [LiveContent.Option] {
-        if case .cut = self, ask.approval { return [] }
-        return ask.answers
     }
 }
 

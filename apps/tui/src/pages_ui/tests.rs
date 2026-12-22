@@ -20,10 +20,18 @@ fn agents() -> Value {
 
 /// A screen fed by hand, its calls recorded, on the dashboard-shaped page.
 fn screen() -> (Screen, mpsc::SyncSender<Read>, Log) {
+    screen_with(json!({}))
+}
+
+/// The same, the worker answering with `more` too.
+fn screen_with(more: Value) -> (Screen, mpsc::SyncSender<Read>, Log) {
     let (sender, results) = mpsc::sync_channel(8);
     let (refresh, _requests) = mpsc::sync_channel(8);
     let log: Log = Arc::default();
-    let mut screen = Screen::with(results, refresh, Worker::Log(log.clone(), agents()), false);
+    let mut held = agents();
+    let held_too = held.as_object_mut().unwrap();
+    held_too.extend(more.as_object().unwrap().clone());
+    let mut screen = Screen::with(results, refresh, Worker::Log(log.clone(), held), false);
     sender
         .send(Read {
             contributions: Some(json!({"version": 1, "contributions": [
@@ -1129,6 +1137,81 @@ fn a_request_on_a_card_with_an_approval_takes_its_keys_and_gives_them_back() {
         wait(&log, "answer_agent_approval"),
         json!({"id": "a1", "approval_id": "a1", "allow": true})
     );
+}
+
+/// The overview with its asking agent waiting on an approval, this one when given.
+fn approving(approval: Option<Value>) -> (Screen, Log) {
+    let (mut screen, sender, log) = screen_with(json!({"approval": approval}));
+    let mut page = crate::plugin_page::tests::dashboard();
+    page.nodes.get_mut("agent:ask").unwrap()["agent"]["state"] = json!("approval");
+    sender
+        .send(Read {
+            page: Some((
+                Shown {
+                    plugin: "dashboard".into(),
+                    page: "overview".into(),
+                },
+                Ok(Some(page)),
+            )),
+            ..Read::default()
+        })
+        .unwrap();
+    screen.poll();
+    draw(&screen, 140, 30);
+    screen.settle();
+    until(&mut screen, |screen| screen.answers.is_some());
+    (screen, log)
+}
+
+#[test]
+fn an_approval_its_card_cuts_is_read_in_full_before_it_is_allowed() {
+    let allowed = json!({"id": "a1", "approval_id": "a9", "allow": true});
+    let approval = |tool: &str, full: Value| json!({"id": "a9", "tool": tool, "input": {}, "full": full, "whole": true, "reason": null});
+    // An edit's lines, then a command longer than the screen.
+    let edit = json!({"file_path": "/src/a.rs", "old_string": "a", "new_string": "b"});
+    let (mut screen, log) = approving(Some(approval("Edit", edit)));
+    assert!(draw(&screen, 140, 30).contains("1 Approve Edit…"));
+    press(&mut screen, KeyCode::Char('1'));
+    // Nothing is allowed before it was drawn.
+    press(&mut screen, KeyCode::Enter);
+    let shown = draw(&screen, 140, 30);
+    for part in ["Allow Edit once?", "/src/a.rs", "- a", "+ b"] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    assert!(!called(&log, "answer_agent_approval"));
+    press(&mut screen, KeyCode::Enter);
+    assert_eq!(wait(&log, "answer_agent_approval"), allowed);
+
+    let steps: Vec<String> = (1..=40).map(|n| format!("step {n}")).collect();
+    let long = approval("Bash", json!({"command": steps.join("\n")}));
+    let (mut screen, log) = approving(Some(long));
+    assert!(draw(&screen, 140, 30).contains("1 Approve Bash…"));
+    press(&mut screen, KeyCode::Char('1'));
+    let shown = draw(&screen, 140, 30);
+    assert!(
+        shown.contains("more") && !shown.contains("step 40"),
+        "{shown}"
+    );
+    press(&mut screen, KeyCode::Enter);
+    assert!(screen.allowing.is_some() && !called(&log, "answer_agent_approval"));
+    for _ in 0..3 {
+        press(&mut screen, KeyCode::PageDown);
+        draw(&screen, 140, 30);
+    }
+    assert!(draw(&screen, 140, 30).contains("step 40"));
+    press(&mut screen, KeyCode::Enter);
+    assert_eq!(wait(&log, "answer_agent_approval"), allowed);
+}
+
+#[test]
+fn an_approval_not_all_known_is_answered_in_its_terminal() {
+    let cut = json!({"id": "a9", "tool": "Bash", "input": {"command": "ls"}, "full": {},
+        "whole": false, "reason": null});
+    let (mut screen, log) = approving(Some(cut));
+    let shown = draw(&screen, 140, 30);
+    assert!(!shown.contains("Approve Bash"), "{shown}");
+    press(&mut screen, KeyCode::Char('1'));
+    assert!(screen.allowing.is_none() && !called(&log, "answer_agent_approval"));
 }
 
 #[test]

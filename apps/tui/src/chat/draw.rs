@@ -854,7 +854,7 @@ impl ChatView {
                     true,
                 )
             }
-            Dialog::Confirm { title, body, .. } => (
+            Dialog::Confirm { title, body, .. } | Dialog::Press { title, body, .. } => (
                 title.as_str(),
                 format!("{body}\n\nEnter or y confirm · Esc cancel"),
                 true,

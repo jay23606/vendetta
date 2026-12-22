@@ -67,6 +67,25 @@ pub fn plain(text: &str) -> String {
     text.chars().filter(|c| !hidden(*c)).collect()
 }
 
+/// Text with each hidden character as its code: what the owner allows is what they read. One that
+/// joins an emoji stays.
+pub fn visible(text: &str) -> String {
+    let emoji = |c: Option<&char>| c.is_some_and(|c| *c >= '\u{2190}' && !hidden(*c));
+    let mut out = String::with_capacity(text.len());
+    let mut before = None;
+    let mut rest = text.chars().peekable();
+    while let Some(c) = rest.next() {
+        let joins = c == '\u{200D}' && emoji(before.as_ref()) && emoji(rest.peek());
+        if hidden(c) && !joins {
+            out.push_str(&format!("\\u{{{:x}}}", c as u32));
+        } else {
+            out.push(c);
+        }
+        before = Some(c);
+    }
+    out
+}
+
 /// Text without its hidden characters, set in its own direction: it can
 /// neither hide characters nor reorder the words around it.
 pub fn isolated(text: &str) -> String {

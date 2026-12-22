@@ -366,21 +366,22 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - since, .milliseconds(Kit.constants.answerGuardMs))
     }
 
-    /// A chat moves a card's answers by itself, as the one above is answered; its reader's scrolling does not count.
+    /// Answers count as moved wherever they come to stand without the reader's drag or its glide, a finger resting on
+    /// the list or not, and as they come into sight; not as the reader scrolls back to them.
     func testOnlyWhatAChatMovesByItselfHoldsItsAnswers() {
         let rows = AnswerRows()
-        func placed(_ at: CGFloat?, scrolled: Bool = false) { rows.placed(scrolled: scrolled) { _ in at } }
-        rows.watch("a")
-        placed(400)
-        placed(400)
-        XCTAssertNil(rows.shifts["a"], "it came to stand there")
-        placed(250, scrolled: true)
-        placed(nil, scrolled: true)
-        placed(120, scrolled: true)
-        placed(120)
-        XCTAssertNil(rows.shifts["a"], "scrolled away and back")
-        placed(60)
-        XCTAssertEqual(rows.shifts["a"], 1)
+        func placed(_ at: CGFloat?, reading: Bool = false) -> Int { rows.placed(["a"], reading: reading) { _ in at }; return rows.shifts["a"] ?? 0 }
+        XCTAssertEqual(placed(400), 1, "it came to stand there")
+        XCTAssertEqual(placed(400), 1)
+        XCTAssertEqual(placed(nil, reading: true), 1)
+        XCTAssertEqual(placed(400, reading: true), 1, "scrolled away and back")
+        XCTAssertEqual(placed(400), 1)
+        XCTAssertEqual(placed(340, reading: true), 2, "the card above folded as the reader scrolls")
+        XCTAssertEqual(placed(280), 3)
+        XCTAssertEqual(placed(nil), 3)
+        XCTAssertEqual(placed(280), 4, "the jump button brought it")
+        rows.placed([], reading: false) { _ in nil }
+        XCTAssertTrue(rows.shifts.isEmpty, "answered, it is forgotten")
     }
 
     /// What a project's heading counts as waiting is known before it draws.

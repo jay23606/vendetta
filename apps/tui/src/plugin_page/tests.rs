@@ -64,6 +64,7 @@ fn look<'a>(
         teams,
         colors,
         answers: None,
+        request: None,
         answered,
         asks: &ASKS,
     }

@@ -130,6 +130,7 @@ impl State {
             // As the apps' cards and rows say it.
             let text = vendetta_kit::chat_row::asks(approval).unwrap_or_default();
             let whole = !text.is_empty()
+                && vendetta_kit::chat_row::says_all(approval)
                 && line(&text, vendetta_kit::live::MAX_ASK_TEXT) == line(&text, usize::MAX);
             let denies = |button: &wire::Button| button.text.to_lowercase().starts_with("deny");
             let allows = |button: &wire::Button| {
@@ -411,6 +412,8 @@ mod tests {
                 path: None,
                 old: None,
                 new: None,
+                args: None,
+                partial: false,
                 reason: None,
                 decision: None,
                 answerable: None,
@@ -517,6 +520,8 @@ mod tests {
                 path: None,
                 old: None,
                 new: None,
+                args: None,
+                partial: false,
                 reason: None,
                 decision: None,
                 answerable: None,
@@ -657,14 +662,67 @@ mod tests {
             approval.text.as_deref(),
             Some("Wants to run git push origin checkout")
         );
-        // Nor does either stand under a call the lock screen cuts.
-        let longer = |held: &mut State| {
-            let chat = held.messages.get_mut(&Some(approval_topic.clone()));
-            let dialog = chat.unwrap().iter_mut().find(|message| message.id == "m2");
-            let approval = dialog.unwrap().approval.as_mut().unwrap();
-            approval.code = Some(format!("git push {}", "origin ".repeat(20)));
+        // Nor does either stand under a call the lock screen's line can't say all of.
+        let call = wire::Approval {
+            tool: "Bash".into(),
+            title: None,
+            code: Some("git push".into()),
+            path: None,
+            old: None,
+            new: None,
+            args: None,
+            partial: false,
+            reason: None,
+            decision: None,
+            answerable: None,
         };
-        assert_eq!(answers(&longer), [2, 0]);
+        let text = |text: &str| Some(text.to_owned());
+        for (of, approval, left) in [
+            ("all of it", call.clone(), 2),
+            (
+                "an argument beside the command",
+                wire::Approval {
+                    args: text("cwd: /etc"),
+                    ..call.clone()
+                },
+                2,
+            ),
+            (
+                "a long command",
+                wire::Approval {
+                    code: Some(format!("git push {}", "origin ".repeat(20))),
+                    ..call.clone()
+                },
+                0,
+            ),
+            (
+                "an edit",
+                wire::Approval {
+                    tool: "Edit".into(),
+                    code: None,
+                    path: text("/a.rs"),
+                    old: text("a"),
+                    new: text("b"),
+                    ..call.clone()
+                },
+                0,
+            ),
+            (
+                "a call not all known",
+                wire::Approval {
+                    partial: true,
+                    ..call.clone()
+                },
+                0,
+            ),
+        ] {
+            let set = |held: &mut State| {
+                let chat = held.messages.get_mut(&Some(approval_topic.clone()));
+                let dialog = chat.unwrap().iter_mut().find(|message| message.id == "m2");
+                dialog.unwrap().approval = Some(approval.clone());
+            };
+            assert_eq!(answers(&set), [2, left], "{of}");
+        }
 
         // Nothing needs the owner: counts only, and a tap opens the most
         // recently active working agent, never an idle one whose chat still
@@ -787,6 +845,8 @@ mod tests {
                     path: None,
                     old: None,
                     new: None,
+                    args: None,
+                    partial: false,
                     reason: None,
                     decision: None,
                     answerable: None,

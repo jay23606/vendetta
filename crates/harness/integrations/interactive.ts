@@ -65,7 +65,7 @@ export type Request = {
 };
 /** The main loop's permission dialog the owner can answer: `vendetta_protocol::relayed::Approval`. */
 export type Approval = {
-  id: string; tool: string; input: Record<string, string>; full: Record<string, string>; reason: string | null;
+  id: string; tool: string; input: Record<string, string>; full: Record<string, string>; whole: boolean; reason: string | null;
 };
 /** `replaced`: the integration on disk is no longer the one this process loaded,
  * and nothing is typed in its terminal; the worker restarts it once idle. */
@@ -210,18 +210,70 @@ export function boundedQuestion(question: Question): boolean {
   return Buffer.byteLength(JSON.stringify(question)) <= 64 * 1024;
 }
 
-/** An approval as the worker takes it (`Approval::validate`); never a clipped one. */
+// The most arguments an approval says, and the bytes their names and texts take together.
+const MAX_ARGUMENTS = 32;
+const MAX_ARGUMENT_BYTES = 16 * 1024;
+
+/** An argument as the owner reads it: a text with its lines, anything else as JSON, a control
+ * character by its code. Null for what neither can say. */
+function argumentText(value: unknown): string | null {
+  let text: string | undefined;
+  if (typeof value === "string") text = value;
+  else {
+    try {
+      text = JSON.stringify(value);
+      if (text && text.length > 80) text = JSON.stringify(value, null, 2);
+    } catch { return null; }
+  }
+  return text?.toWellFormed().replace(/\r\n/g, "\n")
+    .replace(/[^\P{Cc}\n\t]/gu, c => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`) ?? null;
+}
+
+/** What a call does, for the owner deciding from an app: `full` holds its arguments and `whole`
+ * says none of them is missing or cut. What doesn't fit is cut from the longest. */
+export function approvalArguments(input: Array<[string, unknown]>): Pick<Approval, "full" | "whole"> {
+  const said: Array<[string, string]> = [];
+  let whole = true;
+  for (const [name, value] of input) {
+    const text = argumentText(value);
+    if (text !== null && name && name.length <= 64 && name.isWellFormed() && !/\p{Cc}/u.test(name)) said.push([name, text]);
+    else whole = false;
+  }
+  said.sort(([, a], [, b]) => a.length - b.length);
+  const full: Array<[string, string]> = [];
+  let left = MAX_ARGUMENT_BYTES;
+  for (const [name, text] of said) {
+    left -= Buffer.byteLength(name);
+    const size = Buffer.byteLength(text);
+    if (size <= left && full.length < MAX_ARGUMENTS) {
+      full.push([name, text]);
+      left -= size;
+      continue;
+    }
+    whole = false;
+    if (left <= 3 || full.length >= MAX_ARGUMENTS) break;
+    // Room for the mark of the cut, three bytes.
+    const { read } = new TextEncoder().encodeInto(text, new Uint8Array(left - 3));
+    full.push([name, `${text.slice(0, read)}\u2026`]);
+    break;
+  }
+  // Not by assigning: an argument may be named `__proto__`.
+  return { full: Object.fromEntries(full), whole };
+}
+
+/** An approval as the worker takes it (`Approval::validate`). */
 export function boundedApproval(value: unknown): value is Approval {
   const flat = (text: unknown, chars: number) => typeof text === "string" && [...text].length <= chars && !/\p{Cc}/u.test(text);
-  const block = (text: unknown) => typeof text === "string" && [...text].length <= 2000 && !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(text);
-  if (!record(value) || !keys(value, ["id", "tool", "input", "full", "reason"])) return false;
-  const { id, tool, input, full, reason } = value;
+  const block = (text: unknown) => typeof text === "string" && !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(text);
+  if (!record(value) || !keys(value, ["id", "tool", "input", "full", "whole", "reason"])) return false;
+  const { id, tool, input, full, whole, reason } = value;
   return typeof id === "string" && /^[a-f0-9]{32}$/.test(id) && typeof tool === "string" && !!tool && flat(tool, 128)
     && record(input) && Object.keys(input).length <= 16
     && Object.entries(input).every(([key, text]) => !!key && flat(key, 64) && flat(text, 200))
-    && record(full) && Object.entries(full).every(([key, text]) =>
-      ["command", "old_string", "new_string", "content"].includes(key) && block(text))
-    && (reason === null || flat(reason, 300));
+    && record(full) && Object.keys(full).length <= MAX_ARGUMENTS
+    && Object.entries(full).every(([key, text]) => !!key && flat(key, 64) && block(text))
+    && Object.entries(full).reduce((bytes, [key, text]) => bytes + Buffer.byteLength(`${key}${text}`), 0) <= MAX_ARGUMENT_BYTES
+    && typeof whole === "boolean" && (reason === null || flat(reason, 300));
 }
 
 /** Validate the entire native snapshot; never export a truncated plan. */

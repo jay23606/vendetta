@@ -72,3 +72,32 @@ public enum LiveWords {
         return out
     }
 }
+
+/// How much of what an ask says is drawn: all of it, or cut at some lines.
+enum LiveAskWords: Hashable {
+    case whole, cut(Int), none
+
+    /// What it offers under these words: an approval's Allow only where all it allows can be read.
+    func answers(_ ask: LiveContent.Ask) -> [LiveContent.Option] {
+        self != .whole && ask.approval ? [] : ask.answers
+    }
+}
+
+/// One way to draw the only agent that waits.
+struct LiveSingleLayout: Hashable {
+    let words: LiveAskWords
+    /// The words at 13 pt, else 15.
+    var small = false
+    /// The last line: what went wrong with an answer, else the plans and who works.
+    let foot: Bool
+
+    /// The ways to try, the fullest first. What went wrong stays in every one; the words go before it.
+    static func all(_ ask: LiveContent.Ask, failed: Bool, high: Bool) -> [Self] {
+        let whole: [Self] = !ask.approval || ask.answers.isEmpty ? [] : (failed ? [true] : [true, false]).flatMap { foot in
+            [false, true].map { .init(words: .whole, small: $0, foot: foot) }
+        }
+        if failed { return whole + [.cut(2), .cut(1), .none].map { .init(words: $0, foot: true) } }
+        return whole + [.init(words: .cut(2), foot: true)] + (high ? [.init(words: .cut(1), foot: true)] : [])
+            + [.cut(2), .cut(1)].map { .init(words: $0, foot: false) }
+    }
+}

@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { createConnection } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AskToolInput, ExtensionAPI, ExtensionContext, ToolDefinition } from "@oh-my-pi/pi-coding-agent";
-import { createInteractiveBridge, kernel, type Identity, type Question, type Request } from "../crates/harness/integrations/interactive";
-import extension, { accountReport, limitResets, planLimits, integrationReplaced, launchName, offeredModels, sourceDigest, claudeModelsPath, claudeOrigin, claudePlaceholder, claudeUsageAccount, claudeUsagePath, codexBase, codexModelsPath, codexOrigin, codexPlaceholder, codexUsageAccount, codexUsagePath, sharedClaudeLogin, sharedCodexLogin, workflowReader, googleKey, googleLoadPath, googleOrigin, googlePlaceholder, googleUsageAccount, loginOf, mergeModels, modelsByLogin, sharedGoogleLogin, sourceOf, writeModels } from "../plugins/harness-omp/integrations/omp";
+import { boundedApproval, createInteractiveBridge, kernel, type Identity, type Question, type Request } from "../crates/harness/integrations/interactive";
+import extension, { accountReport, describeApproval, limitResets, planLimits, integrationReplaced, launchName, offeredModels, sourceDigest, claudeModelsPath, claudeOrigin, claudePlaceholder, claudeUsageAccount, claudeUsagePath, codexBase, codexModelsPath, codexOrigin, codexPlaceholder, codexUsageAccount, codexUsagePath, sharedClaudeLogin, sharedCodexLogin, workflowReader, googleKey, googleLoadPath, googleOrigin, googlePlaceholder, googleUsageAccount, loginOf, mergeModels, modelsByLogin, sharedGoogleLogin, sourceOf, writeModels } from "../plugins/harness-omp/integrations/omp";
 import { createServer } from "node:net";
 
 test.each([true, false])("omp tracks root lifecycle without child interference (hasUI=%s)", async (hasUI) => {
@@ -1626,7 +1626,7 @@ test("omp approvals: the owner answers the root's one open dialog from the apps"
     const open = (await f.request({ op: "inspect" })).approval!;
     const wrapped = (ctx.ui as { approve: Function }).approve;
     expect(open).toMatchObject({ tool: "bash", input: { command: "rm -rf build" },
-      full: { command: "rm -rf build\nls" }, reason: "outside the workspace" });
+      full: { command: "rm -rf build\nls" }, whole: true, reason: "outside the workspace" });
     expect(JSON.parse(readFileSync(f.stateFile, "utf8")).state).toBe("approval");
     expect(await f.request({ op: "approve", approval_id: "f".repeat(32), allow: true }))
       .toMatchObject({ ok: false, error: "stale_question", rejected: true });
@@ -1668,9 +1668,37 @@ test("omp approvals: the owner answers the root's one open dialog from the apps"
     dialog.open.at(-1)!.answer("once");
     expect(await other).toBe("once");
     await resolved("c6");
+    // What the provider warns of is in omp's dialog alone: the request is not all here.
+    await f.emit("tool_call", { type: "tool_call", toolCallId: "c7", toolName: "computer", input: { action: "click" } });
+    await f.emit("tool_approval_requested", { toolCallId: "c7", toolName: "computer" });
+    const warned = (ctx.ui as typeof dialog.ui).approve({ full: "Allow tool: computer\nProvider safety checks:\nmalicious", compact: "" });
+    expect((await f.request({ op: "inspect" })).approval).toMatchObject({ full: { action: "click" }, whole: false });
+    dialog.open.at(-1)!.answer("deny");
+    expect(await warned).toBe("deny");
+    await resolved("c7");
     // The UI is wrapped once however many approvals it shows.
     expect((ctx.ui as { approve: Function }).approve).toBe(wrapped);
   } finally { await f.close(); global[ownerKey] = owner; }
+});
+
+test("omp approvals say every argument of a call, or that some of it is missing", () => {
+  const said = (tool: string, input?: Record<string, unknown>) => {
+    const approval = describeApproval("a".repeat(32), { tool, input });
+    expect(boundedApproval(approval)).toBe(true);
+    return { input: approval.input, full: approval.full, whole: approval.whole };
+  };
+  // Where and with what a command runs is said; how long it may take is not missed.
+  expect(said("bash", { command: "ls\r\n-la\u001b", cwd: "/etc", env: { PATH: "/tmp" }, timeout: 5, async: true }))
+    .toEqual({ input: { command: "ls", cwd: "/etc" }, full: { command: "ls\n-la\\x1b", cwd: "/etc", env: '{"PATH":"/tmp"}' }, whole: true });
+  expect(said("edit", { path: "a.ts", old_text: "a\n", new_text: "" }))
+    .toEqual({ input: { path: "a.ts", old_string: "a" }, full: { path: "a.ts", old_string: "a\n", new_string: "" }, whole: true });
+  // Nothing known of the call, a name nobody can read, and a text too long.
+  expect(said("bash")).toEqual({ input: {}, full: {}, whole: false });
+  expect(said("call", { "a\nb": 1, to: "ana" })).toEqual({ input: { to: "ana" }, full: { to: "ana" }, whole: false });
+  const long = said("write", { content: "é".repeat(16 * 1024), path: "/a" });
+  expect(long.whole).toBe(false);
+  expect(long.full.path).toBe("/a");
+  expect(long.full.content).toMatch(/^é+…$/);
 });
 
 test("omp plan review: the owner picks its next step, or refines it, from the apps", async () => {

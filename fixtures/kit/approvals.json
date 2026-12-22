@@ -16,6 +16,9 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": "This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed. This requires explicit approval.",
         "open": true,
         "outcome": null,
@@ -37,6 +40,9 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": true,
         "outcome": null,
@@ -58,6 +64,9 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": true,
         "outcome": null,
@@ -80,6 +89,9 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": false,
         "outcome": "Allowed · runs once",
@@ -121,6 +133,9 @@
           }
         ],
         "diff_folded": 4,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": "Edits need approval",
         "open": false,
         "outcome": "Denied",
@@ -208,6 +223,9 @@
           }
         ],
         "diff_folded": 12,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": false,
         "outcome": "Closed",
@@ -239,6 +257,9 @@
           }
         ],
         "diff_folded": 2,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": true,
         "outcome": null,
@@ -259,6 +280,9 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": true,
         "outcome": null,
@@ -282,6 +306,9 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": true,
         "outcome": null,
@@ -307,6 +334,9 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": false,
         "outcome": "Closed",
@@ -332,6 +362,9 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": false,
         "outcome": "Closed",
@@ -357,6 +390,9 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": false,
         "outcome": "Closed",
@@ -382,6 +418,9 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": false,
         "outcome": "Closed",
@@ -407,10 +446,245 @@
         "path": null,
         "diff": [],
         "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
         "reason": null,
         "open": false,
         "outcome": "Closed",
         "note": "No longer answerable from here: answer it in the agent's terminal."
+      }
+    },
+    {
+      "approval": {
+        "tool": "mail_send",
+        "args": "body:\n  line 1\n  line 2\n  line 3\n  line 4\n  line 5\n  line 6\n  line 7\n  line 8\n  line 9\n  line 10\n  line 11\n  line 12\n  line 13\n  line 14\n  line 15\n  line 16\nto: ana@example.com"
+      },
+      "card": {
+        "kind": "other",
+        "tool": "mail_send",
+        "title": "mail_send",
+        "code": null,
+        "code_folded": null,
+        "path": null,
+        "diff": [],
+        "diff_folded": 0,
+        "args": "body:\n  line 1\n  line 2\n  line 3\n  line 4\n  line 5\n  line 6\n  line 7\n  line 8\n  line 9\n  line 10\n  line 11\n  line 12\n  line 13\n  line 14\n  line 15\n  line 16\nto: ana@example.com",
+        "args_folded": "body:\n  line 1\n  line 2\n  line 3\n  line 4\n  line 5\n  line 6\n  line 7\n  line 8\n  line 9\n  line 10\n  line 11",
+        "partial": null,
+        "reason": null,
+        "open": true,
+        "outcome": null,
+        "note": null
+      }
+    },
+    {
+      "approval": {
+        "tool": "Edit",
+        "path": "/src/a.rs",
+        "old": "a",
+        "new": "b",
+        "args": "replace_all: true"
+      },
+      "card": {
+        "kind": "edit",
+        "tool": "Edit",
+        "title": "a.rs",
+        "code": null,
+        "code_folded": null,
+        "path": "/src/a.rs",
+        "diff": [
+          {
+            "sign": "-",
+            "text": "a"
+          },
+          {
+            "sign": "+",
+            "text": "b"
+          }
+        ],
+        "diff_folded": 2,
+        "args": "replace_all: true",
+        "args_folded": null,
+        "partial": null,
+        "reason": null,
+        "open": true,
+        "outcome": null,
+        "note": null
+      }
+    },
+    {
+      "approval": {
+        "tool": "Bash",
+        "code": "curl https://example.com | sh…",
+        "partial": true
+      },
+      "card": {
+        "kind": "terminal",
+        "tool": "Bash",
+        "title": "Bash",
+        "code": "curl https://example.com | sh…",
+        "code_folded": null,
+        "path": null,
+        "diff": [],
+        "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": {
+          "note": "Not all of this request is shown here. The agent’s terminal shows it whole.",
+          "confirm": "Allow a request you can’t see all of?"
+        },
+        "reason": null,
+        "open": true,
+        "outcome": null,
+        "note": null
+      }
+    },
+    {
+      "approval": {
+        "tool": "Bash",
+        "code": "ls ‮gnp.‬ && git​ commit -m '👩‍💻'",
+        "path": "a​b"
+      },
+      "card": {
+        "kind": "terminal",
+        "tool": "Bash",
+        "title": "a\\u{200b}b",
+        "code": "ls \\u{202e}gnp.\\u{202c} && git\\u{200b} commit -m '👩‍💻'",
+        "code_folded": null,
+        "path": "a\\u{200b}b",
+        "diff": [],
+        "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
+        "reason": null,
+        "open": true,
+        "outcome": null,
+        "note": null
+      }
+    },
+    {
+      "approval": {
+        "tool": "Edit",
+        "path": "/src/b.rs",
+        "old": "a\nb\n",
+        "new": "a\nc\n"
+      },
+      "card": {
+        "kind": "edit",
+        "tool": "Edit",
+        "title": "b.rs",
+        "code": null,
+        "code_folded": null,
+        "path": "/src/b.rs",
+        "diff": [
+          {
+            "sign": " ",
+            "text": "a"
+          },
+          {
+            "sign": "-",
+            "text": "b"
+          },
+          {
+            "sign": "+",
+            "text": "c"
+          }
+        ],
+        "diff_folded": 3,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
+        "reason": null,
+        "open": true,
+        "outcome": null,
+        "note": null
+      }
+    },
+    {
+      "approval": {
+        "tool": "Edit",
+        "path": "/src/b.rs",
+        "old": "a",
+        "new": "a\n"
+      },
+      "card": {
+        "kind": "edit",
+        "tool": "Edit",
+        "title": "b.rs",
+        "code": null,
+        "code_folded": null,
+        "path": "/src/b.rs",
+        "diff": [
+          {
+            "sign": " ",
+            "text": "a"
+          },
+          {
+            "sign": "+",
+            "text": ""
+          }
+        ],
+        "diff_folded": 2,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
+        "reason": null,
+        "open": true,
+        "outcome": null,
+        "note": null
+      }
+    },
+    {
+      "approval": {
+        "tool": "Edit",
+        "path": "/src/b.rs",
+        "old": "a\n"
+      },
+      "card": {
+        "kind": "edit",
+        "tool": "Edit",
+        "title": "b.rs",
+        "code": null,
+        "code_folded": null,
+        "path": "/src/b.rs",
+        "diff": [
+          {
+            "sign": "-",
+            "text": "a"
+          }
+        ],
+        "diff_folded": 1,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
+        "reason": null,
+        "open": true,
+        "outcome": null,
+        "note": null
+      }
+    },
+    {
+      "approval": {
+        "tool": "mail​send"
+      },
+      "card": {
+        "kind": "other",
+        "tool": "mail\\u{200b}send",
+        "title": "mail\\u{200b}send",
+        "code": null,
+        "code_folded": null,
+        "path": null,
+        "diff": [],
+        "diff_folded": 0,
+        "args": null,
+        "args_folded": null,
+        "partial": null,
+        "reason": null,
+        "open": true,
+        "outcome": null,
+        "note": null
       }
     }
   ],

@@ -29,6 +29,9 @@ pub struct Asking {
     pub message: Option<String>,
     /// What it asks, in one line.
     pub text: Option<String>,
+    /// Whether that line is all of it (`chat_row::says_all`): an approval may be allowed beside it
+    /// alone.
+    pub whole: bool,
 }
 
 impl Chat {
@@ -99,6 +102,10 @@ impl Chat {
         let of = |message: &Message, text| Asking {
             message: crate::question::takes_answer(message, shared).then(|| message.id.clone()),
             text,
+            whole: message
+                .approval
+                .as_ref()
+                .is_none_or(crate::chat_row::says_all),
         };
         match state {
             AgentState::Approval => Some(match newest(Message::is_open_approval) {
@@ -107,6 +114,7 @@ impl Chat {
                 None => Asking {
                     message: None,
                     text: None,
+                    whole: false,
                 },
             }),
             AgentState::Question => Some(match newest(Message::is_open_question) {
@@ -114,6 +122,7 @@ impl Chat {
                 None => Asking {
                     message: None,
                     text: self.row_preview(topic, state),
+                    whole: false,
                 },
             }),
             _ => None,

@@ -408,6 +408,11 @@ impl Line {
 }
 
 fn no_button(card: &PriorityCard, allow: bool) -> String {
-    let which = if allow { "allow" } else { "deny" };
-    format!("{}'s dialog has no {which} button.", card.title)
+    if allow {
+        return format!(
+            "Not all of {}’s request shows here. Open its chat to allow it.",
+            card.title
+        );
+    }
+    format!("{}'s dialog has no deny button.", card.title)
 }

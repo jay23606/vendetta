@@ -84,20 +84,17 @@ struct SecretCardView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 6) {
-            StateGlyph(state: .approval, size: 14).accessibilityHidden(true)
-            Text("Needs your approval").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.alarmInk)
-            Spacer(minLength: 8)
+        AskHeader {
             KindIcon(symbol: "key", color: Quiet.ink2, size: 12)
-            Text(words.provider).font(.footnote).foregroundStyle(Quiet.ink2)
+            Text(words.provider).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(1)
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 Text(card.left(now: context.date))
                     .font(Quiet.Fonts.time)
                     .foregroundStyle(Quiet.muted)
+                    .lineLimit(1)
                     .accessibilityIdentifier("secret-left")
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     /// "Agent “Release” asks for GitHub PAT": the agent's title quoted as its own.

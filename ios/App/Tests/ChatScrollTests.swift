@@ -19,6 +19,8 @@ final class ChatScrollTests: XCTestCase {
         var texts: [String: String] = [:]
         /// Each entry's revision, 0 unless set.
         var revisions: [String: UInt64] = [:]
+        /// Entries that ask something that takes an answer.
+        var asks: Set<String> = []
         var environment = EnvironmentValues()
         var insets = EdgeInsets(top: 100, leading: 0, bottom: 90, trailing: 0)
         /// Each time the chat came to rest at its end.
@@ -44,7 +46,8 @@ final class ChatScrollTests: XCTestCase {
         func update(settling: Bool = true) {
             let items = heights.map { entry in
                 ChatItem(
-                    id: entry.id, revision: revisions[entry.id] ?? 0, look: .line(texts[entry.id].map { "t \($0)" } ?? "h \(entry.height)"))
+                    id: entry.id, revision: revisions[entry.id] ?? 0, look: .line(texts[entry.id].map { "t \($0)" } ?? "h \(entry.height)"),
+                    asks: asks.contains(entry.id))
             }
             scroll.update(items: items, insets: insets, environment: environment) { item in
                 guard case .line(let line) = item.look else { return AnyView(EmptyView()) }
@@ -1113,17 +1116,103 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(KitCalls.count - before, 0, "scrolling asked the kit: \(KitCalls.since(before))")
     }
 
-    /// A new newest message takes the chat to its end only while it follows, or when this
+    /// A new newest message takes a chat to its end wherever it is only when this
     /// device sent it; owner messages from elsewhere, as a busy Master chat gets, do not.
     func testOnlyThisDevicesSendTakesAScrolledUpChatToItsEnd() {
         let sent = Message(id: "local-c1", topic: "t", from: .owner, ts: 1, text: "hi")
         let relayed = Message(id: "41", topic: "t", from: .owner, ts: 2, text: "from a teammate")
         let reply = Message(id: "42", topic: "t", from: .agent, ts: 3, text: "on it")
-        XCTAssertTrue(ChatView.follows(sent, following: false))
-        XCTAssertFalse(ChatView.follows(relayed, following: false))
-        XCTAssertFalse(ChatView.follows(reply, following: false))
-        XCTAssertTrue(ChatView.follows(relayed, following: true))
-        XCTAssertTrue(ChatView.follows(reply, following: true))
+        XCTAssertTrue(ChatView.endsAt(sent))
+        XCTAssertFalse(ChatView.endsAt(relayed))
+        XCTAssertFalse(ChatView.endsAt(reply))
+    }
+
+    /// What an agent goes on writing below a request leaves it, and its hold, where they are, in a long chat and in one
+    /// that fits on the screen; answered, the chat follows its end again.
+    func testWhatGrowsBelowARequestInSightLeavesItInPlace() {
+        for rows in [40, 2] {
+            let chat = Chat(rows: rows)
+            chat.append(1, height: 200)
+            chat.asks = ["n\(rows)"]
+            chat.append(1, height: 60)
+            XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
+            let (ask, line) = ("n\(rows)", "n\(rows + 1)")
+            let place = chat.screenY(ask)!, shifts = chat.scroll.answers.shifts[ask]
+            for height in [90, 150, 400, 900] as [CGFloat] {
+                chat.resize(line, to: height)
+                XCTAssertEqual(chat.screenY(ask)!, place, accuracy: 0.5, "\(rows) rows, \(height)")
+            }
+            chat.append(2)
+            XCTAssertEqual(chat.screenY(ask)!, place, accuracy: 0.5)
+            XCTAssertEqual(chat.scroll.answers.shifts[ask], shifts)
+            XCTAssertFalse(chat.scroll.nearEnd, "the jump button shows")
+            XCTAssertTrue(chat.scroll.following)
+
+            chat.asks = []
+            chat.resize(ask, to: 40)
+            XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "answered, it follows")
+            XCTAssertNil(chat.scroll.answers.shifts[ask], "forgotten")
+        }
+    }
+
+    /// A second request is shown as it arrives, and holds the chat in its turn.
+    func testARequestThatArrivesBelowAnotherIsShown() {
+        let chat = Chat(rows: 40)
+        chat.asks = ["n40"]
+        chat.append(1, height: 200)
+        chat.append(1, height: 500)
+        XCTAssertLessThan(chat.offset, chat.end - 400)
+        chat.asks = ["n40", "n42"]
+        chat.append(1, height: 200)
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
+        XCTAssertEqual(chat.scroll.answers.shifts["n42"], 1, "it came to stand there")
+        let place = chat.screenY("n42")!
+        chat.append(1, height: 300)
+        XCTAssertEqual(chat.screenY("n42")!, place, accuracy: 0.5)
+        // The second answered and the first out of sight: the chat follows its end again.
+        chat.asks = ["n40"]
+        chat.update()
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
+    }
+
+    /// The reader who goes to the end gets it once; what grows after leaves the request in place again. One who
+    /// scrolled off is not taken to the end by the answer.
+    func testTheReaderGoesPastARequestToTheEnd() {
+        let chat = Chat(rows: 40)
+        chat.asks = ["n40"]
+        chat.append(1, height: 200)
+        chat.append(1, height: 200)
+        XCTAssertLessThan(chat.offset, chat.end - 150)
+        chat.drag(to: chat.end)
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
+        let place = chat.screenY("n40")!
+        chat.append(1, height: 120)
+        XCTAssertEqual(chat.screenY("n40")!, place, accuracy: 0.5)
+        chat.scroll.follow()
+        chat.settle()
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "the owner's own send")
+
+        chat.append(1, height: 120)
+        chat.drag(up: 60)
+        let shown = chat.offset
+        chat.asks = []
+        chat.update()
+        XCTAssertFalse(chat.scroll.following)
+        XCTAssertEqual(chat.offset, shown, accuracy: 0.5)
+    }
+
+    /// The jump button brings a request under the finger: it counts as having come there.
+    func testARequestTheListBringsIntoSightCountsAsMoved() {
+        let chat = Chat(rows: 80)
+        chat.asks = ["n80"]
+        chat.append(1, height: 200)
+        chat.scroll.scroll(to: "m5", center: true, animated: false)
+        chat.settle()
+        let shifts = chat.scroll.answers.shifts["n80"] ?? 0
+        chat.scroll.jumpToEnd()
+        chat.settle()
+        XCTAssertNotNil(chat.screenY("n80"))
+        XCTAssertEqual(chat.scroll.answers.shifts["n80"], shifts + 1)
     }
 
     /// An external programmatic scroll up (status-bar tap, accessibility/UI test scroll-into-view)

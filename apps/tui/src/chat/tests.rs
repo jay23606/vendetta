@@ -755,6 +755,44 @@ fn a_multi_select_press_ticks_its_option_until_the_card_changes() {
 }
 
 #[test]
+fn allowing_a_request_not_all_shown_asks_first_and_denying_it_does_not() {
+    let mut frames = fixture("question.json")[..3].to_vec();
+    let message = frames[2]["message"].as_object_mut().unwrap();
+    message.remove("question");
+    message.insert(
+        "approval".into(),
+        json!({"tool": "Bash", "code": "ls…", "partial": true, "answerable": {"by": "now"}}),
+    );
+    message.insert(
+        "buttons".into(),
+        json!([[{"text": "Allow once", "data": "a:y"},
+            {"text": "Deny", "data": "a:n", "role": "destructive"}]]),
+    );
+    let mut view = view(&frames);
+    press(&mut view, KeyCode::Char('1'));
+    drawn(&mut view, 100, 30);
+    view.model.outbox.clear();
+    let pressed = |view: &ChatView| -> Vec<Value> {
+        let sent = view.model.outbox.iter().filter(|f| f["type"] == "press");
+        sent.map(|f| f["data"].clone()).collect()
+    };
+    press(&mut view, KeyCode::Char('1'));
+    let shown = drawn(&mut view, 100, 30).join("\n");
+    assert!(
+        shown.contains("Allow a request you can’t see all of?"),
+        "{shown}"
+    );
+    assert!(pressed(&view).is_empty());
+    press(&mut view, KeyCode::Esc);
+    assert!(view.dialog.is_none() && pressed(&view).is_empty());
+    press(&mut view, KeyCode::Char('1'));
+    press(&mut view, KeyCode::Enter);
+    assert_eq!(pressed(&view), ["a:y"]);
+    press(&mut view, KeyCode::Char('2'));
+    assert_eq!(pressed(&view), ["a:y", "a:n"]);
+}
+
+#[test]
 fn a_toast_goes_after_a_while_and_a_warning_stays_longer() {
     use std::time::{Duration, Instant};
     let mut view = view(&fixture("sync.json")[..1]);

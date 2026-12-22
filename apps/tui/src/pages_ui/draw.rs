@@ -114,6 +114,17 @@ impl Screen {
         if let Some((question, _, _)) = &self.confirm {
             dialog::confirm(frame, keys, question, "", 0);
         }
+        if let Some(allowing) = &self.allowing {
+            let request = &allowing.request;
+            let end = dialog::confirm(
+                frame,
+                keys,
+                &format!("Allow {} once?", request.tool),
+                &request.lines.join("\n"),
+                allowing.scroll,
+            );
+            allowing.end.set(Some(end));
+        }
         if let Some((_, menu)) = &self.vault_menu {
             menu.draw(frame, keys);
         }

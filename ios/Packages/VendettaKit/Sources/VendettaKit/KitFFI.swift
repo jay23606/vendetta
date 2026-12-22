@@ -4933,6 +4933,18 @@ public struct ApprovalCard {
      * How many of `diff` show before the card is opened; all when it is short.
      */
     public var diffFolded: UInt32
+    /**
+     * The call's other arguments, `name: value` a line each.
+     */
+    public var args: String?
+    /**
+     * Its first lines, as `code_folded`.
+     */
+    public var argsFolded: String?
+    /**
+     * Some of the call is not on the card: what it says of that, and what its Allow asks first.
+     */
+    public var partial: PartialWords?
     public var reason: String?
     /**
      * While the dialog is open, the owner can answer it.
@@ -4972,7 +4984,16 @@ public struct ApprovalCard {
          */diff: [DiffLine], 
         /**
          * How many of `diff` show before the card is opened; all when it is short.
-         */diffFolded: UInt32, reason: String?, 
+         */diffFolded: UInt32, 
+        /**
+         * The call's other arguments, `name: value` a line each.
+         */args: String?, 
+        /**
+         * Its first lines, as `code_folded`.
+         */argsFolded: String?, 
+        /**
+         * Some of the call is not on the card: what it says of that, and what its Allow asks first.
+         */partial: PartialWords?, reason: String?, 
         /**
          * While the dialog is open, the owner can answer it.
          */`open`: Bool, 
@@ -4991,6 +5012,9 @@ public struct ApprovalCard {
         self.path = path
         self.diff = diff
         self.diffFolded = diffFolded
+        self.args = args
+        self.argsFolded = argsFolded
+        self.partial = partial
         self.reason = reason
         self.`open` = `open`
         self.outcome = outcome
@@ -5029,6 +5053,15 @@ extension ApprovalCard: Equatable, Hashable {
         if lhs.diffFolded != rhs.diffFolded {
             return false
         }
+        if lhs.args != rhs.args {
+            return false
+        }
+        if lhs.argsFolded != rhs.argsFolded {
+            return false
+        }
+        if lhs.partial != rhs.partial {
+            return false
+        }
         if lhs.reason != rhs.reason {
             return false
         }
@@ -5053,6 +5086,9 @@ extension ApprovalCard: Equatable, Hashable {
         hasher.combine(path)
         hasher.combine(diff)
         hasher.combine(diffFolded)
+        hasher.combine(args)
+        hasher.combine(argsFolded)
+        hasher.combine(partial)
         hasher.combine(reason)
         hasher.combine(`open`)
         hasher.combine(outcome)
@@ -5077,6 +5113,9 @@ public struct FfiConverterTypeApprovalCard: FfiConverterRustBuffer {
                 path: FfiConverterOptionString.read(from: &buf), 
                 diff: FfiConverterSequenceTypeDiffLine.read(from: &buf), 
                 diffFolded: FfiConverterUInt32.read(from: &buf), 
+                args: FfiConverterOptionString.read(from: &buf), 
+                argsFolded: FfiConverterOptionString.read(from: &buf), 
+                partial: FfiConverterOptionTypePartialWords.read(from: &buf), 
                 reason: FfiConverterOptionString.read(from: &buf), 
                 open: FfiConverterBool.read(from: &buf), 
                 outcome: FfiConverterOptionString.read(from: &buf), 
@@ -5093,6 +5132,9 @@ public struct FfiConverterTypeApprovalCard: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.path, into: &buf)
         FfiConverterSequenceTypeDiffLine.write(value.diff, into: &buf)
         FfiConverterUInt32.write(value.diffFolded, into: &buf)
+        FfiConverterOptionString.write(value.args, into: &buf)
+        FfiConverterOptionString.write(value.argsFolded, into: &buf)
+        FfiConverterOptionTypePartialWords.write(value.partial, into: &buf)
         FfiConverterOptionString.write(value.reason, into: &buf)
         FfiConverterBool.write(value.`open`, into: &buf)
         FfiConverterOptionString.write(value.outcome, into: &buf)
@@ -5129,6 +5171,11 @@ public struct Asking {
      * What it asks, in one line.
      */
     public var text: String?
+    /**
+     * Whether that line is all of it (`chat_row::says_all`): an approval may be allowed beside it
+     * alone.
+     */
+    public var whole: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5139,9 +5186,14 @@ public struct Asking {
          */message: String?, 
         /**
          * What it asks, in one line.
-         */text: String?) {
+         */text: String?, 
+        /**
+         * Whether that line is all of it (`chat_row::says_all`): an approval may be allowed beside it
+         * alone.
+         */whole: Bool) {
         self.message = message
         self.text = text
+        self.whole = whole
     }
 }
 
@@ -5158,12 +5210,16 @@ extension Asking: Equatable, Hashable {
         if lhs.text != rhs.text {
             return false
         }
+        if lhs.whole != rhs.whole {
+            return false
+        }
         return true
     }
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(message)
         hasher.combine(text)
+        hasher.combine(whole)
     }
 }
 
@@ -5177,13 +5233,15 @@ public struct FfiConverterTypeAsking: FfiConverterRustBuffer {
         return
             try Asking(
                 message: FfiConverterOptionString.read(from: &buf), 
-                text: FfiConverterOptionString.read(from: &buf)
+                text: FfiConverterOptionString.read(from: &buf), 
+                whole: FfiConverterBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: Asking, into buf: inout [UInt8]) {
         FfiConverterOptionString.write(value.message, into: &buf)
         FfiConverterOptionString.write(value.text, into: &buf)
+        FfiConverterBool.write(value.whole, into: &buf)
     }
 }
 
@@ -18376,6 +18434,85 @@ public func FfiConverterTypePairing_lower(_ value: Pairing) -> RustBuffer {
 
 
 /**
+ * The words of a card that can't show all of its call.
+ */
+public struct PartialWords {
+    public var note: String
+    /**
+     * The question over Allow, once pressed; `note` stands beneath it.
+     */
+    public var confirm: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(note: String, 
+        /**
+         * The question over Allow, once pressed; `note` stands beneath it.
+         */confirm: String) {
+        self.note = note
+        self.confirm = confirm
+    }
+}
+
+#if compiler(>=6)
+extension PartialWords: Sendable {}
+#endif
+
+
+extension PartialWords: Equatable, Hashable {
+    public static func ==(lhs: PartialWords, rhs: PartialWords) -> Bool {
+        if lhs.note != rhs.note {
+            return false
+        }
+        if lhs.confirm != rhs.confirm {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(note)
+        hasher.combine(confirm)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePartialWords: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PartialWords {
+        return
+            try PartialWords(
+                note: FfiConverterString.read(from: &buf), 
+                confirm: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PartialWords, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.note, into: &buf)
+        FfiConverterString.write(value.confirm, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePartialWords_lift(_ buf: RustBuffer) throws -> PartialWords {
+    return try FfiConverterTypePartialWords.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePartialWords_lower(_ value: PartialWords) -> RustBuffer {
+    return FfiConverterTypePartialWords.lower(value)
+}
+
+
+/**
  * An answer by voice on its way: read back, then sent once `left_ms` pass
  * while nothing holds it.
  */
@@ -18713,7 +18850,7 @@ public struct PriorityCard {
      */
     public var title: String
     /**
-     * What it asks: "Wants to run a command" over an approval's `code`, all that is known without.
+     * What it asks: "Wants to run a command" over an approval's `call`.
      */
     public var text: String
     /**
@@ -18722,11 +18859,15 @@ public struct PriorityCard {
     public var headline: String
     public var tool: String?
     /**
-     * The command, file or other argument in one line, its line breaks marked.
+     * An approval's call, as its chat's card shows it.
+     */
+    public var call: ApprovalCard?
+    /**
+     * Its arguments in one line, their line breaks marked, as an answer by voice reads them back.
      */
     public var code: String?
     /**
-     * An approval's Allow once and Deny buttons.
+     * An approval's Allow once and Deny buttons; Allow only where `call` shows all of it.
      */
     public var allow: CardButton?
     public var deny: CardButton?
@@ -18752,16 +18893,19 @@ public struct PriorityCard {
          * The agent's title.
          */title: String, 
         /**
-         * What it asks: "Wants to run a command" over an approval's `code`, all that is known without.
+         * What it asks: "Wants to run a command" over an approval's `call`.
          */text: String, 
         /**
          * The same with the agent's name before it.
          */headline: String, tool: String?, 
         /**
-         * The command, file or other argument in one line, its line breaks marked.
+         * An approval's call, as its chat's card shows it.
+         */call: ApprovalCard?, 
+        /**
+         * Its arguments in one line, their line breaks marked, as an answer by voice reads them back.
          */code: String?, 
         /**
-         * An approval's Allow once and Deny buttons.
+         * An approval's Allow once and Deny buttons; Allow only where `call` shows all of it.
          */allow: CardButton?, deny: CardButton?, 
         /**
          * A question's options when one press answers it.
@@ -18777,6 +18921,7 @@ public struct PriorityCard {
         self.text = text
         self.headline = headline
         self.tool = tool
+        self.call = call
         self.code = code
         self.allow = allow
         self.deny = deny
@@ -18816,6 +18961,9 @@ extension PriorityCard: Equatable, Hashable {
         if lhs.tool != rhs.tool {
             return false
         }
+        if lhs.call != rhs.call {
+            return false
+        }
         if lhs.code != rhs.code {
             return false
         }
@@ -18843,6 +18991,7 @@ extension PriorityCard: Equatable, Hashable {
         hasher.combine(text)
         hasher.combine(headline)
         hasher.combine(tool)
+        hasher.combine(call)
         hasher.combine(code)
         hasher.combine(allow)
         hasher.combine(deny)
@@ -18868,6 +19017,7 @@ public struct FfiConverterTypePriorityCard: FfiConverterRustBuffer {
                 text: FfiConverterString.read(from: &buf), 
                 headline: FfiConverterString.read(from: &buf), 
                 tool: FfiConverterOptionString.read(from: &buf), 
+                call: FfiConverterOptionTypeApprovalCard.read(from: &buf), 
                 code: FfiConverterOptionString.read(from: &buf), 
                 allow: FfiConverterOptionTypeCardButton.read(from: &buf), 
                 deny: FfiConverterOptionTypeCardButton.read(from: &buf), 
@@ -18885,6 +19035,7 @@ public struct FfiConverterTypePriorityCard: FfiConverterRustBuffer {
         FfiConverterString.write(value.text, into: &buf)
         FfiConverterString.write(value.headline, into: &buf)
         FfiConverterOptionString.write(value.tool, into: &buf)
+        FfiConverterOptionTypeApprovalCard.write(value.call, into: &buf)
         FfiConverterOptionString.write(value.code, into: &buf)
         FfiConverterOptionTypeCardButton.write(value.allow, into: &buf)
         FfiConverterOptionTypeCardButton.write(value.deny, into: &buf)
@@ -21622,103 +21773,6 @@ public func FfiConverterTypeCommandWord_lower(_ value: CommandWord) -> RustBuffe
 
 
 extension CommandWord: Equatable, Hashable {}
-
-
-
-
-
-
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-/**
- * Where a message sits in a run of approvals.
- */
-
-public enum GroupPlace {
-    
-    /**
-     * Not an approval.
-     */
-    case none
-    case alone
-    case first
-    case middle
-    case last
-}
-
-
-#if compiler(>=6)
-extension GroupPlace: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeGroupPlace: FfiConverterRustBuffer {
-    typealias SwiftType = GroupPlace
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GroupPlace {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-        
-        case 1: return .none
-        
-        case 2: return .alone
-        
-        case 3: return .first
-        
-        case 4: return .middle
-        
-        case 5: return .last
-        
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: GroupPlace, into buf: inout [UInt8]) {
-        switch value {
-        
-        
-        case .none:
-            writeInt(&buf, Int32(1))
-        
-        
-        case .alone:
-            writeInt(&buf, Int32(2))
-        
-        
-        case .first:
-            writeInt(&buf, Int32(3))
-        
-        
-        case .middle:
-            writeInt(&buf, Int32(4))
-        
-        
-        case .last:
-            writeInt(&buf, Int32(5))
-        
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeGroupPlace_lift(_ buf: RustBuffer) throws -> GroupPlace {
-    return try FfiConverterTypeGroupPlace.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeGroupPlace_lower(_ value: GroupPlace) -> RustBuffer {
-    return FfiConverterTypeGroupPlace.lower(value)
-}
-
-
-extension GroupPlace: Equatable, Hashable {}
 
 
 
@@ -24780,6 +24834,30 @@ fileprivate struct FfiConverterOptionTypePairing: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePartialWords: FfiConverterRustBuffer {
+    typealias SwiftType = PartialWords?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePartialWords.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePartialWords.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypePendingAnswer: FfiConverterRustBuffer {
     typealias SwiftType = PendingAnswer?
 
@@ -27335,31 +27413,6 @@ fileprivate struct FfiConverterSequenceTypeCommandAction: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterSequenceTypeGroupPlace: FfiConverterRustBuffer {
-    typealias SwiftType = [GroupPlace]
-
-    public static func write(_ value: [GroupPlace], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeGroupPlace.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [GroupPlace] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [GroupPlace]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeGroupPlace.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterSequenceTypeVoiceCallAction: FfiConverterRustBuffer {
     typealias SwiftType = [VoiceCallAction]
 
@@ -27629,16 +27682,6 @@ public func approvalCard(approval: String) -> ApprovalCard?  {
     return try!  FfiConverterOptionTypeApprovalCard.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_approval_card(
         FfiConverterString.lower(approval),$0
-    )
-})
-}
-/**
- * Where each message sits among the approvals next to it.
- */
-public func approvalGroupPlaces(approvals: [Bool]) -> [GroupPlace]  {
-    return try!  FfiConverterSequenceTypeGroupPlace.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_approval_group_places(
-        FfiConverterSequenceBool.lower(approvals),$0
     )
 })
 }
@@ -30509,9 +30552,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_approval_card() != 59587) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_approval_group_places() != 35574) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_blob_aspect_ratio() != 2880) {

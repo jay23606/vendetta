@@ -194,7 +194,13 @@
     {"name": "with no title either, its tool", "approval": {"tool": "Bash", "title": " "}, "asks": "Wants to use Bash"},
     {"name": "a dialog that names no tool", "approval": {"tool": "", "path": "src/app.ts"}, "asks": "Wants your approval for src/app.ts"},
     {"name": "nor what it acts on", "approval": {"tool": " ", "title": "Press Save"}, "asks": "Wants your approval for “Press Save”"},
-    {"name": "nothing known", "approval": {"tool": ""}, "asks": null}
+    {"name": "nothing known", "approval": {"tool": ""}, "asks": null},
+    {"name": "every argument, a line each", "approval": {"tool": "mail_send", "args": "body:\n  Hi Ana\nto: ana@example.com"}, "asks": "Wants to use mail_send: body: ↵ Hi Ana ↵ to: ana@example.com"},
+    {"name": "a command's other arguments after it", "approval": {"tool": "Bash", "code": "make install", "args": "dangerouslyDisableSandbox: true"}, "asks": "Wants to run make install ↵ dangerouslyDisableSandbox: true"},
+    {"name": "a character that would hide shows as its code", "approval": {"tool": "Bash", "code": "ls \u202egnp"}, "asks": "Wants to run ls \\u{202e}gnp"},
+    {"name": "an edit's lines are not in the line", "approval": {"tool": "Edit", "path": "src/app.ts", "old": "a", "new": "b"}, "asks": "Wants to edit src/app.ts", "whole": false},
+    {"name": "nor is what a write puts in the file", "approval": {"tool": "Write", "path": "src/app.ts", "new": "b"}, "asks": "Wants to edit src/app.ts", "whole": false},
+    {"name": "nor is what its harness left out", "approval": {"tool": "Bash", "code": "curl https://example.com | sh…", "partial": true}, "asks": "Wants to run curl https://example.com | sh…", "whole": false}
   ],
   "strips": [
     {"name": "a ready agent says nothing", "facts": {"state": "idle"}, "strip": null},

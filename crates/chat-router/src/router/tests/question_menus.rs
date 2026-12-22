@@ -17,8 +17,9 @@ fn open_approval(harness: &Arc<Mutex<Harness>>, id: &str) {
     harness.agents[0]["state"] = json!("approval");
     harness.approval = Some(json!({"id": id, "tool": "Bash",
             "input": {"command": "rm -f /tmp/scratch/archive.zip", "description": "Remove the archive"},
-            "full": {"command": "rm -f /tmp/scratch/archive.zip\nls /tmp/scratch"},
-            "reason": "rm can delete files"}));
+            "full": {"command": "rm -f /tmp/scratch/archive.zip\nls /tmp/scratch",
+                "description": "Remove the archive"},
+            "whole": true, "reason": "rm can delete files"}));
 }
 
 #[test]
@@ -87,13 +88,14 @@ fn the_app_answers_a_permission_dialog_once_with_buttons_bound_to_it() {
 }
 
 #[test]
-fn a_tools_own_argument_shows_beside_what_its_agent_says_of_the_call() {
+fn a_card_shows_every_argument_and_says_when_its_harness_left_some_out() {
     let (_directory, harness, mut router) = fixture("idle");
     harness.lock().approval_buttons = true;
     router.tick().unwrap();
     open_approval(&harness, &"a".repeat(32));
     harness.lock().approval = Some(json!({"id": "a".repeat(32), "tool": "mail_send",
-            "input": {"description": "Send the summary", "to": "ana@example.com"}}));
+            "input": {"description": "Send the summary", "to": "ana@example.com"},
+            "reason": null}));
     router.tick().unwrap();
     let menu = harness.lock().sent.last().unwrap().clone();
     let text = menu["text"].as_str().unwrap_or_default();
@@ -103,8 +105,8 @@ fn a_tools_own_argument_shows_beside_what_its_agent_says_of_the_call() {
     );
     assert_eq!(
         menu["approval"],
-        json!({"tool": "mail_send", "title": "Send the summary", "code": "ana@example.com",
-               "answerable": {"by": "now"}})
+        json!({"tool": "mail_send", "partial": true, "answerable": {"by": "now"},
+               "args": "description: Send the summary\nto: ana@example.com"})
     );
 }
 

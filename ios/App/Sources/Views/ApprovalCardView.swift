@@ -74,14 +74,10 @@ struct ApprovalCardView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 6) {
-            StateGlyph(state: .approval, size: 14).accessibilityHidden(true)
-            Text("Needs your approval").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.alarmInk)
-            Spacer(minLength: 8)
+        AskHeader {
             KindIcon(symbol: ToolIcon.symbol(card.kind), color: Color(uiColor: Quiet.kindUI(card.kind)))
-            Text(card.tool).font(.footnote).foregroundStyle(Quiet.ink2)
+            Text(card.tool).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(1)
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var actions: some View {
@@ -170,6 +166,31 @@ struct ChatButtonStyle: ButtonStyle {
             .overlay(shape.strokeBorder(primary ? .clear : Quiet.rule2))
             .opacity(dimmed ?? !enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
             .contentShape(shape)
+    }
+}
+
+/// What leads a card that waits for the owner: that it needs them, then what asks, under it where one line has no room.
+struct AskHeader<Asks: View>: View {
+    @ViewBuilder var asks: Asks
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                needs
+                Spacer(minLength: 8)
+                asks
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) { needs }
+                HStack(spacing: 6) { asks }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var needs: some View {
+        StateGlyph(state: .approval, size: 14).accessibilityHidden(true)
+        Text("Needs your approval").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.alarmInk)
     }
 }
 

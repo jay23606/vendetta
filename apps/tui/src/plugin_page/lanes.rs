@@ -292,7 +292,8 @@ impl View {
             let more = if self.focused(key) { ask_rows(ask) } else { 0 };
             return 2 + 1 + more + 1;
         }
-        let detail = u16::from(!detail_of(agent).is_empty());
+        let request = look.request.filter(|_| self.focused(key));
+        let detail = u16::from(request.is_some() || !detail_of(agent).is_empty());
         let answers = u16::from(self.focused(key) && look.answers.is_some());
         let team = u16::from(self.has_tree(key, look));
         // Its title, its project and provider, what it does, its team, and a gap.
@@ -375,15 +376,22 @@ impl View {
             ));
         }
         let mut lines = vec![Line::from(first), Line::from(second)];
-        let detail = detail_of(agent);
+        let request = look.request.filter(|_| focused);
+        let detail = request.map_or_else(|| detail_of(agent), str::to_owned);
+        if focused {
+            self.said.set(false);
+        }
         if let Some(ask) = look.asks.get(text(&agent["conversation_key"])) {
             ask_lines(&mut lines, ask, focused, width, look);
         } else if !detail.is_empty() {
+            let detail = dialog::one_line(&detail);
+            let room = width.saturating_sub(1);
+            if request.is_some() {
+                self.said
+                    .set(area.height > 3 && dialog::width(&detail) <= room);
+            }
             lines.push(Line::styled(
-                format!(
-                    " {}",
-                    dialog::head(&dialog::one_line(&detail), width.saturating_sub(1))
-                ),
+                format!(" {}", dialog::head(&detail, room)),
                 Style::default().fg(if matches!(glyph, Some(Shown::Input | Shown::Approval)) {
                     FG
                 } else {
@@ -399,13 +407,16 @@ impl View {
             && let Some(answers) = &look.answers
         {
             let mut spans = vec![Span::raw(" ")];
+            // An approval cut here is read in full before it is allowed.
+            let cut = request.is_some() && !self.said.get();
             for (index, answer) in answers.iter().enumerate() {
+                let more = if cut && index == 0 { "…" } else { "" };
                 spans.push(Span::styled(
                     format!("{}", index + 1),
                     Style::default().fg(BLUE),
                 ));
                 spans.push(Span::styled(
-                    format!(" {answer}  "),
+                    format!(" {answer}{more}  "),
                     Style::default().fg(FG),
                 ));
             }

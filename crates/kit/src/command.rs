@@ -366,16 +366,19 @@ pub struct PriorityCard {
     pub ts: i64,
     /// The agent's title.
     pub title: String,
-    /// What it asks: "Wants to run a command" over an approval's `code`, all that is known without.
+    /// What it asks: "Wants to run a command" over an approval's `call`.
     pub text: String,
     /// The same with the agent's name before it.
     pub headline: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
-    /// The command, file or other argument in one line, its line breaks marked.
+    /// An approval's call, as its chat's card shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call: Option<crate::approval::ApprovalCard>,
+    /// Its arguments in one line, their line breaks marked, as an answer by voice reads them back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
-    /// An approval's Allow once and Deny buttons.
+    /// An approval's Allow once and Deny buttons; Allow only where `call` shows all of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow: Option<CardButton>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -445,20 +448,31 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
     let others = || (0..buttons.len()).filter(|at| Some(*at) != deny);
     let allow = others()
         .find(|at| buttons[*at].text.to_lowercase().contains("allow"))
-        .or_else(|| others().next());
+        .or_else(|| others().next())
+        .filter(|_| !approval.partial);
     let call = chat_row::held(approval);
     let code = call.detail.as_deref().map(chat_row::on_one_line);
-    // Its command or file stands beneath what it wants; without one, all that is known of it.
+    // Its arguments stand beneath what it wants; without one, all that is known of it.
     let text = match &code {
         Some(_) => chat_row::wants_over(&call),
         None => chat_row::asks(approval).unwrap_or_else(|| chat_row::wants_over(&call)),
     };
-    let said = match &code {
-        Some(code) => chat_row::wants(&Call {
-            detail: Some(clip(code, 80)),
-            ..call.clone()
-        }),
-        None => clip(&text, 120),
+    let (said, whole) = match &code {
+        Some(code) => {
+            let heard = clip(code, 80);
+            let whole = heard == one_line(code);
+            let call = Call {
+                detail: Some(heard),
+                ..call.clone()
+            };
+            (chat_row::wants(&call), whole)
+        }
+        None => (clip(&text, 120), true),
+    };
+    let ends = match (&allow, whole && chat_row::says_all(approval)) {
+        (None, _) if approval.partial => "Open its chat to allow it",
+        (_, true) => "Say allow or deny",
+        (_, false) => "The rest is on screen",
     };
     Some(PriorityCard {
         kind: CardKind::Approval,
@@ -468,12 +482,13 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         title: topic.title.clone(),
         headline: format!("{} {}", topic.title, uncapitalized(&text)),
         announcement: format!(
-            "{} {}. Say allow or deny.",
+            "{} {}. {ends}.",
             topic.title,
             uncapitalized(&chat_row::said_on_one_line(&said))
         ),
         text,
         tool: Some(call.name).filter(|tool| !tool.is_empty()),
+        call: Some(crate::approval::card(approval)),
         code,
         allow: allow.map(|at| button(buttons[at])),
         deny: deny.map(|at| button(buttons[at])),
@@ -518,6 +533,7 @@ fn question_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         announcement: format!("{} asks: {}", topic.title, clip(&text, 220)),
         text,
         tool: None,
+        call: None,
         code: None,
         allow: None,
         deny: None,

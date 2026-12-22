@@ -163,6 +163,7 @@ def main():
                 assert approval['tool'] == 'bash', approval
                 assert approval['input'].get('command') == f'touch {marker}', approval
                 assert approval['full'].get('command') == f'touch {marker}\necho owned', approval
+                assert approval['whole'] is True, approval
                 assert not marker.exists()
                 answered = control.call('answer_agent_approval', {
                     'id': found['id'], 'approval_id': approval['id'], 'allow': True})

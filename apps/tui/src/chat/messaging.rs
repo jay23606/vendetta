@@ -328,6 +328,14 @@ impl ChatView {
             self.composer.reply_to = Some((card.message.clone(), question));
             self.composer.answering = true;
             self.focus = Focus::Composer;
+        } else if let Some((title, body)) = &choice.first {
+            self.dialog = Some(Dialog::Press {
+                topic: card.topic.clone(),
+                message: card.message.clone(),
+                data: choice.data.clone(),
+                title: title.clone(),
+                body: body.clone(),
+            });
         } else {
             if choice.toggles
                 && let Some(print) = self
