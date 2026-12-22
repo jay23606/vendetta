@@ -288,7 +288,7 @@ extension MockSocket {
                 ? MockRecord(
                     id: "chats", name: Kit.constants.chats, color: 0, defaultPlace: "desk",
                     places: [
-                        MockPlace(place: "desk", checkout: chatsFolder), MockPlace(place: "vm"), MockPlace(place: "vm/build"),
+                        MockPlace(place: "desk", checkout: chatsFolder), MockPlace(place: "vm"), MockPlace(place: "vm/build", kind: "sandbox", on: "vm", checkout: chatsFolder),
                         MockPlace(place: "mac", os: "macos", refused: "place_unknown"),
                     ], checkouts: [])
                 : MockRecord(
