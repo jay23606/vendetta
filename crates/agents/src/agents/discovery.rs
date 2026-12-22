@@ -641,6 +641,19 @@ impl Monitor {
                 if let Some(unseen) = &hook.unseen {
                     self.unseen.insert(pid, unseen.clone());
                 }
+                if let Some(moved) = &hook.model_moved {
+                    crate::agents::model_moves::tell(
+                        &vendetta_protocol::conversation_key(
+                            vendetta_ui_common::process::boot_id(),
+                            provider,
+                            pid,
+                            &start,
+                            &session_id,
+                        ),
+                        moved,
+                        chrono::Utc::now().timestamp_millis(),
+                    );
+                }
             } else if harness.capabilities.idle_until_recorded {
                 signal.state = State::Idle;
                 signal.detail = "Ready for a prompt".into();
