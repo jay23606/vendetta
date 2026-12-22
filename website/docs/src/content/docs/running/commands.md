@@ -1170,7 +1170,7 @@ Options:
 
 ```text
 Prints the `read_agent` answer as JSON:
-{id, input_blocked_reason, input_ready, text, truncated, untrusted}
+{id, input_blocked_reason, input_ready, text, truncated, unread, untrusted}
 ```
 
 ### `vendetta agent messages`

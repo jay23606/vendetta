@@ -116,7 +116,8 @@ pub trait Terminal: Send + Sync {
     /// Project sessions, with the terminal lifetime they were read in.
     fn sessions(&self) -> Result<(String, Vec<Session>)>;
 
-    /// The last `lines` lines of a pane's screen and scrollback.
+    /// The last `lines` lines of a pane's screen and scrollback; with 0, its
+    /// screen alone.
     fn capture(&self, pane: &Pane, lines: u32) -> Result<String>;
 
     /// A pane's visible screen with its text attributes.

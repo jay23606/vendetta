@@ -246,7 +246,9 @@ fn status_controls_reject_stale_unauthorized_question_pending_and_replacement() 
     let mut replacement = agent("running");
     replacement["process_key"] = json!("replacement");
     replacement["id"] = json!("new-handle");
-    harness.lock().after_read = Some(vec![replacement]);
+    // Replaced between the press's own check and its last one.
+    let now = std::mem::replace(&mut harness.lock().agents, vec![replacement]);
+    harness.lock().listings = [now].into();
     assert!(router.status_callback(&valid).is_err());
     assert!(
         !harness
@@ -563,11 +565,15 @@ fn a_refused_interrupt_settles_and_claims_nothing_was_sent() {
     harness.lock().drawing = Some(discord_drawing());
     router.tick().unwrap();
     let update = status_click(&router, "stop");
-    harness.lock().refuse_interrupt = true;
-    let error = router.status_callback(&update).unwrap_err();
-    assert!(error.to_string().contains("refused"), "{error}");
+    harness.lock().refuse_interrupt = Some("not_running");
+    router.status_callback(&update).unwrap();
+    let said = format!("{:?}", harness.lock().callbacks);
+    assert!(
+        said.contains("Not interrupted: The agent isn't working on a turn."),
+        "{said}"
+    );
     assert!(router.state.topics[0].pending.is_none());
-    harness.lock().refuse_interrupt = false;
+    harness.lock().refuse_interrupt = None;
     router.status_callback(&update).unwrap();
     let interrupts = harness
         .lock()

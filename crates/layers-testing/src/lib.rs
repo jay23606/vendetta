@@ -39,6 +39,11 @@ pub const STORED: &str = "stored";
 /// reach: the fixture's transcripts, each title asked for in [`TITLES_ASKED`].
 pub const TITLED: &str = "titled";
 
+/// The harness the tests of what the worker does for a harness that tells of
+/// itself on its screen (`screen_prompts`, as agy) reach: numbered options are
+/// a dialog, `panel NAME` is a view that only shows, `> text` is a taken prompt, and `working` a turn Esc ends.
+pub const SCREENED: &str = "screened";
+
 /// The conversations whose titles were read of [`TITLED`], in order.
 pub static TITLES_ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -56,6 +61,7 @@ pub fn serve() {
             &Watched,
             &Stored,
             &Titled,
+            &Screened,
         ])
     });
 }
@@ -196,6 +202,60 @@ impl Plugin for Titled {
     fn conversation_title(&self, file: &mut std::fs::File, id: &str) -> Option<String> {
         TITLES_ASKED.lock().unwrap().push(id.to_owned());
         fixture::Fixture.conversation_title(file, id)
+    }
+}
+
+struct Screened;
+
+impl Plugin for Screened {
+    fn id(&self) -> &'static str {
+        SCREENED
+    }
+    fn declaration(&self) -> Declaration {
+        serde_json::from_value(serde_json::json!({
+            "id": SCREENED,
+            "name": "Screened",
+            "icon": {"glyph": "C", "fallback": "Screened", "color": "#789abc"},
+            "capabilities": ["screen_prompts"],
+            "detect": {"names": ["screened-agent"]},
+        }))
+        .unwrap()
+    }
+    fn blocker(&self, screen: &str) -> Option<vendetta_harness::native::Blocker> {
+        if let Some(name) = screen.strip_prefix("panel ") {
+            return Some(vendetta_harness::native::Blocker::Panel {
+                name: name.trim().into(),
+            });
+        }
+        let (question, options) = screen.split_once("1. ")?;
+        Some(vendetta_harness::native::Blocker::Choice {
+            question: Some(question.trim().into()),
+            options: options
+                .split("2. ")
+                .map(|label| vendetta_harness::native::DialogOption {
+                    label: label.trim().into(),
+                    description: None,
+                })
+                .collect(),
+        })
+    }
+    fn interrupt_step(&self, screen: &str) -> Option<vendetta_harness::native::InterruptStep> {
+        use vendetta_harness::native::InterruptStep;
+        Some(if screen.contains("working") {
+            InterruptStep::Key {
+                key: "escape".into(),
+            }
+        } else {
+            InterruptStep::Done
+        })
+    }
+    fn typed(&self, screen: &str, text: &str) -> Option<vendetta_harness::native::Typed> {
+        use vendetta_harness::native::Typed;
+        Some(if screen.contains(&format!("> {text}")) {
+            Typed::Submitted
+        } else {
+            Typed::Absent
+        })
     }
 }
 

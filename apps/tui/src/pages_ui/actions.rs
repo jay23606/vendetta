@@ -600,7 +600,7 @@ pub(super) fn interrupt(
     title: &str,
 ) -> Result<String, String> {
     use vendetta_protocol::InputBlockReason;
-    let refused = |reason: InputBlockReason| format!("Not interrupted: {}", reason.message());
+    let refused = |reason: InputBlockReason| format!("Not interrupted: {}", reason.stop_message());
     let listed = worker
         .call("list_agents", json!({}))
         .map_err(|error| format!("Nothing was sent: {error}"))?;

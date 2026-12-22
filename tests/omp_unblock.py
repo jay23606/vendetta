@@ -6,7 +6,8 @@ Real omp with the extension, an owned tmux server and worker, and a loopback
 model. `/tree`'s selector, whose Enter switches the session, is opened by
 typing into omp's terminal, as a person would:
 
-- A message goes natively past it and reaches the model; no dialog is told.
+- A message goes natively past it and reaches the model, as `read_agent` says
+  it would; no dialog is told.
 - A slash command, which is typed, is refused `terminal_prompt`; asked with
   `screen`, read_agent_dialog shows the selector's text with Dismiss (Esc) and
   Leave it; Dismiss closes it, and the command then runs.
@@ -93,6 +94,9 @@ def main():
             def dialog(**extra):
                 return call('read_agent_dialog', {'id': settled(), **extra})['dialog']
 
+            def takes():
+                return call('read_agent', {'id': settled(), 'lines': 1, 'check_input': True})
+
             def editor():
                 return any(line.startswith('╰─') and not line.rstrip().endswith('╯')
                            for line in screen().splitlines())
@@ -121,10 +125,12 @@ def main():
                      'the message did not reach the model')
             assert 'Session Tree' in screen(), screen()
             assert dialog() is None, 'a selector told while nothing typed was refused'
+            assert takes()['input_ready'] is True, takes()
             print('PASS a message goes natively past an open selector, which no chat is told of')
 
-            refused = call('send_message', {'id': settled(), 'text': '/session'})
-            assert refused.get('rejected') is True and refused.get('reason') == 'terminal_prompt', refused
+            for text in ('/session', '/queue LATER'):
+                refused = call('send_message', {'id': settled(), 'text': text})
+                assert refused.get('rejected') is True and refused.get('reason') == 'terminal_prompt', refused
             assert 'Session Tree' in screen(), f'the refused command reached the selector:\n{screen()}'
             shown = wait_for(lambda: dialog(screen=True), lambda: f'No dialog read:\n{screen()}')
             assert [o['label'] for o in shown['options']] == ['Dismiss (Esc)', 'Leave it'], shown

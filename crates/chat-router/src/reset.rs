@@ -521,7 +521,14 @@ impl Router {
         self.delete_topic(index, update.sequence)
     }
 
-    pub(super) fn terminate_topic(&mut self, index: usize, sequence: i64) -> Result<bool> {
+    /// Ends the topic's agent, for the owner's `/stop` or, not `stop`, before
+    /// its topic is deleted; false when its worker refused.
+    pub(super) fn terminate_topic(
+        &mut self,
+        index: usize,
+        sequence: i64,
+        stop: bool,
+    ) -> Result<bool> {
         let topic = &self.state.topics[index];
         ensure!(
             topic.pending.is_none() && !topic.deleted,
@@ -552,10 +559,24 @@ impl Router {
             );
             let guard_state = self.transport.capabilities().stop_guards_state;
             if guard_state {
+                // A card its terminal cannot be read behind may be closed.
+                let open = match self.question_state(agent) {
+                    Ok(state) => state.question.is_some() && !state.unread,
+                    Err(_) if self.terminal_holds(&key) => false,
+                    Err(error) => return Err(error),
+                };
+                // The chat was told a stop drops what waits on it: so it does,
+                // even one refused below.
+                if stop
+                    && self.unread_held.get(&key) == Some(&None)
+                    && let Some(dropped) = self.drop_held(&key)?
+                {
+                    self.notice(&destination, &dropped)?;
+                }
                 ensure!(
                     !matches!(agent.state, AgentState::Approval | AgentState::Unknown)
                         && !agent.question_pending
-                        && self.question_state(agent)?.question.is_none(),
+                        && !open,
                     "Resolve provider questions or approvals locally before shutdown"
                 );
             }
@@ -631,7 +652,7 @@ impl Router {
     }
 
     pub(super) fn delete_topic(&mut self, index: usize, sequence: i64) -> Result<()> {
-        if !self.terminate_topic(index, sequence)? {
+        if !self.terminate_topic(index, sequence, false)? {
             return Ok(());
         }
         // The owner's /delete deletes the conversation as the chooser's x

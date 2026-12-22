@@ -465,7 +465,7 @@ fn interrupt_ends_a_chats_turn_and_reports_refusals_without_sending() {
                 match name {
                     "ok" => Some(Ok(json!({"id": id, "interrupt_sent": true}))),
                     "idle" => refusal("not_running"),
-                    "refused" => refusal("unavailable"),
+                    "refused" => refusal("screen_unread"),
                     _ => None,
                 }
             }
@@ -548,7 +548,7 @@ fn interrupt_ends_a_chats_turn_and_reports_refusals_without_sending() {
     assert_eq!(sent(&calls.lock().unwrap()), 1, "interrupted once");
     for (request, chat, says) in [
         ("2", "idle", "isn't working on a turn"),
-        ("3", "refused", "didn't take the interrupt"),
+        ("3", "refused", "or stop it in the terminal."),
     ] {
         let reply = interrupt(request, &chats[chat]);
         assert_eq!(

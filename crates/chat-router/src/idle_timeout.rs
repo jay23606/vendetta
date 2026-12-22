@@ -47,6 +47,11 @@ impl HeldPrompt {
     pub(super) fn len(&self) -> usize {
         self.updates.len()
     }
+
+    /// The owner's message that goes first, by its ID.
+    pub(super) fn first(&self) -> Option<String> {
+        self.updates.front()?.message_id.clone()
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -729,6 +734,31 @@ impl Router {
         Ok(true)
     }
 
+    /// Drops all that waits for the agent, never sent, for the owner's
+    /// `/stop`: what the chat says of it, when anything waited.
+    pub(super) fn drop_held(&mut self, key: &str) -> Result<Option<String>> {
+        let Some(held) = self.held_prompts.remove(key) else {
+            return Ok(None);
+        };
+        self.state
+            .held_inputs
+            .retain(|receipt| receipt.conversation_key != key);
+        self.save()?;
+        for update in &held.updates {
+            if let Some(message) = update.message_id.as_deref() {
+                let _ = self.effect()?.input_delivery(
+                    &update.destination,
+                    message,
+                    Some(crate::app_wire::Receipt::Cancelled),
+                );
+            }
+        }
+        Ok(Some(match held.len() {
+            1 => "The message that waited for the agent was dropped.".to_owned(),
+            count => format!("The {count} messages that waited for the agent were dropped."),
+        }))
+    }
+
     pub(super) fn recover_held_inputs(&mut self) -> Result<()> {
         for index in 0..self.state.held_inputs.len() {
             let receipt = &self.state.held_inputs[index];
@@ -789,12 +819,18 @@ impl Router {
                 continue;
             }
             let index = index.unwrap();
-            match self.state.topics[index].pending {
-                None => {}
-                Some(Pending::Resume { sequence, .. }) if sequence == update.sequence => {}
+            let resuming = match self.state.topics[index].pending {
+                None => false,
+                Some(Pending::Resume { sequence, .. }) if sequence == update.sequence => true,
                 _ => continue, // An uncertain submission blocks all following input.
-            }
+            };
+            let command = super::asking::is_command(update);
             let agent = agent.unwrap();
+            // What is typed waits for the card's own reading to show the
+            // dialog gone; its worker is not asked meanwhile.
+            if !resuming && self.terminal_holds(&key) && self.typed(agent, command) {
+                continue;
+            }
             if agent.question_pending
                 || !matches!(
                     agent.state,
@@ -803,15 +839,9 @@ impl Router {
             {
                 continue;
             }
-            let checked = self.call(
-                "read_agent",
-                json!({"id":agent.id,"lines":1,"check_input":true}),
-            )?;
-            if checked["id"] != agent.id
-                || checked["untrusted"] != true
-                || checked["input_ready"] != true
-                || !checked["input_blocked_reason"].is_null()
-            {
+            // Not known to be ready: it waits, and the other chats' go on.
+            if !self.takes_input(agent) {
+                self.active()?;
                 continue;
             }
             let mut held = self.held_prompts.remove(&key).unwrap();

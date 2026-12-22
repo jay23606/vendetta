@@ -274,6 +274,9 @@ pub struct AgentText {
     pub id: String,
     /// Empty for an agent outside every terminal, read with `check_input`.
     pub text: String,
+    /// With `check_input`: its terminal could not be read, so `text` is empty.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
     /// Its start was cut to fit.
     pub truncated: bool,
     pub untrusted: bool,
