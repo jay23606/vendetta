@@ -98,6 +98,14 @@ export class PreferencesSlice {
     this.changed();
   }
 
+  /** Lifts the owner's fold of a section: it is open or folded as the kit gives it. */
+  unfoldSection(this: AppStore, kind: SectionKind) {
+    const { [kind]: _, ...rest } = this.sectionFolds;
+    this.sectionFolds = rest;
+    writeLocal("sectionFolds", rest);
+    this.changed();
+  }
+
   /** Flips the list between By state and By project, remembered. */
   toggleListBy(this: AppStore) {
     this.setListBy(this.listBy === "state" ? "project" : "state");

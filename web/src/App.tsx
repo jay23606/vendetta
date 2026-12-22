@@ -133,6 +133,9 @@ export function App() {
     case "plugin":
       screen = <PluginScreen key={`${route.plugin}/${route.page}`} plugin={route.plugin} page={route.page} narrow={narrow} label={pageLabel ?? "Page"} />;
       break;
+    case "overview":
+      screen = <Home />;
+      break;
     default:
       // A phone's home is the chat list; a desktop's, a plugin's home page, else it waits for a chat.
       screen = narrow ? null : <Home />;

@@ -2,7 +2,7 @@
 // row's menu and swipes only when they open (as iOS's testListedChatsAskTheKitNothingAsTheyDraw).
 import { act, fireEvent, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { all, openApp, waitFor } from "../test/app";
+import { all, mock, openApp, waitFor } from "../test/app";
 
 /** Every call into the kit's WebAssembly while `on`, by name. */
 const kit = vi.hoisted(() => ({ on: false, calls: [] as string[] }));
@@ -91,4 +91,25 @@ test("a row swiped open builds its swipes as the swipe starts, never as the fing
   expect(row).toHaveClass("is-open");
   expect(menus()).toBe(0);
   view.unmount();
+});
+
+test("the list's sections are worked out once for a state of the chats, whoever shows them", async () => {
+  const { store } = await openApp("#/", { prefs: { listBy: '"state"' } });
+  // The list, the rail's count and Home each read them.
+  await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(1));
+  await waitFor(() => expect(all(".rail__count.is-asking")).toHaveLength(1));
+  await waitFor(() => expect(all(".home__cards")).toHaveLength(1));
+  const states = new Set<unknown>();
+  const stop = store.subscribe(() => void states.add(store.view));
+  kit.calls.length = 0;
+  kit.on = true;
+  await mock("/state?topic=t4&state=running");
+  await waitFor(() => expect(store.state.topics.t4.state).toBe("running"));
+  await waitFor(() => expect(all('.band[data-band="working"] .row__title').map((el) => el.textContent)).toContain("Checkout copy"));
+  kit.on = false;
+  stop();
+  // By state, and by project for the tree.
+  const runs = kit.calls.filter((name) => name === "listSections").length;
+  expect(runs).toBeGreaterThan(0);
+  expect(runs).toBeLessThanOrEqual(2 * states.size);
 });

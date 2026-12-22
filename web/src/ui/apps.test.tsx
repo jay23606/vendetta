@@ -144,8 +144,8 @@ describe("phone", () => {
     const { user } = await openApp("#/", { width: 390, height: 844 });
     await waitFor(() => expect(all(".tabbar__item").map((el) => el.getAttribute("aria-label")?.split(",")[0])).toEqual(expect.arrayContaining(["Inbox", "Tasks", "More"])));
     await user.click(screen.getByRole("button", { name: "More" }));
-    await screen.findByRole("menuitem", { name: "Changes" });
-    await user.click(screen.getByRole("menuitem", { name: "Issues" }));
+    await screen.findByRole("menuitem", { name: /^Changes/ });
+    await user.click(screen.getByRole("menuitem", { name: /^Issues/ }));
     await waitFor(() => expect(location.hash).toMatch(/#\/p\/forges\/forges$/));
   });
 });

@@ -43,7 +43,7 @@ Tap the list's title, **Inbox**, to group it on this device and for History, Sel
 All as Read (it asks first). **By state**, the list has Needs you, Review and Working, then Snoozed
 and Settled, folded; muted chats are left out, except one waiting on an approval. **By project**,
 Chats come first, then pinned projects, then the rest. The Master stays on top either way. Tap a
-section's name to fold it.
+section's name to fold it; on the web it stays folded until you open a chat inside it.
 
 Within a project: pinned agents, then those its `vendetta.toml` declares, then other live agents,
 then exited ones; a new agent shows at the top of its group. Rows stay put as messages arrive and
@@ -68,7 +68,8 @@ folded or opened by hand stays so until you open a chat in another project or go
 setting off, projects fold only by hand, each listing the per-project number of agents set in
 Settings before See all. Ctrl+K is the one box for jumping and doing: empty, it lists what needs you,
 recent chats, and a few actions; typing searches chats, projects, and messages; `>` lists only
-actions, which include every screen. Ctrl+1 to 9 open the numbered chats.
+actions, which include every screen. Ctrl+1 to 9 open the numbered chats. Alt+Down and
+Alt+Up go through the chats in the order the list shows them.
 
 On the iPhone and iPad, a tab bar holds Inbox (with how many agents need you), Tasks, Voice, and
 More: every plugin screen (Overview, Changes, Issues, Resources, Apps, Usage, …) with its figure or

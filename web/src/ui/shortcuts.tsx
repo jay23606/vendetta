@@ -8,6 +8,7 @@ import { chatNextWaiting } from "../kit/rust";
 import { answerByDigit } from "./questionKeys";
 import { above, foldTeams } from "../kit/teams";
 import { homeOf, slotted } from "../kit/ui";
+import { sectionsNow } from "../model/sections";
 import { store, useApp } from "../model/store";
 import { mediaOpen } from "../model/viewer";
 import { Button, type Confirmation, ConfirmDialog, Dialog, SectionLabel, Switch, cx } from "./common";
@@ -185,10 +186,23 @@ export function ActionHint({ action, className }: { action: BindingId; className
   return keys ? <HintChip keys={keys} className={className} /> : null;
 }
 
-/** Chats in the list's order, exited ones too as the list shows them, members beneath their managers unless their team or project is folded. */
-export function orderedTopics(): string[] {
+/** The chats the list shows, top to bottom: what is folded away or past a project's limit is not among them. */
+let listed: readonly string[] = [];
+
+/** Says which chats the list shows now. */
+export function listsChats(ids: readonly string[]) {
+  listed = [...new Set(ids)];
+}
+
+/**
+ * Every chat in the list's order, for finding what waits: by state whatever section is folded, then those its
+ * sections leave out; by project members beneath their managers unless their team or project is folded.
+ */
+function orderedTopics(): string[] {
   const tree = chat.tree(store.view, "", true, { once: true });
-  const ids = [...(tree.master ? [tree.master.id] : []), ...tree.sections.flatMap((s) => (store.projectFolded(s.id) ? [] : foldTeams(s.rows, store.foldedTeams).rows.map((r) => r.topic.id)))];
+  const byState = store.listBy === "state";
+  const bands = byState ? sectionsNow("state", store.view).sections.sections.flatMap((s) => s.rows.map((r) => r.topic)) : [];
+  const ids = [...(tree.master ? [tree.master.id] : []), ...bands, ...tree.sections.flatMap((s) => (!byState && store.projectFolded(s.id) ? [] : foldTeams(s.rows, byState ? [] : store.foldedTeams).rows.map((r) => r.topic.id)))];
   return [...new Set(ids)];
 }
 
@@ -197,7 +211,7 @@ function openTopic(): string | undefined {
 }
 
 /** Where the open chat sits in the list: a member of a folded team at the nearest of its managers shown. */
-function positionIn(list: string[]): number {
+function positionIn(list: readonly string[]): number {
   const open = openTopic() ?? "";
   const at = list.indexOf(open);
   if (at >= 0) return at;
@@ -205,11 +219,23 @@ function positionIn(list: string[]): number {
   return shown ? list.indexOf(shown) : -1;
 }
 
+/**
+ * The order the next and previous keys walk, from the first press on: opening a chat reads it, which moves it
+ * down the list, and its neighbours would be skipped or come twice. It ends as another chat is opened.
+ */
+let walk: { at: string; order: readonly string[] } | undefined;
+
 function step(by: 1 | -1) {
-  const list = orderedTopics();
-  if (!list.length) return;
-  const next = list[(positionIn(list) + by + list.length) % list.length];
-  if (next) store.show({ kind: "topic", topic: next });
+  const shown = listed.filter((id) => store.state.topics[id]);
+  const open = openTopic();
+  const order = walk && walk.at === open ? walk.order.filter((id) => id === open || shown.includes(id)) : shown;
+  const at = positionIn(order);
+  const beside = at < 0 ? undefined : order[at + by];
+  // Past either end, or from a chat the list does not show, on from the other end of the list as it is now.
+  const next = beside ?? (by > 0 ? shown[0] : shown.at(-1));
+  if (!next) return;
+  walk = { at: next, order: beside ? order : shown };
+  store.show({ kind: "topic", topic: next });
 }
 
 /** Tab's chat: the next in the list's order that needs the owner most (the kit's `waiting::next`). */

@@ -9,6 +9,7 @@ import { workerIcon } from "../../kit/workers";
 import * as webPush from "../push";
 import { writeLocal } from "../storage";
 import { testMs } from "../words";
+import { sectionsNow } from "../sections";
 import type { AppStore } from "../store";
 import { type Route, nextFocusId, parseRoute, routePath } from "./types";
 
@@ -166,6 +167,11 @@ export class NavigationSlice {
     this.show(topic ? { kind: "topic", topic } : { kind: "home" });
   }
 
+  /** Home, from the rail or a key: on a narrow window, where the start is the chat list, a screen of its own. */
+  showOverview(this: AppStore) {
+    this.show({ kind: window.innerWidth < 900 ? "overview" : "home" });
+  }
+
   /** Opens a chat from the Cmd+K palette, unfolding its project/team and marking it for top-aligned scroll. */
   openFromSwitcher(this: AppStore, topic: string) {
     this.reveal(topic);
@@ -174,11 +180,13 @@ export class NavigationSlice {
     this.changed();
   }
 
-  /** Unfolds the chat list where it lists a chat: its projects and every team above it. */
+  /** Unfolds the chat list where it lists a chat: its projects, every team above it, and the section that holds it. */
   reveal(this: AppStore, topic: string) {
     if (!this.state.topics[topic]) return;
     const listing = new Set(chat.tree(this.view, "", true, { once: true }).sections.filter((s) => s.topics.some((t) => t.id === topic)).map((s) => s.id));
     this.unfold(listing, new Set(above(this.state, topic)));
+    const section = sectionsNow(this.listBy, this.view).sections.sections.find((s) => s.kind !== "project" && s.rows.some((r) => r.topic === topic));
+    if (section && this.sectionFolds[section.kind]) this.unfoldSection(section.kind);
   }
 
   /** Unfolds a project in the chat list: each of its sections, folded by their group. */

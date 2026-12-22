@@ -7,7 +7,7 @@ import { store, useApp } from "../model/store";
 import { cx, providerName } from "./common";
 import { useMasterUsage } from "./plugin/UsagePart";
 import { type Screen, useNeeds, useScreens } from "./screens";
-import { HintChip, runAction, useActionKey, useHint } from "./shortcuts";
+import { HintChip, runAction, useActionKey, useHint, useShortcut } from "./shortcuts";
 import { UsageDialog } from "./Usage";
 import { usePhone } from "./viewport";
 
@@ -89,10 +89,7 @@ function UsageItem({ screen }: { screen?: Screen }) {
 }
 
 /** The chats again, from History as from any other screen. */
-function showChats() {
-  runAction("chats");
-  store.showInbox();
-}
+const showChats = () => void runAction("chats");
 
 /** Its own tab bar takes a phone's bottom. */
 export function Rail() {
@@ -106,12 +103,14 @@ function Screens() {
   const usage = screens.find((screen) => screen.usage);
   const narrow = useApp(() => window.innerWidth < 900);
   const home = screens.find((screen) => screen.home);
+  // A plugin's home page has the key as a screen of its own.
+  useShortcut("overview", () => store.showOverview(), !home);
   // The chats: the list, and what was open from it; with nothing open, Home beside it, unless that is all the Overview there is.
   const chats = route.kind === "topic" || route.kind === "project" || (route.kind === "home" && (narrow || !!home));
   return (
     <nav className="rail" aria-label="Screens">
       <RailItem id="chats" label="Inbox" icon={<Inbox size={18} />} count={needs ? String(needs) : undefined} asks detail={needs ? `${needs} ${needs === 1 ? "needs" : "need"} you` : undefined} current={chats} onClick={showChats} />
-      {home ? <ScreenItem screen={home} /> : <RailItem id="overview" label="Overview" icon={<LayoutGrid size={18} />} current={route.kind === "home" && !narrow} onClick={() => store.show({ kind: "home" })} />}
+      {home ? <ScreenItem screen={{ ...home, current: home.current || route.kind === "overview" }} /> : <RailItem id="overview" label="Overview" icon={<LayoutGrid size={18} />} current={route.kind === "overview" || (route.kind === "home" && !narrow)} onClick={() => store.showOverview()} />}
       {screens.filter((screen) => !screen.plugin).map((screen) => (
         <ScreenItem key={screen.id} screen={screen} />
       ))}
