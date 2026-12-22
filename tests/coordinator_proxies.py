@@ -30,7 +30,7 @@ worker's own proxy stands by again; and, left, the host's agents set to the
 coordinator's get one saying this worker is not joined.
 
 Joined, `launch_options` offers a new Claude agent the models the coordinator's login lists,
-a model the login gains later by itself, with no model run for it, and the last ones at once
+a model the login gains later on an ask after its renewal, with no model run for it, and the last ones at once
 while the coordinator is down."""
 import contextlib
 import http.client
