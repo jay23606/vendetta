@@ -428,6 +428,18 @@ pub fn raises(connection: u64, event: &str) -> bool {
 
 use vendetta_protocol::now_ms;
 
+/// A call refused before its plugin was told of it, so nothing was done.
+#[derive(Debug)]
+pub struct NotCalled(pub String);
+
+impl std::fmt::Display for NotCalled {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotCalled {}
+
 /// Starts a call, already authorized as `caller`: its number, for the event,
 /// where its answer comes, and how long to wait, the method's deadline or the
 /// caller's shorter one.
@@ -550,7 +562,8 @@ pub fn call(
     deadline: Option<Duration>,
     stop: &AtomicBool,
 ) -> Result<Value> {
-    let (call, answer, wait) = begin(service, method, args, caller, deadline)?;
+    let (call, answer, wait) = begin(service, method, args, caller, deadline)
+        .map_err(|error| NotCalled(format!("{error:#}")))?;
     publish(&Event::ServiceCall {
         call,
         service: service.to_owned(),
@@ -855,8 +868,21 @@ mod tests {
                 }
                 std::thread::sleep(Duration::from_millis(5));
             };
-            let busy = begin("test-hub", "snapshot", json!({}), plugin_caller(), None).unwrap_err();
-            assert!(busy.to_string().contains("service_busy"), "{busy}");
+            // Refused before the plugin hears of it, which its caller can tell.
+            for (service, args, code) in [
+                ("test-hub", json!({}), "service_busy"),
+                ("test-none", json!({}), "service_unknown"),
+                (
+                    "test-hub",
+                    json!({"q": "y".repeat(100_000)}),
+                    "service_too_large",
+                ),
+            ] {
+                let refused =
+                    call_as_worker(service, "snapshot", args, None, None, &stop).unwrap_err();
+                assert!(refused.to_string().starts_with(code), "{refused}");
+                assert!(refused.is::<NotCalled>(), "{refused}");
+            }
             assert!(take(7999, call).is_err(), "another plugin read the call");
             let read = take(owner, call).unwrap();
             assert_eq!(read.args, json!({"q": 1}));
@@ -890,6 +916,7 @@ mod tests {
             assert!(large.to_string().contains("service_too_large"));
             let error = caller.join().unwrap().unwrap_err();
             assert!(error.to_string().contains("service_too_large"), "{error}");
+            assert!(!error.is::<NotCalled>(), "the plugin did it: {error}");
         });
         // Unanswered: a timeout, cancelled with an event, never resent.
         events.lock().unwrap().clear();

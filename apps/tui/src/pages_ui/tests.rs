@@ -1616,3 +1616,33 @@ fn g_then_a_plugin_pages_letter_opens_it_on_the_overview_as_in_chats() {
         "{shown}"
     );
 }
+
+#[test]
+fn a_page_is_read_while_the_colours_are_not_answered_yet() {
+    let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("tmux");
+    let worker = crate::server::fake::Worker::serve(&socket);
+    let page = crate::plugin_page::tests::dashboard();
+    worker.reply("ui_page", serde_json::to_value(page).unwrap());
+    let (answer, held) = mpsc::channel::<()>();
+    worker.answer("project_colors", move |_| {
+        let _ = held.recv();
+        Ok(json!({}))
+    });
+    let (sender, results) = mpsc::sync_channel(8);
+    let (_refresh, requests) = mpsc::sync_channel(1);
+    let wanted = Mutex::new(Some(Shown {
+        plugin: "dashboard".into(),
+        page: "overview".into(),
+    }));
+    let stop = AtomicBool::new(false);
+    let read = std::thread::scope(|scope| {
+        let (socket, sender, wanted, stop) = (&socket, &sender, &wanted, &stop);
+        scope.spawn(move || watch(socket, sender, &requests, wanted, stop, None));
+        let read = results.recv_timeout(Duration::from_secs(5));
+        stop.store(true, Ordering::Release);
+        drop(answer);
+        read
+    });
+    assert!(read.is_ok_and(|read| matches!(read.page, Some((_, Ok(Some(_)))))));
+}

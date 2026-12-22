@@ -39,7 +39,7 @@ mod team_ops;
 pub(in crate::control::methods) use agent_ops::idle_activity_key;
 pub(in crate::control::methods) use agent_ops::{AgentProcess, CLOSE_EXIT, idle_state};
 pub(in crate::control::methods) use auth::claimed_origin;
-pub(crate) use auth::{ancestors, decode_image};
+pub(crate) use auth::{CalledBy, ancestors, decode_image};
 pub(in crate::control::methods) use deletion_ops::{
     ArchiveKey, process_gone, replaced_process_exited,
 };
@@ -248,7 +248,7 @@ impl Control {
             }
             None => None,
         };
-        Ok(serde_json::to_value(self.prompt_origin(claimed))?)
+        Ok(serde_json::to_value(self.prompt_origin(claimed)?)?)
     }
 
     /// Whether this connection is a sandbox's link from its host.

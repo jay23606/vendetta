@@ -215,7 +215,7 @@ fn create_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<
     // An agent's create runs under the workflows of its own project: their
     // default harness, team settings, and limits.
     // Who creates it, found once: each lookup lists the agents.
-    let creator_key = control.creator();
+    let creator_key = control.creator()?;
     let team_creator_key = control.team_creator_of(creator_key.clone());
     let team_creator = team_creator_key.is_some();
     let creator = if team_creator {
@@ -800,6 +800,7 @@ fn resume_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<
             Ok(()) => {
                 vendetta_agents::agents::bindings::claim_owner_resume(&[&conversation, &process])?
             }
+            Err(why @ Refusal::Starting) => bail!("{why}"),
             Err(why) => {
                 match vendetta_agents::agents::bindings::claim_wake(&[&conversation, &process])? {
                     Some(claim) => Some(claim),
