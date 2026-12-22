@@ -462,11 +462,9 @@ impl Boxes {
                 Some(crate::Action::Agent { command }) => {
                     vendetta_agents::agents::agent_cli::command(*command)
                 }
-                Some(crate::Action::Schedule { command }) => vendetta_scheduler::command(
-                    &vendetta_projects::scheduling::Worker,
-                    None,
-                    *command,
-                ),
+                Some(crate::Action::Schedule { command }) => {
+                    vendetta_scheduler::cli(&vendetta_projects::scheduling::Worker, None, *command)
+                }
                 _ => {
                     bail!("a world sandbox runs only `vendetta agent` and `schedule`: {command:?}")
                 }

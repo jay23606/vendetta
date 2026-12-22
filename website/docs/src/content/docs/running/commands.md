@@ -1591,136 +1591,249 @@ vendetta schedule [OPTIONS] <COMMAND>
 
 ### `vendetta schedule add`
 
-Add a schedule. Numeric five-field cron (UTC unless --timezone) supports \*, lists, ranges, and /steps; names, macros, seconds, L, W, \# and ? are unsupported. Restricted day-of-month/day-of-week fields use standard OR semantics
+Add a schedule: --cron, --at, or --on-demand says when it runs.
+
+Cron has five numeric fields, in UTC unless --timezone names a zone, with \*, lists, ranges, and /steps; names, macros, seconds, L, W, \# and ? are unsupported. When both day fields are restricted, either one matching is enough.
 
 ```text
-vendetta schedule add [OPTIONS] --id <ID> --prompt <PROMPT> <--cron <CRON>|--at <AT>|--on-demand>
+vendetta schedule add [OPTIONS] --prompt <PROMPT> <ID|--id <ID>> <--cron <CRON>|--at <AT>|--on-demand>
+```
+
+```text
+Arguments:
+  [ID]
+          A new id for it, up to 256 bytes
 ```
 
 ```text
 Options:
-      --id <ID>                      The schedule's name, up to 256 bytes
-      --cron <CRON>                  Five-field cron: minute, hour, day, month, weekday
-      --at <AT>                      One time: RFC 3339 with an offset and whole seconds, or a plain local time, such as `in 20 minutes`, `tomorrow 09:00`, `friday 6pm`, or `2026-12-03 14:30`; one already past, or that a clock change skips or repeats, is refused
-      --on-demand                    No time of its own: it runs only when run now, or by a plugin's trigger, such as a webhook
-      --timezone <TIMEZONE>          IANA time zone for --cron, such as Europe/Athens; defaults to UTC
-      --provider <PROVIDER>          Defaults to [harnesses].default for --new and --reuse; required for --session-id
-      --session-id <SESSION_ID>      Resume this exact conversation each time. With none of --new, --reuse, and --session-id, `add` from an agent schedules its own conversation, folder, and project
-      --new                          Start a new agent each time
-      --reuse                        Start a new agent the first time, then prompt that same conversation each time: in place while it runs, resumed once it exited, and a new one only after it was deleted
-      --reuse-from <KEY>             Reuse, starting from this conversation key (`vendetta agent list` shows them) instead of a new agent
-      --session-file <SESSION_FILE>  The conversation's session file, for providers that resume by file
-      --cwd <CWD>                    The folder the agent works in
-      --tmux-session <TMUX_SESSION>  The project (tmux session) whose Agents tab it opens in
-      --prompt <PROMPT>              What the agent is told, sent literally
-      --project <ID>                 Run in this project's checkout instead (`vendetta project list` shows ids): on `--place`, else its default place, cloned there first when it has none
-      --place <PLACE>                Where it runs: `host` (this worker) or a sandbox, or, with a coordinator, another worker or one of its sandboxes (`WORKER`, `WORKER/SANDBOX`)
-      --subdir <SUBDIR>              A folder inside the checkout
-      --host <HOST>                  The host of [hosts] a run makes the project's own sandbox place on, when it has none yet
+      --id <ID>
+          The same, as an option
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+      --cron <CRON>
+          Five-field cron: minute, hour, day, month, weekday
+      --at <AT>
+          One time: RFC 3339 with an offset and whole seconds, or a plain local time, such as `in 20 minutes`, `tomorrow 09:00`, `friday 6pm`, or `2026-12-03 14:30`; one already past, or that a clock change skips or repeats, is refused
+      --on-demand
+          No time of its own: it runs only when run now, or by a plugin's trigger, such as a webhook
+      --timezone <TIMEZONE>
+          IANA time zone for --cron, such as Europe/Athens; defaults to UTC
+      --provider <PROVIDER>
+          Defaults to [harnesses].default for --new and --reuse; required for --session-id
+      --session-id <SESSION_ID>
+          Resume this exact conversation each time. With none of --new, --reuse, and --session-id, `add` from an agent schedules its own conversation, folder, and project
+      --new
+          Start a new agent each time
+      --reuse
+          Start a new agent the first time, then prompt that same conversation each time: in place while it runs, resumed once it exited, and a new one only after it was deleted
+      --reuse-from <KEY>
+          Reuse, starting from this conversation key (`vendetta agent list` shows them) instead of a new agent
+      --session-file <SESSION_FILE>
+          The conversation's session file, for providers that resume by file
+      --cwd <CWD>
+          The folder the agent works in
+      --tmux-session <TMUX_SESSION>
+          The project (tmux session) whose Agents tab it opens in
+      --prompt <PROMPT>
+          What the agent is told, sent literally
+      --project <ID>
+          Run in this project's checkout instead (`vendetta project list` shows ids): on `--place`, else its default place, cloned there first when it has none
+      --place <PLACE>
+          Where it runs: `host` (this worker) or a sandbox, or, with a coordinator, another worker or one of its sandboxes (`WORKER`, `WORKER/SANDBOX`)
+      --subdir <SUBDIR>
+          A folder inside the checkout
+      --host <HOST>
+          The host of [hosts] a run makes the project's own sandbox place on, when it has none yet
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ### `vendetta schedule update`
 
-Replace configuration without changing enabled/recovery state or history. While recovery is needed, only timing/prompt may change until acknowledged
+Replace a schedule's settings; whether it is on, and its history, stay.
+
+Takes the same options as `add`. While its last run is uncertain, only the timing and the prompt may change until you acknowledge it (`enable --acknowledge-uncertain`).
 
 ```text
-vendetta schedule update [OPTIONS] --id <ID> --prompt <PROMPT> <--cron <CRON>|--at <AT>|--on-demand>
+vendetta schedule update [OPTIONS] --prompt <PROMPT> <ID|--id <ID>> <--cron <CRON>|--at <AT>|--on-demand>
+```
+
+```text
+Arguments:
+  [ID]
+          The schedule's id, as `vendetta schedule list` shows it
 ```
 
 ```text
 Options:
-      --id <ID>                      The schedule's name, up to 256 bytes
-      --cron <CRON>                  Five-field cron: minute, hour, day, month, weekday
-      --at <AT>                      One time: RFC 3339 with an offset and whole seconds, or a plain local time, such as `in 20 minutes`, `tomorrow 09:00`, `friday 6pm`, or `2026-12-03 14:30`; one already past, or that a clock change skips or repeats, is refused
-      --on-demand                    No time of its own: it runs only when run now, or by a plugin's trigger, such as a webhook
-      --timezone <TIMEZONE>          IANA time zone for --cron, such as Europe/Athens; defaults to UTC
-      --provider <PROVIDER>          Defaults to [harnesses].default for --new and --reuse; required for --session-id
-      --session-id <SESSION_ID>      Resume this exact conversation each time. With none of --new, --reuse, and --session-id, `add` from an agent schedules its own conversation, folder, and project
-      --new                          Start a new agent each time
-      --reuse                        Start a new agent the first time, then prompt that same conversation each time: in place while it runs, resumed once it exited, and a new one only after it was deleted
-      --reuse-from <KEY>             Reuse, starting from this conversation key (`vendetta agent list` shows them) instead of a new agent
-      --session-file <SESSION_FILE>  The conversation's session file, for providers that resume by file
-      --cwd <CWD>                    The folder the agent works in
-      --tmux-session <TMUX_SESSION>  The project (tmux session) whose Agents tab it opens in
-      --prompt <PROMPT>              What the agent is told, sent literally
-      --project <ID>                 Run in this project's checkout instead (`vendetta project list` shows ids): on `--place`, else its default place, cloned there first when it has none
-      --place <PLACE>                Where it runs: `host` (this worker) or a sandbox, or, with a coordinator, another worker or one of its sandboxes (`WORKER`, `WORKER/SANDBOX`)
-      --subdir <SUBDIR>              A folder inside the checkout
-      --host <HOST>                  The host of [hosts] a run makes the project's own sandbox place on, when it has none yet
+      --id <ID>
+          The same, as an option
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+      --cron <CRON>
+          Five-field cron: minute, hour, day, month, weekday
+      --at <AT>
+          One time: RFC 3339 with an offset and whole seconds, or a plain local time, such as `in 20 minutes`, `tomorrow 09:00`, `friday 6pm`, or `2026-12-03 14:30`; one already past, or that a clock change skips or repeats, is refused
+      --on-demand
+          No time of its own: it runs only when run now, or by a plugin's trigger, such as a webhook
+      --timezone <TIMEZONE>
+          IANA time zone for --cron, such as Europe/Athens; defaults to UTC
+      --provider <PROVIDER>
+          Defaults to [harnesses].default for --new and --reuse; required for --session-id
+      --session-id <SESSION_ID>
+          Resume this exact conversation each time. With none of --new, --reuse, and --session-id, `add` from an agent schedules its own conversation, folder, and project
+      --new
+          Start a new agent each time
+      --reuse
+          Start a new agent the first time, then prompt that same conversation each time: in place while it runs, resumed once it exited, and a new one only after it was deleted
+      --reuse-from <KEY>
+          Reuse, starting from this conversation key (`vendetta agent list` shows them) instead of a new agent
+      --session-file <SESSION_FILE>
+          The conversation's session file, for providers that resume by file
+      --cwd <CWD>
+          The folder the agent works in
+      --tmux-session <TMUX_SESSION>
+          The project (tmux session) whose Agents tab it opens in
+      --prompt <PROMPT>
+          What the agent is told, sent literally
+      --project <ID>
+          Run in this project's checkout instead (`vendetta project list` shows ids): on `--place`, else its default place, cloned there first when it has none
+      --place <PLACE>
+          Where it runs: `host` (this worker) or a sandbox, or, with a coordinator, another worker or one of its sandboxes (`WORKER`, `WORKER/SANDBOX`)
+      --subdir <SUBDIR>
+          A folder inside the checkout
+      --host <HOST>
+          The host of [hosts] a run makes the project's own sandbox place on, when it has none yet
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ### `vendetta schedule list`
 
-List configurations and their last occurrence outcomes as JSON
+Every schedule: when it runs, when next, and how the last run went
 
 ```text
 vendetta schedule list [OPTIONS]
 ```
 
+```text
+Options:
+      --json             Print JSON, as it does when no terminal reads it
+```
+
 ### `vendetta schedule history`
 
-Latest 1000 occurrences, oldest first; retained after schedule removal
+The latest 1000 runs, oldest first, removed schedules' too
 
 ```text
-vendetta schedule history [OPTIONS]
+vendetta schedule history [OPTIONS] [ID]
+```
+
+```text
+Arguments:
+  [ID]  Only this schedule's runs
 ```
 
 ```text
 Options:
-      --id <ID>          Only this schedule's occurrences
+      --id <ID>          The same, as an option
+      --json             Print JSON, as it does when no terminal reads it
 ```
 
 ### `vendetta schedule remove`
 
-Remove a schedule; its occurrence history stays
+Remove a schedule; its history stays
 
 ```text
-vendetta schedule remove [OPTIONS] --id <ID>
+vendetta schedule remove [OPTIONS] <ID|--id <ID>>
+```
+
+```text
+Arguments:
+  [ID]  The schedule's id, as `vendetta schedule list` shows it
 ```
 
 ```text
 Options:
-      --id <ID>          The schedule to remove
+      --id <ID>          The same, as an option
 ```
 
 ### `vendetta schedule enable`
 
-Enable; recovery acknowledgement never retries the old occurrence
+Turn a schedule on again: a one-time one whose time has passed runs at once.
+
+Cron runs missed while it was paused are not made up.
 
 ```text
-vendetta schedule enable [OPTIONS] --id <ID>
+vendetta schedule enable [OPTIONS] <ID|--id <ID>>
+```
+
+```text
+Arguments:
+  [ID]
+          The schedule's id, as `vendetta schedule list` shows it
 ```
 
 ```text
 Options:
-      --id <ID>                The schedule to enable
-      --acknowledge-uncertain  Confirm you checked an uncertain run's agent; future runs resume
+      --id <ID>
+          The same, as an option
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --acknowledge-uncertain
+          Confirm you checked an uncertain run's agent; future runs resume
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+  -h, --help
+          Print help (see a summary with '-h')
 ```
 
 ### `vendetta schedule disable`
 
-Pause a schedule without changing its configuration
+Pause a schedule; its settings stay
 
 ```text
-vendetta schedule disable [OPTIONS] --id <ID>
+vendetta schedule disable [OPTIONS] <ID|--id <ID>>
+```
+
+```text
+Arguments:
+  [ID]  The schedule's id, as `vendetta schedule list` shows it
 ```
 
 ```text
 Options:
-      --id <ID>          The schedule to pause
+      --id <ID>          The same, as an option
 ```
 
 ### `vendetta schedule run`
 
-Run the singleton worker; overdue one-offs run once, cron has no catchup
+Run the scheduler in the foreground (for a service manager).
+
+One runs per state folder. An overdue one-time schedule runs once; missed cron minutes are not made up.
 
 ```text
 vendetta schedule run [OPTIONS]
 ```
 
+```text
+Options:
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
 ### `vendetta schedule start`
 
-Start a detached native worker for this socket
+Start the scheduler, detached
 
 ```text
 vendetta schedule start [OPTIONS]
@@ -1728,7 +1841,7 @@ vendetta schedule start [OPTIONS]
 
 ### `vendetta schedule stop`
 
-Request the owned worker to stop without signalling another process
+Ask the scheduler to stop
 
 ```text
 vendetta schedule stop [OPTIONS]
@@ -1736,15 +1849,20 @@ vendetta schedule stop [OPTIONS]
 
 ### `vendetta schedule status`
 
-Whether the worker runs, the time in UTC and locally, and every schedule
+Whether the scheduler runs, and every schedule
 
 ```text
 vendetta schedule status [OPTIONS]
 ```
 
+```text
+Options:
+      --json             Print JSON, as it does when no terminal reads it
+```
+
 ### `vendetta schedule tick`
 
-Evaluate due one-offs and only the current UTC cron minute
+Run what is due this minute, once, without the scheduler
 
 ```text
 vendetta schedule tick [OPTIONS]
@@ -1752,15 +1870,20 @@ vendetta schedule tick [OPTIONS]
 
 ### `vendetta schedule run-now`
 
-Explicitly dispatch one occurrence now, including disabled schedules
+Run a schedule once now, even a paused one: a real run, not a dry run
 
 ```text
-vendetta schedule run-now [OPTIONS] --id <ID>
+vendetta schedule run-now [OPTIONS] <ID|--id <ID>>
+```
+
+```text
+Arguments:
+  [ID]  The schedule's id, as `vendetta schedule list` shows it
 ```
 
 ```text
 Options:
-      --id <ID>          The schedule to run once now
+      --id <ID>          The same, as an option
 ```
 
 ## `vendetta page`

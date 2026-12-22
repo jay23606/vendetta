@@ -188,7 +188,7 @@ vendetta schedule add --id deploy-check-nov-1 --at "tomorrow 09:00" \
   starts that agent and later runs prompt it again. `--new` starts another agent
   every run.
 - `--id` is a unique name. `vendetta schedule list` shows the schedules, and
-  `vendetta schedule remove --id ID` removes one.
+  `vendetta schedule remove ID` removes one.
 - Schedule only what the owner asked for or agreed to. To ping the owner rather
   than yourself, use `vendetta alert` or `vendetta timer` (the
   `vendetta-alerts` skill). A script you start detached that runs them needs
