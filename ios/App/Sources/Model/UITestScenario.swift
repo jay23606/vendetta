@@ -64,6 +64,11 @@ struct UITestScenario {
             let parts = tap.split(separator: ",", maxSplits: 1).map(String.init)
             model.openPush(Self.pushTap(parts[0], fleet: parts.count > 1 ? parts[1] : nil))
         }
+        // `MUX_NEW_AGENT=PROJECT` starts on that project's New agent, `MUX_NEW_AGENT_DRAFT` (its `_` read as spaces) typed.
+        if let project = environment["MUX_NEW_AGENT"] {
+            let draft = environment["MUX_NEW_AGENT_DRAFT"]?.replacingOccurrences(of: "_", with: " ")
+            model.newAgentAsk = NewAgentAsk(project: project, draft: draft)
+        }
         if let draft = environment["MUX_DRAFT"] { model.setDraft(draft, for: environment["MUX_DRAFT_CHAT"] ?? "t-running") }
         return model
     }
