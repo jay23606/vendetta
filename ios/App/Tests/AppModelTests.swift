@@ -3481,7 +3481,8 @@ extension AppModel {
     @discardableResult
     func startAgent(
         in project: ProjectSession, place: String? = nil, provider: String?, pick: LaunchPick = LaunchPick(), manager: Bool = false,
-        members: [String] = [], task: String = "", team: LaunchPick = LaunchPick(), prompt: String = "", inTeam: String? = nil
+        members: [String] = [], task: String = "", team: LaunchPick = LaunchPick(), prompt: String = "", inTeam: String? = nil,
+        attachments: [OutgoingAttachment] = []
     ) async -> Bool {
         var known = newAgentKnown
         known.projects = [project]
@@ -3491,7 +3492,7 @@ extension AppModel {
         if let provider { form.pick(provider: provider) }
         form.agentPick = pick
         form.teamPick = team
-        return await startAgent(form.create, manager: manager, members: members, task: task, prompt: prompt, inTeam: inTeam)
+        return await startAgent(form.create, manager: manager, members: members, task: task, prompt: prompt, attachments: attachments, inTeam: inTeam)
     }
 }
 
