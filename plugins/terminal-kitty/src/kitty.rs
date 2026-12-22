@@ -419,7 +419,10 @@ impl Backend for Kitty {
         let data = rc::call(
             &instance.socket,
             "get-text",
-            json!({"match": matched, "extent": "screen", "ansi": true, "cursor": true}),
+            json!({
+                "match": matched, "extent": "screen", "ansi": true, "cursor": true,
+                "wrap_markers": true,
+            }),
         )?;
         let listing = self.listing(&instance)?;
         let found = listing
@@ -431,7 +434,7 @@ impl Backend for Kitty {
         let (text, cursor_x, cursor_y, cursor_visible) =
             tree::split_cursor(data.as_str().context("Kitty sent no text")?);
         Ok(Screen {
-            text: text.to_owned(),
+            text: tree::rows(text),
             width: found.columns,
             height: found.lines,
             cursor_x,

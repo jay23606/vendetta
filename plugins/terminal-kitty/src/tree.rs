@@ -310,6 +310,12 @@ pub fn panes(server: &str, instance: u32, listing: &[OsWindow]) -> Vec<Pane> {
     panes
 }
 
+/// The rows of `get-text --add-wrap-markers` output, a line each: every row
+/// ends in `\r`, and one the next goes on from in nothing else.
+pub fn rows(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 /// Where the cursor is in `get-text --add-cursor` output, which ends in the
 /// cursor's own escape codes, and the text without them.
 pub fn split_cursor(text: &str) -> (&str, u16, u16, bool) {
@@ -471,6 +477,11 @@ mod tests {
         let plain = directory.path().join("plain");
         std::fs::create_dir_all(&plain).unwrap();
         assert_eq!(project_of(plain.to_str().unwrap()), "plain");
+    }
+
+    #[test]
+    fn a_row_the_next_goes_on_from_is_a_line_of_its_own() {
+        assert_eq!(rows("one\r\nlong li\rne\r\n\r\n"), "one\nlong li\nne\n\n");
     }
 
     #[test]

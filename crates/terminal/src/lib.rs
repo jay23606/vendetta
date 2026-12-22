@@ -97,7 +97,7 @@ pub struct Root {
     pub pane_start: String,
 }
 
-/// A pane's visible screen and cursor.
+/// A pane's visible screen, a line for each row it shows, and its cursor.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Screen {
     pub text: String,
