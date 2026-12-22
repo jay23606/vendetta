@@ -90,8 +90,8 @@ pub enum VoiceModeAction {
     Monitor {
         on: bool,
     },
-    /// The device's word recognition: a turn begins (`keep`: speech that
-    /// barged in stays), it opens on the microphone, or it closes.
+    /// The device's word recognition: a turn begins (`keep`: with speech being
+    /// heard, which stays), it opens on the microphone, or it closes.
     WordsBegin {
         keep: bool,
     },
@@ -536,6 +536,10 @@ impl VoiceMode {
         if self.phase == VoiceModePhase::Listening
             || (self.phase == VoiceModePhase::Waiting && self.overhearing)
         {
+            if !self.heard {
+                // What the device made out before is no part of the turn: it was said over what waited then.
+                self.out.push(VoiceModeAction::WordsBegin { keep: true });
+            }
             self.heard = true;
             self.speech_began();
             self.out.push(VoiceModeAction::Heard);

@@ -360,7 +360,7 @@ export interface VoiceInput {
 export interface WordHearing {
   readonly available: boolean;
   open(track?: MediaStreamTrack): Promise<boolean>;
-  /** A turn begins; `keepCurrent` keeps a result still being heard, as speech that barged in. */
+  /** A turn begins; `keepCurrent` keeps a result still being heard, as speech is noticed. */
   begin(keepCurrent?: boolean): void;
   /** What was said this turn, once settled; `wait` ms at most. */
   take(wait?: number): Promise<string>;

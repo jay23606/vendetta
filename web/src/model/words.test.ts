@@ -51,3 +51,16 @@ test("words a turn took never come back as the next one's, however late the brow
   browser.hears(1, "mute", true);
   expect(await words.take(1)).toBe("mute");
 });
+
+test("words made out before speech was noticed are not the turn's, those still being heard are", async () => {
+  const { words, browser } = await opened();
+  // Said too quietly to begin a turn.
+  browser.hears(0, "allow", true);
+  words.begin(true);
+  expect(await words.take(1)).toBe("");
+  browser.hears(1, "read the");
+  words.begin(true);
+  expect(words.live).toBe("read the");
+  browser.hears(1, "read the first", true);
+  expect(await words.take(1)).toBe("read the first");
+});

@@ -23651,8 +23651,8 @@ public enum VoiceModeAction {
     case monitor(on: Bool
     )
     /**
-     * The device's word recognition: a turn begins (`keep`: speech that
-     * barged in stays), it opens on the microphone, or it closes.
+     * The device's word recognition: a turn begins (`keep`: with speech being
+     * heard, which stays), it opens on the microphone, or it closes.
      */
     case wordsBegin(keep: Bool
     )

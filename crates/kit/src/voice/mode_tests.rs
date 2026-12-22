@@ -505,6 +505,36 @@ fn words_are_told_apart_by_the_turn_they_were_said_in() {
     );
 }
 
+/// Whether the device's words start over, what is still being heard kept.
+fn words_begin(actions: &[VoiceModeAction]) -> bool {
+    actions.contains(&VoiceModeAction::WordsBegin { keep: true })
+}
+
+#[test]
+fn a_turns_words_begin_as_its_speech_is_noticed() {
+    let mut line = Line::new(VoiceModeOptions {
+        continuous: true,
+        intercept: true,
+        barge_in: true,
+        ..Default::default()
+    });
+    // What the device made out with no speech noticed goes; noticed again, the turn's own words stay.
+    assert!(words_begin(&line.voice.heard()));
+    assert!(!words_begin(&line.voice.heard()));
+    let actions = line
+        .voice
+        .say(&line.chat, "note".into(), "Deploy needs you.".into());
+    line.run(actions);
+    line.voice.input_ended(1.0);
+    let actions = line.voice.finished(&line.chat, true, Some("deny".into()));
+    line.run(actions);
+    let actions = line.voice.intercepted(&line.chat, true);
+    line.run(actions);
+    assert_eq!(line.phase(), VoiceModePhase::Speaking);
+    assert!(words_begin(&line.voice.barged_in()));
+    assert!(!words_begin(&line.voice.heard()));
+}
+
 fn mic_attempt(actions: &[VoiceModeAction]) -> u32 {
     actions
         .iter()
