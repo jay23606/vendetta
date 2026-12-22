@@ -1824,7 +1824,7 @@ fn a_dialog_answered_in_the_terminal_closes_its_card_and_one_that_stays_open_is_
             .lock()
             .callbacks
             .iter()
-            .any(|(_, text)| text.contains("Nothing was typed")),
+            .any(|(_, text)| text.contains("Nothing was answered")),
         "{:?}",
         harness.lock().callbacks
     );

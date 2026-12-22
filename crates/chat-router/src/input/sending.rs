@@ -328,10 +328,12 @@ impl Router {
                 receipt["reason"].clone(),
             )
             .unwrap_or(vendetta_protocol::InputBlockReason::Unavailable);
-            // Something holds its terminal: its card, the message behind it.
+            // Something holds its terminal: its card, the message behind it. An
+            // approval its state does not tell of is seen there alone too.
+            let unsaid = reason == vendetta_protocol::InputBlockReason::Approval
+                && current.state != AgentState::Approval;
             if !deleted
-                && reason.holds_terminal()
-                && images_empty
+                && (reason.holds_terminal() || unsaid)
                 && let Some(index) = index
                 && self.held_by_dialog(index, current, update)?
             {

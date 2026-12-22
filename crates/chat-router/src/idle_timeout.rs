@@ -867,6 +867,7 @@ impl Router {
             self.state.topics[index].closing = false;
             self.save()?;
             // Reuse every normal input guard and final pre-send readiness check.
+            self.retried.insert(key.clone(), update.sequence);
             let mut result = self.handle_input(&update, Some(agent));
             match &result {
                 Ok(()) => delivery_event(DeliveryEvent::Handled, &update, None),

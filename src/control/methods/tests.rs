@@ -2190,7 +2190,7 @@ fn enter_never_goes_to_a_question_that_opened_as_a_command_was_typed() {
     let held = format!("{:?}", InputBlockReason::TerminalPrompt);
     assert_eq!(
         Asking::new(1, "").takes("/status", shows),
-        (held.clone(), nothing.clone())
+        (held, nothing.clone())
     );
     // Looked at before the paste, then until it stands there, then once more.
     for opens in 2..4 {
@@ -2199,7 +2199,8 @@ fn enter_never_goes_to_a_question_that_opened_as_a_command_was_typed() {
         assert_eq!(did, ["/status"], "{opens}");
     }
     let draft = Asking::new(9, "half a message").takes("/status", shows);
-    assert_eq!(draft, (held, nothing.clone()), "a draft is left alone");
+    let half = format!("{:?}", InputBlockReason::TerminalDraft);
+    assert_eq!(draft, (half, nothing.clone()), "a draft is left alone");
     let unknown = format!("{:?}", InputBlockReason::ConversationUnknown);
     assert_eq!(
         Asking::new(9, "").takes("/status", || false),

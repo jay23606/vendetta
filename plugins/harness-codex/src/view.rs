@@ -35,6 +35,8 @@ const COUNTS: &[(&str, &str)] = &[
     (" \u{b7} auto-resolves in ", ""),
     ("Dismissing in ", "Dismissing\u{2026}"),
 ];
+/// How what is left to answer ends.
+const LEFT: &str = " unanswered)";
 
 pub(crate) type Row<'a> = Vec<&'a str>;
 
@@ -306,14 +308,19 @@ pub(crate) fn question(lines: &[String]) -> Option<String> {
     (!question.is_empty()).then_some(question)
 }
 
-/// The words of `line`, the same while it counts down.
+/// The words of `line`, the same while it counts down or its field fills.
 pub(crate) fn words(line: &str) -> String {
     let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
     let counting = COUNTS.iter().find_map(|(counts, then)| {
         let (before, _) = words.split_once(counts)?;
         Some(format!("{before}{then}"))
     });
-    counting.unwrap_or(words)
+    let words = counting.unwrap_or(words);
+    let left = words.strip_suffix(LEFT).and_then(|said| said.rfind(" ("));
+    match left {
+        Some(at) => words[..at].to_owned(),
+        None => words,
+    }
 }
 
 /// Lines as a chat shows them: each line's words, the last of them where too long.

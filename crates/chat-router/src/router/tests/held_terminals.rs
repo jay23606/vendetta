@@ -201,3 +201,75 @@ fn an_answer_the_terminal_did_not_take_is_said_and_can_be_given_again() {
     assert!(harness.lock().dialog.is_none());
     assert_eq!(texts(&harness), ["/model", "/model"]);
 }
+
+/// An approval its state does not tell of is on its screen alone: messages
+/// wait for it, and the chat is told once.
+#[test]
+fn a_message_waits_for_an_approval_only_the_screen_shows() {
+    let ((_directory, harness, mut router, destination), _inbox) = chat(false);
+    harness.lock().terminal_held = Some("approval".into());
+    say(&harness, 1, &destination, "first");
+    ticks(&mut router, 6);
+    assert_eq!(texts(&harness), ["first"]);
+    assert_eq!(told(&harness, "Held: it goes once"), 1);
+    harness.lock().terminal_held = None;
+    ticks(&mut router, 3);
+    assert_eq!(texts(&harness), ["first", "first"]);
+}
+
+/// A photo and a voice note wait as a text does, and go once.
+#[test]
+fn a_photo_and_a_voice_note_wait_for_the_terminal() {
+    for (held, card, photo) in [
+        (Some("terminal_draft"), 0, false),
+        (None, 1, false),
+        (Some("terminal_draft"), 0, true),
+        (None, 1, true),
+    ] {
+        let (_directory, harness, mut router) = voice_fixture("idle", "spoken sentinel");
+        {
+            let mut h = harness.lock();
+            h.question_cards = true;
+            h.holds_behind_questions = true;
+            h.terminal_held = held.map(Into::into);
+            h.dialog_on_input = (card > 0).then(|| screen_dialog(&"e".repeat(32)));
+            h.native_images.insert("live-a".into());
+            h.photos.insert("photo".into(), image_bytes());
+        }
+        if photo {
+            let destination = router.state.topics[0].destination.clone().unwrap();
+            let mut message = rich_update(1, destination);
+            message.text = Some("look".into());
+            message.photo = Some(vendetta_media::RemotePhoto {
+                id: "photo".into(),
+                unique_id: "private-photo".into(),
+                size: None,
+            });
+            harness.lock().rich_updates.push(message);
+        } else {
+            queue_voice(&router, &harness, 1);
+        }
+        ticks(&mut router, 1);
+        settle_voice(&mut router).unwrap();
+        ticks(&mut router, 1);
+        let sent = || {
+            let calls = mutations(&harness);
+            let tried =
+                |(name, _): &&(String, Value)| name == "send_message" || name == "send_image";
+            calls.iter().filter(tried).count()
+        };
+        assert_eq!(sent(), 1, "{held:?}: refused");
+        assert_eq!(router.held_prompts.len(), 1, "{held:?}");
+        assert_eq!(cards(&harness).len(), card);
+        {
+            let mut h = harness.lock();
+            h.terminal_held = None;
+            h.dialog = None;
+        }
+        ticks(&mut router, 3);
+        settle_voice(&mut router).unwrap();
+        ticks(&mut router, 2);
+        assert_eq!(sent(), 2, "{held:?} {photo}: goes once");
+        assert!(router.held_prompts.is_empty());
+    }
+}

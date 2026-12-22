@@ -441,9 +441,9 @@ impl Router {
     }
 
     /// The agent's terminal held the owner's message: a dialog its bridge has
-    /// just found. Its card, a left one's again; the message waits behind it
-    /// unless it is a press or reply, which is refused. One that no card can
-    /// show is said instead. False when nothing holds it now, for the plain
+    /// just found. Its card, a left one's again; the message waits behind it as
+    /// it came, a photo or voice note too, unless it is a press or reply, which
+    /// is refused. One that no card can show is said instead. False when nothing holds it now, for the plain
     /// refusal.
     pub(super) fn held_by_dialog(
         &mut self,
@@ -463,13 +463,14 @@ impl Router {
             return Ok(false);
         };
         let agent = &agent;
+        let waits = self.holds_behind_approval(index, update);
         let asks = self.sync_question(index, agent, false)?;
         if !asks || !self.questions.contains_key(&key) {
             let why = self.uncarded.get(&key).copied();
-            let Some(why) = why.filter(|_| self.holds_behind_question(update)) else {
+            let Some(why) = why.filter(|_| waits) else {
                 return Ok(false);
             };
-            let first = !self.held_prompts.contains_key(&key);
+            let first = !self.held_prompts.contains_key(&key) && !self.retries(update);
             self.hold(update, agent)?;
             if first && self.held_prompts.contains_key(&key) {
                 self.notice(
@@ -482,7 +483,7 @@ impl Router {
             }
             return Ok(true);
         }
-        if self.holds_behind_question(update) {
+        if waits {
             self.hold_behind_question(update, agent)?;
         } else {
             self.refuse_input(update, Refusal::QuestionOpen)?;
@@ -504,6 +505,11 @@ impl Router {
         self.hold_behind(update, agent, "the call waiting for approval is done")
     }
 
+    /// Whether `update` is one that waited, tried again: its chat was told.
+    fn retries(&self, update: &Incoming) -> bool {
+        self.retried.values().any(|tried| *tried == update.sequence)
+    }
+
     /// Whether `update` can wait behind the agent's permission dialog: any
     /// message of the chat the agent is bound to, never a press or a
     /// question's answer.
@@ -514,7 +520,7 @@ impl Router {
     }
 
     fn hold_behind(&mut self, update: &Incoming, agent: &Agent, until: &str) -> Result<()> {
-        if self.hold(update, agent)? {
+        if self.hold(update, agent)? || self.retries(update) {
             return Ok(());
         }
         self.notice(

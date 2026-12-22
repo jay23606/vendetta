@@ -11,6 +11,10 @@ const SUBMITS: &[&str] = &["enter submit", "enter to submit"];
 /// What stands between two keys there.
 const BETWEEN: &[&str] = &[" | ", " \u{b7} ", "   "];
 const MARK: &str = "\u{203a}";
+/// What 0.153.4 draws down the side of a view that is only a field, and what
+/// Enter does there.
+const BAR: &str = "\u{258c}";
+const CONFIRMS: &str = "press enter to confirm";
 
 /// Whether `line` lists the Enter that submits a view's field.
 pub(crate) fn submits(line: &str) -> bool {
@@ -34,8 +38,16 @@ pub(crate) fn field(
     rows: &[Row],
     text: &str,
 ) -> Option<Blocker> {
-    let lines: Vec<String> = rows.iter().map(view::line).collect();
-    let listed = view::keys_lines(&lines).find(|at| submits(&lines[*at]))?;
+    let mut lines: Vec<String> = rows.iter().map(view::line).collect();
+    let barred = lines.get(row)?.starts_with(BAR);
+    let confirms = |line: &String| barred && line.to_lowercase().starts_with(CONFIRMS);
+    let listed =
+        view::keys_lines(&lines).find(|at| submits(&lines[*at]) || confirms(&lines[*at]))?;
+    if barred {
+        for line in &mut lines {
+            *line = line.replacen(BAR, " ", 1);
+        }
+    }
     if row >= listed || column < left {
         return None;
     }
@@ -69,7 +81,10 @@ pub(crate) fn field(
     let mut asks: Vec<String> = view::question(&above[..asked]).into_iter().collect();
     match (picked, first) {
         // Notes on the option picked.
-        (Some(picked), _) => asks.push(view::words(picked)),
+        (Some(picked), _) => {
+            let picked = picked.trim_start();
+            asks.push(view::words(picked.strip_prefix(MARK).unwrap_or(picked)));
+        }
         (None, Some(first)) => {
             let options = above[first..].iter().map(|line| view::words(line));
             asks.extend(options.filter(|line| !line.is_empty()));

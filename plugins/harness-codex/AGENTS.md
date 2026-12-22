@@ -14,10 +14,11 @@ The owner's rules: change them only when asked; add new ones here.
 - Installing keeps every hook it did not write and replaces Vendetta's.
 - install.sh points the hooks at this binary before it replaces `vendetta`: a hook must never
   fail, since a PreToolUse hook that exits 2 blocks the call.
-- Only an empty composer with the keys is typed into, on both versions, by its cells and
-  cursor (`composer.rs`); all else is refused and the owner sees it as a card.
-  `view.rs` words the card, and never decides whether something is open.
+- Only an empty composer with the keys is typed into, by its cells and cursor
+  (`composer.rs`); all else is refused, and a card (`view.rs`).
+  Enter picks only the option its cursor is seen on, and submits only their words.
+- A question that does not wait (`questions.rs`) is the agent's message.
 
 ## Validation
 
-By hand, not in the gate: `tests/codex_unblock.py`, `tests/codex_server.py`.
+Nightly: `tests/codex_unblock.py`, `tests/codex_server.py`.

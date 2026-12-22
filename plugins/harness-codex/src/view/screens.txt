@@ -399,3 +399,209 @@ r "/tmp" (codex_home: AbsolutePathBuf("/home/me/h153"))
   2. No, quit
 
   Press enter to continue
+=== 179 question own notes
+  ~Question 1/1 (1 unanswered)~
+  Which colour should it be?
+
+    1. Red (Recommended)  ~Warm.~
+  › 2. Blue               Cold.
+    3. None of the above  ~Optionally, add details in notes (tab)~
+  ──────────────────────────────────────────────────────────────────────────────────────────────────
+  › my note▮
+  ──────────────────────────────────────────────────────────────────────────────────────────────────
+  tab~ or ~esc~ to clear notes | ~enter to submit answer
+=== 179 question notes empty
+  ~Question 1/1 (1 unanswered)~
+  Which colour should it be?
+
+    1. Red (Recommended)  ~Warm.~
+  › 2. Blue               Cold.
+    3. None of the above  ~Optionally, add details in notes (tab)~
+  ──────────────────────────────────────────────────────────────────────────────────────────────────
+  › ~▮Add notes~
+  ──────────────────────────────────────────────────────────────────────────────────────────────────
+  tab~ or ~esc~ to clear notes | ~enter to submit answer
+=== 179 text
+  ~Field 1/1 (1 required unanswered)~
+  Server: asker
+
+  Fill this in, please.
+
+  Name
+  ──────────────────────────────────────────────────────────────────────────────────────────────────
+  › ~▮Type your answer~
+  ──────────────────────────────────────────────────────────────────────────────────────────────────
+  enter to submit~ | ~f6 to decline~ | ~esc to cancel
+=== 179 number
+~    ▸ Calling asker.ask~
+
+
+  ~Field 1/1~
+  Server: asker
+
+  Fill this in, please.
+
+  Share
+  ──────────────────────────────────────────────────────────────────────────────────────────────────
+  › 50▮
+  ──────────────────────────────────────────────────────────────────────────────────────────────────
+  enter to submit~ | ~f6 to decline~ | ~esc to cancel
+=== 179 number refused
+~    ▸ Calling asker.ask~
+
+
+  ~Field 1/1 (1 required unanswered)~
+  Server: asker
+
+  Fill this in, please.
+
+  Share
+  ──────────────────────────────────────────────────────────────────────────────────────────────────
+  › 500▮
+  ──────────────────────────────────────────────────────────────────────────────────────────────────
+  Enter a value of at most 100.~ | ~enter to submit~ | ~f6 to decline~ | ~esc to cancel
+=== 179 rename
+~• ~reply to MCPQ NUMBER
+
+
+  Rename thread
+
+› HELLO▮
+
+  enter~ submit · ~esc~ back~
+=== 179 review
+  Select a review preset
+
+
+› 1. Review against a base branch  (PR Style)
+  2. Review uncommitted changes
+  3. Review a commit
+  4. Custom review instructions
+
+  enter~ select · ~esc~ back~
+=== 179 review instructions
+~• ~reply to MCPQ NUMBER
+
+
+  Custom review instructions
+
+› ~▮Type instructions and press Enter~
+
+  enter~ submit · ~esc~ back~
+=== 179 question aside
+? Which way should it go?
+
+  • Left
+  • Right
+
+? What should it be called?
+
+• ~Working~ ~(2s • ~esc~ to interrupt)~
+
+~• ~Queued follow-up inputs
+
+
+  ~1 of 2~
+  Which way should it go?
+
+  › 1. Left
+    2. Right
+    3. Other
+
+  enter submit   ^] skip   shift+→ main prompt   shift+← next question
+=== 179 question aside other
+? Which way should it go?
+
+  • Left
+  • Right
+
+? What should it be called?
+
+• ~Working~ ~(4s • ~esc~ to interrupt)~
+
+~• ~Queued follow-up inputs
+
+
+  ~1 of 2~
+  Which way should it go?
+
+    1. Left
+    2. Right
+  › 3. ~▮Other~
+
+  enter submit   ^] skip   shift+→ main prompt   shift+← next question
+=== 179 question aside words
+? Which way should it go?
+
+  • Left
+  • Right
+
+? What should it be called?
+
+• ~Working~ ~(4s • ~esc~ to interrupt)~
+
+~• ~Queued follow-up inputs
+
+
+  ~1 of 2~
+  Which way should it go?
+
+    1. Left
+    2. Right
+  › 3. Straight on▮
+
+  enter submit   ^] skip   shift+→ main prompt   shift+← next question
+=== 153 question own notes
+  ~Question 1/1 (1 unanswered)~
+  Which colour should it be?
+
+    1. Red (Recommended)  ~Warm.~
+  › 2. Blue               Cold.
+    3. None of the above  ~Optionally, add details in notes (tab).~
+
+  › my note▮
+
+  ~tab or esc to clear notes | ~enter to submit answer
+=== 153 question notes empty
+  ~Question 1/1 (1 unanswered)~
+  Which colour should it be?
+
+    1. Red (Recommended)  ~Warm.~
+  › 2. Blue               Cold.
+    3. None of the above  ~Optionally, add details in notes (tab).~
+
+  › ~▮Add notes~
+
+  ~tab or esc to clear notes | ~enter to submit answer
+=== 153 text
+• Calling asker.ask(~{"kind":"text"}~)
+
+
+  ~Field 1/1 (1 required unanswered)~
+  Fill this in, please.
+
+  Name
+
+  › ~▮Type your answer~
+
+  enter to submit~ | esc to cancel~
+=== 153 rename
+• reply to MCPQ NUMBER
+
+~──────────────────────────────────────────────────────────────────────────────────────────────────~
+
+▌ Rename thread
+▌
+▌ HELLO▮
+
+Press ~enter~ to confirm or ~esc~ to go back
+=== 153 review instructions
+• reply to MCPQ NUMBER
+
+~──────────────────────────────────────────────────────────────────────────────────────────────────~
+
+▌ Custom review instructions
+▌
+▌ ~▮Type instructions and press Enter~
+
+Press ~enter~ to confirm or ~esc~ to go back

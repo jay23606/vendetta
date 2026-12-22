@@ -8,7 +8,7 @@ given and every key a view gets, once in each form Codex draws its composer in
 
 - The picker: the message is refused `terminal_prompt`, never typed into it;
   read_agent_dialog mirrors its options, then Cancel (Esc) and Leave it; Leave
-  it types nothing; the owner's pick types its digit, and the message goes.
+  it types nothing; the owner's pick is entered with the cursor on it, and the message goes.
 - The unknown list: its text with Dismiss (Esc) and Leave it; Dismiss closes
   it, and the message goes.
 - 0.179's menu, whose keys are listed in other words: the same.
@@ -16,8 +16,10 @@ given and every key a view gets, once in each form Codex draws its composer in
   and the pick answers it. An approval none tells of reads as one, and what is
   sent meanwhile never answers it.
 - Trust, asked before Codex reports anything: refused, and picked.
-- A stop under a menu types nothing; with the composer there it stops the turn.
-- A draft: neither sent nor added to.
+- The owner's own words: typed into the field Codex opens for them, in place of what is there. A tool
+  server's field that does not take them says why, and takes the next.
+- A stop under a menu or a question types nothing; with the composer there it stops the turn.
+- A draft: refused `terminal_draft`, neither sent nor added to.
 
 After cargo build --profile itest --locked:
     python3 tests/codex_unblock.py
@@ -43,7 +45,7 @@ for key in ('TMUX', 'TMUX_PANE', 'NO_COLOR', 'CODEX_HOME', 'CODEX_THREAD_ID'):
 codex_screen.each_form()
 
 STAND_IN = r'''
-import json, os, subprocess, sys, termios, tty
+import json, os, re, subprocess, sys, termios, tty
 LOG, HOOK = sys.argv[1], sys.argv[2]
 sys.path.append(sys.argv[3])
 from codex_screen import Screen
@@ -62,8 +64,11 @@ VIEWS = {
     "permissions": ["  Update Model Permissions", "", "", "› 1. Ask for approval (current)  Ask first.",
                     "  2. Full Access                 Ask nothing.", "", "  enter select · esc back"],
     "question": ["  Question 1/1 (1 unanswered)", "  Which colour should it be?", "",
-                 "  › 1. Red (Recommended)  Warm.", "    2. Blue               Cold.", "",
+                 "  › 1. Red (Recommended)  Warm.", "    2. Blue               Cold.",
+                 "    3. None of the above  Optionally, add details in notes (tab).", "",
                  "  tab to add notes | enter to submit answer | esc to interrupt"],
+    "field": ["  Field 1/1 (1 required unanswered)", "  Server: asker", "  Fill this in, please.", "", "  Share", "",
+              "  FIELD", "", "  enter to submit | f6 to decline | esc to cancel"],
     "server": ["  Field 1/1 (1 required unanswered)", "  Server: asker", "", "  Allow the asker to go on?", "", "  Way",
                "  › 1. north", "    2. south", "  enter to submit | f6 to decline | esc to cancel"],
     "approval": ["  Would you like to run the following command?", "", "  $ touch it", "",
@@ -72,38 +77,74 @@ VIEWS = {
     "trust": ["  Folder access", "  ~/project", "  Trust this folder?", "", "› 1. Trust and continue",
               "  2. Exit", "", "  enter confirm · esc exit"],
 }
-LISTS, ASKS = ("resume",), ("question", "server", "approval")
-view, typed = "trust", ""
+LISTS, ASKS = ("resume",), ("question", "server", "field", "approval")
+KEYS = {"\x1b[A": "up", "\x1b[B": "down", "\x1bOA": "up", "\x1bOB": "down"}
+view, typed, at = "trust", "", 0
+# What the open field holds, none open, and what is wrong with it.
+field, wrong = None, ""
 
 def log(**entry):
     with open(LOG, "a") as out:
         out.write(json.dumps(entry) + "\n")
 
 def draw():
-    below = VIEWS.get(view) or [*screen.composer(typed), "  gpt-6 xhigh · ~/project"]
+    below = [] if view == "composer" else VIEWS[view]
+    options = [row for row, line in enumerate(below) if re.match(r"\s*(› )?\s*\d\. ", line)]
+    below = [re.sub(r"^(\s*?)(› |  )(?=\d\. )", lambda edge: edge[1] + ("› " if row == options[at] else "  "), line)
+             if row in options else line for row, line in enumerate(below)]
+    if field is not None:
+        held = "  › " + (field + "\0" if field else "\0\x1b[2mType your answer\x1b[22m")
+        if view == "field":
+            below[below.index("  FIELD")] = held
+            below[-1] = "  " + wrong + below[-1].strip()
+        else:
+            below[-1:] = [held, "", "  tab or esc to clear notes | enter to submit answer"]
+    below = below or [*screen.composer(typed), "  gpt-6 xhigh · ~/project"]
     title = "[ ! ] Action Required | project" if view in ASKS else "project"
     screen.draw(HEAD + below, f"\x1b]0;{title}\x07")
+
+def closed(**entry):
+    global view, field, at
+    log(**entry, view=view)
+    if view == "trust":
+        hook("SessionStart")
+    view, field, at = "composer", None, 0
 
 draw()
 while True:
     data = os.read(0, 4096).decode(errors="replace")
     data = data.replace("\x1b[200~", "").replace("\x1b[201~", "")
-    for key in data:
-        if view != "composer":
+    for key in re.findall("\x1b[[O][AB]|.", data, re.S):
+        key = KEYS.get(key, key)
+        if field is not None and key in "\x15\x0b\x7f":
+            field = "" if key == "\x15" else field[:-1] if key == "\x7f" else field
+        elif field is not None and key == "\r":
+            if view == "field" and not (field.isdigit() and int(field) <= 100):
+                wrong = "Enter a value of at most 100. | "
+            else:
+                closed(words=field, option=at + 1)
+        elif field is not None and key != "\x1b":
+            field += key
+        elif view != "composer":
+            last = {"question": 2}.get(view, 1)
             if key == "\x1b" and view != "trust":
-                view = "composer"
-            elif view not in LISTS and key.isdigit():
-                log(picked=int(key), view=view)
-                if view == "trust":
-                    hook("SessionStart")
-                view = "composer"
+                view, field, at = "composer", None, 0
+            elif view not in LISTS and key in ("up", "down"):
+                at = max(0, min(last, at + (1 if key == "down" else -1)))
+            elif view == "question" and key == "\t" or view == "question" and key == "\r" and at == 2:
+                field = ""
+            elif view not in LISTS and key == "\r":
+                closed(picked=at + 1)
+            elif view == "question" and key == "3":
+                closed(picked=3)
             else:
                 log(stray=key, view=view)
         elif key in "\r\n":
             if typed == "/model":
                 view, typed = "picker", ""
             elif typed[1:] in VIEWS:
-                view, typed = typed[1:], ""
+                view, typed, at, wrong = typed[1:], "", 0, ""
+                field = "50" if view == "field" else None
             elif typed == "WORK":
                 typed = ""
                 hook("UserPromptSubmit")
@@ -120,7 +161,7 @@ while True:
             hook("Stop")
         elif key == "\x15":
             typed = ""
-        elif key != "\x1b":
+        elif key not in ("\x1b", "up", "down"):
             typed += key
     draw()
 '''
@@ -181,10 +222,9 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             def dialog():
                 return control.call('read_agent_dialog', {'id': agent()['id']})['dialog']
 
-            def answer(shown, label):
-                option = [o['label'] for o in shown['options']].index(label)
-                return control.call('answer_agent_dialog', {'id': agent()['id'], 'dialog_id': shown['id'],
-                                                             'option': option})
+            def answer(shown, label=None, text=None):
+                given = {'text': text} if text else {'option': [o['label'] for o in shown['options']].index(label)}
+                return control.call('answer_agent_dialog', {'id': agent()['id'], 'dialog_id': shown['id'], **given})
 
             def open_screen(command, shown):
                 tmux('send-keys', '-t', 'codex', '-l', command)
@@ -276,7 +316,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             print("PASS 0.179's menu refuses messages and commands, and is picked from")
 
             for command, asks, options in (
-                ('/question', 'Which colour should it be?', ('Red (Recommended)', 'Blue')),
+                ('/question', 'Which colour should it be?', ('Red (Recommended)', 'Blue', 'None of the above')),
                 ('/server', 'Allow the asker to go on?', ('north', 'south')),
             ):
                 open_screen(command, asks)
@@ -285,7 +325,38 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
                 picks(asks, *options, label=options[1])
                 wait_for(lambda: not agent()['question_pending'], lambda: f'it still asks: {agent()}')
                 goes(f'SENT AFTER {command}')
+            open_screen('/question', 'Which colour')
+            reads('input', asks=True)
+            stopped = control.call('interrupt_agent', {'id': agent()['id']})
+            assert not stopped['interrupt_sent'] and stopped['reason'] == 'question_pending', stopped
+            picks('Which colour', 'Red (Recommended)', 'Blue', 'None of the above', label='None of the above')
             print('PASS a question no event tells of reads as one, and its pick answers it')
+
+            open_screen('/question', 'Which colour')
+            # Someone's notes on an option, left there.
+            for keys in (('Down',), ('Tab',), ('-l', 'half a note')):
+                tmux('send-keys', '-t', 'codex', *keys)
+            wait_for(lambda: 'half a note' in screen(), 'no notes opened')
+            shown = wait_for(dialog, lambda: f'No dialog read:\n{screen()}')
+            assert 'Which colour' in shown['question'] and 'Blue' in shown['question'], shown
+            assert shown['answer'] == {'kind': 'screen', 'picks': 0, 'words': True}, shown
+            assert answer(shown, text='A light one').get('answered') is True, screen()
+            assert logged()[-1] == {'words': 'A light one', 'option': 2, 'view': 'question'}, logged()
+            open_screen('/question', 'Which colour')
+            shown = wait_for(dialog, lambda: f'No dialog read:\n{screen()}')
+            assert shown['answer'] == {'kind': 'screen', 'picks': 3, 'words': True}, shown
+            assert answer(shown, text='Teal, please').get('answered') is True, screen()
+            assert logged()[-1] == {'words': 'Teal, please', 'option': 3, 'view': 'question'}, logged()
+            open_screen('/field', 'Fill this in')
+            shown = wait_for(dialog, lambda: f'No dialog read:\n{screen()}')
+            refused = answer(shown, text='500')
+            assert refused.get('rejected') is True and refused.get('reason') == 'not_taken', (refused, screen())
+            shown = wait_for(dialog, lambda: f'No dialog read:\n{screen()}')
+            assert shown['question'].endswith('Enter a value of at most 100.'), shown
+            assert answer(shown, text='7').get('answered') is True, screen()
+            assert logged()[-1] == {'words': '7', 'option': 1, 'view': 'field'}, logged()
+            wait_for(lambda: not agent()['question_pending'], lambda: f'it still asks: {agent()}')
+            print("PASS the owner's own words answer, and a field that does not take them says why")
 
             open_screen('/approval', 'Yes, proceed')
             reads('approval')
@@ -315,7 +386,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             reads('input')
             tmux('send-keys', '-t', 'codex', '-l', 'HALF A THOUGHT')
             wait_for(lambda: 'HALF A THOUGHT' in screen(), 'nothing was typed')
-            refuses('SENT AFTER THE DRAFT')
+            refuses('SENT AFTER THE DRAFT', 'terminal_draft')
             tmux('send-keys', '-t', 'codex', 'C-u')
             wait_for(lambda: 'HALF A THOUGHT' not in screen(), 'the draft stays')
             goes('SENT AFTER THE DRAFT')

@@ -181,9 +181,11 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   meanwhile wait.
 - **Codex's questions** in its terminal, one the agent or an MCP server asks, come to
   every chat as a question card when Codex runs in tmux or Kitty, with their options and
-  Cancel (Esc), which for the agent's own question also ends its turn. One that takes
-  text, or more than six options, shows its text: answer it in the terminal. Messages
-  you send meanwhile wait.
+  Cancel (Esc), which for the agent's own question also ends its turn. Pick an option, or
+  reply with your own words where it takes them: Vendetta types them into Codex's field.
+  If Codex does not take them, a new card says why. Messages you send meanwhile wait.
+  Codex's newest models can also ask without waiting: that question comes as the agent's
+  message, and your next message answers it.
 - **Something open in Claude's, Codex's, or Antigravity's terminal** when your message arrives: a view
   that only shows in Claude (`/mcp`, settings, `/memory`, `/hooks`, `/help`) is closed
   with Esc and your message sent, with one line saying so. A picker or dialog with
@@ -191,7 +193,8 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   Claude reports, and Codex's lists and longer menus, shows its text with Dismiss
   (Esc) and Leave it. Your message waits until it closes; nothing is typed into it. A
   screen Vendetta does not recognise holds nothing, except in Codex, where a message is typed
-  only into its empty message box and refused otherwise, as when a draft stands there.
+  only into its empty message box: while a draft or anything else is there, it waits, and
+  the chat says why.
   A message to a Codex conversation its background server runs goes past an open menu;
   a slash command waits. If Vendetta cannot read the terminal, a
   message it has to type is not sent and the chat says why; send it again, or type it there.

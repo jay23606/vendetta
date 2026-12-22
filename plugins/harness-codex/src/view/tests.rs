@@ -4,12 +4,13 @@ use super::*;
 use crate::composer::holds;
 use crate::composer::tests::{FORMS, Form, drawn};
 
+/// The cursor is `▮` in them, and what stands between two `~` is dim.
 const SCREENS: &str = include_str!("screens.txt");
 
-fn screen(name: &str) -> &'static str {
+fn screen(name: &str) -> String {
     let at = SCREENS.find(&format!("=== {name}\n")).expect(name);
     let screen = SCREENS[at..].split_once('\n').unwrap().1;
-    screen.split("\n=== ").next().unwrap()
+    screen.split("\n=== ").next().unwrap().replace('▮', "\0")
 }
 
 /// What has the keys on `screen`, whatever the terminal's colours.
@@ -66,13 +67,13 @@ fn a_menu_or_a_question_is_its_question_and_its_numbered_options() {
         ("179 feedback", "How was this?", "bug", "other"),
         (
             "179 question",
-            "Question 1/1 (1 unanswered)\nWhich colour should it be?",
+            "Question 1/1\nWhich colour should it be?",
             "Red (Recommended)",
             "None of the above",
         ),
         (
             "179 mcp",
-            "Field 1/1 (1 required unanswered)\nServer: asker\nAllow the asker to go on?\nWay",
+            "Field 1/1\nServer: asker\nAllow the asker to go on?\nWay",
             "north",
             "south",
         ),
@@ -103,7 +104,7 @@ fn a_menu_or_a_question_is_its_question_and_its_numbered_options() {
         ("153 feedback", "How was this?", "bug", "other"),
         (
             "153 question",
-            "Question 1/1 (1 unanswered)\nWhich colour should it be?",
+            "Question 1/1\nWhich colour should it be?",
             "Red (Recommended)",
             "None of the above",
         ),
@@ -114,12 +115,12 @@ fn a_menu_or_a_question_is_its_question_and_its_numbered_options() {
             "No, quit",
         ),
     ] {
-        let (question, options) = picks(screen(name));
+        let (question, options) = picks(&screen(name));
         assert!(question.starts_with(asks), "{name}: {question}");
         assert_eq!(options.first().unwrap().label, first, "{name}");
         assert_eq!(options.last().unwrap().label, last, "{name}");
     }
-    let (_, options) = picks(screen("153 permissions"));
+    let (_, options) = picks(&screen("153 permissions"));
     assert_eq!(
         options[0].description.as_deref(),
         Some(
@@ -140,7 +141,7 @@ fn any_other_view_is_its_text() {
         ),
         (
             "179 question notes",
-            "Question 1/1 (1 unanswered)",
+            "Question 1/1",
             "tab or esc to clear notes | enter to submit answer",
         ),
         (
@@ -160,11 +161,11 @@ fn any_other_view_is_its_text() {
         ),
         (
             "153 question notes",
-            "Question 1/1 (1 unanswered)",
+            "Question 1/1",
             "tab or esc to clear notes | enter to submit answer",
         ),
     ] {
-        let text = shows(screen(name));
+        let text = shows(&screen(name));
         assert!(text.contains(first), "{name}: {text}");
         assert!(text.ends_with(last), "{name}: {text}");
         for above in ["OpenAI Codex", "Worked for"] {
@@ -176,7 +177,7 @@ fn any_other_view_is_its_text() {
 #[test]
 fn an_approval_is_no_question() {
     for name in ["179 approval", "153 approval"] {
-        assert_eq!(read(screen(name)), Some(Holds::Approval), "{name}");
+        assert_eq!(read(&screen(name)), Some(Holds::Approval), "{name}");
     }
 }
 
@@ -217,7 +218,7 @@ fn the_agents_overview_holds_the_terminal_while_it_has_the_keys() {
 fn the_owner_answers_a_menu_by_digit_and_a_list_with_esc() {
     use vendetta_harness::native::{Dialog, DialogAnswer, DialogChoice, DialogKey};
     let open = |name: &str| {
-        let Some(Holds::View(blocker)) = read(screen(name)) else {
+        let Some(Holds::View(blocker)) = read(&screen(name)) else {
             panic!("{name} is no view");
         };
         let shown = blocker.fill(Dialog {
@@ -258,4 +259,126 @@ fn the_owner_answers_a_menu_by_digit_and_a_list_with_esc() {
     let list = open("179 resume");
     assert_eq!(keys(&list, 0), [DialogKey::Escape]);
     assert!(list.leaves(&DialogChoice::Option(1)));
+}
+
+/// A field with the cursor, wherever a view draws it: what it asks, and
+/// whether it holds the owner's words.
+#[test]
+fn a_field_is_what_it_asks_and_what_is_in_it() {
+    use vendetta_harness::native::FieldText::{Empty, Other, Same};
+    let notes = "Question 1/1\nWhich colour should it be?\n2. Blue Cold.";
+    let server = "Field 1/1\nServer: asker\nFill this in, please.";
+    let aside = "1 of 2\nWhich way should it go?\n1. Left\n2. Right";
+    for (name, asks, holds, held, error) in [
+        ("179 question own notes", notes, "my note", Same, None),
+        ("179 question own notes", notes, "my notes", Other, None),
+        ("179 question notes empty", notes, "", Empty, None),
+        ("179 text", &format!("{server}\nName"), "Ada", Empty, None),
+        ("179 number", &format!("{server}\nShare"), "7", Other, None),
+        (
+            "179 number refused",
+            &format!("{server}\nShare"),
+            "500",
+            Same,
+            Some("Enter a value of at most 100."),
+        ),
+        ("179 rename", "Rename thread", "HELLO", Same, None),
+        (
+            "179 review instructions",
+            "Custom review instructions",
+            "x",
+            Empty,
+            None,
+        ),
+        ("153 question own notes", notes, "my note", Same, None),
+        ("153 question notes empty", notes, "", Empty, None),
+        (
+            "153 text",
+            "Field 1/1\nFill this in, please.\nName",
+            "Ada",
+            Empty,
+            None,
+        ),
+        ("153 rename", "Rename thread", "HELLO", Same, None),
+        (
+            "153 review instructions",
+            "Custom review instructions",
+            "x",
+            Empty,
+            None,
+        ),
+        ("179 question aside other", aside, "Bridge", Empty, None),
+        ("179 question aside words", aside, "Straight on", Same, None),
+    ] {
+        for form in FORMS {
+            assert_eq!(
+                on(form, name, holds),
+                Some(Holds::View(Blocker::Field {
+                    question: Some(asks.to_owned()),
+                    text: held,
+                    error: error.map(str::to_owned),
+                })),
+                "{form:?} {name}"
+            );
+        }
+    }
+}
+
+fn on(form: Form, name: &str, text: &str) -> Option<Holds> {
+    holds(&drawn(form, &screen(name)), text)
+}
+
+/// Where Enter opens a field at an option, or it is one, the owner answers in
+/// their own words there, and the option that is a field is not picked.
+#[test]
+fn a_question_says_where_the_owners_own_words_go() {
+    for (name, labels, at) in [
+        (
+            "179 question",
+            &["Red (Recommended)", "Blue", "None of the above"][..],
+            Some(2),
+        ),
+        ("179 question aside", &["Left", "Right"], Some(2)),
+        (
+            "179 review",
+            &[
+                "Review against a base branch",
+                "Review uncommitted changes",
+                "Review a commit",
+                "Custom review instructions",
+            ],
+            None,
+        ),
+    ] {
+        let Some(Holds::View(Blocker::Choice {
+            options,
+            cursor,
+            words,
+            ..
+        })) = read(&screen(name))
+        else {
+            panic!("{name} is no choice");
+        };
+        let shown: Vec<_> = options.iter().map(|one| one.label.as_str()).collect();
+        assert_eq!(shown, labels, "{name}");
+        assert_eq!((cursor, words), (Some(0), at), "{name}");
+    }
+}
+
+#[test]
+fn words_that_only_count_are_the_same_ones() {
+    for (line, said) in [
+        ("Question 1/2 (2 unanswered)", "Question 1/2"),
+        ("Field 1/1 (1 required unanswered)", "Field 1/1"),
+        (
+            "Question 1/1 (1 unanswered) \u{b7} auto-resolves in 0:12",
+            "Question 1/1",
+        ),
+        (
+            "Keep it (all unanswered) today",
+            "Keep it (all unanswered) today",
+        ),
+    ] {
+        assert_eq!(words(line), said);
+    }
 }
