@@ -490,7 +490,7 @@ fn work_on_no_branch_is_read() {
     let stopped = world.loose("stopped");
     assert_eq!(stopped.commits, running.commits);
     assert_eq!(stopped.changes, [(world.folder(), 0), (inside, 2)].into());
-    assert_eq!(stopped.unseen, [outside.clone()]);
+    assert_eq!(stopped.unseen, std::slice::from_ref(&outside));
     // In the sandbox itself it is gone, with nothing in it.
     let running = world.loose("running");
     assert_eq!(running.changes[&outside], 0);
