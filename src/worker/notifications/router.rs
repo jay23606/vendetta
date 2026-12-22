@@ -615,7 +615,7 @@ impl Router<'_> {
             if quiet && happened.background == 0 {
                 awaiting
                     .quiet_ended
-                    .push((chat_link(&happened.key), happened.updated_ms));
+                    .push((chat_place(&happened.key), happened.updated_ms));
             }
             return !quiet;
         }
@@ -871,7 +871,13 @@ pub(crate) fn excerpt(text: &str) -> String {
     excerpt
 }
 
-/// A conversation's hash, as the app and reference links match it.
+/// A conversation's hash, as reference links name it: what an alert opens.
 pub(super) fn chat_link(key: &str) -> String {
     vendetta_protocol::reference::conversation_hash(key)
+}
+
+/// The conversation in its own place, for what holds back its next alert:
+/// never a copy of its session elsewhere, which links name alike.
+pub(super) fn chat_place(key: &str) -> String {
+    vendetta_protocol::reference::key_hash(key)
 }

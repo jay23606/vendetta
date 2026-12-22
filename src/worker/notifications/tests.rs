@@ -469,7 +469,7 @@ fn observed_turns_alert_once_after_the_hold_unless_a_hook_did() {
         &listing(&[("a", "idle", false, ""), ("b", "idle", false, "")]),
         start + HOLD / 2,
     );
-    transitions.alerted(Some(chat_link("conversation-a")), start + HOLD / 2, 0);
+    transitions.alerted(Some(chat_place("conversation-a")), start + HOLD / 2, 0);
     assert_eq!(
         kinds(transitions.due(start + HOLD)),
         [("b".to_owned(), Activity::Completed as u8)]
@@ -478,6 +478,26 @@ fn observed_turns_alert_once_after_the_hold_unless_a_hook_did() {
         transitions.due(start + HOLD * 2).is_empty(),
         "a's hook alert won"
     );
+}
+
+#[test]
+fn an_alert_holds_back_none_of_its_sessions_copy_elsewhere() {
+    vendetta_layers_testing::serve();
+    let start = Instant::now();
+    let host = vendetta_protocol::serialized_key("conversation", &["claude", "one"]);
+    let boxed = vendetta_protocol::sandbox_key("shop", &host).unwrap();
+    for (told, alerts) in [(&boxed, 1), (&host, 0)] {
+        let mut transitions = Transitions::default();
+        let at = |state: &str| {
+            let mut agents = listing(&[("a", state, false, "")]);
+            agents[0]["conversation_key"] = host.as_str().into();
+            agents
+        };
+        transitions.observe(&at("running"), start);
+        transitions.observe(&at("idle"), start);
+        transitions.alerted(Some(chat_place(told)), start, 0);
+        assert_eq!(transitions.due(start + HOLD).len(), alerts, "{told}");
+    }
 }
 
 /// The repeat window counts when events happened: a notifier behind takes
@@ -508,7 +528,7 @@ fn questions_apart_in_time_alert_though_seen_together() {
         ]
     );
     // Its hook told this one already: no second alert.
-    transitions.alerted(Some(chat_link("conversation-a")), start + HOLD, 9_000);
+    transitions.alerted(Some(chat_place("conversation-a")), start + HOLD, 9_000);
     transitions.observe(&asking("idle", false, 9_010), start + HOLD);
     transitions.observe(&asking("input", true, 9_020), start + HOLD);
     assert!(transitions.due(start + HOLD * 2).is_empty());
@@ -742,7 +762,7 @@ fn app_links_name_the_conversation_by_hash_alone() {
     );
     assert_eq!(
         chat,
-        chat_link("vendetta:conversation:v1/7:fixture/12:019a-session")
+        router::chat_link("vendetta:conversation:v1/7:fixture/12:019a-session")
     );
     event.pid += 1;
     assert_eq!(

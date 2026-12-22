@@ -1,7 +1,7 @@
 //! Agent state transition tracking, `running.json` restart persistence,
 //! and held alerts awaiting UI display (`Awaiting`).
 
-use super::router::{Message, SandboxBudget, chat_link, muted_there, process_gone, shown_project};
+use super::router::{Message, SandboxBudget, chat_place, muted_there, process_gone, shown_project};
 use super::{HOLD, REPEAT, SHOWN_WAIT};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -234,7 +234,7 @@ impl Transitions {
                 }
                 // A turn that began after a quiet one's told end is a later
                 // turn: its end alerts as any does.
-                let chat = chat_link(key);
+                let chat = chat_place(key);
                 if let (Some(started), Some((_, ended))) =
                     (self.started.get(process), self.quiet_ended.get(&chat))
                     && started > ended
@@ -382,7 +382,7 @@ impl Transitions {
         let mut alerts = Vec::new();
         for (_, observed) in due {
             // A quiet turn's end is no alert, nor does it hold back the next.
-            let chat = chat_link(&observed.key);
+            let chat = chat_place(&observed.key);
             if observed.activity == Activity::Completed
                 && (observed.quiet
                     || self.quiet_ended.get(&chat).is_some_and(|(_, at_ms)| {

@@ -336,7 +336,7 @@ impl State {
             let moved = own
                 .then(|| sandboxes::final_for_key(reference, &topic.conversation_key))
                 .flatten();
-            let hash = vendetta_protocol::reference::conversation_hash(&topic.conversation_key);
+            let hash = vendetta_protocol::reference::key_hash(&topic.conversation_key);
             let what = if moved.is_some() {
                 "follows its key"
             } else {
@@ -346,7 +346,7 @@ impl State {
             topic.final_reference = moved;
         }
         for key in self.drop_retired_twins() {
-            let hash = vendetta_protocol::reference::conversation_hash(&key);
+            let hash = vendetta_protocol::reference::key_hash(&key);
             eprintln!(
                 "{platform} messaging: dropped conversation {hash}'s retired second topic, which shared its key"
             );
@@ -368,7 +368,7 @@ impl State {
                     .retain(|cursor| cursor.destination != *destination);
             }
             self.drop_orphan_idle_records();
-            let hash = vendetta_protocol::reference::conversation_hash(&topic.conversation_key);
+            let hash = vendetta_protocol::reference::key_hash(&topic.conversation_key);
             eprintln!(
                 "{platform} messaging: dropped conversation {hash}'s topic, which kept the state from loading: {error:#}"
             );
@@ -386,7 +386,7 @@ impl State {
             };
             rest.drop_orphan_idle_records();
             if rest.validate(transport).is_ok() {
-                let hash = vendetta_protocol::reference::conversation_hash(&topic.conversation_key);
+                let hash = vendetta_protocol::reference::key_hash(&topic.conversation_key);
                 eprintln!(
                     "{platform} messaging: dropped conversation {hash}'s topic, which kept the state from loading: {error:#}"
                 );
