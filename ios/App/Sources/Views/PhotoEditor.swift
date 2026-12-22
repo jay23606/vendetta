@@ -78,6 +78,8 @@ struct PhotoEditor: View {
             }
             toolBar
         }
+        // Its bars hold their buttons in one row each, as system bars do.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("photo-editor")

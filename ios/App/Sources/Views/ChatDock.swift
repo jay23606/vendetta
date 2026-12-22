@@ -42,6 +42,7 @@ struct ChatStrip: View {
     /// When the running turn was first seen here, for a harness that doesn't say when it began.
     @State private var seen = Date()
     @State private var start: Date?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let feed = model.feed(topic)
@@ -101,12 +102,14 @@ struct ChatStrip: View {
         let queued = Self.queued(feed).flatMap { $0 == head.text ? nil : $0 }
         let subagents = feed.words.subagents.flatMap { head.text.hasPrefix($0) ? nil : $0 }
         // Its subagents beside a queue or a plan take a line of their own: the words above stay whole.
-        let two = subagents != nil && (queued != nil || feed.plan != nil)
+        // So does anything beside it in large letters.
+        let large = typeSize.isAccessibilitySize
+        let two = subagents != nil && (queued != nil || feed.plan != nil) || large && (subagents != nil || queued != nil || feed.plan != nil)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 StateGlyph(state: head.state, size: 14)
                 HStack(spacing: 6) {
-                    Text(head.text).font(.subheadline.weight(.medium)).foregroundStyle(Quiet.ink).lineLimit(1)
+                    Text(head.text).font(.subheadline.weight(.medium)).foregroundStyle(Quiet.ink).lineLimit(large ? 2 : 1)
                     if let since = head.sinceMs.map({ Date(timeIntervalSince1970: Double($0) / 1000) }) ?? (head.state == .running ? start : nil) {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(Elapsed.text(max(0, context.date.timeIntervalSince(since))))
@@ -123,7 +126,7 @@ struct ChatStrip: View {
             }
             if two { waiting(feed, subagents: subagents, queued: queued).padding(.leading, 22) }
         }
-        .padding(.vertical, two ? 8 : 0)
+        .padding(.vertical, two || large ? 8 : 0)
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }

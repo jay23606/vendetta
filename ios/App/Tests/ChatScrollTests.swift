@@ -985,7 +985,7 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertNotNil(model.feed("t-strip").strip)
         let bar = UIHostingController(rootView: VStack(spacing: 0) {
             ChatStrip(topic: "t-strip")
-        }.environment(model)
+        }.environment(model))
         bar.view.frame = CGRect(x: 0, y: 724, width: 390, height: 120)
         host.view.addSubview(bar.view)
         let insets = EdgeInsets(top: 100, leading: 0, bottom: 90, trailing: 0)
