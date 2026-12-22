@@ -140,7 +140,7 @@ def confirm(first, budget=BUDGET, rerun=rerun, confirms=CONFIRMS, margin=MARGIN)
 
 def message(over, budget=BUDGET, margin=MARGIN):
     lines = [f'Gate budget: {len(over)} test{"s" * (len(over) != 1)} took {budget:g} s or more in the gate, and '
-             f'{margin * budget:g} s or more of its own time (waits for a busy CPU or disk left out) {CONFIRMS} times more:']
+             f'{margin * budget:g} s or more of own time (waits for a busy CPU or disk left out) {CONFIRMS} times more:']
     lines += [f'  {seconds:5.1f} s  {binary}  {test}' for (binary, test), seconds in sorted(over.items(), key=lambda kv: -kv[1])]
     lines += ['Every member\'s gate runs these. Make each faster: wait on the event instead of a fixed sleep,',
               'shorten the timer it waits out (VENDETTA_TEST_<NAME>_MS), or in the World let its scaled time',
