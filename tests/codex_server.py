@@ -3,18 +3,25 @@
 conversation, as 0.179 runs them.
 
 Stand-ins on an owned tmux server and worker, in 0.179's formats: `codex` in
-two terminals of one folder, each hosting its loopback MCP server, and the
-`codex app-server` the first starts, which holds their rollouts open, runs
-their hooks and tools, and answers its control socket.
+terminals of one folder, each hosting its loopback MCP server and titled with
+the conversation it shows, and the `codex app-server` the first starts, which
+holds their rollouts open, runs their hooks and tools, and answers its control
+socket. It keeps saying a conversation is of the terminal that opened it, and
+keeps the ones terminals left.
 
 - Both terminals are listed, each with its own state, conversation, and title;
   the server is not.
 - A tool the server runs for the second is that agent, though the server
-  descends from the first and has its environment.
-- After `/new` a terminal shows no conversation until the server lets the one
-  before go, then the new one.
-- The first terminal closed, the second and the server go on. The server gone,
-  no terminal keeps a conversation.
+  descends from the first and has its environment, and whichever conversation
+  what the tool runs names, as a Codex of its own does.
+- After `/new` a terminal shows the new conversation, and after `/resume` of the
+  other's that one: a message for the one it left is refused.
+- A permission answered in the terminal reads so before the command ends.
+- One of two terminals on a conversation closed leaves its turn running, and
+  the reply says so; the last one closed ends it, as deleting does.
+- A conversation whose terminal quit shows in the one that resumes it.
+- Another home's server that hangs costs this one's terminals nothing.
+- The server gone, no terminal keeps a conversation.
 
 After cargo build --profile itest --locked:
     python3 tests/codex_server.py
@@ -40,13 +47,14 @@ ENV = {**os.environ, 'TERM': 'xterm-256color', 'VENDETTA_TEST_AGENT_SCAN_MS': '2
 for key in ('TMUX', 'TMUX_PANE', 'NO_COLOR', 'CODEX_HOME', 'CODEX_THREAD_ID'):
     ENV.pop(key, None)
 
-# A terminal: hosts its MCP port, starts the server when there is none, and
-# passes on what is typed.
+# A terminal: hosts its MCP port, starts the server when there is none, titles
+# itself with the conversation it shows, and passes on what is typed.
 TERMINAL = r'''
-import json, os, socket, subprocess, sys, time
+import json, os, socket, subprocess, sys, threading, time
 HOME = os.environ["CODEX_HOME"]
 mcp = socket.create_server(("127.0.0.1", 0))
 port = mcp.getsockname()[1]
+shows = None
 
 def ask(**request):
     with socket.socket(socket.AF_UNIX) as peer:
@@ -54,8 +62,25 @@ def ask(**request):
         peer.sendall((json.dumps({"port": port, **request}) + "\n").encode())
         return json.loads(peer.makefile().readline())
 
+def title():
+    """As the server says, over the project's name."""
+    said = None
+    while True:
+        try:
+            view = ask(view=shows)
+        except OSError:
+            return
+        parts = [view["name"], os.path.basename(os.getcwd())]
+        if view["asks"]:
+            parts.insert(0, "[ ! ] Action Required")
+        text = ("⠙ " if view["runs"] and not view["asks"] else "") + " | ".join(filter(None, parts))
+        if text != said:
+            said = text
+            print("\x1b]0;" + text + "\x07", end="", flush=True)
+        time.sleep(.03)
+
 try:
-    ask(open=True)
+    shows = ask(open=True)["id"]
 except OSError:
     here = os.path.dirname(os.path.abspath(sys.argv[0]))
     subprocess.Popen(["codex", "app-server", "--listen", "unix://", "--managed-daemon"],
@@ -63,11 +88,19 @@ except OSError:
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(HOME + "/server.log", "w"))
     while not os.path.exists(HOME + "/ready"):
         time.sleep(.02)
-    ask(open=True)
+    shows = ask(open=True)["id"]
+threading.Thread(target=title, daemon=True).start()
 while True:
     print("\x1b[H\x1b[2J>_ OpenAI Codex (v0.179.0)\n\n› Ask Codex to do anything\n\n  gpt-6 · ~/project", flush=True)
     typed = sys.stdin.readline().strip()
-    ask(open=True) if typed == "/new" else ask(prompt=typed)
+    if typed == "/new":
+        shows = ask(open=True)["id"]
+    elif typed.startswith("/resume "):
+        shows = ask(named=typed.split(" ", 1)[1])["id"]
+    elif typed == "y":
+        ask(view=shows, allow=True)
+    elif typed:
+        ask(view=shows, prompt=typed)
 '''
 
 # The background server, by the name Codex gives it.
@@ -84,6 +117,7 @@ def stamp():
 class Thread:
     def __init__(self, port):
         self.id, self.port, self.file, self.turn = str(uuid.uuid4()), port, None, None
+        self.name, self.runs, self.asks, self.command = None, False, False, None
         day = time.strftime(HOME + "/sessions/%Y/%m/%d", time.gmtime())
         self.path = f"{day}/rollout-{time.strftime('%Y-%m-%dT%H-%M-%S', time.gmtime())}-{self.id}.jsonl"
 
@@ -99,7 +133,7 @@ class Thread:
         self.log("event_msg", type="item_completed", thread_id=self.id, turn_id=self.turn, item=item)
 
     def prompt(self, text):
-        self.turn = str(uuid.uuid4())
+        self.turn, self.runs = str(uuid.uuid4()), True
         if not self.file:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             self.file = open(self.path, "w")
@@ -109,12 +143,33 @@ class Thread:
             with open(HOME + "/session_index.jsonl", "a") as index:
                 index.write(json.dumps({"id": self.id, "thread_name": text, "updated_at": stamp()}) + "\n")
             self.hook("SessionStart", source="startup")
+            self.name = text
         self.hook("UserPromptSubmit", turn_id=self.turn, prompt=text)
         self.log("event_msg", type="task_started", turn_id=self.turn)
         self.item({"type": "UserMessage", "id": str(uuid.uuid4()),
                    "content": [{"type": "text", "text": text, "text_elements": []}]})
 
+    def run(self, command):
+        """The turn's command, asked for first."""
+        self.asks = command
+        self.hook("PermissionRequest", turn_id=self.turn, tool_name="Bash", tool_input={"command": command})
+
+    def allow(self):
+        self.command, self.asks = subprocess.Popen(["sh", "-c", self.asks], cwd=PROJECT), False
+
+    def end(self):
+        if self.command:
+            self.command.kill()
+            self.command.wait()
+        self.runs, self.asks, self.command = False, False, None
+
+    def interrupt(self):
+        if self.runs:
+            self.end()
+            self.log("event_msg", type="turn_aborted", turn_id=self.turn, reason="interrupted")
+
     def finish(self):
+        self.end()
         self.item({"type": "AgentMessage", "id": "msg", "content": [{"type": "Text", "text": "done"}],
                    "phase": "final_answer"})
         self.log("event_msg", type="task_complete", turn_id=self.turn, last_agent_message="done")
@@ -122,25 +177,27 @@ class Thread:
 
 def terminal(peer):
     request = json.loads(peer.makefile().readline())
-    own = [thread for thread in threads.values() if thread.port == request["port"]]
-    answer = {}
+    thread, answer = threads.get(request.get("view")), {}
     if request.get("open"):
-        new = Thread(request["port"])
+        thread = Thread(request["port"])
         with lock:
-            threads[new.id] = new
-    elif "prompt" in request:
-        own[-1].prompt(request["prompt"])
+            threads[thread.id] = thread
+    elif "named" in request:
+        thread = next(one for one in threads.values() if one.name == request["named"])
+    if request.get("prompt"):
+        thread.prompt(request["prompt"])
     elif request.get("finish"):
-        own[-1].finish()
-    elif request.get("unload"):
-        with lock:
-            gone = threads.pop(own[0].id)
-        gone.file.close()
+        thread.finish()
+    elif request.get("run"):
+        thread.run(request["run"])
+    elif request.get("allow"):
+        thread.allow()
     elif request.get("tool"):
-        ran = subprocess.run(request["tool"], text=True, timeout=30, env={**os.environ, "CODEX_THREAD_ID": own[-1].id},
+        ran = subprocess.run(request["tool"], text=True, timeout=30, env={**os.environ, "CODEX_THREAD_ID": thread.id},
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         answer = {"said": ran.stdout}
-    peer.sendall((json.dumps({"ids": [thread.id for thread in own], **answer}) + "\n").encode())
+    said = {"id": thread.id, "name": thread.name, "runs": thread.runs, "asks": bool(thread.asks), "path": thread.path}
+    peer.sendall((json.dumps({**said, **answer}) + "\n").encode())
 
 def result(method, params):
     with lock:
@@ -148,13 +205,20 @@ def result(method, params):
             return {"userAgent": "codex-tui/0.179.0"}
         if method == "thread/loaded/list":
             return {"data": list(threads), "nextCursor": None}
+        if method == "config/read":
+            return {"config": {"model": "gpt-6", "tui": None}, "origins": {}, "layers": None}
         thread = threads.get(params["threadId"])
     if not thread:
         return None
     if method == "thread/read":
-        return {"thread": {"id": thread.id, "sessionId": thread.id, "preview": "", "ephemeral": False,
-                           "parentThreadId": None, "source": "vscode", "status": {"type": "idle"},
-                           "path": thread.path, "turns": []}}
+        return {"thread": {"id": thread.id, "sessionId": thread.id, "name": thread.name, "preview": thread.name or "",
+                           "ephemeral": False, "parentThreadId": None, "forkedFromId": None, "source": "vscode",
+                           "threadSource": "user", "cwd": PROJECT, "path": thread.path, "turns": [],
+                           "status": {"type": "active", "activeFlags": []} if thread.runs else {"type": "idle"}}}
+    if method in ("turn/interrupt", "thread/backgroundTerminals/clean"):
+        if method == "turn/interrupt":
+            thread.interrupt()
+        return {}
     assert method == "mcpServerStatus/list", method
     return {"data": [{"name": "codex_tui", "tools": {}, "resources": [], "authStatus": "unsupported",
                       "httpUrl": f"http://127.0.0.1:{thread.port}/mcp"}], "nextCursor": None}
@@ -182,7 +246,7 @@ def control(peer):
         if "id" not in request:
             continue
         said = result(request["method"], request.get("params") or {})
-        said = {"result": said} if said else {"error": {"code": -32600, "message": "thread not loaded"}}
+        said = {"result": said} if said is not None else {"error": {"code": -32600, "message": "thread not loaded"}}
         body = json.dumps({"id": request["id"], **said}).encode()
         length = bytes([len(body)]) if len(body) < 126 else b"\x7e" + struct.pack(">H", len(body))
         stream.write(b"\x81" + length + body)
@@ -234,8 +298,8 @@ def alive(pid):
 
 with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
     temp = Path(temporary)
-    home, project, scripts = temp / 'codex', temp / 'project', temp / 'bin'
-    for folder in (home, project, scripts):
+    home, other, project, scripts = temp / 'codex', temp / 'other', temp / 'project', temp / 'bin'
+    for folder in (home, other, project, scripts):
         folder.mkdir()
     ENV.update(XDG_STATE_HOME=str(temp / 'state'), XDG_RUNTIME_DIR=str(temp / 'runtime'),
                CODEX_HOME=str(home), TEST_HOOK=str(HOOK), TEST_PROJECT=str(project))
@@ -248,7 +312,6 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
     tmux_socket = tmux('display-message', '-p', '#{socket_path}')
     config = temp / 'worker.toml'
     config.write_text(f'[plugins.terminal-tmux]\nsocket = "{tmux_socket}"\n')
-    background = 0
     try:
         with owned_worker.worker(BINARY, tmux_socket, config, ENV, temp / 'worker.log'):
             control = owned_worker.Control(ENV, 'codex-server-test')
@@ -264,22 +327,19 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
                 said = (home / 'server.log').read_text() if (home / 'server.log').exists() else ''
                 return f'{[(a["pid"], a["state"], a["conversation_key"], a["title"]) for a in listed()]} {pids}\n{said}'
 
-            def port(name):
-                own = {os.readlink(f) for f in Path(f'/proc/{pids[name]}/fd').iterdir()}
-                rows = [row.split() for row in Path('/proc/net/tcp').read_text().splitlines()[1:]]
-                return next(int(row[1].split(':')[1], 16) for row in rows
-                            if row[3] == '0A' and f'socket:[{row[9]}]' in own)
+            def ask(named, **request):
+                """What the server says of the conversation `named`, or does with it."""
+                def once(**request):
+                    with socket.socket(socket.AF_UNIX) as peer:
+                        peer.settimeout(30)
+                        peer.connect(str(home / 'terminals.sock'))
+                        peer.sendall((json.dumps(request) + '\n').encode())
+                        return json.loads(peer.makefile().readline())
+                return once(view=once(named=named)['id'], **request)
 
-            def ask(name, **request):
-                """What the server is told of terminal `name`'s conversations."""
-                with socket.socket(socket.AF_UNIX) as peer:
-                    peer.settimeout(30)
-                    peer.connect(str(home / 'terminals.sock'))
-                    peer.sendall((json.dumps({'port': port(name), **request}) + '\n').encode())
-                    return json.loads(peer.makefile().readline())
-
-            def start(name):
-                tmux('new-session', '-d', '-s', name, '-x', '120', '-y', '30', '-c', str(project), str(codex))
+            def start(name, home=home):
+                tmux('new-session', '-d', '-s', name, '-x', '120', '-y', '30', '-c', str(project),
+                     '-e', f'CODEX_HOME={home}', str(codex))
                 pids[name] = int(tmux('display-message', '-p', '-t', name, '#{pane_pid}'))
                 wait_for(lambda: agent(name), lambda: f'{name} is not listed: {shown()}')
                 wait_for(lambda: 'Ask Codex' in tmux('capture-pane', '-p', '-t', name), f'{name} drew nothing')
@@ -288,17 +348,41 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
                 tmux('send-keys', '-t', name, '-l', text)
                 tmux('send-keys', '-t', name, 'Enter')
 
+            def titled(name, text):
+                wait_for(lambda: text in tmux('display-message', '-p', '-t', name, '#{pane_title}'),
+                         f'{name} is not titled {text}')
+
             def reads(name, state, title):
-                """Terminal `name` shows its newest conversation, so."""
+                """Terminal `name` shows the conversation `title`, in that state."""
                 def ready():
                     one = agent(name)
-                    return one and one['state'] == state and one['session_id'] == ask(name)['ids'][-1] \
-                        and title in one['title'] and one
+                    return one and one['state'] == state and title in one['title'] \
+                        and one['session_id'] == ask(title)['id'] and one
                 return wait_for(ready, lambda: f'{name} does not read {state} and {title}: {shown()}')
 
             def unsure(name):
                 one = agent(name)
                 return one and one['state'] == 'unknown' and not one['session_id']
+
+            def work(name, text, mark):
+                """A turn of `text` whose command, allowed there, writes to `mark` until it ends."""
+                say(name, text)
+                reads(name, 'running', text)
+                ask(text, run=f'while :; do echo tick >> {mark}; sleep .05; done')
+                reads(name, 'approval', text)
+                say(name, 'y')
+                wait_for(mark.exists, 'the command did not run')
+
+            def ticks(mark):
+                return len(mark.read_text().splitlines())
+
+            def stopped(mark):
+                """Nothing more is written: the command has ended."""
+                def still():
+                    was = ticks(mark)
+                    time.sleep(.3)
+                    return ticks(mark) == was
+                wait_for(still, f'{mark.name} still runs: {shown()}')
 
             start('first')
             background = int((home / 'ready').read_text())
@@ -310,7 +394,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
             assert agent('second')['state'] == 'idle' and not agent('second')['session_id'], shown()
             say('second', 'BETA')
             beta = reads('second', 'running', 'BETA')
-            ask('first', finish=True)
+            ask('ALPHA', finish=True)
             reads('first', 'input', 'ALPHA')
             assert agent('second')['state'] == 'running', shown()
             assert alpha['conversation_key'] != beta['conversation_key'], shown()
@@ -320,28 +404,77 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
                 assert messages[0]['owner'] and messages[0]['text'] == text, messages
             print('PASS two terminals of one server each show their own state, conversation, and title')
 
-            said = ask('second', tool=[str(BINARY), 'agent', 'key'])['said'].strip()
-            assert said == beta['conversation_key'], f'{said}: {shown()}'
-            print("PASS a tool the server runs is its conversation's agent")
+            key = [str(BINARY), 'agent', 'key']
+            nested = ['sh', '-c', f'CODEX_THREAD_ID={ask("ALPHA")["id"]} "$@"; true', 'sh', *key]
+            for tool in (key, nested):
+                said = ask('BETA', tool=tool)['said'].strip()
+                assert said == beta['conversation_key'], f'{tool}: {said}: {shown()}'
+            print("PASS a tool the server runs is its conversation's agent, whatever one below it names")
 
             say('first', '/new')
             say('first', 'GAMMA')
-            wait_for(lambda: unsure('first'), lambda: f'the first shows a conversation it may not: {shown()}')
-            reads('second', 'running', 'BETA')
-            ask('first', unload=True)
-            reads('first', 'running', 'GAMMA')
-            print('PASS a new conversation shows once the server lets the one before go')
+            left = reads('first', 'running', 'GAMMA')
+            print('PASS a new conversation shows while the server keeps the one before')
 
-            control.call('close_agent', {'id': agent('first')['id']})
-            wait_for(lambda: not agent('first'), 'the first terminal is still listed')
-            assert alive(background), 'closing one terminal ended the server'
-            ask('second', finish=True)
-            reads('second', 'input', 'BETA')
+            say('first', '/resume BETA')
+            titled('first', 'BETA | project')
+            try:
+                sent = control.call('send_message', {'id': left['id'], 'text': 'FOR GAMMA'})
+            except AssertionError as refused:
+                sent = {'submitted': False, 'message': str(refused)}
+            assert not sent['submitted'], sent
+            reads('first', 'running', 'BETA')
+            reads('second', 'running', 'BETA')
+            for name in ('GAMMA', 'BETA'):
+                assert 'FOR GAMMA' not in Path(ask(name)['path']).read_text(), f'{name} got it'
+            print('PASS a message never goes to the conversation a terminal switched to')
+
+            mark = project / 'shared'
+            ask('BETA', finish=True)
+            work('second', 'BETA', mark)
+            reads('second', 'running', 'BETA')
+            print('PASS an answered permission reads so while its command runs')
+
+            closed = control.call('close_agent', {'id': agent('second')['id']})
+            assert closed['terminated'] and 'Another terminal' in closed['continues'], closed
+            was = ticks(mark)
+            wait_for(lambda: ticks(mark) > was + 2, 'the turn another terminal shows ended')
+            closed = control.call('close_agent', {'id': agent('first')['id']})
+            assert closed['terminated'] and 'continues' not in closed, closed
+            stopped(mark)
+            assert alive(background), 'closing the terminals ended the server'
+            print('PASS the last terminal closed ends its turn, one of two leaves it')
+
+            start('third')
+            mark = project / 'alone'
+            work('third', 'DELTA', mark)
+            os.kill(pids['third'], signal.SIGKILL)
+            wait_for(lambda: not agent('third'), 'the third terminal is still listed')
+            start('fourth')
+            say('fourth', '/resume DELTA')
+            reads('fourth', 'running', 'DELTA')
+            interrupted = control.call('interrupt_agent', {'id': agent('fourth')['id']})
+            assert interrupted['interrupt_sent'], interrupted
+            stopped(mark)
+            wait_for(lambda: agent('fourth')['state'] in ('idle', 'input'), lambda: f'still working: {shown()}')
+            print("PASS a conversation whose terminal quit shows where it is resumed, and its turn ends there")
+
+            start('elsewhere', other)
+            hung = int((other / 'ready').read_text())
+            os.kill(hung, signal.SIGSTOP)
+            say('elsewhere', 'STUCK')
+            start('fifth')
+            say('fifth', 'EPSILON')
+            reads('fifth', 'running', 'EPSILON')
+            print("PASS another home's server that hangs costs these terminals nothing")
+
             os.kill(background, signal.SIGKILL)
-            wait_for(lambda: unsure('second'), lambda: f'a conversation outlived its server: {shown()}')
-            print('PASS a closed terminal leaves the server to the others, and nothing outlives the server')
+            wait_for(lambda: unsure('fourth') and unsure('fifth'),
+                     lambda: f'a conversation outlived its server: {shown()}')
+            print('PASS nothing outlives the server')
             control.close()
     finally:
-        if background and alive(background):
-            os.kill(background, signal.SIGKILL)
+        for ready in (home / 'ready', other / 'ready'):
+            if ready.exists() and alive(int(ready.read_text())):
+                os.kill(int(ready.read_text()), signal.SIGKILL)
         subprocess.run(['tmux', '-L', SERVER, 'kill-server'], env=ENV, capture_output=True, timeout=5)
