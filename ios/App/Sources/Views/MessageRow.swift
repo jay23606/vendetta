@@ -61,10 +61,10 @@ struct MessageRow: View, Equatable {
                     ProgressItemQuote(text: item.text)
                 }
                 switch look.kind {
-                case .note: if let note = message.note { NoteCard(message: message, note: note) }
+                case .note: if let note = message.note { NoteCard(message: message, note: note, sizes: look.sizes) }
                 case .origin:
                     if let origin = message.origin {
-                        OriginCard(message: message, origin: origin, toggle: toggle ?? { model.toggleCollapsed(message.id) })
+                        OriginCard(message: message, origin: origin, sizes: look.sizes, toggle: toggle ?? { model.toggleCollapsed(message.id) })
                     }
                 case .thinking: ThinkingNote(text: message.text)
                 case .timer: if let timer = message.timer { TimerCard(message: message, timer: timer) }
@@ -179,7 +179,8 @@ struct MessageRow: View, Equatable {
         let content = MessageContent(
             message: message, active: latest && running, collapsed: collapsed ?? model.isCollapsed(message.id),
             cut: look.collapse, short: look.short, sizes: look.sizes, toggle: toggle ?? { model.toggleCollapsed(message.id) })
-        if message.kind == .image || message.kind == .video || message.kind == .album, message.text.isEmpty {
+        if message.kind == .image || message.kind == .video || message.kind == .album, message.text.isEmpty, message.blobs.allSatisfy(\.isMedia) {
+            // Photos and videos alone are a card themselves.
             content
         } else if owner {
             // What the owner wrote: a card in their blue, the width of the chat, on every project.
@@ -429,6 +430,8 @@ struct OriginCard: View {
     @Environment(AppModel.self) private var model
     let message: Message
     let origin: WireOrigin
+    /// Its files' sizes (`MessageLook.sizes`).
+    var sizes: [String: String] = [:]
     var toggle: () -> Void
     /// The words' height laid out whole.
     @State private var full: CGFloat = 0
@@ -438,12 +441,12 @@ struct OriginCard: View {
         // Cards start closed, so the collapsed list records those opened.
         let open = model.isCollapsed(message.id)
         // Until laid out, a long text is taken to need clamping, so the card does not jump.
-        let long = full > 0 ? full > clamp + 4 : (message.transcript ?? message.text).count > 220
+        let long = message.speaks && (full > 0 ? full > clamp + 4 : (message.transcript ?? message.text).count > 220)
         let clamped = !open && long
         VStack(alignment: .leading, spacing: 6) {
             label
             // What came with the words is whole, folded or not.
-            if message.carries, message.kind != .text { MessageContent(message: message, active: false, part: .carried) }
+            if message.carries, message.kind != .text { MessageContent(message: message, active: false, sizes: sizes, part: .carried) }
             if clamped {
                 // Its first lines: a still scroll view starts at the top, however
                 // tall the text is, and its links still take taps.
@@ -460,10 +463,10 @@ struct OriginCard: View {
             } else if message.speaks {
                 words
             }
-            if open ? long : clamped {
+            if long {
                 MoreButton(title: open ? "Show less" : "Show more", expand: !open, action: toggle)
             }
-            if message.carries, message.kind == .text { MessageContent(message: message, active: false, part: .carried) }
+            if message.carries, message.kind == .text { MessageContent(message: message, active: false, sizes: sizes, part: .carried) }
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 10)
@@ -527,6 +530,8 @@ struct OriginCard: View {
 struct NoteCard: View {
     let message: Message
     let note: WireNote
+    /// Its files' sizes (`MessageLook.sizes`).
+    var sizes: [String: String] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -535,7 +540,7 @@ struct NoteCard: View {
                 .foregroundStyle(Quiet.muted)
                 .lineLimit(2)
                 .accessibilityIdentifier("note-heading")
-            MessageContent(message: message, active: false)
+            MessageContent(message: message, active: false, sizes: sizes)
                 .foregroundStyle(Quiet.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -724,7 +729,13 @@ struct MessageContent: View {
     @ViewBuilder
     private var carried: some View {
         switch message.kind {
-        case .image, .video, .album: ImageGrid(blobs: message.blobs, message: message)
+        case .image, .video: ImageGrid(blobs: message.blobs, message: message)
+        case .album:
+            if !message.media.isEmpty { ImageGrid(blobs: message.blobs, message: message) }
+            // Files have no picture: each stands under the photos, or alone.
+            ForEach(Array(message.blobs.filter { !$0.isMedia }.enumerated()), id: \.offset) { _, blob in
+                DocumentBubble(blob: blob, size: sizes[blob.id])
+            }
         case .audio: if let blob = message.blobs.first { AudioFileRow(blob: blob, label: message.text, message: message) }
         case .speech, .voice: if let blob = message.blobs.first { AudioBubble(blob: blob, owner: message.from == .owner) }
         case .document: if let blob = message.blobs.first { DocumentBubble(blob: blob, size: sizes[blob.id]) }
