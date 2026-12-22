@@ -24,7 +24,7 @@ struct AttachButton: View {
             Button { showFiles = true } label: { Label("File", systemImage: "doc") }
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Quiet.ink2)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -269,7 +269,7 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     }
 }
 
-/// The square send arrow, filled when there is something to send.
+/// The round send arrow, filled when there is something to send.
 struct SendArrow: View {
     var enabled: Bool
     var busy = false
@@ -281,15 +281,13 @@ struct SendArrow: View {
         Button(action: action) {
             ZStack {
                 if busy {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(Color.onApp)
                 } else {
                     Image(systemName: "arrow.up").font(.system(size: 14, weight: .semibold))
                 }
             }
-            .foregroundStyle(enabled ? Color.white : Quiet.muted)
-            .frame(width: 44, height: 44)
-            .background(enabled ? Color.app : Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
-            .contentShape(Rectangle())
+            .foregroundStyle(enabled ? Color.onApp : Quiet.muted)
+            .composerDisc(enabled ? Color.app : Quiet.paper3)
         }
         .buttonStyle(.plain)
         .disabled(!enabled || busy)
@@ -298,7 +296,7 @@ struct SendArrow: View {
     }
 }
 
-/// The chat composer's text in full screen, as Telegram's expand: the same
+/// The chat composer's text in full screen: the same
 /// send, attachments, and voice, with the format bar; collapse returns.
 struct ExpandedComposer: View {
     @Environment(\.dismiss) private var dismiss

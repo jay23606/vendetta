@@ -33,13 +33,14 @@ struct PinnedPagesBar: View {
                     .foregroundStyle(Quiet.faint)
                     .rotationEffect(.degrees(expanded ? 180 : 0))
             }
-            .padding(.horizontal, Quiet.Metrics.side)
+            .padding(.horizontal, Quiet.Metrics.chatEdge)
             .padding(.vertical, 6)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background { ZStack { Quiet.paper; Quiet.paper2.opacity(0.6) } }
+        .background(Quiet.paper)
+        .overlay(alignment: .bottom) { Hairline() }
         .contextMenu {
             ForEach(pins.reversed()) { pin in
                 Button(role: .destructive) { unpin(pin) } label: {

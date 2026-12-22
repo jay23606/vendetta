@@ -18,6 +18,8 @@ struct NewChatScreen: View {
     var started: () -> Void = {}
     /// A manager's chat: the new agent starts in its team.
     var inTeam: String? = nil
+    /// The place it opens on, such as another agent's; nil is the project's default.
+    var opensAt: String? = nil
 
     @State private var text = ""
     @State private var attachments: [OutgoingAttachment] = []
@@ -62,11 +64,13 @@ struct NewChatScreen: View {
         return projects.first(where: \.isChats) ?? projects.first
     }
 
+    private var wantedPlace: String? { chosenPlace ?? opensAt }
+
     /// Where the agent starts: the project's place picked, else its default;
     /// nil for a project that lists no places, and for Chats with only this worker's.
     private var place: WireProjectPlace? {
         guard let session, !session.isChats || session.picksPlace else { return nil }
-        return session.place(chosenPlace)
+        return session.place(wantedPlace)
     }
 
     /// Whether the place refuses the start, which then waits for another.
@@ -89,7 +93,7 @@ struct NewChatScreen: View {
     /// nil for a project at another person's.
     private var placeName: String? {
         guard let session, session.group == nil else { return nil }
-        return session.place(chosenPlace)?.place
+        return session.place(wantedPlace)?.place
     }
 
     /// The chosen harness's Login row there; none in a sandbox project, whose logins its Sharing decides.
@@ -227,7 +231,7 @@ struct NewChatScreen: View {
         .sheet(isPresented: $pickingPlace) {
             if let session, let place {
                 PlacePickerSheet(project: session, chosen: place.place) { picked in
-                    chosenPlace = picked == session.defaultPlace ? nil : picked
+                    chosenPlace = picked == session.defaultPlace && opensAt == nil ? nil : picked
                 }
                 .presentationDetents([.medium, .large])
             }
@@ -527,7 +531,7 @@ struct NewChatScreen: View {
             }
             // Vendetta answers at once with the new chat, which opens and shows the start.
             let ok = await model.startAgent(
-                in: session, place: chosenPlace, provider: provider(for: session), pick: pick,
+                in: session, place: wantedPlace, provider: provider(for: session), pick: pick,
                 login: pickedLogin?.wire, manager: manager,
                 task: manager ? first : "", prompt: manager ? "" : first, ephemeral: ephemeral,
                 attachments: manager ? notes : sent, inTeam: inTeam)

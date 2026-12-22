@@ -135,7 +135,7 @@ struct StripThumb: View {
     private var audio: some View {
         VStack(spacing: 2) {
             Image(systemName: "waveform").font(.callout).foregroundStyle(.white)
-            Text(item.blob.fileName ?? "Audio").font(.system(size: 8)).foregroundStyle(.secondary).lineLimit(2)
+            Text(item.blob.fileName ?? "Audio").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
                 .multilineTextAlignment(.center).truncationMode(.middle)
         }
         .padding(2)
@@ -173,7 +173,7 @@ struct StripThumb: View {
             .overlay(alignment: .topTrailing) {
                 if count > 0 {
                     Text("\(count)")
-                        .font(.caption2.bold())
+                        .font(.caption.bold())
                         .foregroundStyle(.black)
                         .padding(.horizontal, 4)
                         .background(Color(uiColor: MarkDrawing.ink), in: Capsule())
@@ -282,7 +282,7 @@ struct CueRow: View {
                         .overlay { if let thumb { Image(uiImage: thumb).resizable().scaledToFill() } }
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(MarkFormat.time(cue.startMs))–\(MarkFormat.time(cue.endMs))").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        Text("\(MarkFormat.time(cue.startMs))–\(MarkFormat.time(cue.endMs))").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         words
                     }
                     Spacer(minLength: 0)
@@ -322,7 +322,7 @@ struct CueRow: View {
             Text(mark?.cue?.suggest ?? "").font(.subheadline).foregroundStyle(Color(uiColor: MarkDrawing.ink))
         case .remove?:
             Text(cue.text).font(.subheadline).strikethrough().foregroundStyle(.secondary)
-            Text("Remove").font(.caption2.bold()).foregroundStyle(Color(uiColor: MarkDrawing.ink))
+            Text("Remove").font(.caption.bold()).foregroundStyle(Color(uiColor: MarkDrawing.ink))
         default:
             Text(cue.text).font(.subheadline)
         }

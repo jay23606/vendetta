@@ -120,7 +120,7 @@ struct ImageGrid: View {
                     .frame(width: Self.width, height: images.count <= 4 ? Self.width * 0.75 : Self.width)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .chatCard()
         .fullScreenCover(item: $viewing) { start in
             MediaViewer(
                 items: chatMedia.contains { $0.id == start.id }
@@ -193,7 +193,7 @@ struct ImageGrid: View {
     func photoTile(_ blob: Blob) -> some View {
         BlobLoader(blob: blob, thumbnail: Thumbnails.tile) { url, finished in
             // The image fills an overlay, so its own size never widens the tile.
-            Color(uiColor: .secondarySystemBackground)
+            Quiet.paper2
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
                     // Drawn as a picture, as on the board, only a thumbnail already made: nothing decodes there.
@@ -201,10 +201,10 @@ struct ImageGrid: View {
                         Image(uiImage: image).resizable().scaledToFill()
                             .transition(.opacity)
                     } else if staticMessages {
-                        Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
+                        Image(systemName: "photo").font(.title2).foregroundStyle(Quiet.ink2)
                     } else if finished {
                         Label("Unavailable", systemImage: "photo.badge.exclamationmark")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Quiet.ink2)
                     } else {
                         ProgressView()
                     }
@@ -239,7 +239,7 @@ struct GalleryPage: View {
             if let url {
                 FullImage(url: url, marks: marks, close: close)
             } else if finished {
-                Label("Unavailable", systemImage: "photo.badge.exclamationmark").foregroundStyle(.secondary)
+                Label("Unavailable", systemImage: "photo.badge.exclamationmark").foregroundStyle(Quiet.ink2)
             } else {
                 ProgressView()
             }
@@ -260,7 +260,7 @@ struct FullImage: View {
             if let image {
                 ZoomableImage(image: image, marks: marks, close: close)
             } else if failed {
-                Label("Unavailable", systemImage: "photo.badge.exclamationmark").foregroundStyle(.secondary)
+                Label("Unavailable", systemImage: "photo.badge.exclamationmark").foregroundStyle(Quiet.ink2)
             } else {
                 ProgressView()
             }
@@ -335,7 +335,7 @@ struct ChatPhotos: View {
                                 .onTapGesture { viewing = GalleryStart(id: item.id) }
                         } else {
                             BlobLoader(blob: item.blob, thumbnail: Thumbnails.grid) { url, _ in
-                                Color(uiColor: .secondarySystemBackground)
+                                Quiet.paper2
                                     .aspectRatio(1, contentMode: .fit)
                                     .overlay {
                                         if let url, let image = Thumbnails.image(url, pixels: Thumbnails.grid) {
@@ -374,13 +374,13 @@ struct VideoGridCell: View {
     }
 
     var body: some View {
-        Color(uiColor: .secondarySystemBackground)
+        Quiet.paper2
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 if let poster = poster ?? Posters.cached(blob.id) {
                     Image(uiImage: poster).resizable().scaledToFill()
                 } else {
-                    Image(systemName: gone ? "video.slash" : "video").foregroundStyle(.secondary)
+                    Image(systemName: gone ? "video.slash" : "video").foregroundStyle(Quiet.ink2)
                 }
             }
             .clipped()
@@ -388,7 +388,7 @@ struct VideoGridCell: View {
                 if !gone {
                 HStack(spacing: 3) {
                     Image(systemName: "play.fill").font(.system(size: 8))
-                    Text(MarkFormat.duration(blob.durationMs ?? 0)).font(.caption2.weight(.semibold).monospacedDigit())
+                    Text(MarkFormat.duration(blob.durationMs ?? 0)).font(.caption.weight(.semibold).monospacedDigit())
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 5)
@@ -547,14 +547,14 @@ struct AudioBubble: View {
                     }
                 } label: {
                     ZStack {
-                        Circle().fill(owner ? Quiet.ink : Color.app)
+                        Circle().fill(Quiet.ink)
                         // Drawn as a picture, as on the board, never loading: it only shows.
                         if url == nil && !finished && !staticMessages {
-                            ProgressView().controlSize(.small).tint(owner ? Quiet.paper : Color.onApp)
+                            ProgressView().controlSize(.small).tint(Quiet.paper)
                         } else {
                             Image(systemName: playing ? "pause.fill" : "play.fill")
                                 .font(.system(size: button * 0.4, weight: .bold))
-                                .foregroundStyle(owner ? Quiet.paper : Color.onApp)
+                                .foregroundStyle(Quiet.paper)
                                 .offset(x: playing ? 0 : 1.5)
                                 .contentTransition(.symbolEffect(.replace))
                         }
@@ -576,8 +576,8 @@ struct AudioBubble: View {
                             Text(owner ? "Voice message" : "Spoken reply")
                         }
                     }
-                    .font(.caption.monospacedDigit())
-                    .opacity(0.8)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Quiet.ink2)
                 }
             }
             .padding(.vertical, 2)
@@ -607,7 +607,7 @@ struct VoiceWaveform: View {
 
     var body: some View {
         let heights = heights
-        let base = owner ? Quiet.ink : Color.app
+        let base = Quiet.ink
         Canvas { context, size in
             let step = size.width / CGFloat(heights.count)
             let width = max(2, step * 0.55)
@@ -662,13 +662,19 @@ struct DocumentLabel: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "doc.fill").font(.title2)
-            VStack(alignment: .leading) {
-                Text(blob.fileName ?? "Document").font(.subheadline.weight(.medium)).lineLimit(1)
-                if let size { Text(size).font(.caption).opacity(0.7) }
+            Image(systemName: "doc").font(.system(size: 18)).foregroundStyle(Quiet.ink2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(blob.fileName ?? "Document").font(.subheadline.weight(.medium)).foregroundStyle(Quiet.ink)
+                    .lineLimit(1).truncationMode(.middle)
+                if let size { Text(size).font(.footnote).foregroundStyle(Quiet.ink2) }
             }
             if loading { ProgressView().controlSize(.small) }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .chatCard(Quiet.paper)
+        .contentShape(Rectangle())
     }
 }
 
@@ -710,7 +716,7 @@ struct LocalVideoTile: View {
     @State private var poster: UIImage?
 
     var body: some View {
-        Color(uiColor: .secondarySystemBackground)
+        Quiet.paper2
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 if let poster { Image(uiImage: poster).resizable().scaledToFill() }
@@ -771,9 +777,9 @@ struct AudioFileRow: View {
             Button(action: toggle) {
                 Image(systemName: blob.isGone ? "waveform.slash" : playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color.onApp)
+                    .foregroundStyle(blob.isGone ? Quiet.ink2 : Quiet.paper)
                     .frame(width: 34, height: 34)
-                    .background(blob.isGone ? Color.secondary : Color.app, in: Circle())
+                    .background(blob.isGone ? Quiet.paper3 : Quiet.ink, in: Circle())
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -783,12 +789,12 @@ struct AudioFileRow: View {
             .accessibilityIdentifier("audio-play-\(blob.id)")
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(blob.fileName ?? "Audio").font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    Text(blob.fileName ?? "Audio").font(.subheadline.weight(.medium)).foregroundStyle(Quiet.ink).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     Text(problem ?? time)
-                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.footnote.monospacedDigit()).foregroundStyle(Quiet.ink2).lineLimit(1)
                 }
-                if !label.isEmpty { Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                if !label.isEmpty { Text(label).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(1) }
                 if !blob.isGone {
                     ThinScrubber(fraction: duration > 0 ? position / duration : 0, enabled: playback?.asset != nil) { fraction, done in
                         dragging = fraction * duration
@@ -806,14 +812,18 @@ struct AudioFileRow: View {
                     playback?.pause()
                     marking = true
                 } label: {
-                    Image(systemName: "highlighter").frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: "highlighter").font(.system(size: 15)).foregroundStyle(Quiet.ink2).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Mark")
                 .accessibilityIdentifier("audio-mark-\(blob.id)")
             }
         }
-        .frame(maxWidth: 320, alignment: .leading)
+        .padding(.vertical, 6)
+        .padding(.leading, 6)
+        .padding(.trailing, markable == nil ? 12 : 0)
+        .frame(maxWidth: 520, alignment: .leading)
+        .chatCard(Quiet.paper)
         .accessibilityIdentifier("audio-\(blob.id)")
         .fullScreenCover(isPresented: $marking) {
             if let markable { MarkEditor(items: markable, start: blob.id).environment(model) }
@@ -859,9 +869,9 @@ struct ThinScrubber: View {
             let width = max(geometry.size.width, 1)
             let x = min(max(fraction, 0), 1) * width
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.secondary.opacity(0.25)).frame(height: 3)
-                Capsule().fill(Color.app).frame(width: x, height: 3)
-                Circle().fill(Color.app).frame(width: 10, height: 10).offset(x: x - 5)
+                Capsule().fill(Quiet.rule2).frame(height: 3)
+                Capsule().fill(Quiet.ink).frame(width: x, height: 3)
+                Circle().fill(Quiet.ink).frame(width: 10, height: 10).offset(x: x - 5)
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())

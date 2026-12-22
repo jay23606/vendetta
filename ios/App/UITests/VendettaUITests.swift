@@ -245,11 +245,11 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "question-answered")
     }
 
-    func testApprovalsShowABannerWithoutAnApproveControl() {
+    func testAnApprovalIsSaidOnceByItsCard() {
         let app = launch()
         openChat(app, "topic-t-approval")
-        XCTAssertTrue(app.otherElements["approval-banner"].waitForExistence(timeout: 5)
-            || app.staticTexts["Approval required"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Allow once"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.otherElements["approval-banner"].exists)
         let approve = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'approve'"))
         XCTAssertEqual(approve.count, 0)
         screenshot(app, "approval")

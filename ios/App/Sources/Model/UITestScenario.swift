@@ -119,8 +119,8 @@ enum MockFleet {
 
     /// The coordinator's other worker, which serves only once desk fails.
     static let other: JSON = ["id": "8899aabbccddeeff", "name": "vm", "os": "macos", "url": "wss://vm.mock.invalid/v1", "state": "linked"]
-    /// Whether the coordinator hears vm.
-    nonisolated(unsafe) static var vmLinked = true
+    /// Whether the coordinator hears vm (`MUX_VM_DOWN=1` starts without it).
+    nonisolated(unsafe) static var vmLinked = ProcessInfo.processInfo.environment["MUX_VM_DOWN"] == nil
 
     /// Every worker, as the coordinator lists them.
     static var workers: JSON {

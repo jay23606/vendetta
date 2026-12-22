@@ -17,9 +17,9 @@ struct PageCard: View {
         let pin = topic.flatMap { model.listing.topics[$0]?.pin(for: blob) }
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "doc.richtext").foregroundStyle(Quiet.ink2)
+                Image(systemName: "doc.richtext").font(.system(size: 15)).foregroundStyle(Quiet.ink2)
                 Text(page.title)
-                    .secondFont(.semibold).lineLimit(1)
+                    .secondFont(.semibold).foregroundStyle(Quiet.ink).lineLimit(1)
                 if pin != nil {
                     Image(systemName: "pin.fill")
                         .font(Quiet.Fonts.meta)
@@ -35,26 +35,25 @@ struct PageCard: View {
                         PinMenuButton(page: page, pin: pin, topic: topic)
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .secondFont(.semibold)
-                        .frame(minWidth: 40, minHeight: 36)
+                    Image(systemName: "ellipsis")
+                        .secondFont(.semibold).foregroundStyle(Quiet.ink2)
+                        .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Page actions")
                 .accessibilityIdentifier("page-menu")
                 Button { full = true } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .secondFont(.semibold)
-                        .frame(minWidth: 44, minHeight: 36)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Quiet.ink2)
+                        .frame(minWidth: 44, minHeight: 40).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Open page full screen")
             }
             .padding(.leading, 12)
             .padding(.trailing, 4)
-            .padding(.vertical, 4)
             Hairline()
             BlobLoader(blob: blob) { url, finished in
                 ZStack {
-                    Color(uiColor: .systemBackground)
+                    Quiet.paper
                     if staticMessages {
                         // Shown, never used, as on the board: the chat opens it.
                         Label("Interactive page", systemImage: "macwindow").secondFont().foregroundStyle(Quiet.ink2)
@@ -69,9 +68,7 @@ struct PageCard: View {
             }
             .frame(height: Self.height)
         }
-        .background(Quiet.paper2)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
+        .chatCard()
         .frame(maxWidth: 520)
         .fullScreenCover(isPresented: $full) { PageViewer(page: page, topic: topic).environment(model) }
         .accessibilityElement(children: .contain)
@@ -121,7 +118,7 @@ struct PageViewer: View {
             VStack(spacing: 0) {
                 BlobLoader(blob: page.loadable) { url, finished in
                     ZStack {
-                        Color(uiColor: .systemBackground)
+                        Quiet.paper
                         if let url, let html = try? String(contentsOf: url, encoding: .utf8) {
                             PageWebView(html: html, topic: topic, page: page) { client in
                                 withAnimation(.snappy) { sent = client }
@@ -232,7 +229,7 @@ struct PageSendPanel: View {
         let info = topic.flatMap { model.listing.topics[$0] }
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "paperplane.fill").foregroundStyle(Quiet.ink2).font(Quiet.Fonts.meta)
+                Image(systemName: "paperplane.fill").foregroundStyle(Quiet.mine).font(Quiet.Fonts.meta)
                 Text("Sent to \(model.listing.displayName(topic))")
                     .font(Quiet.Fonts.section)
                     .foregroundStyle(Quiet.ink2)
@@ -257,10 +254,10 @@ struct PageSendPanel: View {
                     Text(sent.text)
                         .secondFont()
                         .lineLimit(3)
-                        .foregroundStyle(Color.onApp)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
-                        .background(Color.app, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .foregroundStyle(Quiet.ink)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .chatCard(Quiet.owner, edge: Quiet.ownerEdge)
                     PanelDelivery(message: sent)
                 }
                 .accessibilityElement(children: .combine)
@@ -272,7 +269,7 @@ struct PageSendPanel: View {
             answer(reply, sent: sent, running: info?.state == .running, tool: info?.currentTool)
                 .accessibilityIdentifier("page-reply")
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Quiet.Metrics.chatEdge)
         .padding(.top, 8)
         .padding(.bottom, 10)
         .background(Quiet.paper)
@@ -298,20 +295,20 @@ struct PageSendPanel: View {
             }
             .frame(maxHeight: 160)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .chatCard()
             .padding(.trailing, 32)
         case .question:
             agentLine {
-                Image(systemName: "questionmark.bubble").foregroundStyle(Quiet.askInk)
+                Image(systemName: "questionmark.bubble").foregroundStyle(Quiet.ask)
                 Text("The agent asked you a question").secondFont()
                 Spacer(minLength: 0)
                 Button("Answer", action: openChat).secondFont(.semibold)
             }
         case .working(let line) where running:
             agentLine {
-                WorkingDots().foregroundStyle(Quiet.ink2)
+                WorkingDots().foregroundStyle(Quiet.live)
                 if let tool {
                     CurrentToolLine(call: tool.call, others: tool.others)
                 } else {
@@ -341,7 +338,7 @@ struct PageSendPanel: View {
             .padding(.horizontal, 11)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .chatCard()
             .padding(.trailing, 32)
     }
 }
@@ -356,13 +353,13 @@ private struct PanelDelivery: View {
             case .sending: Image(systemName: "clock").accessibilityLabel("Sending")
             case .queued: Image(systemName: "checkmark").accessibilityLabel("Sent")
             case .delivered: Image(systemName: "checkmark.circle").accessibilityLabel("Delivered")
-            case .accepted: Image(systemName: "checkmark.circle.fill").foregroundStyle(Quiet.liveInk).accessibilityLabel("Accepted")
+            case .accepted: Image(systemName: "checkmark.circle.fill").foregroundStyle(Quiet.live).accessibilityLabel("Accepted")
             case .rejected: RefusalMark(message: message)
             case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Quiet.alarmInk).accessibilityLabel("Not sent")
             case .none: EmptyView()
             }
         }
-        .font(.caption2)
+        .font(.caption)
         .foregroundStyle(Quiet.ink2)
     }
 }
@@ -667,18 +664,18 @@ struct CurrentToolLine: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ToolIcon(name: call.name, done: call.done, live: true)
+            ToolIcon(name: call.name)
             Text(call.name)
                 .secondFont(.medium)
-                .foregroundStyle(call.done ? Quiet.muted : Quiet.ink)
+                .foregroundStyle(call.done ? Quiet.ink2 : Quiet.ink)
                 .lineLimit(1)
                 .fixedSize()
             if let detail = call.detail {
                 if let argument {
-                    Text(detail).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
+                    Text(detail).font(.system(.footnote, design: .monospaced)).foregroundStyle(Quiet.ink2).lineLimit(1)
                         .frame(width: argument, alignment: .leading)
                 } else {
-                    Text(detail).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
+                    Text(detail).font(.system(.footnote, design: .monospaced)).foregroundStyle(Quiet.ink2).lineLimit(1)
                 }
             }
             if others > 0 {

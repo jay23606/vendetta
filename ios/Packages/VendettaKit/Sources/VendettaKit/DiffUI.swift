@@ -169,13 +169,23 @@ public enum FileTree {
         return entries
     }
 
+    /// The files a tree lists, read by the kit, in order.
+    public static func files(_ entries: [JSON]) -> [TreeFile] {
+        guard let read = try? JSON.parse(uiFileTree(entries: JSON.array(entries).serialized())) else { return [] }
+        return files(read)
+    }
+
+    private static func files(_ read: JSON) -> [TreeFile] {
+        (read["files"].array ?? []).map { f in
+            TreeFile(path: f["path"].string ?? "", status: f["status"].string ?? "modified", add: f["add"].int ?? 0, del: f["del"].int ?? 0, node: f["node"].string)
+        }
+    }
+
     /// A tree's rows, read by the kit: folders folded to their common path and
     /// sorted, then their files in order, each at its depth.
     public static func rows(_ entries: [JSON]) -> [FileTreeRow] {
         guard let read = try? JSON.parse(uiFileTree(entries: JSON.array(entries).serialized())) else { return [] }
-        let files = (read["files"].array ?? []).map { f in
-            TreeFile(path: f["path"].string ?? "", status: f["status"].string ?? "modified", add: f["add"].int ?? 0, del: f["del"].int ?? 0, node: f["node"].string)
-        }
+        let files = files(read)
         return (read["rows"].array ?? []).map { row in
             FileTreeRow(
                 key: row["key"].string ?? "", name: row["name"].string ?? "", depth: row["depth"].int ?? 0,

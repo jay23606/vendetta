@@ -1,29 +1,49 @@
 import SwiftUI
 import VendettaKit
 
-/// A running turn's code changes under the response whose tool lines made them: one compact
-/// card per file, path and +N −M, opening to the bounded diff lines in the diff page's
-/// own line styling, then a link to the turn's full uncommitted changes.
+/// The files a turn edits, one bordered group: each file's name, its folder, and its lines added and
+/// removed. A tap opens the file in Changes; the chevron shows its lines in place.
 struct LiveEditCards: View {
     let edits: [WireLiveEdit]
     let link: String?
-    @State private var opened: Set<String> = []
+    /// The files whose lines were opened or closed here: in All they start open.
+    @State private var turned: Set<String> = []
+    @AppStorage(ChatViewMode.key) private var modeSetting = ChatViewMode.normal.rawValue
     @Environment(\.openURL) private var openURL
     @Environment(\.chatScroll) private var scroll
 
+    private struct Row: Identifiable {
+        var id: String
+        var file: WireEditFile
+        var status: WireEditStatus
+    }
+
+    private var rows: [Row] {
+        edits.flatMap { edit in
+            (edit.files ?? []).enumerated().map { Row(id: "\(edit.key)/\($0)", file: $1, status: edit.status) }
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(edits, id: \.key) { edit in
-                ForEach(Array((edit.files ?? []).enumerated()), id: \.offset) { index, file in
-                    let id = "\(edit.key)/\(index)"
-                    LiveEditCard(file: file, status: edit.status, open: opened.contains(id)) {
-                        Haptics.select()
-                        scroll?.holdPlace()
-                        withAnimation(.quietMotion) {
-                            if opened.contains(id) { opened.remove(id) } else { opened.insert(id) }
+        let all = modeSetting == ChatViewMode.all.rawValue
+        let rows = rows
+        let digits = LinesChanged.Digits(rows.map { (Int($0.file.added), Int($0.file.removed)) })
+        VStack(alignment: .leading, spacing: 6) {
+            if !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Hairline() }
+                        LiveEditCard(file: row.file, status: row.status, digits: digits, open: turned.contains(row.id) != all) {
+                            Haptics.select()
+                            scroll?.openFile?(row.file.path)
+                        } toggle: {
+                            Haptics.select()
+                            scroll?.holdPlace()
+                            withAnimation(.quietMotion) { turned.formSymmetricDifference([row.id]) }
                         }
                     }
                 }
+                .chatCard(Quiet.paper)
             }
             if let link, let url = URL(string: link) {
                 Button {
@@ -31,11 +51,12 @@ struct LiveEditCards: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text("Uncommitted changes")
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                     }
-                    .font(Quiet.Fonts.meta)
-                    .foregroundStyle(Quiet.muted)
-                    .padding(.top, 2)
+                    .font(.footnote)
+                    .foregroundStyle(Quiet.ink2)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("live-edits-link")
@@ -45,88 +66,77 @@ struct LiveEditCards: View {
     }
 }
 
-/// One file's change: its header always, its lines once opened.
+/// One file's change: its line always, its changed lines once opened.
 struct LiveEditCard: View {
     let file: WireEditFile
     let status: WireEditStatus
+    let digits: LinesChanged.Digits
     let open: Bool
+    let show: () -> Void
     let toggle: () -> Void
+
+    private var name: String { FileChange.name(file.path) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: toggle) {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(status == .pending ? Quiet.live : Quiet.muted)
-                        .frame(width: ToolIcon.side, height: ToolIcon.side)
-                    Text(file.path)
-                        .font(.system(.footnote, design: .monospaced))
-                        .foregroundStyle(status == .failed ? Quiet.muted : Quiet.ink)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                    Spacer(minLength: 4)
-                    switch status {
-                    case .pending:
-                        HStack(spacing: 4) {
-                            Circle().fill(Quiet.live).frame(width: 5, height: 5)
-                            Text("Pending")
-                        }
-                        .font(Quiet.Fonts.meta)
-                        .foregroundStyle(Quiet.muted)
-                    case .failed: Text("failed").font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarm)
-                    case .applied: EmptyView()
-                    }
-                    Text("+\(file.added)").foregroundStyle(Quiet.live)
-                    Text("−\(file.removed)").foregroundStyle(Quiet.alarm)
+            HStack(spacing: 0) {
+                Button(action: show) {
+                    FileChange(
+                        path: file.path, added: Int(file.added), removed: Int(file.removed), dimmed: status == .failed,
+                        note: status == .pending ? ("Writing", Quiet.ink2) : status == .failed ? ("Failed", Quiet.alarmInk) : nil,
+                        digits: digits
+                    )
+                    .padding(.leading, 12)
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // On the line itself: a row's own identifier overrides a container's.
+                .accessibilityIdentifier("live-edit-card-\(name)")
+                .accessibilityLabel("\(file.path), \(file.added) added, \(file.removed) removed\(status == .applied ? "" : ", \(status.rawValue)")")
+                .accessibilityHint("Opens the file in Changes")
+                Button(action: toggle) {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Quiet.muted)
                         .rotationEffect(.degrees(open ? 180 : 0))
+                        .frame(width: 36, height: 40)
+                        .contentShape(Rectangle())
                 }
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(open ? "Hide the lines of \(name)" : "Show the lines of \(name)")
+                .accessibilityIdentifier("live-edit-lines-\(name)")
             }
-            .buttonStyle(.plain)
-            // On the header itself: a row's own identifier overrides a container's.
-            .accessibilityIdentifier("live-edit-card-\(file.path.split(separator: "/").last ?? "")")
-            .accessibilityLabel("\(file.path), \(file.added) added, \(file.removed) removed\(status == .applied ? "" : ", \(status.rawValue)")")
-            .accessibilityHint(open ? "Hides the lines" : "Shows the lines")
             if open {
-                Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline)
+                Hairline()
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(Self.lines(file.lines).enumerated()), id: \.offset) { _, line in
                         switch line {
                         case .hunk(let heading):
                             Text(heading.isEmpty ? "⋯" : heading)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(Quiet.faint)
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(Quiet.muted)
                                 .lineLimit(1)
-                                .padding(.horizontal, 8)
+                                .padding(.horizontal, 12)
                                 .padding(.vertical, 2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(lineTint(nil))
                         case .line(let line):
                             Code(line: line)
-                                .padding(.leading, 8)
+                                .padding(.leading, 12)
                                 .background(lineTint(line.op))
                         }
                     }
                     if file.truncated == true {
                         Text(file.new_file == true ? "Start of the new file" : "Start of the change")
                             .font(Quiet.Fonts.meta)
-                            .foregroundStyle(Quiet.faint)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
+                            .foregroundStyle(Quiet.muted)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
                     }
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Quiet.paper2.opacity(0.5)))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .opacity(status == .failed ? 0.75 : 1)
         .accessibilityElement(children: .contain)
     }
 

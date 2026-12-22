@@ -77,7 +77,7 @@ extension MarkEditor {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 NumberBadge(number: mark.number, selected: mark.id == selected)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("New cue at \(MarkFormat.time(mark.time?.frameMs ?? 0))").font(.caption2).foregroundStyle(.secondary)
+                    Text("New cue at \(MarkFormat.time(mark.time?.frameMs ?? 0))").font(.caption).foregroundStyle(.secondary)
                     Text(mark.cue?.suggest ?? "").font(.subheadline).foregroundStyle(Color(uiColor: MarkDrawing.ink))
                 }
                 Spacer()

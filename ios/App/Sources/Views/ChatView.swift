@@ -49,9 +49,12 @@ struct ChatView: View {
     @State private var confirmDelete = false
     @State private var renaming = false
     @State private var picturing = false
-    @State private var inspecting = false
+    /// What of the agent's info sheet is open.
+    @State private var inspecting: AgentInfoPage?
     /// The chat's Changes screen, open.
     @State private var viewingChanges = false
+    /// The edited file Changes opens at.
+    @State private var changedFile: String?
     /// The agent's model, effort and context use, read as the chat opens and its turns end.
     @State private var facts = ChatFacts()
     /// A manager's team model and effort, open.
@@ -126,10 +129,6 @@ struct ChatView: View {
         let running: Bool = info?.state == .running && away == nil
         // A new agent's start shows in its own bar until it is ready, and the composer queues meanwhile.
         let starting = info?.starting == true
-        // At its provider's usage limit: its own bar says until when.
-        let limited: Bool = info?.state == .limited && away == nil && !starting
-        // The message box draws its own rule only with no bar above it.
-        let ruled: Bool = !(running || starting || limited || feed.progress != nil)
         let title = feed.title
         // The window, each response on its own, albums, a question's resolved
         // pages as one card, and the running turn's status, which
@@ -162,6 +161,8 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
+                // The bar above stands on the screen's own ground: messages stop under its edge.
+                Hairline()
                 if finding != nil {
                     FindBar(
                         query: Binding(get: { finding ?? "" }, set: { finding = $0 }),
@@ -174,11 +175,10 @@ struct ChatView: View {
                         done: { finding = nil })
                 }
                 ConnectionBanner()
-                if let info, info.state == .approval {
-                    ChatApprovalBanner(
-                        info: info,
-                        answerable: model.unreachableWorker(info) == nil
-                            && messages.contains { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true })
+                // Its card in the chat says it, and answers it, where there is one.
+                if let info, info.state == .approval, model.unreachableWorker(info) != nil
+                    || !messages.contains(where: { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true }) {
+                    ChatApprovalBanner(info: info)
                 }
                 if let topic, let pins = info?.pins, !pins.isEmpty {
                     PinnedPagesBar(
@@ -195,7 +195,9 @@ struct ChatView: View {
             }
             .modifier(GivesWay(part: .titled, space: pickerSpace))
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { pickerSpace.title = $0 }
+            .background { Quiet.paper.ignoresSafeArea(edges: .top) }
         }
+        .toolbarBackground(.hidden, for: .navigationBar)
         // The chat's width, which the bars below never change: the Progress line fits itself to it.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chatWidth = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -211,42 +213,9 @@ struct ChatView: View {
                         ListenBar(text: current.text)
                             .transition(.opacity)
                     }
-                    if let plan = feed.plan { PlanBarLine(bar: plan, progress: feed.progress) }
-                    if let topic, let cards = feed.cards { QueuedCardsView(topic: topic, queued: cards) }
-                    // The cards are the queue; this line stays for a queue with none, such as one a restart dropped.
-                    if let topic, feed.queued, feed.cards == nil, !running {
-                        QueueBar(topic: topic)
-                            .transition(.opacity)
-                    }
-                    if let info, starting {
-                        StartBar(topic: info)
-                            .transition(.opacity)
-                    }
-                    // At its usage limit: when it can work again; messages still send.
-                    if limited {
-                        UsageLimitBar(resetsMs: info?.limitResetsMs)
-                            .transition(.opacity)
-                    }
-                    // Its subagents, whatever its state: background ones outlive a turn.
-                    SubagentsBar(feed: feed)
-                    // Working, and the agent's Progress while it has one, all done included.
-                    if running {
-                        WorkingBar(
-                            working: running, progress: nil, width: chatWidth,
-                            queued: feed.queued && feed.cards == nil ? topic : nil,
-                            turn: { [feed] in TurnMark(feed.messages) },
-                            turnStart: { [model] in model.state.turnStart(topic, seen: $0, started: $1) },
-                            label: running ? "Working" : AgentState.starting.label,
-                            background: running ? info?.background : nil,
-                            started: running ? info?.turnStartedMs : nil
-                        ) {
-                            if (running) && model.voiceMode?.topic != topic && !model.callTalks(to: topic) {
-                                ComposerModes(topic: topic, compact: true)
-                            }
-                        }
-                            .transition(.opacity)
-                    }
+                    if let topic { NewlyQueued(topic: topic) }
                 }
+                .padding(.bottom, MessageBox<EmptyView>.above)
                 .modifier(GivesWay(part: .bars, space: pickerSpace))
                 if let call = model.voiceCall, model.callTalks(to: topic) {
                     VoiceCallBar(call: call)
@@ -254,26 +223,30 @@ struct ChatView: View {
                 } else if let voice = model.voiceMode, voice.topic == topic {
                     VoiceModeBar(voice: voice)
                         .transition(.opacity)
-                } else if let ended = info?.ended {
-                    // Its conversation can't continue: said before anything is written.
-                    EndedComposerNote(note: ended) { confirmDelete = true }
-                } else if let away {
-                    UnreachableComposerNote(note: model.unreachableNote(away.name))
-                } else if let note = info?.access.composerNote {
-                    // A Viewer, or a sharer who cannot be reached: nothing to send.
-                    SharedComposerNote(note: note)
                 } else {
-                    Composer(
-                        topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts, running: running,
-                        queues: feed.start?.view().queues == true, showsModes: !starting,
-                        ruled: ruled)
-                        .environment(\.pickerSpace, pickerSpace)
+                    MessageBox(topic: topic) {
+                        if let ended = info?.ended {
+                            // Its conversation can't continue: said before anything is written.
+                            EndedComposerNote(note: ended) { confirmDelete = true }
+                        } else if let away {
+                            UnreachableComposerNote(note: model.unreachableNote(away.name))
+                        } else if let note = info?.access.composerNote {
+                            // A Viewer, or a sharer who cannot be reached: nothing to send.
+                            SharedComposerNote(note: note)
+                        } else {
+                            Composer(
+                                topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts,
+                                inspect: { inspecting = .agent }, running: running,
+                                queues: feed.start?.view().queues == true)
+                        }
+                    }
                 }
             }
+            .environment(\.pickerSpace, pickerSpace)
+            .background { Quiet.paper.ignoresSafeArea(edges: .bottom) }
             .animation(.quietMotion, value: running)
             .animation(.quietMotion, value: starting)
-            .animation(.quietMotion, value: limited)
-            .animation(.quietMotion, value: feed.progress == nil)
+            .animation(.quietMotion, value: feed.strip == nil)
             .animation(.quietMotion, value: model.speaker.current?.id)
             .animation(.quietMotion, value: model.voiceMode?.topic)
             .animation(.quietMotion, value: model.voiceCall == nil)
@@ -310,13 +283,16 @@ struct ChatView: View {
             restartAsking: $restartAsking))
         .modifier(ChatDialogs(
             topic: topic, title: title, info: info,
-            picturing: $picturing, inspecting: $inspecting, viewingChanges: $viewingChanges, facts: facts, running: running, choosingTeam: $choosingTeam,
+            picturing: $picturing, inspecting: $inspecting, viewingChanges: $viewingChanges, changedFile: $changedFile, facts: facts, running: running, choosingTeam: $choosingTeam,
             choosingManagers: $choosingManagers, addingToTeam: $addingToTeam,
             confirmStop: $confirmStop, confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete))
         .onAppear {
             #if DEBUG
-            if let shown = ProcessInfo.processInfo.environment["MUX_OPEN_CHANGES"], shown == topic { viewingChanges = true }
-            if let mode = ProcessInfo.processInfo.environment["MUX_CHAT_MODE"] { modeSetting = mode }
+            let environment = ProcessInfo.processInfo.environment
+            if let shown = environment["MUX_OPEN_CHANGES"], shown == topic { viewingChanges = true }
+            // `MUX_OPEN_INFO=agent|usage` opens the info sheet with the chat.
+            if let page = environment["MUX_OPEN_INFO"] { inspecting = AgentInfoPage(rawValue: page) }
+            if let mode = environment["MUX_CHAT_MODE"] { modeSetting = mode }
             #endif
             model.pruneMarkDrafts()
             model.markRead(topic)
@@ -333,25 +309,17 @@ struct ChatView: View {
             ToolbarItem(placement: .principal) {
                 // The system bar keeps a title item it already shows, at the size it
                 // first had: a new name, as after a rename, or a new width builds a new one.
-                titleMenu(title)
+                ChatTitle(topic: topic, title: title, width: ChatTitle.width(in: chatWidth)) { inspecting = .agent }
+                    .id("\(title) \(Int(chatWidth))")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 ChatMenu(
                     topic: topic, running: running, stopNow: stopNow, photos: $photos, refreshes: $refreshes,
-                    finding: $finding, inspecting: $inspecting, renaming: $renaming, choosingManagers: $choosingManagers,
+                    finding: $finding, inspecting: $inspecting, mode: $modeSetting, changes: $viewingChanges, renaming: $renaming, choosingManagers: $choosingManagers,
                     choosingTeam: $choosingTeam, addingToTeam: $addingToTeam, picturing: $picturing, confirmStop: $confirmStop,
                     confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete, restartAsking: $restartAsking)
             }
             }
-
-    private func titleMenu(_ title: String) -> some View {
-        ChatTitleMenu(
-            topic: topic, mode: $modeSetting, changes: $viewingChanges, inspecting: $inspecting, choosingTeam: $choosingTeam
-        ) {
-            ChatTitle(topic: topic, title: title, width: ChatTitle.width(in: chatWidth), facts: facts)
-        }
-        .id("\(title) \(Int(chatWidth))")
-    }
 
     /// The chat left the screen: its presence goes, and the tool calls opened in it are forgotten.
     private func closed() {
@@ -401,6 +369,10 @@ struct ChatView: View {
                     withTransaction(transaction) { shown = 0 }
                 }
                 puller.prefetch = { ids in prefetch(ids) }
+                puller.openFile = { path in
+                    changedFile = path
+                    viewingChanges = true
+                }
             }
             .onChange(of: model.referenceTarget?.id, initial: true) { _, _ in reveal() }
             .onChange(of: rows.isEmpty, initial: true) { _, empty in puller.holdsRows = !empty }
@@ -535,7 +507,7 @@ struct ChatView: View {
             case .line(let line): lineView(item.id, line)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Quiet.Metrics.chatEdge)
         .frame(maxWidth: .infinity)
     }
 
@@ -607,7 +579,9 @@ struct ChatView: View {
     }
 
     private func messageRow(_ message: Message, _ drawn: MessageLook, _ look: RowLook, first: Bool) -> some View {
-        MessageRow(
+        // Approvals in a row share one panel.
+        let above = look.place == .middle || look.place == .last ? 0 : ChatBubble.above(first: first)
+        return MessageRow(
             message: message, look: drawn,
             latest: message.id == look.latest, running: message.id == look.latest && look.running,
             reply: { replyTo = $0 }, open: { reading = $0 },
@@ -616,21 +590,21 @@ struct ChatView: View {
             readOnly: look.readOnly, speaking: look.speaking == message.id
         )
         .equatable()
-        .padding(.top, first ? 8 : 0)
+        .padding(.top, above)
         .overlay {
             if look.match == message.id {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: Quiet.Metrics.cardRadius, style: .continuous)
                     .strokeBorder(Color.app, lineWidth: 2)
-                    .padding(.top, first ? 8 : 0)
+                    .padding(.top, above)
                     .allowsHitTesting(false)
             }
         }
         .background {
             // The reply a reference opened, lit up for a moment.
             if look.highlighted == message.id {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: Quiet.Metrics.cardRadius, style: .continuous)
                     .fill(Color.app.opacity(0.16))
-                    .padding(.top, first ? 8 : 0)
+                    .padding(.top, above)
                     .padding(-6)
                     .allowsHitTesting(false)
                     .transition(.opacity)

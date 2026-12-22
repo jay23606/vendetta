@@ -29,7 +29,7 @@ struct MarkedReply: View {
         if let transcript = spoken.transcript, !transcript.isEmpty {
             Text(transcript).font(.subheadline)
         } else if message.delivery != .failed && message.delivery != .rejected {
-            Text("Transcribing…").font(.caption).opacity(0.75)
+            Text("Transcribing…").font(.footnote).foregroundStyle(Quiet.ink2)
         }
     }
 
@@ -74,7 +74,7 @@ struct MarkedReply: View {
                             if let cue = mark.cue {
                                 CueMarkText(mark: mark, cue: cue, video: media.first { $0.id == mark.blob })
                             } else if !mark.summary.isEmpty, mark.time != nil {
-                                Text(mark.summary).font(.caption2).opacity(0.75)
+                                Text(mark.summary).font(.footnote).foregroundStyle(Quiet.ink2)
                             }
                             let said = spoken(mark.number)
                             // A cue suggestion says it all; a note is extra.
@@ -179,7 +179,7 @@ struct MarkedPictureView: View {
                         .padding(5)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
             .contentShape(Rectangle())
             // Again on a tap, when the row comes back into view, and when the app comes back online.
             .task(id: "\(blob.id)@\(timeMs ?? -1) \(model.isOnline) \(attempt)") {

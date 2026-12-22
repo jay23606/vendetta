@@ -4,7 +4,7 @@ import UIKit
 
 /// A text style both SwiftUI and UIKit can draw.
 struct TextFont: Equatable {
-    var style: UIFont.TextStyle = .body
+    var style: UIFont.TextStyle = .callout
     var bold = false
     var italic = false
 
@@ -16,8 +16,9 @@ struct TextFont: Equatable {
         case .title3: font = .title3
         case .headline: font = .headline
         case .subheadline: font = .subheadline
-        case .callout: font = .callout
-        default: font = .body
+        case .footnote: font = .footnote
+        case .body: font = .body
+        default: font = .callout
         }
         if bold { font = font.bold() }
         if italic { font = font.italic() }
@@ -33,11 +34,9 @@ struct TextFont: Equatable {
     }
 }
 
-/// Text and link colors of the bubble around message text.
+/// The colour of the words around a message's links and code.
 struct MessageInk {
-    var text: UIColor = .label
-    /// Nil follows the app's accent.
-    var link: UIColor? = nil
+    var text: UIColor = Quiet.inkUI
 }
 
 private struct MessageInkKey: EnvironmentKey {
@@ -173,7 +172,6 @@ struct RichText: View {
     @Environment(\.selectableText) private var selectable
     @Environment(\.staticMessages) private var staticMessages
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.self) private var environment
 
     init(_ value: AttributedString, font: TextFont = .body, secondary: Bool = false) {
         self.value = value
@@ -189,24 +187,17 @@ struct RichText: View {
 
     @ViewBuilder private var content: some View {
         if !staticMessages, value.runs.contains(where: { $0.link != nil }) {
-            let resolved = Color.app.resolve(in: environment)
-            let accent = UIColor(
-                red: CGFloat(resolved.red), green: CGFloat(resolved.green), blue: CGFloat(resolved.blue), alpha: 1)
-            let link = ink.link ?? accent
-            LinkText(text: uiKit(link: link, underline: ink.link == ink.text), accent: accent, selectable: selectable)
+            LinkText(
+                text: Self.uiKit(value, font: font, color: secondary ? Quiet.ink2UI : ink.text), accent: Quiet.mineUI, selectable: selectable)
         } else {
             Text(value)
                 .font(font.swiftUI)
-                .foregroundStyle(secondary ? AnyShapeStyle(.secondary) : AnyShapeStyle(.foreground))
+                .foregroundStyle(secondary ? AnyShapeStyle(Quiet.ink2) : AnyShapeStyle(.foreground))
         }
     }
 
-    func uiKit(link: UIColor, underline: Bool) -> NSAttributedString {
-        Self.uiKit(value, font: font, color: secondary ? ink.text.withAlphaComponent(0.6) : ink.text, link: link, underline: underline)
-    }
-
-    /// Message text as UIKit draws it: its runs' emphasis, code, and links in these colors.
-    static func uiKit(_ value: AttributedString, font: TextFont, color: UIColor, link: UIColor, underline: Bool) -> NSAttributedString {
+    /// Message text as UIKit draws it: its runs' emphasis, its code in the code's colour, its links in blue.
+    static func uiKit(_ value: AttributedString, font: TextFont, color: UIColor) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let base = font.uiKit
         for run in value.runs {
@@ -221,21 +212,20 @@ struct RichText: View {
             var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color]
             if intent.contains(.code) {
                 attributes[.font] = UIFont.monospacedSystemFont(
-                    ofSize: UIFont.preferredFont(forTextStyle: .callout).pointSize,
+                    ofSize: UIFont.preferredFont(forTextStyle: .subheadline).pointSize,
                     weight: traits.contains(.traitBold) ? .bold : .regular)
-                attributes[.backgroundColor] = UIColor.tertiarySystemFill
+                attributes[.backgroundColor] = Quiet.paper3UI
+                attributes[.foregroundColor] = Quiet.codeInkUI
             } else {
                 attributes[.font] = base.withTraits(traits)
             }
             if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let url = run.link {
                 attributes[.link] = url
-                attributes[.foregroundColor] = link
+                attributes[.foregroundColor] = Quiet.mineUI
                 if Mention.photoNumber(url) != nil {
                     // The message's own photo, a chip as in the composer.
-                    attributes[.backgroundColor] = link.withAlphaComponent(0.14)
-                } else if underline {
-                    attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                    attributes[.backgroundColor] = Quiet.mineUI.withAlphaComponent(0.14)
                 }
             }
             result.append(NSAttributedString(string: String(value[run.range].characters), attributes: attributes))

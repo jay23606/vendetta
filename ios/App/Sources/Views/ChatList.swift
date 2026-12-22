@@ -114,6 +114,8 @@ final class ChatScroll: NSObject {
     @ObservationIgnored var holdsRows = false
     /// Called when a drag that began at the end holds a pull past `distance`.
     @ObservationIgnored var crossed: (() -> Void)?
+    /// Opens an edited file, by its path, in the chat's Changes.
+    @ObservationIgnored var openFile: ((String) -> Void)?
     @ObservationIgnored var distance: CGFloat = 100
     /// Called once the reader comes to rest at the end, following: the chat keeps fewer rows.
     @ObservationIgnored var restedAtEnd: (() -> Void)?
