@@ -95,6 +95,13 @@ enum Quiet {
     /// Inline code, set apart from the words around it.
     static let codeInkUI = dynamicUI(0x0c6b79, 0x7fd6e2)
     static let codeInk = Color(uiColor: codeInkUI)
+    /// The ground of a block of code, and its words by what they are.
+    static let codeGroundUI = dynamicUI(0xf5f6f8, 0x08090a)
+    static let codeGround = Color(uiColor: codeGroundUI)
+    static let codeKeyword = Color(uiColor: dynamicUI(0x7440d6, 0xc4a7ff))
+    static let codeString = Color(uiColor: dynamicUI(0x14804f, 0x6fd3a5))
+    static let codeNumber = Color(uiColor: dynamicUI(0x9a5b00, 0xf0c07a))
+    static let codeType = Color(uiColor: dynamicUI(0x1f61c9, 0x8ab8ff))
     /// What a tool call does, by its icon: reads and searches, edits, the web, other agents, thinking.
     /// A command and anything else stay `ink2`: amber belongs to what needs the owner.
     static let kindReadUI = dynamicUI(0x2f74e6, 0x6aa8ff)
@@ -111,6 +118,18 @@ enum Quiet {
         case .web: kindWebUI
         case .agent: kindAgentUI
         case .terminal, .todo, .other: ink2UI
+        }
+    }
+
+    /// The same for a run's count of one kind of work.
+    static func kindUI(_ kind: WireWorkKind) -> UIColor {
+        switch kind {
+        case .read: kindReadUI
+        case .edit: kindEditUI
+        case .web: kindWebUI
+        case .agent: kindAgentUI
+        case .think: thinkingUI
+        case .run, .other: ink2UI
         }
     }
 
@@ -196,6 +215,9 @@ enum Quiet {
         /// The small switch beside a title.
         static let controlRadius: CGFloat = 6
         static let insetRadius: CGFloat = 8
+        /// A chat's margin at each side, and its cards: the owner's, questions, files, code, media.
+        static let chatEdge: CGFloat = 16
+        static let cardRadius: CGFloat = 12
         static let chipRadius: CGFloat = 6
     }
 
