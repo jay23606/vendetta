@@ -306,6 +306,15 @@ final class AppModel {
 
     var place: Place { Place(tab: tab, path: path, more: morePath, selection: selection) }
 
+    /// Where a push was tapped: the screens open then, and what stood over them.
+    struct PushFrom {
+        var place: Place
+        weak var cover: UIViewController?
+    }
+
+    /// What was typed in forms a link closed.
+    @ObservationIgnored let forms = FormDrafts()
+
     /// The search over the chats is open: from the list's search field, or Cmd+K.
     var searchOpen = false
     /// What it opens with, once: the text typed in the list's search field.
@@ -644,7 +653,7 @@ final class AppModel {
     @ObservationIgnored let alerts = AlertPlayer()
     /// A push for another chat while the app is open.
     var pushNotice: PushNotice?
-    @ObservationIgnored var pendingPush: (target: PushTarget, from: Place, expiry: Task<Void, Never>)?
+    @ObservationIgnored var pendingPush: (target: PushTarget, from: PushFrom, expiry: Task<Void, Never>)?
     /// The server has said on this connection what it offers.
     @ObservationIgnored var offersKnown = false
     /// Voice or command mode a link or Siri asked for, until it can start, and until when it still may.

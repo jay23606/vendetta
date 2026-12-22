@@ -566,6 +566,16 @@ struct TaskEditor: View {
     @State private var saving = false
     @FocusState private var titleFocused: Bool
 
+    /// What the form holds, kept as a link closes it.
+    private struct Draft {
+        var title, notes, project: String
+        var priority: PersonalTask.Priority
+        var status: PersonalTask.Status
+        var start, deadline: DateChoice
+    }
+
+    private var draftName: String { "task \(target.id)" }
+
     /// An optional day, with or without a time.
     struct DateChoice: Equatable {
         var on = false
@@ -661,6 +671,10 @@ struct TaskEditor: View {
             }
             .interactiveDismissDisabled(saving)
             .onAppear(perform: load)
+            .keepsDraft(draftName) {
+                canSave || !trimmed.isEmpty && target.task == nil || !trimmedNotes.isEmpty && target.task == nil
+                    ? Draft(title: title, notes: notes, project: project, priority: priority, status: status, start: start, deadline: deadline) : nil
+            }
         }
     }
 
@@ -710,6 +724,11 @@ struct TaskEditor: View {
 
     private func load() {
         Task { if model.projects.isEmpty { await model.refreshProjects() } }
+        if let kept = model.forms.take(draftName, as: Draft.self) {
+            (title, notes, project) = (kept.title, kept.notes, kept.project)
+            (priority, status, start, deadline) = (kept.priority, kept.status, kept.start, kept.deadline)
+            return
+        }
         guard let task = target.task else {
             if case .new(let filed?) = target { project = filed }
             titleFocused = true
@@ -734,7 +753,9 @@ struct TaskEditor: View {
         Task {
             let applied = await model.changeTask(change, success: target.task == nil ? "Task added" : nil)
             saving = false
-            if applied != nil { dismiss() }
+            guard applied != nil else { return }
+            model.forms.drop(draftName)
+            dismiss()
         }
     }
 }

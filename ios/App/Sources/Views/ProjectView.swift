@@ -714,9 +714,20 @@ struct ProjectSettingsSheet: View {
                 name = project.name
                 color = model.projectColor(project.name) ?? project.color ?? 0
                 place = project.defaultPlace
+                if let kept = model.forms.take(draftName, as: Draft.self) { (name, color, place) = (kept.name, kept.color, kept.place) }
             }
+            .keepsDraft(draftName) { changed ? Draft(name: name, color: color, place: place) : nil }
         }
     }
+
+    /// What the sheet holds, kept as a link closes it.
+    private struct Draft {
+        var name: String
+        var color: UInt32
+        var place: String
+    }
+
+    private var draftName: String { "project \(project.id)" }
 
     private func save() {
         saving = true
@@ -727,6 +738,7 @@ struct ProjectSettingsSheet: View {
                 project, name: project.isChats ? nil : new, color: color, defaultPlace: place)
             saving = false
             guard ok else { return }
+            model.forms.drop(draftName)
             if !project.isChats && new != old { model.renamedProject(from: old, to: new) }
             dismiss()
         }

@@ -467,10 +467,12 @@ private struct EditsQueued: ViewModifier {
     let topic: String
     @Binding var editing: QueuedCard?
     @State private var text = ""
+    private var draftName: String { "queued \(editing?.id ?? "")" }
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: editing?.id) { _, id in if id != nil { text = editing?.text ?? "" } }
+            .onChange(of: editing?.id) { _, id in if id != nil { text = model.forms.take(draftName) ?? editing?.text ?? "" } }
+            .keepsDraft(draftName) { editing != nil && text != editing?.text ? text : nil }
             .alert("Edit queued message", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
                 TextField("Message", text: $text, axis: .vertical)
                 Button("Save") {

@@ -240,7 +240,19 @@ struct NewAgentSheet: View {
     /// Opened from a project, the sheet offers it alone until asked for others.
     @State private var otherProjects: Bool
     private let here: Bool
+    /// The project and team it opened on.
+    private let opened: [String?]
     @State private var starting: String?
+
+    /// What the sheet held as a link closed it.
+    private struct Draft {
+        static let form = "new manager"
+        var request: String
+        var kind: Kind
+        var team: [String]
+        var form: NewAgentForm
+        var opened: [String?]
+    }
 
     /// The projects the list shows before "Show all".
     static let firstProjects = 5
@@ -254,6 +266,7 @@ struct NewAgentSheet: View {
         self.project = project
         self.started = started
         self.here = here && project != nil
+        opened = [project] + members
         _otherProjects = State(initialValue: !(here && project != nil))
         _kind = State(initialValue: manager ? .manager : .agent)
         _team = State(initialValue: members)
@@ -310,7 +323,8 @@ struct NewAgentSheet: View {
             }
             .task {
                 // A manager starts where the first of its team runs, unless a project was named.
-                if let from = project ?? team.first.flatMap({ model.listing.topics[$0] }).map(model.listing.projectName) {
+                if let kept = model.forms.take(Draft.form, as: Draft.self), restore(kept) {
+                } else if let from = project ?? team.first.flatMap({ model.listing.topics[$0] }).map(model.listing.projectName) {
                     form.open(from: from)
                 }
                 await model.refreshProjects()
@@ -318,7 +332,20 @@ struct NewAgentSheet: View {
             .sheet(isPresented: $pickingPlace) {
                 PlacePickerSheet(form: form) { form.pick(place: $0) }.presentationDetents([.medium, .large])
             }
+            .keepsDraft(Draft.form) {
+                request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? nil : Draft(request: request, kind: kind, team: team, form: form, opened: opened)
+            }
         }
+    }
+
+    /// The words come back whatever it opens on; the rest only where it opened as before.
+    private func restore(_ kept: Draft) -> Bool {
+        request = kept.request
+        guard kept.opened == opened else { return false }
+        (kind, team, form) = (kept.kind, kept.team, kept.form)
+        form.know(model.newAgentKnown)
+        return true
     }
 
     /// The sheet's sections: type, project, host, what it runs on, and a manager's request and team.
@@ -617,6 +644,7 @@ struct NewAgentSheet: View {
             guard starting == session.id else { return }
             starting = nil
             if started {
+                model.forms.drop(Draft.form)
                 self.started()
                 dismiss()
             }

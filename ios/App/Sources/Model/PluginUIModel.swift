@@ -207,9 +207,11 @@ extension AppModel {
         case .navigate(let name, let fields):
             switch name {
             case "chat": fields["topic"].map { open(.topic($0)) }
-            case "terminal": fields["topic"].map { inspect(topic: $0) }
-            case "new_agent": newAgentAsk = NewAgentAsk(project: fields["project"], draft: fields["draft"])
-            case "forward": fields["draft"].map { forwardAsk = ForwardAsk(draft: $0) }
+            case "terminal": fields["topic"].map { topic in closeCovers { self.inspect(topic: topic) } }
+            case "new_agent":
+                let ask = NewAgentAsk(project: fields["project"], draft: fields["draft"])
+                closeCovers { self.newAgentAsk = ask }
+            case "forward": fields["draft"].map { draft in closeCovers { self.forwardAsk = ForwardAsk(draft: draft) } }
             case "schedules": open(.schedules)
             case "schedule": fields["id"].map { open(.schedule($0)) }
             case "tasks": open(.tasks)

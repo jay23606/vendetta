@@ -483,6 +483,44 @@ final class VendettaUITests: XCTestCase {
         XCTAssertFalse(discard.exists)
     }
 
+    /// A link opened from outside closes what stands over the chats; the form it closed has its words again.
+    func testALinkClosesWhatStandsOverTheChatsAndKeepsADraft() {
+        let app = launch()
+        let coach = URL(string: "vendetta://topic/t-coach")!
+        let lead = URL(string: "vendetta://topic/t-lead")!
+        let title = app.buttons["chat-title"]
+        app.open(lead)
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        screenshot(app, "link-info-open")
+        app.open(coach)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.label.contains("Coach"), title.label)
+        screenshot(app, "link-info-closed")
+        app.navigationBars.buttons.firstMatch.tap()
+        startNewAgent(app)
+        let words = app.textViews["full-composer"]
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        words.typeText("Book the flights")
+        app.open(lead)
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.label.contains("Lead") || !title.label.contains("Coach"), title.label)
+        app.navigationBars.buttons.firstMatch.tap()
+        startNewAgent(app)
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        XCTAssertEqual(words.value as? String, "Book the flights")
+        screenshot(app, "link-draft-back")
+        app.buttons["new-chat-cancel"].tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5))
+        startNewAgent(app)
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(words.value as? String, "Book the flights")
+    }
+
     func testTerminalOpensInASheetAndStaysOutOfTheChat() {
         let app = launch()
         openChat(app, "topic-t-running")

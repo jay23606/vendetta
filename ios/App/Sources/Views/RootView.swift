@@ -98,7 +98,8 @@ struct RootView: View {
                     model.openCommand()
                 } else if url.scheme == "vendetta", url.host() == "search" {
                     // vendetta://search[/QUERY] opens the search, with QUERY typed.
-                    model.openSearch(url.pathComponents.dropFirst().joined(separator: " "))
+                    let query = url.pathComponents.dropFirst().joined(separator: " ")
+                    model.closeCovers { model.openSearch(query) }
                 } else if mockSay(url) {
                 } else if url.scheme == "vendetta", url.host() == "voice" {
                     // vendetta://voice talks to Master from wherever you are;

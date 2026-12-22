@@ -142,7 +142,7 @@ extension AppModel {
             }
         }
         referenceTarget = target
-        if case .topic(topic)? = current { return }
+        if case .topic(topic)? = current { return closeCovers() }
         if let from, case .topic(from)? = current { push(.topic(topic)) } else { show(.topic(topic)) }
     }
 

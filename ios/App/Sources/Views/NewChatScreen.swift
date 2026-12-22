@@ -15,6 +15,8 @@ struct NewChatScreen: View {
     var started: () -> Void = {}
     /// A manager's chat: the new agent starts in its team.
     var inTeam: String? = nil
+    /// The project and place it opened on.
+    private let opened: [String?]
 
     @State private var text = ""
     @State private var attachments: [OutgoingAttachment] = []
@@ -49,6 +51,7 @@ struct NewChatScreen: View {
         self.draft = draft
         self.started = started
         self.inTeam = inTeam
+        opened = [project, opensAt]
         _form = State(initialValue: NewAgentForm(opened: project, place: opensAt))
     }
 
@@ -198,8 +201,10 @@ struct NewChatScreen: View {
         .sheet(isPresented: $pickingPlace) {
             PlacePickerSheet(form: form) { form.pick(place: $0) }.presentationDetents([.medium, .large])
         }
-        .onAppear {
-            if text.isEmpty, let draft { text = draft }
+        .onAppear(perform: load)
+        .keepsDraft(Draft.form) {
+            typed || note != nil
+                ? Draft(text: text, attachments: attachments, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened) : nil
         }
         // Files shared from another app join the first message.
         .onChange(of: model.shared != nil, initial: true) { _, shared in
@@ -223,6 +228,35 @@ struct NewChatScreen: View {
             if model.launchOptions == nil { await model.refreshLaunchOptions() }
             await model.refreshProjects()
         }
+    }
+
+    // MARK: Draft
+
+    /// What the form held as a link closed it.
+    private struct Draft {
+        static let form = "new agent"
+        var text: String
+        var attachments: [OutgoingAttachment]
+        var note: OutgoingAttachment?
+        var ephemeral: Bool
+        var kind: NewAgentSheet.Kind
+        var form: NewAgentForm
+        var opened: [String?]
+    }
+
+    private func load() {
+        guard text.isEmpty, attachments.isEmpty else { return }
+        if let draft {
+            text = draft
+            return
+        }
+        guard let kept = model.forms.take(Draft.form, as: Draft.self) else { return }
+        (text, attachments, note) = (kept.text, kept.attachments, kept.note)
+        (ephemeral, kind) = (kept.ephemeral, kept.kind)
+        // Opened from elsewhere, it starts there.
+        if kept.opened == opened { form = kept.form }
+        form.manager = managing
+        form.know(model.newAgentKnown)
     }
 
     // MARK: Top bar
@@ -504,6 +538,7 @@ struct NewChatScreen: View {
                 attachments: manager ? spoken : sent, inTeam: inTeam)
             starting = false
             if ok {
+                model.forms.drop(Draft.form)
                 // Vendetta holds what it was given now.
                 model.cancelUploads(files.compactMap(\.upload))
                 files.forEach { Staging.remove($0.file) }
@@ -552,6 +587,7 @@ struct NewChatScreen: View {
         model.send(text: text, topic: master.id, attachments: attachments + (note.map { [$0] } ?? []))
         dismiss()
         model.push(.topic(master.id))
+        model.forms.drop(Draft.form)
     }
 }
 

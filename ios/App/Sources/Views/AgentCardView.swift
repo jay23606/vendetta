@@ -101,6 +101,7 @@ struct DashboardCardView: View {
         .onTapGesture { open(chat: chat) }
         .contextMenu { menu(chat: chat, canExpand: replyInfo.fromMessagesOrPeek || replyInfo.text.count > 80 || replyInfo.text.contains("\n"), deletion: deletion) }
         .modifier(CardChatActions(chat: chat, title: agent.title, stop: actions.stop, request: $request))
+        .keepsDraft(replyName) { replying && !replyDraft.isEmpty ? replyDraft : nil }
         .alert("Reply to \(agent.title)", isPresented: $replying) {
             TextField("Message", text: $replyDraft)
             Button("Send") {
@@ -126,6 +127,8 @@ struct DashboardCardView: View {
         .accessibilityIdentifier("card-\(agent.cardKey)")
     }
 
+    private var replyName: String { "reply \(agent.cardKey)" }
+
     /// Opens its chat; an ended one without a chat here asks to resume.
     private func open(chat: Topic?) {
         Haptics.select()
@@ -143,7 +146,10 @@ struct DashboardCardView: View {
             let state = model.headState(chat)
             // Nothing reaches one out of reach.
             if chat.state != .exited && chat.access.drives && state != .unknown {
-                Button { replying = true } label: { Label("Reply…", systemImage: "arrowshape.turn.up.left") }
+                Button {
+                    if let kept = model.forms.take(replyName, as: String.self) { replyDraft = kept }
+                    replying = true
+                } label: { Label("Reply…", systemImage: "arrowshape.turn.up.left") }
             }
             // Its turn, interrupted from the card: a card's own item, as the chat row's menu has none.
             if state == .running && chat.access.drives {

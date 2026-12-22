@@ -365,12 +365,12 @@ extension AppModel {
             show(.topic(topic))
             return
         }
-        let from = place
+        let from = PushFrom(place: place, cover: UIApplication.shared.topCover)
         let expiry = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.pushWaitLimit)
             guard !Task.isCancelled, let self, self.pendingPush?.target == target else { return }
             self.pendingPush = nil
-            guard self.place == from else { return }
+            guard self.stayed(from) else { return }
             self.toast = Toast(
                 text: self.isOnline ? "That chat is no longer in Vendetta" : "Couldn't reach Vendetta to open that chat",
                 isError: true)
@@ -449,20 +449,28 @@ extension AppModel {
         guard let pending = pendingPush, case .open(let topic) = pending.target.resolve(in: state) else { return }
         pending.expiry.cancel()
         pendingPush = nil
-        if place == pending.from { show(.topic(topic)) }
+        if stayed(pending.from) { show(.topic(topic)) }
+    }
+
+    /// The owner opened no other screen, sheet or dialog since a push was tapped.
+    func stayed(_ from: PushFrom) -> Bool {
+        guard place == from.place else { return false }
+        let cover = UIApplication.shared.topCover
+        return cover == nil || cover === from.cover
     }
 
     /// Moves what is open for the app's own reasons, as another layout or another endpoint's names for the same chats:
     /// the owner went nowhere, and a push that waits still opens its chat.
     func movingScreens(_ move: () -> Void) {
-        let stayed = pendingPush?.from == place
+        let stayed = pendingPush?.from.place == place
         move()
-        if stayed { pendingPush?.from = place }
+        if stayed { pendingPush?.from.place = place }
     }
 
-    /// Opens a route in whichever layout is active; unknown topics are ignored.
+    /// Opens a route in whichever layout is active, closing what stands over it; unknown topics are ignored.
     func show(_ route: Route) {
         if case .topic(let id?) = route, state.topics[id] == nil { return }
+        closeCovers()
         if wide { selection = route } else if opensInMore(route) {
             morePath = [route]
         } else {
@@ -472,9 +480,10 @@ extension AppModel {
     }
 
     /// Opens a route over the screen shown, so going back returns to it; wide
-    /// layouts show it beside the list.
+    /// layouts show it beside the list. What stands over the screen closes.
     func push(_ route: Route) {
         if case .topic(let id?) = route, state.topics[id] == nil { return }
+        closeCovers()
         if wide { selection = route } else if opensInMore(route) {
             morePath.append(route)
         } else {

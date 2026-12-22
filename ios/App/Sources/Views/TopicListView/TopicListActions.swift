@@ -613,6 +613,7 @@ struct RenameAlert: ViewModifier {
     var title: String
     @Binding var isPresented: Bool
     @State private var name = ""
+    private var draftName: String { "rename \(topic)" }
 
     func body(content: Content) -> some View {
         content
@@ -625,7 +626,8 @@ struct RenameAlert: ViewModifier {
                 Text("Every app shows this name. Leave it empty for the agent's own title.")
             }
             .onChange(of: isPresented) { _, shown in
-                if shown { name = title }
+                if shown { name = model.forms.take(draftName) ?? title }
             }
+            .keepsDraft(draftName) { isPresented && name != title ? name : nil }
     }
 }

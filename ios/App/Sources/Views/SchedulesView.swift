@@ -681,6 +681,42 @@ struct ScheduleEditor: View {
     /// The scheduler's reading of the draft's cron and zone.
     @State private var preview: Result<TimingPreview, AppModel.PreviewProblem>?
 
+    /// What the form holds, kept as a link closes it.
+    private struct Fields: Equatable {
+        var id: String
+        var when: Timing
+        var repeatKind: Repeat
+        var time: Date
+        var weekday: Int
+        var cron, timezone: String
+        var at: Date
+        var target: ScheduleTarget
+        var provider, sessionId, cwd, tmuxSession, prompt: String
+        var filled: Bool
+    }
+
+    private var fields: Fields {
+        get {
+            Fields(
+                id: id, when: when, repeatKind: repeatKind, time: time, weekday: weekday, cron: cron, timezone: timezone, at: at,
+                target: target, provider: provider, sessionId: sessionId, cwd: cwd, tmuxSession: tmuxSession, prompt: prompt, filled: filled)
+        }
+        nonmutating set {
+            (id, when, repeatKind, time, weekday) = (newValue.id, newValue.when, newValue.repeatKind, newValue.time, newValue.weekday)
+            (cron, timezone, at, target) = (newValue.cron, newValue.timezone, newValue.at, newValue.target)
+            (provider, sessionId, cwd) = (newValue.provider, newValue.sessionId, newValue.cwd)
+            (tmuxSession, prompt, filled) = (newValue.tmuxSession, newValue.prompt, newValue.filled)
+        }
+    }
+
+    /// Something was typed that Save has not taken.
+    private var typed: Bool {
+        if let original { return draft.config != original.config }
+        return ![id, prompt].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    private var draftName: String { "schedule \(original?.id ?? "")" }
+
     /// While recovery is needed, only timing and prompt may change.
     private var pinned: Bool { original?.recoveryNeeded == true }
 
@@ -725,7 +761,11 @@ struct ScheduleEditor: View {
                 }
             }
             .interactiveDismissDisabled(saving)
-            .onAppear(perform: load)
+            .onAppear {
+                load()
+                if let kept = model.forms.take(draftName, as: Fields.self) { fields = kept }
+            }
+            .keepsDraft(draftName) { typed ? fields : nil }
             .onChange(of: tmuxSession) { fillFolder() }
             .onChange(of: target) { _, target in
                 // Each choice offers its own providers; one it lacks falls back.
@@ -1015,7 +1055,9 @@ struct ScheduleEditor: View {
             let outcome = await model.changeSchedule(
                 original == nil ? "create" : "update", config, success: original == nil ? "Schedule added" : "Saved")
             saving = false
-            if case .done = outcome { dismiss() }
+            guard case .done = outcome else { return }
+            model.forms.drop(draftName)
+            dismiss()
         }
     }
 }
