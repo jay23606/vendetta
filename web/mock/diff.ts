@@ -786,7 +786,7 @@ const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 /** The nav badge: changes with open comments. */
 export const changesBadge = () => world.filter((c) => !c.hidden && c.state === "open" && openComments(c) > 0).length;
 
-/** A change's row: its title over branch, state, counts, open comments, and age, as the plugin's. */
+/** An open change whose chat was deleted. */
 const ofDeleted = (c: Change) => !c.hidden && c.state === "open" && c.deleted !== undefined;
 
 /** The button listing deleted chats' open changes, and the one that closes them, as the plugin publishes them (`pages.rs`, `OfDeleted`). */
@@ -813,6 +813,7 @@ function deletedNodes(gone: number, there: number): { list: J; close: J } {
   };
 }
 
+/** A change's row: its title over branch, state, counts, open comments, and age, as the plugin's. */
 function changeRow(c: Change): J {
   const [add, del] = sum(latest(c).files);
   const open = openComments(c);
