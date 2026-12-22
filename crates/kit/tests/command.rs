@@ -622,7 +622,10 @@ fn words_are_for_what_waited_as_they_began() {
         // Answered elsewhere meanwhile, and another waits in its place, short and in sight.
         line.update(vec![staging.clone()]);
         let actions = line.heard(word, turn, None, false, &seen("m-t4"));
-        assert_eq!(said(&actions.unwrap()), [staging.announcement.clone()]);
+        assert_eq!(
+            said(&actions.unwrap()),
+            std::slice::from_ref(&staging.announcement)
+        );
         assert!(line.pending().is_none());
         say(&mut line, word, None, &seen("m-t4")).unwrap();
         assert_eq!(line.pending().unwrap().card.message, "m-t4");
