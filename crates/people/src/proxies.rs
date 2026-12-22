@@ -154,6 +154,27 @@ impl Report {
     }
 }
 
+/// What a pass that comes again and again could not read, said once until it
+/// can, or fails otherwise.
+pub(crate) struct Unread(Mutex<Option<String>>);
+
+impl Unread {
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    /// `read`, or none while it fails, `meanwhile` saying what holds then.
+    pub(crate) fn read<T>(&self, meanwhile: &str, read: Result<T>) -> Option<T> {
+        let why = read.as_ref().err().map(|error| format!("{error:#}"));
+        let mut said = self.0.lock().unwrap();
+        if let Some(why) = why.as_ref().filter(|why| said.as_ref() != Some(why)) {
+            eprintln!("{meanwhile}: {why}");
+        }
+        *said = why;
+        read.ok()
+    }
+}
+
 /// Each person's sandboxes, as their link last reported them.
 pub type Reported = BTreeMap<String, Vec<String>>;
 

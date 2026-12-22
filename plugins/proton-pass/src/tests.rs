@@ -774,6 +774,24 @@ fn save_makes_a_login_from_stdin_and_never_twice() {
 }
 
 #[test]
+fn a_failed_create_says_so_and_neither_the_title_nor_the_note_is_why() {
+    let mut fixture = Fixture::new();
+    let save = json!({"vault": "s-agents", "title": "Pages deploy token (CI) · 2026-12-09",
+        "note": "é · ".repeat(200), "fields": {"password": "pp-fixture-388"}, "reason": "CI · deploy"});
+    let saved = fixture.call("save", save.clone()).unwrap();
+    assert_eq!(saved["item"]["title"], save["title"]);
+    fixture.write(
+        "fail.json",
+        r#"{"command": "item create login", "stderr": "Error: weird"}"#,
+    );
+    assert_eq!(
+        fixture.error("save", save),
+        "secrets_failed: pass-cli failed"
+    );
+    fixture.clean();
+}
+
+#[test]
 fn pass_cli_failures_are_codes_and_fixed_words() {
     let mut fixture = Fixture::new();
     let reveal =

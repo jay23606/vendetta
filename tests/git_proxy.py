@@ -12,7 +12,8 @@ remote. Checks: the socket and gitconfig in the target's own git folder, with no
 Claude proxy; what people may take; clone, ls-remote, and push with the
 token swapped in and the client's own credential dropped; a host with
 `push = false`; paths, hosts, and SOCKS requests that are refused unforwarded;
-the host's cookies and challenges kept from the client; a token rotated at the
+the host's cookies and challenges kept from the client; a config
+broken for a moment, which stops neither the plugin nor its socket; a token rotated at the
 host loaded again after its 401; a failing token command answering 502 and
 not run again at once; the status; the target's removal taking its socket
 and gitconfig; and no token in any log or output. Never the owner's git
@@ -213,7 +214,7 @@ prefix = "vendetta-test-gitproxy-"
         subprocess.run(['tmux', '-f', '/dev/null', '-S', tmux_socket, 'new-session', '-d', '-s', 'git',
                         '-x', '160', '-y', '45', '-c', str(repo)], env=env, check=True)
         stack = contextlib.ExitStack()
-        stack.enter_context(owned_worker.worker(BINARY, tmux_socket, config, env, log))
+        worker = stack.enter_context(owned_worker.worker(BINARY, tmux_socket, config, env, log))
         try:
             control = owned_worker.Control(env, 'git-proxy-test')
             wait(lambda: socket.exists() and gitconfig.exists(),
@@ -289,6 +290,22 @@ prefix = "vendetta-test-gitproxy-"
             assert refused.returncode != 0 and 'does not push' in refused.stderr, refused.stderr
             assert not any('receive-pack' in s['path'] for s in seen[before:]), seen[before:]
             print('PASS a host with push = false clones and fetches but refuses a push unforwarded')
+
+            # The config half-saved, and the socket gone, so only targets asked
+            # anew bring it back: the same plugin serves on.
+            def plugins():
+                found = subprocess.run(['pgrep', '-P', str(worker.pid), '-f', PLUGIN.name], capture_output=True, text=True)
+                return found.stdout.split()
+            running, whole = plugins(), config.read_text()
+            assert len(running) == 1, running
+            config.write_text('[sandboxes\n')
+            socket.unlink()
+            wait(socket.exists, lambda: f'No git socket while the config is broken:\n{log.read_text()[-3000:]}', timeout=30)
+            git('ls-remote', f'https://{HOST}/owner/app.git')
+            assert plugins() == running, 'The git proxy plugin restarted over a broken config'
+            assert log.read_text().count('Your sandboxes stay as last read') == 1, log.read_text()[-3000:]
+            config.write_text(whole)
+            print('PASS a config broken for a moment stops neither the plugin nor its targets, and is said once')
 
             # Refused before the host: other paths, LFS, another SOCKS name or port.
             before = len(seen)

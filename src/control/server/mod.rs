@@ -68,11 +68,11 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use vendetta_agents::agents::handle::Listing;
+use vendetta_agents::agents::{handle::Listing, owner::Refusal};
 use vendetta_base::conduit::{Outgoing, QUEUE};
 use vendetta_base::park;
 use vendetta_plugins::Supervision;
-use vendetta_protocol::{Event, Topic, rpc::plugins as rpc_plugins};
+use vendetta_protocol::{Event, Topic, WORKER_STARTING, rpc::plugins as rpc_plugins};
 vendetta_instance::instance_local! {
     /// Numbers each connection, so the one that reported a dictation owns it.
     pub(super) static CONNECTIONS: AtomicU64 = AtomicU64::new(0);
@@ -105,6 +105,36 @@ pub(crate) fn ensure_serving() -> Result<()> {
     ensure!(
         !stopping(),
         "worker_stopping: the worker is restarting; call again once it is back"
+    );
+    Ok(())
+}
+
+vendetta_instance::instance_local! {
+    /// Until when a worker just started may list fewer agents than run: it finds their
+    /// terminals and harnesses first. `None` once the watcher's scan had them all.
+    static LISTING: Mutex<Option<Instant>> = Mutex::new(None);
+}
+
+/// The worker starts: its agents are listed soon, or a terminal or harness is not coming.
+pub(crate) fn begin_listing() {
+    let by = Instant::now() + vendetta_protocol::starting_limit();
+    *LISTING.lock().unwrap() = Some(by);
+    vendetta_agents::agents::harness_plugins::await_declared(by);
+}
+
+/// A listing with every terminal and harness in it is done.
+pub(super) fn listed() {
+    *LISTING.lock().unwrap() = None;
+}
+
+/// Fails with `worker_starting` until then: a caller the worker does not know may be an
+/// agent's, to call again. Asked before the caller is looked for, so none falls between.
+pub(crate) fn ensure_listed() -> Result<()> {
+    let until = *LISTING.lock().unwrap();
+    ensure!(
+        until.is_none_or(|until| Instant::now() >= until),
+        "{WORKER_STARTING}: {}",
+        Refusal::Starting
     );
     Ok(())
 }
@@ -256,7 +286,7 @@ impl Server {
         crate::control::requests::install(crate::control::requests::open_worker());
         // The worker's own service calls announce themselves here.
         vendetta_plugins::services::install(server.publisher());
-        vendetta_people::secrets::worker().install(server.publisher());
+        vendetta_people::secrets::worker().install(server.publisher(), stopping);
         vendetta_agents::agents::harness_plugins::install(&server.path, server.publisher());
         vendetta_projects::projects::registry::install(server.publisher());
         vendetta_people::people::sandboxes::host_calls::install(server.publisher());

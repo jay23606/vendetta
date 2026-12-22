@@ -1,6 +1,6 @@
 //! Blocking control-socket client with typed requests and ordered events.
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -17,8 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::{
-    Event, Frame, Harnesses, Hello, MAX_FRAME, PROTOCOL, SOCKET_ENV, Subscribe, Topic, Welcome,
-    deadline, read_frame_within, rpc,
+    Event, Frame, Harnesses, Hello, MAX_FRAME, PROTOCOL, SOCKET_ENV, Subscribe, Topic,
+    WORKER_STARTING, Welcome, deadline, read_frame_within, rpc, starting_limit,
 };
 
 /// The connection ended or timed out after a request was written, so the core
@@ -34,8 +34,27 @@ impl fmt::Display for Uncertain {
 
 impl std::error::Error for Uncertain {}
 
+/// The core answered the request with this error: it did not lose it.
+#[derive(Debug)]
+pub struct Answered(pub String);
+
+impl fmt::Display for Answered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Answered {}
+
 pub fn uncertain(error: &anyhow::Error) -> bool {
     error.downcast_ref::<Uncertain>().is_some()
+}
+
+/// Whether the worker answered that it only just started ([`WORKER_STARTING`]).
+fn starting(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref()
+        .is_some_and(|Answered(text)| text.split(':').next() == Some(WORKER_STARTING))
 }
 
 type Reply = std::result::Result<Value, String>;
@@ -65,6 +84,8 @@ pub struct Client {
     /// The socket and label it connected with, to ask again on a fresh
     /// connection ([`Client::call_once`]); `None` over a given stream.
     pub(crate) origin: Option<(PathBuf, String)>,
+    /// `worker_starting` is answered to the caller, not asked again here.
+    at_once: bool,
 }
 
 /// How long a connection waits for the core's welcome: a worker that
@@ -175,6 +196,7 @@ impl Client {
                 build: Default::default(),
             },
             origin: None,
+            at_once: false,
         };
         let welcome = client.call_inner(
             "hello",
@@ -190,6 +212,12 @@ impl Client {
             "Control protocol mismatch"
         );
         Ok(client)
+    }
+
+    /// For a caller that asks again itself after `worker_starting`.
+    pub fn at_once(mut self) -> Self {
+        self.at_once = true;
+        self
     }
 
     pub fn welcome(&self) -> &Welcome {
@@ -247,14 +275,6 @@ impl Client {
             .map(crate::deadline::within)
             .or_else(crate::deadline::left);
         let id = self.shared.next.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = mpsc::channel();
-        self.shared
-            .pending
-            .lock()
-            .unwrap()
-            .as_mut()
-            .context("Control connection is closed")?
-            .insert(id, tx);
         let frame = Frame::Request {
             id,
             method: method.into(),
@@ -271,18 +291,39 @@ impl Client {
                 );
                 line.push(b'\n');
                 Ok(line)
-            });
-        let line = match line {
-            Ok(line) => line,
-            Err(error) => {
-                self.forget(id);
-                return Err(error.context(format!("Control request {method} was not sent")));
+            })
+            .with_context(|| format!("Control request {method} was not sent"))?;
+        // A worker just started did nothing yet: asked again a little past its limit.
+        let limit = starting_limit() + Duration::from_secs(2);
+        let (began, step) = (Instant::now(), Duration::from_millis(100));
+        loop {
+            let left = timeout.map(|timeout| timeout.saturating_sub(began.elapsed()));
+            match self.ask(id, method, &line, left) {
+                Err(error)
+                    if !self.at_once
+                        && starting(&error)
+                        && began.elapsed() + step < timeout.unwrap_or(limit).min(limit) =>
+                {
+                    std::thread::sleep(step);
+                }
+                answer => return answer,
             }
-        };
+        }
+    }
+
+    fn ask(&self, id: u64, method: &str, line: &[u8], timeout: Option<Duration>) -> Result<Value> {
+        let (tx, rx) = mpsc::channel();
+        self.shared
+            .pending
+            .lock()
+            .unwrap()
+            .as_mut()
+            .context("Control connection is closed")?
+            .insert(id, tx);
         let written = {
             let stream = self.shared.writer.lock().unwrap();
             let deadline = Instant::now() + timeout.unwrap_or_else(write_wait);
-            let written = crate::bounded::Within::new(&*stream, deadline).write_all(&line);
+            let written = crate::bounded::Within::new(&*stream, deadline).write_all(line);
             if written.is_err() {
                 // A frame cut short frames nothing after it.
                 let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -303,7 +344,7 @@ impl Client {
         };
         match reply {
             Ok(Ok(value)) => Ok(value),
-            Ok(Err(message)) => Err(anyhow!(message)),
+            Ok(Err(message)) => Err(Answered(message).into()),
             Err(reason) => {
                 self.forget(id);
                 Err(Uncertain(format!("Control request {method} {reason}")).into())
@@ -475,6 +516,57 @@ mod tests {
             Some(Frame::Request { id, method, .. }) => (id, method),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_worker_just_started_is_asked_again_unless_the_caller_does() {
+        let answers = |error: Option<&'static str>| {
+            move |reader: &mut BufReader<UnixStream>, writer: &mut UnixStream| {
+                for error in [Some("worker_starting: x"), error] {
+                    let (id, method) = request(reader);
+                    assert_eq!(method, "secret_policy");
+                    let result = error.is_none().then(|| json!({"asked": "again"}));
+                    let error = error.map(str::to_owned);
+                    write_frame(writer, &Frame::Response { id, result, error }).unwrap();
+                }
+            }
+        };
+        let (_directory, path, server) = serve(answers(None));
+        let client = Client::connect(&path, "test").unwrap();
+        let answer = client.call("secret_policy", json!({})).unwrap();
+        assert_eq!(answer, json!({"asked": "again"}));
+        server.join().unwrap();
+        let (_directory, path, server) = serve(answers(Some("owner_only: x")));
+        let client = Client::connect(&path, "test").unwrap().at_once();
+        for code in ["worker_starting: x", "owner_only: x"] {
+            let error = client.call("secret_policy", json!({})).unwrap_err();
+            assert_eq!(error.to_string(), code);
+        }
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_call_asked_again_ends_at_its_own_timeout() {
+        let (_directory, path, server) = serve(|reader, writer| {
+            let began = Instant::now();
+            let error = Some("worker_starting: x".to_owned());
+            while began.elapsed() < Duration::from_millis(700) {
+                let (id, _) = request(reader);
+                let (result, error) = (None, error.clone());
+                write_frame(writer, &Frame::Response { id, result, error }).unwrap();
+            }
+            // Then it answers nothing until the client leaves.
+            let _ = std::io::copy(reader, &mut std::io::sink());
+        });
+        let client = Client::connect(&path, "test").unwrap();
+        let began = Instant::now();
+        let error = client
+            .call_timeout("secret_policy", json!({}), Duration::from_secs(1))
+            .unwrap_err();
+        assert!(uncertain(&error), "{error:#}");
+        assert!(began.elapsed() < Duration::from_millis(1600));
+        drop(client);
+        server.join().unwrap();
     }
 
     #[test]

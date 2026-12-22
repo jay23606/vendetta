@@ -6,6 +6,7 @@
 use crate::agents::declared::{Variants, logo_of};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+use std::time::Instant;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -59,6 +60,8 @@ struct Registry {
     /// The worker is stopping its plugins: none starts again, and no call
     /// waits for one.
     stopping: bool,
+    /// Until when a harness enabled just now may be [`undeclared`].
+    declared_by: Option<Instant>,
 }
 
 vendetta_instance::instance_local! {
@@ -69,6 +72,7 @@ vendetta_instance::instance_local! {
         on_demand: BTreeSet::new(),
         spawned: BTreeSet::new(),
         stopping: false,
+        declared_by: None,
     });
 }
 
@@ -136,6 +140,9 @@ struct Kept {
 pub fn configure(directory: &Path, plugins: &[String], on_demand: &[String]) {
     let mut registry = REGISTRY.lock().unwrap();
     registry.stopping = false;
+    if registry.directory.is_some() && plugins.iter().any(|name| !registry.plugins.contains(name)) {
+        registry.declared_by = Some(Instant::now() + vendetta_protocol::starting_limit());
+    }
     registry.plugins = plugins.to_vec();
     registry.on_demand = on_demand.iter().cloned().collect();
     if registry.directory.is_none() {
@@ -171,6 +178,25 @@ pub fn configure(directory: &Path, plugins: &[String], on_demand: &[String]) {
         drop(registry);
         changed();
     }
+}
+
+/// The worker starts: until `by`, a harness may be [`undeclared`].
+pub fn await_declared(by: Instant) {
+    REGISTRY.lock().unwrap().declared_by = Some(by);
+}
+
+/// Whether an enabled harness plugin has no declaration yet, kept or new, and may still
+/// send one: its agents are not known. One that never does counts no longer than the limit.
+pub fn undeclared() -> bool {
+    let registry = REGISTRY.lock().unwrap();
+    let declared = |plugin: &String| {
+        registry
+            .entries
+            .values()
+            .any(|entry| entry.plugin == *plugin)
+    };
+    registry.declared_by.is_some_and(|by| Instant::now() < by)
+        && (registry.directory.is_none() || !registry.plugins.iter().all(declared))
 }
 
 /// Outside the worker, as `vendetta snapshot`: identifies the agents of the

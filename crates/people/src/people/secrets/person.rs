@@ -7,6 +7,7 @@
 //! only in a call's answer.
 
 use super::{Call, Context, seam};
+use crate::secrets::providers::unclear;
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::{
@@ -185,36 +186,62 @@ fn over_link(
             Ok(result) => break result,
             Err(RecvTimeoutError::Timeout) if stop.load(Ordering::Acquire) => {
                 break Err(anyhow!(
-                    "{}: the caller went; nothing was resent",
-                    ErrorCode::Failed.as_str()
+                    "{}: the caller went; nothing was resent{}",
+                    ErrorCode::Failed.as_str(),
+                    unclear(method)
                 ));
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 break Err(anyhow!(
-                    "{}: the admin's answer never came",
-                    ErrorCode::Failed.as_str()
+                    "{}: the admin's answer never came{}",
+                    ErrorCode::Failed.as_str(),
+                    unclear(method)
                 ));
             }
         }
     };
     client.close();
-    result.map_err(|error| {
-        let text = format!("{error:#}");
-        match ErrorCode::of(&text) {
-            Some(_) => anyhow!(text),
-            None if text.starts_with("peer_unsupported") => anyhow!(unavailable(scheme)),
-            None => anyhow!(
-                "{}: the admin's {scheme} provider did not answer",
-                ErrorCode::Failed.as_str()
-            ),
-        }
-    })
+    result.map_err(|error| failure(scheme, method, format!("{error:#}")))
+}
+
+/// A link call the admin's worker was sent and did not serve, reworded as a secrets error
+/// unless it is one.
+fn failure(scheme: &str, method: &str, text: String) -> anyhow::Error {
+    match ErrorCode::of(&text) {
+        Some(_) => anyhow!(text),
+        None if text.starts_with("peer_unsupported") => anyhow!(unavailable(scheme)),
+        None => anyhow!(
+            "{}: the admin's {scheme} provider did not answer{}",
+            ErrorCode::Failed.as_str(),
+            unclear(method)
+        ),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_the_admins_worker_did_not_answer_may_have_saved() {
+        let said = |method, text: &str| failure("pass", method, text.to_owned()).to_string();
+        for lost in ["Control connection is closed", "Timed out"] {
+            let unclear = said(super::super::SAVE, lost);
+            assert!(
+                unclear.contains("did not answer; it may have saved"),
+                "{unclear}"
+            );
+            assert!(!said(super::super::REVEAL, lost).contains("may have saved"));
+        }
+        for refused in [
+            "peer_unsupported: no",
+            "secrets_read_only: the admin shares it",
+        ] {
+            let refused = said(super::super::SAVE, refused);
+            assert!(!refused.contains("may have saved"), "{refused}");
+        }
+    }
 
     #[test]
     fn with_no_admin_linked_nothing_is_the_admins() {

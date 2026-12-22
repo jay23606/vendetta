@@ -109,17 +109,24 @@ impl Exits {
 /// Time for a plugin to finish in-flight work after stdin closes and SIGTERM.
 const SHUTDOWN: Duration = Duration::from_secs(20);
 
-/// Tells [`demand`] which plugins supervisor `id` enabled, and which run on demand.
+/// Tells [`demand`] which plugins supervisor `id` enabled, which run on demand,
+/// and which are Vendetta's own programs.
 fn set_on_demand(id: u64, plugins: &Plugins) {
+    let names = |keep: &dyn Fn(&str, &crate::config::Plugin) -> bool| {
+        enabled_plugins(plugins)
+            .filter(|(name, plugin)| keep(name, plugin))
+            .map(|(name, _)| name.clone())
+            .collect()
+    };
     demand::set(
         id,
-        enabled_plugins(plugins)
-            .map(|(name, _)| name.clone())
-            .collect(),
-        enabled_plugins(plugins)
-            .filter(|(name, plugin)| plugin.manifest(name).on_demand)
-            .map(|(name, _)| name.clone())
-            .collect(),
+        demand::Set {
+            all: names(&|_, _| true),
+            on_demand: names(&|name, plugin| plugin.manifest(name).on_demand),
+            shipped: names(&|name, plugin| {
+                plugin.command.is_none() && crate::manifest::shipped_manifest(name).is_some()
+            }),
+        },
     );
 }
 

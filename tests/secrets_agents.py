@@ -413,7 +413,8 @@ def main():
                 assert refused.startswith('secrets_locked'), refused
                 assert world.requests() == []
                 status = world.owner('secret_status')
-                assert next(provider for provider in status['providers'])['status']['state'] == 'locked', status
+                states = {provider['scheme']: provider['status']['state'] for provider in status['providers']}
+                assert states['test'] == 'locked', status
             finally:
                 fake.set_state(world.vault, 'ready')
         world.check('a locked provider is locked for agents and in status', locked)

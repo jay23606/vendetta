@@ -5,6 +5,7 @@
 //! The worker gives [`Secrets`] its [`Providers`]: the plugins serving each
 //! scheme, the admin's over a person's link, and what the sharing store gives.
 
+mod answer;
 mod ask_cli;
 mod asks;
 mod caller;
@@ -26,6 +27,7 @@ mod decide;
 mod policy_ops;
 mod reveal;
 mod save;
+mod save_target;
 use anyhow::{Result, bail, ensure};
 use requests::{Decision, Held, Open, Requests, Resolved};
 use std::{
@@ -241,6 +243,8 @@ pub struct Secrets {
     pub(crate) providers: Box<dyn Providers>,
     pub(crate) config: ReadConfig,
     pub(crate) publish: Mutex<Option<Publish>>,
+    /// Whether the worker is stopping, and so keeps no value.
+    pub(crate) stopping: Mutex<Option<fn() -> bool>>,
     pub(crate) alert: Mutex<Option<Alert>>,
     /// The pending config hash the owner was last alerted of.
     pub(crate) alerted: Mutex<Option<String>>,
@@ -290,13 +294,14 @@ pub(crate) fn error(code: ErrorCode, words: &str) -> anyhow::Error {
 }
 
 /// The error text a failed call answers with: a code, then words that name
-/// no value and none of the provider's own output beyond its code.
+/// no value and none of the provider's own output; the code's own when empty.
 pub fn coded(code: ErrorCode, words: &str) -> anyhow::Error {
-    if words.is_empty() {
-        anyhow::anyhow!("{}", code.as_str())
+    let words = if words.is_empty() {
+        code.words()
     } else {
-        anyhow::anyhow!("{}: {words}", code.as_str())
-    }
+        words
+    };
+    anyhow::anyhow!("{}: {words}", code.as_str())
 }
 
 /// At most `max` characters, control characters as spaces.
@@ -337,13 +342,18 @@ pub(crate) struct Fill {
 /// What a save asks: `secret_save`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SaveAsk {
-    pub scheme: String,
+    /// `None`: the one provider with a vault of that name the caller sees.
+    pub scheme: Option<String>,
     pub vault: String,
     pub title: String,
     pub held: Held,
     pub reason: Option<String>,
     pub wait_ms: Option<u64>,
     pub request: Option<String>,
+    /// Only keep the values: see [`vendetta_protocol::secrets::SecretSaveArgs::hold`].
+    pub hold: bool,
+    /// The fields named without a value, for one the worker holds as `request`.
+    pub named: Vec<String>,
 }
 
 /// What became of an [`Ask`].
@@ -364,6 +374,7 @@ impl Secrets {
             providers,
             config,
             publish: Mutex::new(None),
+            stopping: Mutex::new(None),
             alert: Mutex::new(None),
             alerted: Mutex::new(None),
             coordinator: Mutex::new(None),
@@ -385,9 +396,11 @@ impl Secrets {
         })
     }
 
-    /// Where secrets events go: the worker's control server.
-    pub fn install(&self, publish: Publish) {
+    /// Where secrets events go, and whether the worker is `stopping`: its
+    /// control server's.
+    pub fn install(&self, publish: Publish, stopping: fn() -> bool) {
         *self.publish.lock().unwrap() = Some(publish);
+        *self.stopping.lock().unwrap() = Some(stopping);
     }
 
     /// Runs the upkeep: each minute, ends requests and grants past their
@@ -418,10 +431,14 @@ impl Secrets {
         Ok(())
     }
 
-    /// Process keys whose provider named their conversation: their grants follow.
+    /// Process keys whose provider named their conversation: their grants, requests,
+    /// and kept values follow.
     pub fn renamed(&self, pairs: &[(String, String)]) {
         if pairs.is_empty() {
             return;
+        }
+        if self.requests.rename(pairs) {
+            self.changed(&[Changed::Requests]);
         }
         let changed = self
             .with_store(|store| {
@@ -574,7 +591,8 @@ impl Secrets {
         self.open_request_for(requester, items, None, ask, scopes, title)
     }
 
-    /// As [`Self::open_request`], for a save with its values held.
+    /// As [`Self::open_request`], for a save with its values held, or none
+    /// yet when it is asked for ahead of the command that mints them.
     pub(crate) fn open_request_for(
         &self,
         requester: Actor,
@@ -643,6 +661,7 @@ impl Secrets {
             answer: None,
             waiting: 0,
             used: false,
+            from: None,
         };
         self.requests.add(open.clone());
         self.changed(&[Changed::Requests, Changed::Audit]);
@@ -667,8 +686,22 @@ impl Secrets {
     /// The caller's own request `id`: another's is not found; one the worker
     /// no longer knows (it expired long ago, or the worker restarted) expired.
     pub(crate) fn own_request(&self, id: &str, mine: impl Fn(&Actor) -> bool) -> Result<Open> {
+        if let Some(card) = self
+            .requests
+            .moved_to(id)
+            .filter(|card| mine(&card.requester))
+        {
+            let text = format!(
+                "its value is on request {} now: go on with that one",
+                card.id
+            );
+            return Err(error(ErrorCode::Expired, &text));
+        }
         match self.requests.get(id) {
-            None => Err(error(ErrorCode::Expired, "")),
+            None => Err(error(
+                ErrorCode::Expired,
+                "the worker has neither this request nor a value for it any more: it expired, was used, or the worker restarted",
+            )),
             Some(open) if mine(&open.request.requester) => Ok(open),
             Some(_) => Err(error(ErrorCode::NotFound, "no such request")),
         }
@@ -758,5 +791,7 @@ pub(crate) fn audit_items(items: &[Resolved]) -> Vec<AuditItem> {
 
 #[cfg(test)]
 mod plugin_tests;
+#[cfg(test)]
+mod save_tests;
 #[cfg(test)]
 mod tests;

@@ -315,3 +315,44 @@ fn a_never_declared_harness_is_starting_only_while_its_on_demand_plugin_runs() {
     );
     assert!(starting("claude"));
 }
+
+#[test]
+fn a_caller_is_placed_once_every_enabled_harness_is_declared_or_the_limit_passed() {
+    use crate::agents::owner::{Gate, Refusal};
+    let directory = tempfile::tempdir().unwrap();
+    let gate = Gate::new(std::process::id());
+    let starting = || {
+        let refused = gate.not_agent() == Err(Refusal::Starting);
+        assert_eq!(gate.take_starting(), refused);
+        refused
+    };
+    let soon = || Instant::now() + std::time::Duration::from_secs(600);
+    let plugins = |names: &[&str]| -> Vec<String> { names.iter().map(|&n| n.into()).collect() };
+    // Nothing is read yet; then one harness is kept, and one is not.
+    await_declared(soon());
+    assert!(starting());
+    let echo = kept("harness-echo", declaration("echo", &["echo"]));
+    keep(directory.path(), &echo).unwrap();
+    configure(
+        directory.path(),
+        &plugins(&["harness-echo", "harness-new"]),
+        &[],
+    );
+    assert!(starting());
+    // One that never declares holds nobody past the limit.
+    await_declared(Instant::now());
+    assert!(!starting());
+    await_declared(soon());
+    configure(directory.path(), &plugins(&["harness-echo"]), &[]);
+    assert!(!starting());
+    // Nor does a reload that turns no other on; one that does starts it again.
+    await_declared(Instant::now());
+    configure(directory.path(), &plugins(&["harness-echo"]), &[]);
+    assert!(!starting());
+    configure(
+        directory.path(),
+        &plugins(&["harness-echo", "harness-late"]),
+        &[],
+    );
+    assert!(starting());
+}

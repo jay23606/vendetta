@@ -5,7 +5,7 @@ busctl (plugins/proton-pass/tests/fake.py), and the test calls the worker's
 secret_* methods as the owner, as a stand-in agent, and as a supervised
 plugin: its `secrets-pass` service the worker's alone and idle until asked, status, search in the vaults agents see, a config reference read once
 confirmed, the real ntfy plugin posting to a loopback server with the token
-its `{ secret }` names, the owner's reveal, and save.
+its `{ secret }` names, the owner's reveal, and save, also one that pass-cli fails.
 
 Run after the itest build: python3 tests/proton_pass_e2e.py [--binary PATH].
 Never runs the real pass-cli, reads a real keyring, or uses a user's worker.
@@ -36,7 +36,8 @@ TELEGRAM = '123456:pp-e2e-telegram-Ab4Cd7Ef'
 BANK = 'pp-e2e-bank-Zc8Vm1Qk5Tr3'
 NTFY = 'tk_pp-e2e-ntfy-Wm5Rj2Gt7Lp0'
 SAVED = 'pp-e2e-saved-Hn6Kd3Bv8Ys1'
-VALUES = [GITHUB, NPM, TELEGRAM, BANK, NTFY, SAVED, TOKEN]
+AGAIN = 'pp-e2e-again-Vx9Lr4Fc7Mj2'
+VALUES = [GITHUB, NPM, TELEGRAM, BANK, NTFY, SAVED, AGAIN, TOKEN]
 METHODS = ['status', 'search', 'describe', 'reveal', 'urls', 'save']
 
 
@@ -445,6 +446,19 @@ def main():
             back = owner.call('secret_reveal', {'references': [saved['reference']]})
             assert [v['value'] for v in back['values']] == [SAVED], 'the saved item reads back another value'
             print('PASS the owner saves a new item through Proton Pass and reads it back')
+
+            # A pass-cli that fails says so, in the plugin's words, and the value waits (#388).
+            title = 'Pages deploy token (CI) · 2026-12-09'
+            (fake / 'fail.json').write_text(json.dumps({'command': 'item create login', 'stderr': 'Error: weird'}))
+            error = owner.call('secret_save', {'vault': 'Agents', 'title': title, 'fields': {'password': AGAIN},
+                                               'note': 'Pages: write · no expiry'}, error=True)
+            assert error.startswith('secrets_failed: pass-cli failed; '), error
+            again = owner.call('secret_save', {'vault': 'Agents', 'title': title, 'fields': {},
+                                               'request': error.rsplit(' ', 1)[1]})
+            assert again['item']['title'] == title, again
+            back = owner.call('secret_reveal', {'references': [again['reference']]})
+            assert [v['value'] for v in back['values']] == [AGAIN], 'the kept value was not the one saved'
+            print('PASS a save pass-cli fails says why and keeps its value; the same title and note then save')
             owner.close()
         ntfy.server.shutdown()
         if agent:
