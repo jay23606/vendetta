@@ -63,12 +63,6 @@
   color: var(--tone-alarm-ink);
 }
 
-/* Team tags in the chat list and a chat's details. */
-:is(.row, .inspector) .team-tag {
-  font-size: var(--text-xs);
-}
-
-
 /* A turn this device interrupted: said under it, quietly. */
 .interrupted-mark {
   display: flex;

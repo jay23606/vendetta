@@ -1,7 +1,7 @@
 // What the app wire says of shared chats and projects, parsed so a value this client cannot read is
 // left out rather than guessed (docs/app-protocol.md, Shares), and what a share allows.
 import * as kit from "./rust";
-import { arr, obj, str } from "./models";
+import { obj, str } from "./models";
 import type * as Wire from "./wire";
 
 export type PeerState = Wire.PeerState;
@@ -22,16 +22,6 @@ export function parseShared(value: unknown): SharedFrom | undefined {
   const by = str(f.by);
   if (!by) return undefined;
   return { by, state: peerState(f.state) };
-}
-
-/** A chat's `shares`: who this person shares its project with. */
-export function parseShareTo(value: unknown): ShareTo[] {
-  return arr(value).flatMap((item) => {
-    const f = obj(item);
-    const id = str(f.id);
-    const name = str(f.name);
-    return id && name ? [{ id, name }] : [];
-  });
 }
 
 /**

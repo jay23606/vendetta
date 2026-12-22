@@ -13,15 +13,6 @@ export interface PairingLink {
 /** Plain `ws://` is accepted on this device's loopback, where a development server runs. */
 const LOOPBACK_PLAIN = true;
 
-export function normalizeCode(code: string): string {
-  return kit.linkNormalizeCode(code);
-}
-
-/** Only `wss://` endpoints are accepted, except plain `ws://` on this device's loopback for development. */
-export function serverUrl(text: string): string | undefined {
-  return kit.linkServerUrl(text, LOOPBACK_PLAIN);
-}
-
 const found = (json: string | undefined): PairingLink | undefined => (json === undefined ? undefined : (JSON.parse(json) as PairingLink));
 
 /** `vendetta://pair?url=wss://…&code=…`, as printed by `vendetta app pair`. */

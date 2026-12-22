@@ -4,7 +4,7 @@
 import { Check, ChevronRight, Play, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { shortPath } from "../kit/launch";
-import { type AgentState, type Topic } from "../kit/models";
+import { type AgentState, type Topic, sandboxDown, unreachableWorker } from "../kit/models";
 import {
   type DeclaredAgent,
   type ProjectFile,
@@ -175,6 +175,7 @@ export function ProjectFileInfo({ file, onClose, onConfirm }: { file: ProjectFil
                   <span className="item__body">
                     <span className="item__line">
                       <span className="item__title">{agent.name ?? agent.id}</span>
+                      {agent.name && agent.name !== agent.id && <DeclaredId id={agent.id} />}
                       <span className={cx("file-info__state", agent.state === "failed" && "is-alarm")}>
                         {DECLARED_LABEL[agent.state]}
                         {why ? `: ${why}` : ""}
@@ -230,11 +231,18 @@ function ApproveButton({ file, item, onConfirm }: { file: ProjectFile; item: Pen
   );
 }
 
-/** A declared agent's state on a row: its chat's state while it has one, else what the file's state reads as. */
-function rowState(agent: DeclaredAgent, topic?: Topic): AgentState {
-  if (topic) return topic.state;
+/** A declared agent's state on a row: its chat's while it has one, unknown out of reach (`away`), else what the file's state reads as. */
+function rowState(agent: DeclaredAgent, topic: Topic | undefined, away: boolean): AgentState {
+  if (topic) return away ? "unknown" : topic.state;
   return agent.state === "starting" || agent.state === "waiting" ? "starting" : agent.state === "running" ? "unknown" : "exited";
 }
+
+/** What the file calls an agent, beside its name. */
+const DeclaredId = ({ id }: { id: string }) => (
+  <span className="declared-id mono" title={`Its id in the file: ${id}`}>
+    {id}
+  </span>
+);
 
 /** What the project's page says already. */
 const SAID_ABOVE = ["project", "manager"] as const;
@@ -247,7 +255,8 @@ export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFi
   const why = reasonText(agent.reason);
   const approve = file.state === "trusted" && awaitsApproval(file, agent);
   const pending = file.pending.find((p) => p.kind === "agent" && p.id === agent.id) ?? { kind: "agent", id: agent.id, agent };
-  const state = rowState(agent, topic);
+  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints)) || sandboxDown(topic?.sandbox);
+  const state = rowState(agent, topic, away);
   const body = (
     <>
       <span className="row__glyph">{agent.state === "failed" ? <TriangleAlert size={16} className="tone-alarm-text" aria-label="Failed" /> : <StateGlyph state={state} size={16} />}</span>
@@ -255,6 +264,7 @@ export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFi
         <span className="row__top">
           <ChatPicture avatar={topic?.avatar} />
           <span className="row__title">{name}</span>
+          {name !== agent.id && <DeclaredId id={agent.id} />}
           {topic?.muted && <MutedMark />}
         </span>
         {why && <span className={cx("row__says", agent.state === "failed" && "is-alarm")}>{why}</span>}

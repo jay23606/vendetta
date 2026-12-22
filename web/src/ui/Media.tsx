@@ -13,6 +13,7 @@ import { store, useApp } from "../model/store";
 import { Dialog, Spinner, cx, useBlobUrl } from "./common";
 import { VideoTile, mediaSources } from "./Video";
 import { MarkButton } from "./MarkEditor";
+import { finePointer } from "./viewport";
 
 // MARK: Images
 
@@ -278,20 +279,29 @@ export function AudioFile({ blob, topic }: { blob: Blob; topic?: string }) {
   const gone = blob.size === 0 || grant.gone;
   const load = useCallback(
     async (play: boolean, fresh = false) => {
-      const audio = element.current;
-      resume.current = { at: audio?.currentTime ?? 0, play: play || (!!audio && !audio.paused) };
-      setGrant((was) => ({ ...was, loading: true, failed: false }));
+      // Read as the new URL takes over: the sound plays on until then.
+      const carryOn = () => {
+        const audio = element.current;
+        resume.current = { at: audio?.currentTime ?? 0, play: play || (!!audio && !audio.paused) };
+      };
+      // One that still plays keeps its controls while its next URL is asked for, and if that fails.
+      const sound = () => !!element.current && !element.current.error;
+      setGrant((was) => ({ ...was, loading: !sound(), failed: false }));
       // Played before: its kept copy, with no request.
       const kept = !fresh && blob.size > 0 ? await keptMedia.url(blob) : undefined;
       if (kept) {
         keptMedia.opened(blob.id);
+        carryOn();
         setGrant({ url: kept, kept: true });
         return;
       }
       const granted = await store.mediaUrl(blob.id, fresh);
-      if (!granted) setGrant((was) => ({ ...was, loading: false, failed: true }));
+      if (!granted) setGrant((was) => ({ ...was, loading: false, failed: !sound() }));
       else if ("gone" in granted) setGrant({ gone: true });
-      else setGrant({ url: granted.url, expires: granted.expires });
+      else {
+        carryOn();
+        setGrant({ url: granted.url, expires: granted.expires });
+      }
     },
     [blob],
   );
@@ -357,7 +367,7 @@ export function AudioFile({ blob, topic }: { blob: Blob; topic?: string }) {
         <span className="audio-file__note">This audio cannot be played</span>
       ) : (
         <>
-          <AudioControls audio={element} loading={!!grant.loading} failed={!!grant.failed} length={seconds} onLoad={() => void load(true)} ready={!!grant.url} />
+          <AudioControls audio={element} loading={!!grant.loading} failed={!!grant.failed} length={seconds} onLoad={() => void load(true, !!grant.failed)} ready={!!grant.url} />
           {grant.url && (
             <audio
               ref={element}
@@ -385,7 +395,7 @@ export function AudioFile({ blob, topic }: { blob: Blob; topic?: string }) {
 
 const SOUND_EVENTS = ["timeupdate", "play", "pause", "ended", "seeked", "durationchange", "volumechange", "ratechange"] as const;
 
-/** Play or pause, the place in the sound, its time, its speed, and mute. `ready` once there is something to play. */
+/** Play or pause, the place in the sound, its time, its speed, and how loud. `ready` once there is something to play, `failed` once it can't be: Play then loads it again. */
 function AudioControls({ audio, ready, loading, failed, length, onLoad }: { audio: RefObject<HTMLAudioElement | null>; ready: boolean; loading: boolean; failed: boolean; length?: number; onLoad: () => void }) {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const [speed, setSpeed] = useState(1);
@@ -400,11 +410,13 @@ function AudioControls({ audio, ready, loading, failed, length, onLoad }: { audi
   useEffect(() => {
     if (audio.current) audio.current.defaultPlaybackRate = audio.current.playbackRate = speed;
   }, [audio, ready, speed]);
-  const el = ready ? audio.current : null;
+  const el = ready && !failed ? audio.current : null;
+  // Unknown for one still being written or that doesn't say: then only how long it has played shows.
   const total = el && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : (length ?? 0);
   const at = el?.currentTime ?? 0;
   const playing = !!el && !el.paused && !el.ended;
   const muted = !!el?.muted;
+  const loud = !el || muted ? 0 : el.volume;
   return (
     <div className="audio-file__player">
       <button
@@ -426,28 +438,52 @@ function AudioControls({ audio, ready, loading, failed, length, onLoad }: { audi
         </span>
       ) : (
         <>
-          <input
-            type="range"
-            className="seek"
-            min={0}
-            max={total || 1}
-            step={0.1}
-            value={Math.min(at, total || 1)}
-            disabled={!el}
-            style={{ "--at": `${total ? Math.min(100, (at / total) * 100) : 0}%` } as CSSProperties}
-            onChange={(event) => el && (el.currentTime = Number(event.target.value))}
-            aria-label="Position"
-            aria-valuetext={clock(Math.floor(at))}
-          />
-          <span className="audio-file__meta num">{el ? `${clock(Math.floor(at))} / ${clock(Math.round(total))}` : length !== undefined ? clock(length) : ""}</span>
+          {total > 0 && (
+            <input
+              type="range"
+              className="seek"
+              min={0}
+              max={total}
+              step={0.1}
+              value={Math.min(at, total)}
+              disabled={!el}
+              style={{ "--at": `${Math.min(100, (at / total) * 100)}%` } as CSSProperties}
+              onChange={(event) => el && (el.currentTime = Number(event.target.value))}
+              aria-label="Position"
+              aria-valuetext={clock(Math.floor(at))}
+            />
+          )}
+          <span className="audio-file__meta num">{[el && clock(Math.floor(at)), total > 0 && clock(Math.round(total))].filter(Boolean).join(" / ")}</span>
           {el && (
             <span className="audio-file__buttons">
               <button type="button" className="btn btn--ghost btn--sm audio-file__speed num" onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])} aria-label={`Speed ${speedLabel(speed)}`} title="Speed">
                 {speedLabel(speed)}
               </button>
-              <button type="button" className="icon-button" onClick={() => (el.muted = !muted)} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>
+              <button type="button" className="icon-button" onClick={() => {
+                  // From silent, back to where it was, or all the way up.
+                  if (muted && el.volume === 0) el.volume = 1;
+                  el.muted = !muted;
+                }} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>
                 {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
               </button>
+              {/* A touch screen's volume is its own keys'. */}
+              {finePointer() && (
+                <input
+                  type="range"
+                  className="seek audio-file__volume"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={loud}
+                  style={{ "--at": `${loud * 100}%` } as CSSProperties}
+                  onChange={(event) => {
+                    el.volume = Number(event.target.value);
+                    el.muted = el.volume === 0;
+                  }}
+                  aria-label="Volume"
+                  aria-valuetext={`${Math.round(loud * 100)}%`}
+                />
+              )}
             </span>
           )}
         </>

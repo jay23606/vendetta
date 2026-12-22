@@ -92,9 +92,6 @@
 
 /* MARK: Pins */
 
-.pins .rows {
-  counter-reset: none;
-}
 .pins__item {
   align-items: center;
   min-height: 42px;

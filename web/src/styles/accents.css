@@ -1,4 +1,4 @@
-/* App colors, motion, and the boot screen. */
+/* The app colours the owner can choose. */
 
 /* App colors (Settings > Color): each preset is a base hue; the theme sets the lightness. */
 :root[data-accent="teal"], .swatch--teal { --accent-base: var(--accent-teal); }

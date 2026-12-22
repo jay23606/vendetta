@@ -368,6 +368,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
             if (o.kind === "hit") {
               const hit = o.hit;
               const topic = hit.topic ? state.topics[hit.topic] : undefined;
+              const manager = topic && !topic.master ? store.managerNameOf(topic.id) : undefined;
               return (
                 <div key={o.key} {...row("is-hit")}>
                   <span className="item__lead">{topic ? <TopicGlyph topic={topic} /> : <MessageSquareText size={15} aria-hidden />}</span>
@@ -375,7 +376,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
                     <span className="item__line item__line--agent">
                       <ChatPicture avatar={topic?.avatar} />
                       <span className="item__title switcher__title">{topic?.master ? "Master" : chat.displayName(state, hit.topic)}</span>
-                      <span className="item__end num">{relative(hit.message.ts)}</span>
+                      <span className="item__end num">{[manager && `under ${manager}`, relative(hit.message.ts)].filter(Boolean).join(" · ")}</span>
                     </span>
                     <span className="item__sub">{highlight(hit.snippet, found.query)}</span>
                   </span>

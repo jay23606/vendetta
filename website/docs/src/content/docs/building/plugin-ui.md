@@ -156,7 +156,7 @@ Smaller parts that several kinds share:
 
 ### The agent card
 
-The `agent` element is the app's own agent card. The plugin passes an entry from the worker's `overview` as it read it, and the app adds what it holds from the chat: the state glyph, provider mark, running tool, team badge, and the answers to an open question or approval when `answers` is set.
+The `agent` element is the app's own agent card. The plugin passes an entry from the worker's `overview` as it read it, and the app adds what it holds from the chat: the state glyph, provider mark, running tool, how its team stands, and the answers to an open question or approval when `answers` is set.
 
 Open chat, Terminal, Stop, and Resume are the app's own requests. `actions` are extra buttons the plugin adds. A plugin cannot answer, stop, or resume an agent through a page.
 
@@ -178,7 +178,7 @@ A node with `facets` passes when, for each facet with picks, its values meet the
 
 | | Web client | iPhone app | Chooser |
 | --- | --- | --- | --- |
-| `nav` | Sidebar entry with its badge | Home dock with its badge | A tab |
+| `nav` | A screen in the rail with its badge | More, or the sidebar when wide, with its badge | A tab |
 | `home` page | The main area when no chat is open | The detail area when wide and nothing is open | The page shown first |
 | `chat_menu` | A chat's actions menu | A chat's row and header menus | An agent card's actions |
 | `lanes` | Columns when wide; tabs when narrow | Columns from 900 points; else pages a swipe apart under tabs | Columns from 100 columns; else one lane under tabs |

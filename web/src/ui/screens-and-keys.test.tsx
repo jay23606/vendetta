@@ -1,7 +1,7 @@
 // Where the rail, the keys and the list's folds lead, and what stays put beside a list: against the mock endpoint.
 import { act } from "@testing-library/react";
-import { expect, test } from "vitest";
-import { type Opened, agentsSent, all, go, mock, openApp, row, screen, sentFrames, waitFor, within } from "../test/app";
+import { expect, test, vi } from "vitest";
+import { type Opened, agentsSent, all, go, mock, openApp, row, screen, sentFrames, showHistory, waitFor, within } from "../test/app";
 
 const STATE = { prefs: { listBy: '"state"' } };
 const nav = () => within(screen.getByRole("navigation", { name: "Screens" }));
@@ -171,4 +171,61 @@ test("a plugin's line without a time ends with its project, after its own parts"
   const line = (title: string) => within(screen.getByRole("main", { name: "Overview" })).getByText(title).closest(".when-line")!;
   await waitFor(() => expect(line("Nightly review").querySelector(".item__end")).toHaveTextContent(/^paused\s*billing$/));
   expect(line("Health check").querySelector(".item__end")).toHaveTextContent(/^vendetta$/);
+});
+
+test("Home's Today says a task that starts and is due today once, and moves with the clock", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+  // Noon, where the tasks are kept.
+  vi.setSystemTime(new Date("2026-06-10T09:00:00Z"));
+  try {
+    const { store } = await openApp("#/");
+    await waitFor(() => expect(store.tasks?.available).toBe(true));
+    const zone = store.tasks!.timezone;
+    const at = (minutes: number) => ({ kind: "moment" as const, at: new Date(Date.now() + minutes * 60_000), zone });
+    const [task] = store.tasks!.tasks;
+    const plain = { ...task, projectIds: [], status: "open" as const, scheduled: undefined, deadline: undefined, snoozedUntil: undefined };
+    act(() => {
+      store.tasks = {
+        ...store.tasks!,
+        tasks: [
+          { ...plain, id: "both", title: "Send the offer", scheduled: at(30), deadline: at(120) },
+          { ...plain, id: "later", title: "Call the printer", scheduled: at(-60), snoozedUntil: new Date(Date.now() + 10 * 60_000) },
+        ],
+      };
+      store.changed();
+    });
+    const today = () => all(".when-lines a", screen.getByRole("region", { name: "Today" })).map((el) => el.textContent);
+    await waitFor(() => expect(today()).toHaveLength(1));
+    expect(today()[0]).toContain("Send the offer");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(11 * 60_000)));
+    await waitFor(() => expect(today().join()).toContain("Call the printer"));
+    // Past its deadline it is late, with no new list.
+    await act(async () => void (await vi.advanceTimersByTimeAsync(130 * 60_000)));
+    await waitFor(() => expect(today().find((line) => line?.includes("Send the offer"))).toMatch(/^overdue/));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("with History in the sidebar the next and previous keys walk its open chats", async () => {
+  const { user } = await openApp("#/", STATE);
+  await waitFor(() => row("Web client parity"));
+  await showHistory(user);
+  await waitFor(() => expect(all(".sidebar .row--history").length).toBeGreaterThan(3));
+  const shown = all('.sidebar .row--history:not(.is-exited) .row__link[title="Open its chat"] .row__title').map((el) => el.textContent);
+  for (const title of shown.slice(0, 3)) {
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(() => expect(screen.getByRole("main")).toHaveAccessibleName(title!));
+  }
+  await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+  await waitFor(() => expect(screen.getByRole("main")).toHaveAccessibleName(shown[1]!));
+});
+
+test("a message found in the palette says its chat's manager", async () => {
+  const { user } = await openApp("#/");
+  await user.keyboard("{Control>}k{/Control}");
+  const palette = within(await screen.findByRole("dialog", { name: "Search" }));
+  await user.type(palette.getByRole("combobox"), "the");
+  await user.click(palette.getByRole("radio", { name: "Messages" }));
+  await waitFor(() => expect(all(".is-hit").find((el) => el.querySelector(".item__title")?.textContent === "Web client parity")).toHaveTextContent(/under Fix the HUD resize · /));
 });
