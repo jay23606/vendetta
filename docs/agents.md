@@ -22,8 +22,8 @@ apps, and the Master all use the same launcher, unless you ask for a
   terminal then shows the conversation its title names. While that is not certain it reads
   unknown, with no conversation, and takes no message from the apps:
   - in a side chat (`/side`) or a sub-agent's view;
-  - while another open conversation has the same name, as after `/fork` until the new one
-    has its own;
+  - while another open conversation has the same name, as after `/fork` until you `/rename`
+    either;
   - while several are open and `/title` leaves out the conversation's name, or Vendetta
     cannot read the terminal's title: outside tmux and Kitty, or renamed in Kitty.
 - Stopping such an agent ends its turn in the server too, unless another terminal has the
