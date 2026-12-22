@@ -1044,10 +1044,8 @@ final class VendettaUITests: XCTestCase {
 
     func testSearchFindsMessages() {
         let app = launch()
-        XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
-        app.swipeDown()
-        // The list's search field opens the one search over chats, projects, and messages.
-        let search = app.searchFields.firstMatch
+        // The list's header opens the one search over chats, projects, and messages.
+        let search = app.buttons["home-search"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         let field = app.textFields["search-field"]
@@ -1154,6 +1152,8 @@ final class VendettaUITests: XCTestCase {
     func launchLongChat(shape: String = "") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestScenario", "paired"]
+        // By state leaves out a muted agent, whose chat one of the tests opens too.
+        app.launchEnvironment["MUX_GROUPING"] = "projects"
         app.launchEnvironment["MUX_LONG_CHAT"] = "60"
         app.launchEnvironment["MUX_LONG_SHAPE"] = shape
         app.launchEnvironment["MUX_FRAME_PROBE"] = "1"
