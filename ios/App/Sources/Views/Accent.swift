@@ -66,13 +66,14 @@ final class AccentStore {
 
     var color: Color { contextColor.map(Color.init(uiColor:)) ?? choice.preset ?? custom }
 
-    /// What reads drawn on the accent, such as Send's arrow: white on the
-    /// chosen accent as always, white or black by contrast on a context's.
+    /// What reads drawn on the accent, such as Send's arrow: white or black, by contrast.
     var foreground: Color {
-        guard matchProjects, let context else { return .white }
+        let accent = UIColor(color)
         return Color(UIColor { trait in
-            let rgb = ContextAccent.foreground(on: ContextAccent.rgb(context, dark: trait.userInterfaceStyle == .dark))
-            return rgb.r == 0 ? .black : .white
+            var (red, green, blue): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+            accent.resolvedColor(with: trait).getRed(&red, green: &green, blue: &blue, alpha: nil)
+            let byte = { (part: CGFloat) in UInt8(min(255, max(0, part * 255))) }
+            return ContextAccent.foreground(on: .init(r: byte(red), g: byte(green), b: byte(blue))).r == 0 ? .black : .white
         })
     }
 
