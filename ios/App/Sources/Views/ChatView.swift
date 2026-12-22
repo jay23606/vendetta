@@ -140,6 +140,7 @@ struct ChatView: View {
         let rows = drawn.rows
         let items = chatItems(drawn, gone: gone, starting: starting, found: found)
         let _ = prerender(rows)
+        let calls = model.callTalks(to: topic) || (model.voiceMode != nil && model.voiceMode?.topic == topic)
         decorated(
             messagesList(items, rows: rows, messages: messages, found: found)
         // Over the messages, below the bar it opens from, so nothing moves.
@@ -158,41 +159,45 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
-                // The bar above stands on the screen's own ground: messages stop under its edge.
-                Hairline()
-                if finding != nil {
-                    FindBar(
-                        query: Binding(get: { finding ?? "" }, set: { finding = $0 }),
-                        count: found.count, index: match,
-                        move: { step in
-                            guard !found.isEmpty else { return }
-                            match = (match + step + found.count) % found.count
-                            showMatch(found[match])
-                        },
-                        done: { finding = nil })
+                VStack(spacing: 0) {
+                    // The bar above stands on the screen's own ground: messages stop under its edge.
+                    Hairline()
+                    if finding != nil {
+                        FindBar(
+                            query: Binding(get: { finding ?? "" }, set: { finding = $0 }),
+                            count: found.count, index: match,
+                            move: { step in
+                                guard !found.isEmpty else { return }
+                                match = (match + step + found.count) % found.count
+                                showMatch(found[match])
+                            },
+                            done: { finding = nil })
+                    }
                 }
-                ConnectionBanner()
-                // Its card in the chat says it, and answers it, where there is one. Out of reach, nobody knows
-                // what it waits on.
-                if let info, info.state == .approval, gone == nil,
-                    !messages.contains(where: { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true }) {
-                    ChatApprovalBanner(info: info)
+                .modifier(GivesWay(part: .search, space: pickerSpace))
+                VStack(spacing: 0) {
+                    ConnectionBanner()
+                    // Its card in the chat says it, and answers it, where there is one. Out of reach, nobody knows
+                    // what it waits on.
+                    if let info, info.state == .approval, gone == nil,
+                        !messages.contains(where: { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true }) {
+                        ChatApprovalBanner(info: info)
+                    }
+                    if let topic, let pins = info?.pins, !pins.isEmpty {
+                        PinnedPagesBar(
+                            pins: pins, expanded: pinsOpen && pins.count > 1,
+                            tap: {
+                                if pins.count == 1 {
+                                    openPage = PageRef(pins[0])
+                                } else {
+                                    withAnimation(.quietMotion) { pinsOpen.toggle() }
+                                }
+                            },
+                            unpin: { pin in Task { await model.unpin(pin, topic: topic) } })
+                    }
                 }
-                if let topic, let pins = info?.pins, !pins.isEmpty {
-                    PinnedPagesBar(
-                        pins: pins, expanded: pinsOpen && pins.count > 1,
-                        tap: {
-                            if pins.count == 1 {
-                                openPage = PageRef(pins[0])
-                            } else {
-                                withAnimation(.quietMotion) { pinsOpen.toggle() }
-                            }
-                        },
-                        unpin: { pin in Task { await model.unpin(pin, topic: topic) } })
-                }
+                .modifier(GivesWay(part: .titled, space: pickerSpace))
             }
-            .modifier(GivesWay(part: .titled, space: pickerSpace))
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { pickerSpace.title = $0 }
             .background { Quiet.paper.ignoresSafeArea(edges: .top) }
         }
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -249,6 +254,10 @@ struct ChatView: View {
             .animation(.quietMotion, value: model.voiceCall == nil)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barsTop = $0 }
         }
+        // Its place between the title and the keyboard, however tall what stands in it: what doesn't fit goes over its top.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pickerSpace.place = $0 }
+        .onChange(of: !calls && gone == nil && info?.ended == nil, initial: true) { _, written in pickerSpace.written = written }
             ,
             title: title, running: running, messages: messages)
     }

@@ -228,6 +228,34 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "chat")
     }
 
+    /// Held sideways a phone has little room above its keyboard: the list an "@" opens has a row between the
+    /// chat's title and the text, and the text and its buttons stand over the keyboard.
+    func testTheMentionListStaysBelowTheTitleOnItsSide() {
+        let app = launch()
+        openChat(app, "topic-t-running")
+        let composer = app.textViews["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        composer.tap()
+        composer.typeText("@")
+        let list = element(app, "mention-picker"), title = element(app, "chat-title"), send = app.buttons["send"]
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        screenshot(app, "mentions-on-its-side")
+        let above = title.frame, room = list.frame, text = composer.frame
+        let sideways = app.frame.width > app.frame.height, reachable = title.isHittable && send.isHittable
+        // The chat keeps what its box holds: nothing, for the next test to open it.
+        composer.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(list.waitForNonExistence(timeout: 5))
+        app.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(composer.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sideways)
+        XCTAssertTrue(reachable, "the title \(above), the list \(room), the text \(text)")
+        XCTAssertGreaterThanOrEqual(room.minY, above.maxY)
+        XCTAssertGreaterThanOrEqual(room.height, 44)
+        XCTAssertGreaterThanOrEqual(text.minY, room.maxY)
+    }
+
     func testQuestionsAreAnsweredWithNativeChoices() {
         let app = launch()
         openChat(app, "topic-t-question")

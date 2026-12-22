@@ -19,7 +19,7 @@ struct MessageBox<Content: View>: View {
         }
         .frame(maxWidth: .infinity)
         .modifier(BoxCard())
-        .padding(.bottom, 8)
+        .padding(.bottom, pickerSpace?.short == true ? 4 : 8)
     }
 }
 

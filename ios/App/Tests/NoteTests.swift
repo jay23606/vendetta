@@ -210,41 +210,73 @@ extension AppModelTests {
         XCTAssertEqual(listed(nil), list)
     }
 
-    /// What stands between the title and a list keeps its place while a row fits; then the chat's bars
-    /// give way, the message box's top edge, the bars under the title, and the attachments. The list never has more than is left.
+    /// What stands between the title and a list keeps its place while a row fits; then the chat's bars give way, the
+    /// message box's top edge, the bars under the title, the search, and the attachments. The list never has more
+    /// than is left.
     func testAListAboveTheMessageBoxTakesTheRoomLeftUnderTheHeader() {
         let space = PickerSpace(), list = UUID()
         XCTAssertEqual(space.height(most: 220), 220, "not laid out yet")
-        space.title = 64
-        space.measured(.bars, 60)
-        space.measured(.strip, 40)
-        space.measured(.titled, 50)
-        space.measured(.attached, 80)
-        /// The list's height with its bottom there, then what still stands.
-        func room(_ bottom: CGFloat) -> [CGFloat] {
-            space.opened(list, bottom: bottom)
-            return [space.height(most: 220)] + zip(PickerSpace.Part.allCases, [60, 40, 50, 80]).filter { !space.givesWay($0.0) }.map(\.1)
+        let parts: [(PickerSpace.Part, CGFloat)] = [(.bars, 60), (.strip, 40), (.titled, 50), (.search, 30), (.attached, 80)]
+        for (part, height) in parts { space.measured(part, height) }
+        /// The list's height with this much between the title and the message box, then what still stands.
+        func room(_ room: CGFloat) -> [CGFloat] {
+            space.place = CGRect(x: 0, y: 64, width: 375, height: room + 93)
+            space.box = 64 + room
+            return [space.height(most: 220)] + parts.filter { !space.givesWay($0.0) }.map(\.1)
         }
-        XCTAssertEqual(room(600), [220, 60, 40, 50, 80])
-        XCTAssertEqual(room(414), [120, 60, 40, 50, 80])
-        XCTAssertEqual(room(338), [44, 60, 40, 50, 80])
-        XCTAssertEqual(room(337), [103, 40, 50, 80], "less than a row: the chat's bars go")
-        XCTAssertEqual(room(278), [44, 40, 50, 80])
-        XCTAssertEqual(room(277), [83, 50, 80], "then the message box's top edge")
-        XCTAssertEqual(room(238), [44, 50, 80])
-        XCTAssertEqual(room(237), [93, 80], "then those under the title")
-        XCTAssertEqual(room(188), [44, 80])
-        XCTAssertEqual(room(187), [123], "then the attachments")
-        XCTAssertEqual(room(84), [20])
-        XCTAssertEqual(room(50), [0])
+        space.opened(list)
+        XCTAssertEqual(room(566), [220, 60, 40, 50, 30, 80])
+        XCTAssertEqual(room(380), [120, 60, 40, 50, 30, 80])
+        XCTAssertEqual(room(304), [44, 60, 40, 50, 30, 80])
+        XCTAssertEqual(room(303), [103, 40, 50, 30, 80], "less than a row: the chat's bars go")
+        XCTAssertEqual(room(244), [44, 40, 50, 30, 80])
+        XCTAssertEqual(room(243), [83, 50, 30, 80], "then the message box's top edge")
+        XCTAssertEqual(room(204), [44, 50, 30, 80])
+        XCTAssertEqual(room(203), [93, 30, 80], "then those under the title")
+        XCTAssertEqual(room(154), [44, 30, 80])
+        XCTAssertEqual(room(153), [73, 80], "then the search")
+        XCTAssertEqual(room(124), [44, 80])
+        XCTAssertEqual(room(123), [123], "then the attachments")
+        XCTAssertEqual(room(20), [20])
+        XCTAssertEqual(room(-14), [0])
         // With room again they come back.
-        XCTAssertEqual(room(414), [120, 60, 40, 50, 80])
+        XCTAssertEqual(room(380), [120, 60, 40, 50, 30, 80])
         // A list that closes after the next opened takes nothing from it.
+        _ = room(303)
         space.closed(UUID())
-        XCTAssertEqual(space.height(most: 220), 120)
+        XCTAssertEqual(space.height(most: 220), 103)
+        // Without one the messages have the row. What is typed in stands, and the message's own while it fits.
         space.closed(list)
-        XCTAssertFalse(space.givesWay(.bars))
-        XCTAssertEqual(space.height(most: 220), 220)
+        func standing(_ height: CGFloat) -> [CGFloat] { Array(room(height).dropFirst()) }
+        XCTAssertEqual(standing(304), [60, 40, 50, 30, 80])
+        XCTAssertEqual(standing(303), [40, 50, 30, 80])
+        XCTAssertEqual(standing(153), [30, 80])
+        XCTAssertEqual(standing(80), [30, 80])
+        XCTAssertEqual(standing(79), [30])
+        XCTAssertEqual(standing(-14), [30])
+        // Nothing to write in, as in a call: all of it stands.
+        space.written = false
+        XCTAssertEqual(standing(-14), [60, 40, 50, 30, 80])
+    }
+
+    /// With the keyboard up on a phone's side the message box is one row, its text as tall as leaves an open list one.
+    func testAPhoneOnItsSideLeavesTheTextTheRoomThereIs() {
+        let space = PickerSpace(), list = UUID()
+        XCTAssertFalse(space.short, "not laid out yet")
+        XCTAssertEqual(space.text, .infinity)
+        space.place = CGRect(x: 0, y: 116, width: 402, height: 424)
+        XCTAssertFalse(space.short)
+        XCTAssertEqual(space.text, .infinity)
+        space.place = CGRect(x: 62, y: 78, width: 750, height: 100)
+        XCTAssertTrue(space.short)
+        XCTAssertEqual(space.text, 88)
+        space.opened(list)
+        XCTAssertEqual(space.text, 44)
+        space.closed(list)
+        space.measured(.attached, 38)
+        XCTAssertEqual(space.text, 50, "a photo stays in view over a long text")
+        space.opened(list)
+        XCTAssertEqual(space.text, 44)
     }
 
     /// What stands over a list, as a chat's bars and attachments do.
@@ -296,7 +328,8 @@ extension AppModelTests {
             }
             func away() -> Bool { space.givesWay(.attached) && space.height(most: 220) == 60 }
             settle()
-            space.title = 540
+            space.box = 600
+            space.place.origin.y = 540
             standing.open = true
             let hidden = await wait { settle(); return away() }
             XCTAssertTrue(hidden)
@@ -307,9 +340,9 @@ extension AppModelTests {
             }
             close(standing)
             standing.open = false
-            let closed = await wait { settle(); return !space.givesWay(.attached) }
-            XCTAssertTrue(closed)
-            space.title = 340
+            space.place.origin.y = 340
+            let back = await wait { settle(); return !space.givesWay(.attached) }
+            XCTAssertTrue(back)
             standing.open = true
             _ = await wait { settle(); return space.height(most: 220) < 220 }
             return space.height(most: 220)
@@ -333,7 +366,8 @@ extension AppModelTests {
         let model = await mentioningModel()
         func height(_ term: String, room: CGFloat) async -> CGFloat {
             let space = PickerSpace()
-            space.title = 600 - room
+            space.place.origin.y = 600 - room
+            space.box = 600
             var shown: CGFloat = -1
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 600))
             window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
@@ -362,25 +396,42 @@ extension AppModelTests {
         XCTAssertEqual(none, 0)
     }
 
-    /// A chat with "@" in its box, in a window as tall as a phone leaves above its keyboard.
-    @MainActor private final class MentionChat {
+    /// A chat with so much room between its title and its keyboard, or its window's end.
+    @MainActor private final class RoomyChat {
+        /// Where it stands.
+        private final class Place { var rect = CGRect.zero }
+
         let window: UIWindow
         private let host: UIViewController
+        private let stands = Place()
+        var place: CGRect { stands.rect }
 
-        /// In the app's scene: a window in none gets no keyboard, and the list opens only while its box is typed in.
-        init(_ model: AppModel, width: CGFloat, height: CGFloat) throws {
+        /// In the app's scene: a window in none gets no keyboard, and a list opens only while the box is typed in.
+        init(_ model: AppModel, width: CGFloat, room: CGFloat) throws {
             window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first))
-            window.frame = CGRect(x: 0, y: 0, width: width, height: height)
-            host = UIHostingController(rootView: NavigationStack { ChatView(topic: "t-running") }
-                .environment(model).environment(AudioPlayback()))
+            window.frame = CGRect(x: 0, y: 0, width: width, height: 800)
+            host = UIHostingController(rootView: NavigationStack { [stands] in
+                ChatView(topic: "t-running").onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stands.rect = $0 }
+            }
+            .environment(model).environment(AudioPlayback()))
             window.rootViewController = host
             window.makeKeyAndVisible()
+            for _ in 0..<50 where place.height <= 0 { settle() }
+            // The insets and the bar over a chat are each phone's own.
+            window.frame.size.height += room - place.height
+            settle()
         }
 
         private func views(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
         func settle() {
             host.view.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        /// Its box keeps the draft as it goes.
+        func close() {
+            window.rootViewController = nil
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            window.isHidden = true
         }
         var field: PastingTextView? { views(window).lazy.compactMap { $0 as? PastingTextView }.first }
         var list: UIScrollView? {
@@ -394,52 +445,68 @@ extension AppModelTests {
             views(window).lazy.compactMap { $0 as? ChatCollectionView }.first
                 .map { $0.convert(CGPoint(x: 0, y: $0.bounds.minY), to: window).y + $0.contentInset.top } ?? 0
         }
-        var fits: Bool { list != nil && header > 0 && frame.minY >= header && frame.height >= PickerSpace.row }
-        var place: String { "the list is at \(frame.minY)...\(frame.maxY), the header ends at \(header)" }
+        /// The list under the title and over the text, with a row or more showing.
+        var fits: Bool { list != nil && frame.minY >= place.minY - 0.5 && frame.height >= PickerSpace.row && frame.maxY <= box.minY }
+        /// Where the text is written, in the window.
+        var box: CGRect { field.map { $0.convert($0.bounds, to: window) } ?? .null }
+        var looks: String { "the chat has \(place.minY)...\(place.maxY), its list \(frame.minY)...\(frame.maxY), its text \(box.minY)...\(box.maxY), its messages start at \(header)" }
     }
 
-    /// The chat opened at a size, its list settled below the header with a row or more showing.
-    private func mentionChat(width: CGFloat, height: CGFloat, photo: Bool = false, fits: @escaping (MentionChat) -> Bool = \.fits) async throws -> MentionChat {
+    /// The chat opened in a room, with `draft` in its box, laid out as `fits` says.
+    private func roomyChat(width: CGFloat, room: CGFloat, draft: String = "@", photo: Bool = false, fits: @escaping (RoomyChat) -> Bool = \.fits) async throws -> RoomyChat {
         let model = await mentioningModel()
-        model.setDraft("@", for: "t-running")
+        model.setDraft(draft, for: "t-running")
         if photo {
             let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
             model.setDraftAttachments([try PhotoPreparation.jpeg(from: image)], for: "t-running")
         }
-        let chat = try MentionChat(model, width: width, height: height)
-        addTeardownBlock { @MainActor in chat.window.isHidden = true }
+        let chat = try RoomyChat(model, width: width, room: room)
+        addTeardownBlock { @MainActor in
+            chat.close()
+            // The app keeps drafts: the next test to open this chat would find it.
+            model.setDraft("", for: "t-running")
+            model.setDraftAttachments([], for: "t-running")
+        }
         _ = await wait { chat.settle(); return chat.field != nil }
         try XCTUnwrap(chat.field).becomeFirstResponder()
         let settled = await wait { chat.settle(); return fits(chat) }
-        XCTAssertTrue(settled, chat.place)
+        XCTAssertTrue(settled, chat.looks)
+        XCTAssertEqual(chat.place.height, room, accuracy: 0.5)
         return chat
     }
 
     func testTheMentionListOpensAtItsFirstRowBelowTheHeader() async throws {
-        let chat = try await mentionChat(width: 375, height: 430)
+        let chat = try await roomyChat(width: 375, room: 290)
         let list = try XCTUnwrap(chat.list)
+        XCTAssertGreaterThanOrEqual(chat.frame.minY, chat.header)
         XCTAssertEqual(list.contentOffset.y, -list.adjustedContentInset.top, accuracy: 0.5)
     }
 
-    /// On its side a phone leaves 184 points above its keyboard, less than the bars and a row need;
-    /// the simulator adds the 59 and 34 its insets take upright.
+    /// On its side a phone leaves about 100 points between the title and its keyboard.
     func testTheMentionListStaysBelowTheHeaderOnItsSide() async throws {
-        _ = try await mentionChat(width: 852, height: 184 + 59 + 34)
+        _ = try await roomyChat(width: 852, room: 100)
     }
 
     func testTheMentionListStaysBelowTheHeaderOnItsSideWithAPhotoAttached() async throws {
-        _ = try await mentionChat(width: 852, height: 184 + 59 + 34, photo: true)
+        _ = try await roomyChat(width: 852, room: 100, photo: true)
+    }
+
+    /// The message box is one row there, and the messages have a row over it, the pinned pages' bar out of their way.
+    func testAChatOnItsSideShowsItsMessagesAndWhatIsTyped() async throws {
+        _ = try await roomyChat(width: 852, room: 100, draft: "On its side") { chat in
+            chat.header > 0 && chat.header < chat.place.minY + 2 && chat.box.minY - chat.header >= PickerSpace.row
+                && chat.box.maxY <= chat.place.maxY
+        }
     }
 
     /// With no room at all it has no height, rather than going beneath the title.
     func testTheMentionListHasNoHeightWithNoRoom() async throws {
-        let chat = try await mentionChat(width: 852, height: 184, fits: { $0.list != nil && $0.frame.height == 0 })
-        XCTAssertEqual(chat.frame.height, 0)
+        _ = try await roomyChat(width: 852, room: 40) { $0.list != nil && $0.frame.height == 0 }
     }
 
     /// Another word's list opens at its first match, wherever the last one was scrolled.
     func testAnotherWordsMentionsOpenAtTheirFirstRow() async throws {
-        let chat = try await mentionChat(width: 375, height: 430)
+        let chat = try await roomyChat(width: 375, room: 290)
         let every = try XCTUnwrap(chat.list)
         let tall = every.contentSize.height
         every.contentOffset.y = 60

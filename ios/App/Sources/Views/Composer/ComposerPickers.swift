@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 import VendettaKit
 
-/// The room a list above the message box has: from the chat's title down to the box. What stands
-/// between them keeps its place while a row still fits, then gives its room to the list, one part
-/// after another. The list takes what is left, so it never goes beneath the header.
+/// The room between a chat's title and its message box, which its messages have, and a list that opens above the
+/// box. What else stands there keeps its place while a row of them still fits, then gives way, one part after
+/// another. The list takes what is left, so nothing goes beneath the title.
 @MainActor @Observable
 final class PickerSpace {
-    /// What stands between the title and the list, in the order it gives way.
+    /// What stands between the title and the box, in the order it gives way.
     enum Part: Int, CaseIterable {
         /// The chat's bars above the message box.
         case bars
@@ -15,24 +15,48 @@ final class PickerSpace {
         case strip
         /// The bars under the title, the pinned pages among them.
         case titled
+        /// The search in the chat.
+        case search
         /// The reply quote and the attachments.
         case attached
     }
 
-    /// One row, the least a list shows before anything gives way to it.
+    /// One row, the least that shows of the messages or a list before anything gives way to them.
     static let row: CGFloat = 44
 
-    /// The bottom of the chat's title.
-    var title: CGFloat = 0
+    /// The chat's place on the screen: from its title down to the keyboard.
+    var place = CGRect.zero
+    /// The top of the message box's text, where a list stands.
+    var box: CGFloat?
+    /// Something can be written: neither a call nor a note stands in the box's place.
+    var written = true
     /// How tall each part stands, or would while it is out of the way.
     private var heights: [Part: CGFloat] = [:]
-    /// The open list's bottom, which stands on the message box however tall the list is.
-    private var bottom: CGFloat?
-    @ObservationIgnored private var list: UUID?
+    /// The open list.
+    private var list: UUID?
+
+    /// The message box and one row are all that fits: a phone on its side with its keyboard up.
+    var short: Bool { place.height > 0 && place.height < 200 }
+
+    /// How tall the text being written may stand in so little room, over 4 points, under 4, and 4 under the box:
+    /// an open list keeps its row, and else the message's quote and attachments their place.
+    var text: CGFloat { short ? place.height - (list == nil ? heights[.attached] ?? 0 : Self.row) - 12 : .infinity }
 
     func givesWay(_ part: Part) -> Bool {
         // With every part before it out of the way.
-        room(from: part).map { $0 < Self.row } ?? false
+        guard let least = least(by: part), let room = room(from: part) else { return false }
+        return room < least
+    }
+
+    /// The least room a part leaves before it gives way; nil while it never does.
+    private func least(by part: Part) -> CGFloat? {
+        switch part {
+        case .bars, .strip, .titled: Self.row
+        // Without a list it is what is typed in.
+        case .search: list == nil ? nil : Self.row
+        // The message's own: without a list it stands wherever it fits.
+        case .attached: list == nil ? 0 : Self.row
+        }
     }
 
     /// How tall the list may be, at most `most`.
@@ -42,27 +66,22 @@ final class PickerSpace {
         return min(most, max(0, room))
     }
 
-    /// What is left for the list by `part` and those that give way after it; by nothing without one.
+    /// What is left by `part` and those that give way after it; by nothing without one.
     private func room(from part: Part?) -> CGFloat? {
-        guard let bottom else { return nil }
+        guard written, let box else { return nil }
         let standing = Part.allCases.filter { part != nil && $0.rawValue >= part!.rawValue }
-        return bottom - title - standing.reduce(0) { $0 + (heights[$1] ?? 0) }
+        return box - place.minY - standing.reduce(0) { $0 + (heights[$1] ?? 0) }
     }
 
     func measured(_ part: Part, _ height: CGFloat) {
         if heights[part] != height { heights[part] = height }
     }
 
-    func opened(_ list: UUID, bottom: CGFloat) {
-        self.list = list
-        self.bottom = bottom
-    }
+    func opened(_ list: UUID) { self.list = list }
 
     /// The list closed, unless another has opened since.
     func closed(_ list: UUID) {
-        guard self.list == list else { return }
-        self.list = nil
-        bottom = nil
+        if self.list == list { self.list = nil }
     }
 }
 
@@ -108,12 +127,12 @@ struct PickerRoom: ViewModifier {
                 OwnHeight(most: room) { content }.clipped()
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { space?.opened(list, bottom: $0) }
+        .onAppear { space?.opened(list) }
         .onDisappear { space?.closed(list) }
     }
 }
 
-/// Stands between the title and a list above the message box, out of the way when that has less than a row.
+/// Stands between a chat's title and its message box, and gives way as `PickerSpace` says.
 struct GivesWay: ViewModifier {
     var part: PickerSpace.Part
     var space: PickerSpace?
@@ -383,6 +402,7 @@ struct CommandPicker: View {
 
 struct AttachmentTray: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.pickerSpace) private var space
     @Binding var attachments: [OutgoingAttachment]
     /// A tap on a photo: opens it to edit.
     var edit: ((Int) -> Void)? = nil
@@ -395,7 +415,7 @@ struct AttachmentTray: View {
                 ForEach(Array(attachments.enumerated()), id: \.offset) { index, attachment in
                     ZStack(alignment: .topTrailing) {
                         chip(attachment)
-                            .frame(width: 64, height: 64)
+                            .frame(width: 64, height: tall)
                             .background(Quiet.paper3)
                             .clipShape(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
                             .contentShape(Rectangle())
@@ -429,11 +449,11 @@ struct AttachmentTray: View {
                 }
                 // A video converting or a file copying, until it joins them.
                 ForEach(0..<model.preparing, id: \.self) { _ in
-                    VStack(spacing: 4) {
+                    VStack(spacing: short ? 0 : 4) {
                         ProgressView().controlSize(.small)
                         Text("Preparing").font(.caption).foregroundStyle(Quiet.muted)
                     }
-                    .frame(width: 64, height: 64)
+                    .frame(width: 64, height: tall)
                     .background(Quiet.paper3)
                     .clipShape(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
                     .accessibilityElement(children: .combine)
@@ -441,17 +461,21 @@ struct AttachmentTray: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.top, 12)
+            .padding(.top, short ? 2 : 12)
         }
     }
+
+    /// The message box is one row: a chip is too.
+    private var short: Bool { space?.short == true }
+    private var tall: CGFloat { short ? 36 : 64 }
 
     @ViewBuilder
     private func chip(_ attachment: OutgoingAttachment) -> some View {
         if attachment.kind == .photo, let image = attachment.preview {
             Image(uiImage: image).resizable().scaledToFill()
         } else if attachment.kind == .video {
-            VStack(spacing: 4) {
-                Image(systemName: "video.fill").font(.title2)
+            VStack(spacing: short ? 0 : 4) {
+                if !short || attachment.durationMs == nil { Image(systemName: "video.fill").font(.title2) }
                 if let ms = attachment.durationMs {
                     Text(MarkFormat.duration(ms)).font(.caption).monospacedDigit()
                 }
@@ -460,7 +484,7 @@ struct AttachmentTray: View {
             .accessibilityLabel("Video")
         } else {
             VStack(spacing: 4) {
-                Image(systemName: "doc.fill").font(.title2)
+                if !short { Image(systemName: "doc.fill").font(.title2) }
                 Text(attachment.fileName ?? "File").font(.caption).lineLimit(2)
             }
             .padding(6)

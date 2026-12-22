@@ -100,7 +100,8 @@ this device: agents, team members, and project headers. Chats keep their size.
   with **Send now**, **Edit** and **Remove** (**Cancel** on one the harness holds) where its harness
   allows them. While its host, its sandbox or whoever shares it is out of reach, a chat is read-only
   and says so there. Under the text are the model and effort, the permission mode, and how much of the
-  context is used (on a phone in the mode's place, from 80%).
+  context is used (on a phone in the mode's place, from 80%). On a phone held sideways, while you type,
+  they stand beside the text, and the line on its top edge and the pinned pages make room for the messages.
 - **Changes** lists the chat's changes first when it has several (title and +/−), then reads the
   change one hunk at a time: switch between This turn, uncommitted work and the branch, step with the
   arrows or a swipe, long-press a line to comment, and **Send N comments** sends every comment on the
