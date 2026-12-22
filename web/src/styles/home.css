@@ -37,15 +37,6 @@
   opacity: 0.6;
 }
 
-/* A project's page: its search on top, close to what follows. */
-.project-search {
-  margin-bottom: calc(-1 * var(--space-xs));
-}
-.project-search input {
-  flex: 1;
-  min-width: 0;
-}
-
 /*
  * An agent's alert, or a message for another chat, over a screen that hides its chat: a quiet card at the top, a hairline
  * and no shadow; only the bell's mark carries its sound's tint, calm to urgent (the alarm is red).

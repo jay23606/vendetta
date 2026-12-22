@@ -263,20 +263,6 @@
     gap: 0;
   }
 
-  /* A project's header buttons keep their names for readers and show only their icons. */
-  .screen--project .screen__head .btn--ghost {
-    min-width: 44px;
-    padding: 0;
-    gap: 0;
-    font-size: 0;
-    justify-content: center;
-  }
-
-  /* A list beside its detail shows the list alone until one is chosen. */
-  .screen__body--split .schedules__detail:has(> .empty:only-child) {
-    display: none;
-  }
-
   /* Toasts sit below the header and the notch, never over them. */
   :root {
     --toast-top: calc(env(safe-area-inset-top) + 60px);

@@ -1,21 +1,23 @@
 // One project with all of its agents: live chats, whatever checkout or worktree they run in,
 // exited chats, and exited conversations to resume, plus its tasks, schedules,
 // pin, and settings.
-import { CalendarClock, Ellipsis, ListChecks, MailOpen, Palette, Pin, PinOff, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { Ellipsis, MailOpen, Palette, Pin, PinOff, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { shownEntry } from "../kit/support";
 import { countIn } from "../kit/tasks";
+import type { AgentState } from "../kit/models";
 import { nameMatches } from "../kit/projects";
 import { foldTeams } from "../kit/teams";
 import { filesOf, placeDeclared } from "../kit/projectFiles";
 import { store, useApp } from "../model/store";
-import { Button, type Confirmation, ConfirmDialog, Dialog, Empty, Menu, type MenuItem, ProjectTile, SkeletonRows, colorItems, projectColorItem, useColorTarget, useDark, useMenu, useProjectColor } from "./common";
+import { ProjectSquare } from "./plugin/AgentCard";
+import { Button, type Confirmation, ConfirmDialog, Dialog, Empty, Menu, type MenuItem, SectionLabel, SkeletonRows, colorItems, projectColorItem, useColorTarget, useDark, useMenu, useProjectColor } from "./common";
 import { HistoryRow } from "./HistoryRow";
 import { NewChat } from "./NewChat";
 import { TopicRow, siblingsOf, teamProps } from "./TopicRow";
 import { resumeConfirmation } from "./chatActions";
-import { DeclaredRow, ProjectFileCard } from "./ProjectFiles";
+import { DeclaredRow, ProjectFileLine } from "./ProjectFiles";
 import { SharedMark, useSharedStart } from "./Sharing";
 import { usePhone } from "./viewport";
 import { usePullToRefresh } from "./touch";
@@ -67,7 +69,6 @@ export function Project({ project }: { project: string }) {
   // A search keeps the rows the shared kit keeps, in the list's order (docs/app-protocol.md, Chat list).
   const rows = useMemo(() => (query.trim() ? (chat.tree(state, query, true, { starting: resuming.keys(), project }).sections.find((s) => s.title === project)?.rows ?? []) : all), [all, query, state, project, resuming]);
   const searching = query.trim() !== "";
-  const topics = rows.map((r) => r.topic);
   // Exited conversations without a chat here, ready to resume.
   const resumable = (history ?? [])
     .filter((e) => e.exited && e.project === name && (sharedBy ? e.shared?.by === sharedBy : !e.shared) && !(e.topic && all.some((r) => r.topic.id === e.topic)) && nameMatches(e.title, query))
@@ -101,75 +102,73 @@ export function Project({ project }: { project: string }) {
         />
       );
     };
-  // The title's tile wears the project's colour.
+  // Its agents by what they do, in words, whatever is searched for.
+  const count = (...states: AgentState[]) => new Set(all.filter((r) => states.includes(r.topic.state)).map((r) => r.topic.id)).size;
+  const asking = count("question", "approval", "limited");
+  const working = count("running", "team_working", "starting");
+  const counts = [asking > 0 && `${asking} ${asking === 1 ? "needs" : "need"} you`, working > 0 && `${working} working`].filter(Boolean).join(" · ");
+  const search = (
+    <span className="search">
+      <Search size={14} aria-hidden />
+      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), setQuery(""))} placeholder="Search" aria-label={`Search ${project}`} />
+    </span>
+  );
+  // The title's square wears the project's colour.
   useEffect(() => store.readColors(), []);
   return (
     <main className="screen screen--project" aria-label={project}>
       <header className="screen__head">
-        <ProjectTile project={project} className="screen__tile" />
+        <ProjectSquare project={project} />
         <h1>{name}</h1>
         {sharedBy && <SharedMark shared={{ by: sharedBy, state: sharedStart.own || sharedStart.start ? "linked" : "unreachable" }} />}
+        {!phone && counts && <span className="screen__sub">{counts}</span>}
         <span className="screen__spacer" />
+        {!phone && search}
         {/* Wider than a phone, each action is a button of its own. */}
         {!(phone && !sharedBy) && (
           <>
-            {store.hasUnread({ projects: [project] }) && (
-              <Button variant="ghost" icon={<MailOpen size={16} />} onClick={() => store.markReadAll({ projects: [project] })}>
-                Mark as read
-              </Button>
-            )}
-            {hasRecord ? (
-              <Button variant="ghost" icon={<SlidersHorizontal size={16} />} onClick={() => setSettings(true)}>
-                Settings
-              </Button>
-            ) : (
-              <ProjectColorButton project={project} group={group} />
-            )}
+            {store.hasUnread({ projects: [project] }) && <Button variant="ghost" label="Mark as read" icon={<MailOpen size={16} />} onClick={() => store.markReadAll({ projects: [project] })} />}
+            {hasRecord ? <Button variant="ghost" label="Settings" icon={<SlidersHorizontal size={16} />} onClick={() => setSettings(true)} /> : <ProjectColorButton project={project} group={group} />}
           </>
         )}
-        <Button variant="ghost" icon={pinned ? <PinOff size={16} /> : <Pin size={16} />} onClick={() => store.pinProject(project, !pinned)}>
-          {pinned ? "Unpin project" : "Pin project"}
-        </Button>
+        <Button variant="ghost" label={pinned ? "Unpin project" : "Pin project"} icon={pinned ? <PinOff size={16} /> : <Pin size={16} />} onClick={() => store.pinProject(project, !pinned)} />
         {/* A phone keeps the name in view: Pin, and the rest in one menu after it, as on iOS. */}
         {phone && !sharedBy && <ProjectActions project={project} group={group} hasRecord={hasRecord} onSettings={() => setSettings(true)} />}
+        {newHere && (
+          <Button variant="primary" className="screen__add" icon={<Plus size={16} />} onClick={newHere}>
+            New agent
+          </Button>
+        )}
       </header>
       <div className="screen__body" ref={pull.ref}>
         {pull.indicator}
-        <div className="project-page">
-          <span className="search project-search">
-            <Search size={15} aria-hidden />
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), setQuery(""))} placeholder={`Search ${project}`} aria-label={`Search ${project}`} />
-          </span>
-          {(state.personalHub || !sharedBy || newHere) && (
-            <nav className="shortcuts-row" aria-label="Project shortcuts">
+        <div className="screen__col project-page">
+          {phone && search}
+          {(state.personalHub || !sharedBy) && (
+            <nav className="project-links" aria-label="Project shortcuts">
               {state.personalHub && (
-                <a className="project-shortcut" href={`#/tasks/${encodeURIComponent(project)}`}>
-                  <ListChecks size={18} aria-hidden />
-                  <span>Tasks</span>
-                  {tasks > 0 && <> <span className="project-shortcut__count">{tasks}</span></>}
+                <a href={`#/tasks/${encodeURIComponent(project)}`}>
+                  Tasks{tasks > 0 && <> <span className="num">{tasks}</span></>}
                 </a>
               )}
               {!sharedBy && (
-                <a className="project-shortcut" href={`#/schedules/${encodeURIComponent(project)}`}>
-                  <CalendarClock size={18} aria-hidden />
-                  <span>Schedules</span>
-                  {schedules > 0 && <> <span className="project-shortcut__count">{schedules}</span></>}
+                <a href={`#/schedules/${encodeURIComponent(project)}`}>
+                  Schedules{schedules > 0 && <> <span className="num">{schedules}</span></>}
                 </a>
               )}
-              {newHere && (
-                <button type="button" className="project-shortcut project-shortcut--new" onClick={newHere}>
-                  <Plus size={18} aria-hidden />
-                  <span>New agent</span>
-                </button>
-              )}
+              {phone && counts && <span className="project-links__counts">{counts}</span>}
             </nav>
           )}
-          {files.map((file) => <ProjectFileCard key={file.folder} file={file} onConfirm={setConfirm} />)}
+          {files.length > 0 && (
+            <div className="rows">
+              {files.map((file) => (
+                <ProjectFileLine key={file.folder} file={file} folder={files.length > 1} onConfirm={setConfirm} />
+              ))}
+            </div>
+          )}
           {placed.length > 0 && (
             <section className="project-group" aria-label="Agents">
-              <h2>
-                Agents <span className="num muted">{placed.length}</span>
-              </h2>
+              <SectionLabel title={<>Agents <span className="num">{placed.length}</span></>} />
               <div className="list">
                 {placed.map((p) => (p.kind === "chat" ? row(shownAll.teams, shownAll.rows)(p.row) : <DeclaredRow key={`${p.file.folder}#${p.agent.id}`} file={p.file} agent={p.agent} depth={p.depth} onConfirm={setConfirm} />))}
               </div>
@@ -177,10 +176,7 @@ export function Project({ project }: { project: string }) {
           )}
           {resumable.length > 0 && (
             <section className="project-group" aria-label="Resume">
-              <h2>Resume</h2>
-              <p className="muted small">
-                {store.launchPlace(project) === "terminal" ? "Earlier conversations in this project. Resuming starts a new pane in its Agents window." : "Earlier conversations in this project. Resuming one picks it up where it left off."}
-              </p>
+              <SectionLabel title={<>Resume <span className="num">{resumable.length}</span></>} />
               <div className="list">
                 {resumable.map((e) => (
                   <HistoryRow key={e.id} entry={e} onResume={(entry) => setConfirm(resumeConfirmation(entry))} onConfirm={setConfirm} query={query} />
@@ -190,20 +186,16 @@ export function Project({ project }: { project: string }) {
           )}
           {loadingHistory && (
             <section className="project-group" aria-label="Resume">
-              <h2>Resume</h2>
+              <SectionLabel title="Resume" />
               <SkeletonRows count={2} label="Loading earlier conversations" />
             </section>
           )}
-          {searching && !topics.length && !resumable.length && !loadingHistory && (
+          {searching && !placed.length && !resumable.length && !loadingHistory && (
             <Empty title="No matches">
               No agent in {project} matches “{query.trim()}”.
             </Empty>
           )}
-          {!searching && !topics.length && placed.length === 0 && !resumable.length && !loadingHistory && (
-            <Empty title="No agents" action={newHere && <Button variant="primary" icon={<Plus size={16} />} onClick={newHere}>New agent</Button>}>
-              Nothing is running in {project} right now.
-            </Empty>
-          )}
+          {!searching && placed.length === 0 && !resumable.length && !loadingHistory && <Empty title="No agents">{newHere ? `New agent starts one in ${name}.` : `Nothing is running in ${name}.`}</Empty>}
         </div>
       </div>
       {newAgent && <NewChat project={project} onClose={() => setNewAgent(false)} />}
@@ -222,9 +214,7 @@ function ProjectColorButton({ project, group }: { project: string; group?: { id:
   if (!target) return null;
   return (
     <>
-      <Button variant="ghost" icon={<Palette size={16} />} onClick={menu.fromButton}>
-        Color
-      </Button>
+      <Button variant="ghost" label="Color" icon={<Palette size={16} />} onClick={menu.fromButton} />
       {menu.at && <Menu at={menu.at} onClose={menu.close} items={colorItems(color, dark, (index) => void store.setProjectColor(target.project, index, target.person))} />}
     </>
   );

@@ -10,7 +10,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 async function newAgent(page: Page) {
   await open(page, "#/project/acme-art.shop");
   await fetch(`${MOCK}/fleet-places`);
-  await page.getByRole("navigation", { name: "Project shortcuts" }).getByRole("button", { name: "New agent" }).click();
+  await page.locator(".screen--project .screen__head").getByRole("button", { name: "New agent" }).click();
   const chat = newChatScreen(page);
   await expect(chat.getByRole("button", { name: "Place: gpu-rig" })).toBeVisible();
   return chat;

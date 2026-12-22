@@ -20,7 +20,7 @@ const placeNote = () => document.querySelector(".place-line__note");
 
 test("a new agent starts on its project's default place, or another picked from its places", async () => {
   const { user } = await project("acme-art.shop");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   // Its default, gpu-rig, has no checkout yet: it clones there first.
   await user.click(await chat.findByRole("button", { name: "Place: gpu-rig" }));
@@ -48,7 +48,7 @@ test("a new agent starts on its project's default place, or another picked from 
 
 test("a project whose default place refuses says why and waits for another", async () => {
   const { user } = await project("kernel-notes");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await chat.findByRole("button", { name: "Place: mac-mini" });
   expect(chat.getByRole("alert")).toHaveTextContent("Can't start here: forge.example does not answer from mac-mini");
@@ -138,7 +138,7 @@ test("a project's actions on a phone are in one menu beside its pin", async () =
 test("hosts first, then the project's sandbox: one with no checkout clones there first, one not linked says why quietly", async () => {
   const { user } = await project("acme-art.shop");
   await mock("/fleet-places");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await user.click(await chat.findByRole("button", { name: "Place: gpu-rig" }));
   const sheetEl = await screen.findByRole("dialog", { name: "Start acme-art.shop on" });
@@ -173,7 +173,7 @@ test("hosts first, then the project's sandbox: one with no checkout clones there
 
 test("Chats offers each place of the fleet that does not refuse, and starts there by its id", async () => {
   const { user } = await project("Chats", () => mock("/chats-places"));
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await user.click(await chat.findByRole("button", { name: "Place: This host" }));
   const sheet = within(await screen.findByRole("dialog", { name: "Start Chats on" }));
@@ -194,7 +194,7 @@ test("Chats offers each place of the fleet that does not refuse, and starts ther
 
 test("Chats on this host names no place", async () => {
   const { user } = await project("Chats", () => mock("/chats-places"));
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await chat.findByRole("button", { name: "Place: This host" });
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Hello here");
@@ -209,7 +209,7 @@ test("Chats on this host names no place", async () => {
 test("a place's rules gray a denied harness and login with the reason, and a place change re-grays and moves the pick", async () => {
   const { user } = await project("acme-art.shop");
   await mock("/fleet-places");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   // gpu-rig allows everything: omp offers each login it runs on, its default picked; the models are that login's.
   await user.click(await chat.findByRole("button", { name: /^Provider: / }));
@@ -257,7 +257,7 @@ test("a place's rules gray a denied harness and login with the reason, and a pla
 test("a place that denies the chosen harness moves it to one it allows", async () => {
   const { user } = await project("acme-art.shop");
   await mock("/fleet-places");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await chat.findByRole("button", { name: "Provider: Claude" });
   await user.click(await chat.findByRole("button", { name: "Place: gpu-rig" }));
@@ -269,7 +269,7 @@ test("a place that denies the chosen harness moves it to one it allows", async (
 test("a login the new place refuses gives way to the preselected one, and stays given up back on the old place", async () => {
   const { user } = await project("acme-art.shop");
   await mock("/fleet-places");
-  await user.click(within(screen.getByRole("navigation", { name: "Project shortcuts" })).getByRole("button", { name: "New agent" }));
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
   const chat = newChatScreen();
   await user.click(await chat.findByRole("button", { name: /^Provider: / }));
   await user.click(await screen.findByRole("menuitemradio", { name: "OMP" }));

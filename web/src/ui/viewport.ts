@@ -56,18 +56,22 @@ export function trackVisualViewport(): void {
   update();
 }
 
-const PHONE = "(max-width: 640px)";
-
-/** Whether the window is phone-sized, portrait: the layout of the iOS app on a phone. */
-export function usePhone(): boolean {
-  const [phone, setPhone] = useState(() => typeof matchMedia === "function" && matchMedia(PHONE).matches);
+/** Whether the window matches a media query, as it changes. */
+function useMedia(media: string): boolean {
+  const [on, setOn] = useState(() => typeof matchMedia === "function" && matchMedia(media).matches);
   useEffect(() => {
     if (typeof matchMedia !== "function") return;
-    const query = matchMedia(PHONE);
-    const change = () => setPhone(query.matches);
+    const query = matchMedia(media);
+    const change = () => setOn(query.matches);
     query.addEventListener("change", change);
     change();
     return () => query.removeEventListener("change", change);
-  }, []);
-  return phone;
+  }, [media]);
+  return on;
 }
+
+/** Whether the window is phone-sized, portrait: the layout of the iOS app on a phone. */
+export const usePhone = (): boolean => useMedia("(max-width: 640px)");
+
+/** Whether there is room for only one of a list and what is open from it. */
+export const useNarrow = (): boolean => useMedia("(max-width: 899px)");

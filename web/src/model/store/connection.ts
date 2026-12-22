@@ -188,8 +188,6 @@ export class ConnectionSlice {
     writeLocal("draftMedia", null);
     this.collapsed = [];
     this.foldedTeams = [];
-    this.foldedFiles = {};
-    writeLocal("foldedFiles", null);
     writeLocal("drafts", null);
     writeLocal("collapsed", null);
     writeLocal("foldedTeams", null);
