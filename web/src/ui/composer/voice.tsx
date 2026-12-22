@@ -14,8 +14,8 @@ export function VoiceModeButton({ topic }: { topic?: string }) {
   return <Button size="sm" variant="ghost" className="composer__voice" icon={<AudioLines size={17} />} onClick={() => store.startVoiceMode(topic)} title="Voice mode: talk with the agent and hear its replies" label="Voice mode" />;
 }
 
-/** Hold to record and release to send; slide left to cancel, or up to lock and keep recording hands-free. */
-export function VoiceButton({ recorder, onNote, cancelling, setCancelling }: { recorder: Recorder; onNote: (note: VoiceNote) => void; cancelling: boolean; setCancelling: (v: boolean) => void }) {
+/** Hold to record and release to send; slide left to cancel, or up to lock and keep recording hands-free. `waits`: why it records nothing now, said to a pointer, a screen reader and a press. */
+export function VoiceButton({ recorder, onNote, cancelling, setCancelling, waits }: { waits?: string; recorder: Recorder; onNote: (note: VoiceNote) => void; cancelling: boolean; setCancelling: (v: boolean) => void }) {
   const press = useRef<{ began: number; x: number; y: number; sendsLocked: boolean; settled: boolean } | null>(null);
   const [lift, setLift] = useState(0);
   const [holding, setHolding] = useState(false);
@@ -53,9 +53,11 @@ export function VoiceButton({ recorder, onNote, cancelling, setCancelling }: { r
         type="button"
         className="voice-button__core"
         aria-label={locked ? "Send voice message" : "Record a voice message"}
-        title={locked ? "Send voice message" : "Hold to record, slide up to lock"}
+        title={waits ?? (locked ? "Send voice message" : "Hold to record, slide up to lock")}
+        aria-disabled={!!waits || undefined}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
+          if (waits) return store.showToast(waits);
           event.currentTarget.setPointerCapture(event.pointerId);
           press.current = { began: performance.now(), x: event.clientX, y: event.clientY, sendsLocked: recorder.locked, settled: false };
           if (!recorder.locked) {
@@ -114,7 +116,8 @@ export function VoiceButton({ recorder, onNote, cancelling, setCancelling }: { r
           // From the keyboard, Enter or Space records hands-free and sends when pressed again.
           if (event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
-          if (recorder.locked) sendLocked();
+          if (waits) store.showToast(waits);
+          else if (recorder.locked) sendLocked();
           else if (!recorder.active) begin(true);
         }}
       >

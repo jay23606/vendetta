@@ -4,7 +4,7 @@
 // under its branch, each row naming its folder and branch (mock/projects.ts).
 // How a narrow row cuts its folder is layout: e2e/places.spec.ts.
 import { expect, test } from "vitest";
-import { agentsSent, all, go, launched, mock, newChatScreen, openApp, poll, recordId, screen, waitFor, within } from "../test/app";
+import { agentsSent, all, go, launched, mock, newAgent, newChatScreen, openApp, poll, recordId, screen, waitFor, within } from "../test/app";
 
 const PHONE = { width: 390, height: 844 };
 
@@ -43,7 +43,7 @@ test("a new agent starts on its project's default place, or another picked from 
   // Its checkout is there: nothing to say.
   expect(placeNote()).toBeNull();
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Check the cart");
-  await user.click(chat.getByRole("button", { name: "Start in acme-art.shop" }));
+  await user.click(chat.getByRole("button", { name: "Start the agent in acme-art.shop" }));
   await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: recordId("acme-art.shop"), place: "host", prompt: "Check the cart" })]));
 });
 
@@ -54,10 +54,10 @@ test("a project whose default place refuses says why and waits for another", asy
   await chat.findByRole("button", { name: "Host: mac-mini" });
   expect(chat.getByRole("alert")).toHaveTextContent("Can't start here: forge.example does not answer from mac-mini");
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Read the notes");
-  expect(chat.getByRole("button", { name: "Start in kernel-notes" })).toBeDisabled();
+  expect(chat.getByRole("button", { name: "Start the agent in kernel-notes" })).toBeDisabled();
   await user.click(chat.getByRole("button", { name: "Host: mac-mini" }));
   await user.click(within(await screen.findByRole("dialog", { name: "Start kernel-notes on" })).getByRole("option", { name: /This computer/ }));
-  await user.click(chat.getByRole("button", { name: "Start in kernel-notes" }));
+  await user.click(chat.getByRole("button", { name: "Start the agent in kernel-notes" }));
   await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: recordId("kernel-notes"), place: "host" })]));
 });
 
@@ -120,11 +120,11 @@ test("a new manager for chosen chats offers its project's places, its refusing d
   await waitFor(() => expect(dialog.getByRole("option", { name: /peak-coach/ })).toHaveAttribute("aria-selected", "true"));
   await dialog.findByRole("button", { name: "Host: mac-mini" });
   expect(dialog.getByRole("alert")).toHaveTextContent("Can't start here: forge.example does not answer from mac-mini");
-  expect(dialog.getByRole("button", { name: "Start manager" })).toBeDisabled();
+  expect(dialog.getByRole("button", { name: "Start the manager in peak-coach" })).toBeDisabled();
   await user.click(dialog.getByRole("button", { name: "Host: mac-mini" }));
   await user.click(within(await screen.findByRole("dialog", { name: "Start peak-coach on" })).getByRole("option", { name: /This computer/ }));
   await dialog.findByRole("button", { name: "Host: This computer" });
-  await user.click(dialog.getByRole("button", { name: "Start manager" }));
+  await user.click(dialog.getByRole("button", { name: "Start the manager in peak-coach" }));
   await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: recordId("peak-coach"), place: "host", manager: true })]));
 });
 
@@ -168,7 +168,7 @@ test("hosts first, then the project's sandbox: one with no checkout clones there
   await chat.findByRole("button", { name: "Host: mac" });
   expect(placeNote()).toHaveTextContent("Clones acme-art.shop there first");
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Build it on the Mac");
-  await user.click(chat.getByRole("button", { name: "Start in acme-art.shop" }));
+  await user.click(chat.getByRole("button", { name: "Start the agent in acme-art.shop" }));
   await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: recordId("acme-art.shop"), place: "mac", prompt: "Build it on the Mac" })]));
 });
 
@@ -189,7 +189,7 @@ test("Chats offers each place of the fleet that does not refuse, and starts ther
   await chat.findByRole("button", { name: "Host: vm" });
   expect(placeNote()).toBeNull();
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Hello vm");
-  await user.click(chat.getByRole("button", { name: "Start in Chats" }));
+  await user.click(chat.getByRole("button", { name: "Start the agent in Chats" }));
   await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: "chats", place: "vm", prompt: "Hello vm" })]));
 });
 
@@ -199,7 +199,7 @@ test("Chats on this host names no place", async () => {
   const chat = newChatScreen();
   await chat.findByRole("button", { name: "Host: This computer" });
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Hello here");
-  await user.click(chat.getByRole("button", { name: "Start in Chats" }));
+  await user.click(chat.getByRole("button", { name: "Start the agent in Chats" }));
   await poll(launched, (l) => expect(l).toHaveLength(1));
   const [launch] = await launched();
   expect(launch).not.toHaveProperty("place");
@@ -250,7 +250,7 @@ test("a place's rules gray a denied harness and login with the reason, and a pla
   await user.click(chat.getByRole("button", { name: "Login: Claude on the coordinator" }));
   await user.click(await screen.findByRole("menuitemradio", { name: "omp's own login" }));
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Build it on the Mac");
-  await user.click(chat.getByRole("button", { name: "Start in acme-art.shop" }));
+  await user.click(chat.getByRole("button", { name: "Start the agent in acme-art.shop" }));
   await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ place: "mac", provider: "omp", login: { provider: "native", source: "own" } })]));
 });
 
@@ -305,7 +305,7 @@ test("a login the new place refuses gives way to the preselected one, and stays 
   await user.click(within(await screen.findByRole("dialog", { name: "Start acme-art.shop on" })).getAllByRole("option")[0]);
   await chat.findByRole("button", { name: "Login: Claude on gpu-rig" });
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Check the cart");
-  await user.click(chat.getByRole("button", { name: "Start in acme-art.shop" }));
+  await user.click(chat.getByRole("button", { name: "Start the agent in acme-art.shop" }));
   // Always named, the preselected one too.
   await poll(launched, (l) => expect(l).toEqual([{ project_id: recordId("acme-art.shop"), provider: "omp", login: { provider: "claude", source: "own" }, prompt: "Check the cart" }]));
 });
@@ -331,4 +331,36 @@ test("a denied login is named the server's way, and only refusal codes are remov
   expect(withoutRefusalCode("login_sandbox: a sandbox's agents take the logins its Sharing grants")).toBe("a sandbox's agents take the logins its Sharing grants");
   // Another error keeps its subject.
   expect(withoutRefusalCode("codex: no such model")).toBe("codex: no such model");
+});
+
+test("Chats whose default is another worker starts there", async () => {
+  const { user } = await project("Chats", async () => {
+    await mock("/chats-places");
+    await mock("/default-place?project=Chats&place=vm");
+  });
+  await user.click(within(document.querySelector<HTMLElement>(".screen--project .screen__head")!).getByRole("button", { name: "New agent" }));
+  const chat = newChatScreen();
+  await chat.findByRole("button", { name: "Host: vm" });
+  await user.type(chat.getByRole("textbox", { name: "First message" }), "Hello vm");
+  await user.click(chat.getByRole("button", { name: "Start the agent in Chats" }));
+  await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: "chats", place: "vm", prompt: "Hello vm" })]));
+});
+
+test("every project's row says the host it starts on", async () => {
+  const { user, store } = await openApp("#/", { ...PHONE, before: async () => { await mock("/sharing?on"); await mock("/fleet?paired"); } });
+  await newAgent(user);
+  const chat = newChatScreen();
+  await user.click(await chat.findByRole("button", { name: /^Project: / }));
+  const row = (name: RegExp) => chat.getByRole("option", { name });
+  await waitFor(() => expect(row(/^homelab/)).toHaveTextContent("desk · ~/infra/homelab"));
+  expect(row(/^Chats/)).toHaveTextContent("desk · A new folder for each chat");
+  expect(row(/^groceries/)).toHaveTextContent("desk · sandbox groceries · ~/projects/groceries");
+  expect(row(/^qa-hello/)).toHaveTextContent("Shared by Ana, in their sandbox");
+  // A project whose record lists no place starts on the app's own.
+  store.projects = store.projects!.map((p) => (p.name === "homelab" ? { ...p, id: undefined, places: undefined } : p));
+  // Until its worker says its name, its list has only its id: never shown.
+  store.workerList = store.workerList.map((w) => ({ ...w, name: w.id }));
+  store.changed();
+  await waitFor(() => expect(row(/^homelab/)).toHaveTextContent("This computer · ~/infra/homelab"));
+  expect(chat.getByRole("group", { name: "Host: This computer" })).toBeInTheDocument();
 });

@@ -60,11 +60,16 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   const [others, setOthers] = useState(project === undefined);
   /** A manager's projects show past the first few once asked. */
   const [all, setAll] = useState(false);
-  const [place, setPlace] = useState<string | undefined>(() => {
+  /** The project it opens on, by its name. */
+  const [opened] = useState<string | undefined>(() => {
     const first = chosen?.map((id) => live.topics[id]).find(Boolean);
     // A manager starts in Chats unless the owner picks another.
     return project ?? ((first?.group && live.groups[first.group]?.name) || (manager || first ? CHATS : undefined));
   });
+  /** The key of the one picked in the list since: a shared project may have an own one's name. */
+  const [picked, setPicked] = useState<string>();
+  const chosenProject = projects?.find((p) => (picked === undefined ? p.name === opened : launchKey(p) === picked));
+  const chosenKey = chosenProject && launchKey(chosenProject);
   const [request, setRequest] = useState("");
   /** Where the chosen project's agent starts; none is its default. */
   const [placePick, setPlacePick] = useState<string>();
@@ -90,37 +95,37 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   }, [online]);
   const counts = useMemo(() => liveIn(live), [live]);
   const searching = query.trim() !== "";
+  const from = projects?.find((p) => p.name === project);
   // Best matches first while searching, else with the named project on top: alone, unless the owner looks further.
   const found = useMemo(() => {
     const ranked = rankProjects(projects ?? [], query);
-    const named = project === undefined || searching ? -1 : ranked.findIndex((p) => p.name === project);
+    const named = project === undefined || searching ? -1 : ranked.findIndex((p) => p === from);
     if (named < 0) return ranked;
     return others ? [ranked[named], ...ranked.filter((_, i) => i !== named)] : [ranked[named]];
-  }, [projects, query, project, searching, others]);
+  }, [projects, query, project, searching, others, from]);
   // A manager's request and team follow, so its list starts short.
   const short = kind === "manager" && !searching && !all && found.length > MANAGER_PROJECTS + 1;
   const shown = useMemo(() => {
     if (!short) return found;
     const first = found.slice(0, MANAGER_PROJECTS);
-    const picked = found.find((p) => p.name === place);
-    return picked && !first.includes(picked) ? [...first, picked] : first;
-  }, [short, found, place]);
+    const at = found.find((p) => launchKey(p) === chosenKey);
+    return at && !first.includes(at) ? [...first, at] : first;
+  }, [short, found, chosenKey]);
   const highlighted = Math.min(active, shown.length - 1);
   useEffect(() => {
     document.getElementById(`${listId}-${highlighted}`)?.scrollIntoView({ block: "nearest" });
   }, [listId, highlighted]);
   const managing = kind === "manager";
-  const chosenProject = projects?.find((p) => p.name === place);
   // A project is chosen for a manager, for an agent whose project was named, and once one that asks where is.
   const picking = managing || project !== undefined || (!!chosenProject && offersPlaces(chosenProject));
   // Another project starts on its own default.
-  useEffect(() => setPlacePick(undefined), [place]);
+  useEffect(() => setPlacePick(undefined), [chosenKey]);
   // Where it starts: a shared project and one with no record list no places.
   const startsOn = shownPlace(chosenProject, placePick);
   const placeRefuses = !!startsOn && !startsThere(startsOn, !!chosenProject?.chats);
   /** What starting there brings about first, or why it cannot. */
   const startsNote = startsOn && chosenProject && placeNote(startsOn, chosenProject.name, !!chosenProject.chats);
-  const lone = !others && !searching && found.length === 1 && found[0].name === project;
+  const lone = !others && !searching && found.length === 1 && found[0] === from;
   const projectLabel = lone || searching || picking ? "Project" : "Project: pick one to start";
   // A sandbox project runs only the harnesses with `sandboxes`.
   // A project another person shares is always a sandbox project, at their sandbox.
@@ -136,7 +141,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   const placeKey = startsOn?.place ?? HOST;
   const offered = providerChoices(options, harness);
   const { hostOf } = usePlaceWords();
-  const host = chosenProject && hostOf(startsOn, chosenProject.name).name;
+  const host = hostOf(startsOn, chosenProject?.name ?? "").name;
   // The login it starts on, and the models offered: that login's.
   const { row, login, choices, pick: pickLogin, arg: loginArg, reset: resetLogin } = useLoginPick(options, placeKey, offered, host);
   // The model fields say what is wrong with them.
@@ -173,7 +178,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
     if (outcome.kind === "done") onClose();
   };
   // A tap starts an agent at once only where there is no place to choose.
-  const pick = (p: LaunchProject) => (managing || offersPlaces(p) ? setPlace(p.name) : void start(p));
+  const pick = (p: LaunchProject) => (managing || offersPlaces(p) ? setPicked(launchKey(p)) : void start(p));
   const findKeys = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -200,10 +205,10 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
               variant="primary"
               busy={starting !== null}
               disabled={!chosenProject || !!problem || harnessDenied || starting !== null || placeRefuses}
-              label={!managing && chosenProject ? `Start the agent in ${chosenProject.name}` : undefined}
+              label={chosenProject && `Start the ${managing ? "manager" : "agent"} in ${chosenProject.name}`}
               onClick={() => chosenProject && start(chosenProject)}
             >
-              {managing ? "Start manager" : "Start"}
+              Start
             </Button>
           </>
         )
@@ -249,7 +254,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
               value={request}
               onChange={(e) => setRequest(e.target.value)}
               rows={2}
-              placeholder="What the team should get done (optional)"
+              placeholder="What should the team get done? Optional."
               disabled={starting !== null}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && chosenProject && starting === null) {
@@ -309,15 +314,15 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
               runs={runs(p)}
               live={counts.get(p.name)}
               active={i === highlighted}
-              chosen={picking && place === p.name}
-              selected={managing || offersPlaces(p) ? place === p.name : i === highlighted}
+              chosen={picking && chosenKey === launchKey(p)}
+              selected={managing || offersPlaces(p) ? chosenKey === launchKey(p) : i === highlighted}
               disabled={starting !== null}
               onPoint={() => i !== highlighted && setActive(i)}
               onPick={() => pick(p)}
             >
               {!managing && starting === launchKey(p) ? (
                 <Spinner label={`Starting an agent in ${p.name}`} />
-              ) : !managing && p.name === project && !offersPlaces(p) ? (
+              ) : !managing && p === from && !offersPlaces(p) ? (
                 <span className="project-option__start">Start</span>
               ) : undefined}
             </ProjectOption>

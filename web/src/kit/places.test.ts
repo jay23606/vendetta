@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { launchProjects, launchWhere } from "./launch";
-import { createArgs, offersPlaces, placeDetail, placeGroups, placeName, placeNote, placeOf, placeTitle, placesOf, shownPlace, startsThere, statusThere } from "./places";
+import placement from "../../../fixtures/kit/placement.json";
+import { createArgs, offersPlaces, placeDetail, placeGroups, placeName, placeNote, placeOf, placeOfChat, placeTitle, placesOf, shownPlace, startsThere, statusThere } from "./places";
 import { parseProjects } from "./support";
 import type * as Wire from "./wire";
 
@@ -116,5 +117,14 @@ describe("project records", () => {
     expect(createArgs(stale)).toEqual({ project_id: shop.id, place: shop.places?.[0]?.place });
     expect(createArgs({ name: "soup", cwd: "/p/soup" })).toEqual({ project: "soup", cwd: "/p/soup" });
     expect(launchWhere({ name: "recipes", cwd: "", group: "g-ana", by: "Ana" }, "host")).toEqual({ project: "recipes", cwd: "", group: "g-ana" });
+  });
+});
+
+describe("the place a chat runs on", () => {
+  // Replays fixtures/kit/placement.json, which the kit's own tests and iOS read too.
+  it.each(placement.chats)("$name", ({ places, chat, place }) => {
+    const project = { name: "shop", cwd: "", places: places as Wire.ProjectPlace[] };
+    const { worker, name, own, sandbox } = chat as { worker?: string; name?: string; own?: boolean; sandbox?: string };
+    expect(placeOfChat(project, { worker: worker ? { id: worker, name: name! } : undefined, own: !!own, sandbox })?.place ?? null).toBe(place);
   });
 });

@@ -476,7 +476,7 @@ clips["new-agent-web"] = {
     await c.type("Why is the import job slow on staging since Monday?", 1);
     await c.run(0.4);
     c.hold(0.5);
-    await c.click(screen.getByRole("button", { name: /^Start in / }), 0.8);
+    await c.click(screen.getByRole("button", { name: /^Start the (agent|manager) in / }), 0.8);
     await c.pointer(false);
     await c.until(async () => (await c.page.getByRole("main").getByText("On it.").count()) > 0, 12);
     await c.untilGone(".toast");

@@ -17,7 +17,7 @@ test("counts each project's agents by state beside its name in the tree, and sta
   await waitFor(() => expect(newChat().getByRole("button", { name: /^Project: / })).toHaveAccessibleName("Project: vendetta"));
   expect(newChat().getByRole("button", { name: "Type: Agent" })).toBeInTheDocument();
   await user.type(newChat().getByRole("textbox", { name: "First message" }), "Tidy the README");
-  await user.click(newChat().getByRole("button", { name: "Start in vendetta" }));
+  await user.click(newChat().getByRole("button", { name: "Start the agent in vendetta" }));
   await poll(launched, (l) => expect(l.map((x) => x.project_id)).toEqual([recordId("vendetta")]));
 });
 
@@ -30,7 +30,7 @@ test("a project whose chats are all gone stays in the tree, and starts an agent 
   await user.click(within(group("homelab")).getByRole("button", { name: "Start an agent in homelab" }));
   await waitFor(() => expect(newChat().getByRole("button", { name: /^Project: / })).toHaveAccessibleName("Project: homelab"));
   await user.type(newChat().getByRole("textbox", { name: "First message" }), "Renew the certificates");
-  await user.click(newChat().getByRole("button", { name: "Start in homelab" }));
+  await user.click(newChat().getByRole("button", { name: "Start the agent in homelab" }));
   await poll(launched, (l) => expect(l.map((x) => x.project_id)).toEqual([recordId("homelab")]));
 });
 
