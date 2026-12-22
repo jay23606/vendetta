@@ -18,11 +18,30 @@ use vendetta_protocol::secrets::{
     SecretSaveCheckArgs, Vault, VaultName, VaultSelector, login_takes_field, valid_local_vault,
 };
 
-/// A vault that takes a save, with what its provider said.
+/// A vault that takes a save.
 pub(crate) struct Target {
     pub scheme: String,
-    pub status: ProviderStatus,
+    /// Its provider, as the owner knows it.
+    provider: String,
     pub vault: Vault,
+    /// The provider's other vaults a save could go to, which the owner may pick.
+    others: Vec<VaultName>,
+}
+
+impl Target {
+    /// `vault` among those the caller has whole (`seen`) of `scheme`'s provider.
+    fn new(scheme: &str, status: &ProviderStatus, vault: Vault, seen: &[&Vault]) -> Self {
+        Self {
+            scheme: scheme.to_owned(),
+            provider: status.name.clone(),
+            others: seen
+                .iter()
+                .filter(|other| other.writable && other.id != vault.id)
+                .map(|other| name_of(other))
+                .collect(),
+            vault,
+        }
+    }
 }
 
 pub(crate) fn name_of(vault: &Vault) -> VaultName {
@@ -187,11 +206,7 @@ impl Secrets {
                 return Err(several(named, choices));
             }
         };
-        Ok(Target {
-            scheme: scheme.to_owned(),
-            status,
-            vault,
-        })
+        Ok(Target::new(scheme, &status, vault, &seen))
     }
 
     fn vault_named(
@@ -259,11 +274,7 @@ impl Secrets {
             for vault in matching(&seen, named) {
                 found.push((
                     written(&scheme, vault, &seen),
-                    Target {
-                        scheme: scheme.clone(),
-                        status: status.clone(),
-                        vault: vault.clone(),
-                    },
+                    Target::new(&scheme, &status, vault.clone(), &seen),
                 ));
             }
         }
@@ -337,47 +348,30 @@ impl Secrets {
         }
     }
 
-    /// Asks the owner for a save into `target`; `held` has no fields when the
-    /// value is yet to be made.
+    /// Asks the owner for a save into `target`, or another of its provider's
+    /// vaults they pick; `held` has no fields when the value is yet to be made.
     pub(crate) fn open_save(
         &self,
         agent: &AgentRef,
-        effective: &Policy,
         target: &Target,
         title: &str,
         fields: Vec<String>,
         held: Held,
         reason: Option<&str>,
     ) -> Result<crate::requests::Open> {
-        let who = Who::Agent(agent.clone());
-        let sight = Sight::of(effective, &who, &*self.providers);
-        // The owner may pick another vault agents see and the provider's
-        // session writes; the agent's first.
-        let chosen = name_of(&target.vault);
-        let mut vaults = vec![chosen.clone()];
-        vaults.extend(
-            target
-                .status
-                .vaults
-                .iter()
-                .filter(|vault| vault.writable && vault.id != chosen.id)
-                .map(name_of)
-                .filter(|vault| sight.whole(&target.scheme, vault)),
-        );
+        let vault = name_of(&target.vault);
+        let save = SaveTarget {
+            provider: target.provider.clone(),
+            scheme: target.scheme.clone(),
+            vaults: [std::slice::from_ref(&vault), &target.others[..]].concat(),
+            vault,
+            title: title.to_owned(),
+            fields,
+        };
         self.open_request_for(
             Actor::Agent(agent.clone()),
             Vec::new(),
-            Some((
-                SaveTarget {
-                    provider: target.status.name.clone(),
-                    scheme: target.scheme.clone(),
-                    vault: chosen,
-                    title: title.to_owned(),
-                    fields,
-                    vaults,
-                },
-                held,
-            )),
+            Some((save, held)),
             &Ask {
                 reason: reason.map(str::to_owned),
                 ..Ask::default()
@@ -404,10 +398,7 @@ impl Secrets {
                 cut(field, 64)
             );
         }
-        let listed = |vault: &&Vault| vault.id == target.vault.id;
-        if target.scheme == policy::LOCAL_PROVIDER.0
-            && target.status.vaults.iter().any(|v| listed(&v))
-        {
+        if target.scheme == policy::LOCAL_PROVIDER.0 {
             let alike = self.providers.search(
                 &target.scheme,
                 &SearchArgs {
@@ -475,7 +466,6 @@ impl Secrets {
         }
         let open = self.open_save(
             agent,
-            &effective,
             &target,
             &args.title,
             args.fields.clone(),

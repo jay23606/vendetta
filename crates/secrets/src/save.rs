@@ -169,7 +169,6 @@ impl Secrets {
         };
         let open = self.open_save(
             agent,
-            &effective,
             &target,
             &ask.title,
             ask.held.fields.keys().cloned().collect(),
