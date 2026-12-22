@@ -56,15 +56,24 @@ def main():
                env={**ENV, 'VENDETTA_IN_SLICE': '1'}) == ''
     assert json.loads(run('command', 'cargo test -p a'))['refuse']
     assert run('pre-tool', 'not json') == '', 'its own error is silent'
-    removals = ('cd /tmp/x; rm -f target/out/*', 'cd a && ls\nrm notes.txt', 'T=/tmp/x; rm -rf "$T"',
-                'rm -f $O/*.png', 'bash -c "cd a; rm -r b"')
+    assert 'tests/slot' in refused('cargo test -p a\ngit commit -m "one\n\ntwo"'), 'a quote over lines'
+    removals = ("python3 - <<'E'\nprint('x')\nE\ncd /tmp/x; rm -f target/out/*; ls", 'rm -rf $T', 'rm -f "$O"/*.png',
+                'T=$(mktemp -d)\nrm -rf "$T"', 'rm -rf $(cat list)', 'bash -c "cd a; rm -r b*"',
+                'cd a; echo "one\ntwo"; rm -f out/*', 'cd a; if [ -d b ]; then rm -f b/*; fi',
+                'for f in $all; do rm -rf "$f"; done', 'cd a; { rm -f b/*; }', 'rm -rf \\\n  "$X"',
+                'cd a # note\nrm -f b/*', 'O=out; cd a; rm -f $O/*')
     for command in removals:
         for env in (ENV, {**ENV, 'VENDETTA_IN_SLICE': '1'}):
             out = run('pre-tool', json.dumps({'tool_name': 'Bash', 'tool_input': {'command': command}}), env=env)
             assert out and 'absolute, literal' in out, (command, out)
-        assert json.loads(run('command', command))['refuse'] is None, 'omp asks nobody: ' + command
-    for command in ('rm -rf /tmp/x/out', 'rm notes.txt', 'cd a && rm -f /tmp/x/*.png', 'rm -f "$T"',
-                    "cat <<'EOF' > x.sh\ncd a; rm -rf b\nEOF", 'cd a && git rm b', 'cd a; grep "rm -rf" b'):
+        assert 'absolute, literal' not in run('command', command), 'omp asks nobody: ' + command
+    for command in ('rm -rf /tmp/x/out', 'rm notes.txt', 'rm -f *.png', 'cd a && rm -f /tmp/x/*.png', 'rm -f "$T"',
+                    'cd a && rm b.py', 'cd a; rm -r b', 'rm -rf "${T:?}/build"', 'T=/tmp/x; rm -rf "$T"',
+                    'M=/tmp/x; W=$M-wt/a; rm -rf $W',
+                    'O=/tmp/x\ncd a\nrm -f ${O}/*.png', 'rm -rf $F/target/results',
+                    'cd /a && rm -f /b/c 2>/dev/null', 'rm -rf /b/c > "$LOG" 2>&1',
+                    "cat <<'EOF' > x.sh\ncd a; rm -rf b*\nEOF", 'cd a && git rm b*', 'cd a; grep "rm -rf $x" b',
+                    'cd a; rm b # and *\nls *', 'cd a; rm "b'):
         assert refused(command) is None, command
     print('PASS a removal Claude would ask the owner about goes back to the agent')
     print('PASS builds and tests are refused outside tests/slot, everything else passes')

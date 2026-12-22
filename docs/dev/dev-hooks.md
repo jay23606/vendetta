@@ -13,13 +13,13 @@ This repository's own hooks for the agents working in it. One checker,
 - Build and test commands (`cargo build|check|test|nextest|clippy|run|bench|doc`,
   `python3 tests/NAME.py` except `tests/run.py`, `bun test`, `bun run test|e2e`, playwright,
   `ios/scripts/isim-*.sh|kit-test.sh`) are refused unless their step starts with `tests/slot` or the
-  hook runs inside a slot (`VENDETTA_IN_SLICE`). The refusal's text is the instruction. It holds for
-  the owner's Claude too.
-- So is an `rm` Claude would ask the owner about, even in bypass mode.
+  hook runs inside a slot (`VENDETTA_IN_SLICE`). Only a step's command word counts, never a word in
+  another command's arguments. The refusal's text is the instruction. It holds for the owner's Claude too.
+- So is an `rm` Claude asks about even in bypass mode: a relative glob after `cd`, or a path an
+  empty variable would leave at the top of the disk.
 - A turn that ends with files this session edited left uncommitted goes back once, naming only
   those files. Others' edits, untracked files, and a merge, rebase, cherry-pick, or revert in
-  progress keep it quiet. Its text begins with `COMMIT_NOTICE` (`crates/harness/src/native.rs`) so
-  the owner reads one reply.
+  progress keep it quiet.
 - Any error of the checker's own is silent: a hook never blocks for a bug here.
 - `.githooks/pre-commit` refuses staged Rust files rustfmt would change; `third_party/` keeps
   upstream's formatting.
@@ -35,5 +35,4 @@ This repository's own hooks for the agents working in it. One checker,
 
 ## Validation
 
-Integration tests here run at Deploy, not in the gate; run one by hand when you change it
-(`tests/map.toml`).
+The tests here are `nightly`: run them by hand after a change.
