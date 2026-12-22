@@ -216,6 +216,14 @@ struct MessageRow: View, Equatable {
     }
 }
 
+extension Message {
+    /// Whether what it asks takes an answer here, on buttons `ChatAnswers` holds.
+    func takesAnswer(_ look: MessageLook, shared: WireSharedFrom?, readOnly: Bool) -> Bool {
+        guard !readOnly, !buttons.isEmpty else { return false }
+        return secret.map { $0.decision == nil } ?? look.showsButtons(shared: shared)
+    }
+}
+
 struct DeliveryMark: View {
     @Environment(AppModel.self) private var model
     let message: Message

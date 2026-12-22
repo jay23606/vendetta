@@ -20,48 +20,68 @@ struct ChatAnswers<Answers: View>: View {
         AnswerGuard(request: request) { answers }
             .environment(\.cardsTop, shifted)
             .environment(\.answerStands, scroll?.answers.stands)
-            .onChange(of: row, initial: true) { was, now in
-                if let was, was != now { scroll?.answers.drop(was) }
-                if let now { scroll?.answers.watch(now) }
-            }
     }
 }
 
-/// How often a chat's list moved the rows with answers by itself.
+/// How often the rows with answers came to stand somewhere else without the reader scrolling them there.
 @MainActor @Observable final class AnswerRows {
-    /// By row.
+    /// By row, of those the chat still asks in.
     private(set) var shifts: [String: Int] = [:]
     @ObservationIgnored let stands = AnswerStands()
-    @ObservationIgnored private var watched: Set<String> = []
-    /// Where each stands on the screen; none for one out of sight.
+    /// Where each last stood; none for one out of sight.
     @ObservationIgnored private var places: [String: CGFloat] = [:]
 
-    func watch(_ row: String) { watched.insert(row) }
-
-    func drop(_ row: String) {
-        watched.remove(row)
-        places[row] = nil
-    }
-
-    /// The list placed its rows: `place` says where on the screen one stands, `scrolled` that the reader moves them.
-    func placed(scrolled: Bool, _ place: (String) -> CGFloat?) {
-        for row in watched {
-            let now = place(row)
-            if let was = places[row], let now, abs(now - was) >= 1, !scrolled { shifts[row, default: 0] += 1 }
-            places[row] = now
+    /// The list placed its rows. `place` says where one in sight stands, the reader's own scrolling taken out;
+    /// `reading` that the reader scrolls now, which alone explains one coming into sight.
+    func placed(_ rows: Set<String>, reading: Bool, _ place: (String) -> CGFloat?) {
+        if shifts.keys.contains(where: { !rows.contains($0) }) { shifts = shifts.filter { rows.contains($0.key) } }
+        var now: [String: CGFloat] = [:]
+        for row in rows {
+            guard let at = place(row) else { continue }
+            now[row] = at
+            if places[row].map({ abs($0 - at) >= 1 }) ?? !reading { shifts[row, default: 0] += 1 }
         }
+        places = now
     }
 }
 
 extension ChatScroll {
+    /// The reader's drag or its glide. A finger that only rests on the list moves nothing.
+    var reading: Bool { view.map { $0.isDragging || $0.isDecelerating } ?? false }
+
     func placedAnswers() {
         guard let view else { return }
-        let shown = view.bounds
-        answers.placed(scrolled: view.isTracking || view.isDragging || view.isDecelerating) { row in
-            guard let index = layout.index[row], let frame = layout.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame,
-                frame.intersects(shown)
-            else { return nil }
-            return frame.minY - shown.minY
+        let shown = view.bounds.inset(by: view.adjustedContentInset)
+        answers.placed(asks, reading: reading) { row in
+            guard let frame = layout.frame(of: row), frame.intersects(shown) else { return nil }
+            return frame.minY - view.contentOffset.y + readerMoved
         }
+    }
+
+    /// How much grew below a request in sight since the chat last came to its end: it rests that far short of the
+    /// end, so the request stays where it is. None once no request is in sight. Asked as the list places its rows (`ChatLayout.grown`).
+    func grown(room: CGFloat) -> CGFloat {
+        let growth = kept.flatMap { kept in layout.below(kept.id).map { max($0 - kept.below, 0) } } ?? 0
+        // Scrolled up, nothing under the reader moves.
+        guard following else { return growth }
+        guard !asks.isEmpty, let id = layout.ids.last(where: { asks.contains($0) && (layout.below($0) ?? room) - growth < room }),
+            let below = layout.below(id)
+        else {
+            kept = nil
+            return 0
+        }
+        if id != kept?.id {
+            // Only once what is below it has its height: settling is not growing.
+            guard kept != nil || layout.measuredBelow(id) else { return 0 }
+            kept = (id, below - growth)
+        }
+        return growth
+    }
+
+    /// At the very end again, whatever grew: what grows from now on counts anew.
+    func reachedEnd() {
+        kept = nil
+        layout.grown = 0
+        layout.invalidateLayout()
     }
 }
