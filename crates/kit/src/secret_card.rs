@@ -55,10 +55,36 @@ pub fn hidden(c: char) -> bool {
                 | 0x17B5
                 | 0x180B..=0x180F
                 | 0x2060..=0x206F
+                | 0x2800
                 | 0x3164
                 | 0xFFA0
                 | 0xE0000..=0xE0FFF
         )
+}
+
+/// A picture, which a selector after it shapes and a joiner puts together with the next.
+fn emoji(c: char) -> bool {
+    matches!(
+        c as u32,
+        0xA9 | 0xAE
+            | 0x203C
+            | 0x2049
+            | 0x2122
+            | 0x2139
+            | 0x2194..=0x21AA
+            | 0x231A..=0x23FA
+            | 0x24C2
+            | 0x25AA..=0x25FE
+            | 0x2600..=0x27BF
+            | 0x2934
+            | 0x2935
+            | 0x2B05..=0x2B55
+            | 0x3030
+            | 0x303D
+            | 0x3297
+            | 0x3299
+            | 0x1F000..=0x1FAFF
+    )
 }
 
 /// Text without its hidden characters, for a block of its own whose
@@ -67,21 +93,34 @@ pub fn plain(text: &str) -> String {
     text.chars().filter(|c| !hidden(*c)).collect()
 }
 
-/// Text with each hidden character as its code: what the owner allows is what they read. One that
-/// joins an emoji stays.
+/// Text with each hidden character as its code, and each that breaks a line but isn't a line
+/// break: what the owner allows is what they read. One that only shapes a picture, or joins two,
+/// stays.
 pub fn visible(text: &str) -> String {
-    let emoji = |c: Option<&char>| c.is_some_and(|c| *c >= '\u{2190}' && !hidden(*c));
+    let unseen = |c| hidden(c) || matches!(c, '\u{2028}' | '\u{2029}' | '\u{FE00}'..='\u{FE0F}');
     let mut out = String::with_capacity(text.len());
+    // The last character that shows.
     let mut before = None;
     let mut rest = text.chars().peekable();
     while let Some(c) = rest.next() {
-        let joins = c == '\u{200D}' && emoji(before.as_ref()) && emoji(rest.peek());
-        if hidden(c) && !joins {
-            out.push_str(&format!("\\u{{{:x}}}", c as u32));
-        } else {
+        let (picture, next) = (before.is_some_and(emoji), rest.peek().copied());
+        let shapes = match c {
+            '\u{200D}' => picture && next.is_some_and(emoji),
+            '\u{FE0F}' => {
+                let key = before.is_some_and(|c: char| c.is_ascii_digit() || "#*".contains(c));
+                picture || (key && next == Some('\u{20E3}'))
+            }
+            _ => false,
+        };
+        if !unseen(c) {
+            before = Some(c);
             out.push(c);
+        } else if shapes {
+            out.push(c);
+        } else {
+            before = None;
+            out.push_str(&format!("\\u{{{:x}}}", c as u32));
         }
-        before = Some(c);
     }
     out
 }
@@ -449,6 +488,28 @@ mod tests {
             assert!(!hidden(c), "{c:?}");
         }
         assert_eq!(plain("\u{3164}Deploy\u{E0100}"), "Deploy");
+    }
+
+    #[test]
+    fn what_the_owner_allows_shows_every_character_that_draws_nothing() {
+        for (text, want) in [
+            ("to: Ana\u{2028}cc: Bo", "to: Ana\\u{2028}cc: Bo"),
+            (
+                "a\u{2029}b\u{2800}c\u{FE00}",
+                "a\\u{2029}b\\u{2800}c\\u{fe00}",
+            ),
+            ("rm\u{200B} -rf\u{202E}", "rm\\u{200b} -rf\\u{202e}"),
+            // Between two letters a joiner is hidden, whatever their script.
+            ("中\u{200D}文 a\u{FE0F}", "中\\u{200d}文 a\\u{fe0f}"),
+            // A selector and a joiner only shape a picture.
+            (
+                "❤\u{FE0F}\u{200D}🔥 👩\u{200D}💻 1\u{FE0F}\u{20E3}",
+                "❤\u{FE0F}\u{200D}🔥 👩\u{200D}💻 1\u{FE0F}\u{20E3}",
+            ),
+            ("❤\u{FE0F}\u{FE0E}\u{200D}", "❤\u{FE0F}\\u{fe0e}\\u{200d}"),
+        ] {
+            assert_eq!(visible(text), want, "{text:?}");
+        }
     }
 
     #[test]

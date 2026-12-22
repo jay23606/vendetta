@@ -313,14 +313,15 @@ fn asks_to(call: &Call) -> Option<(&'static str, &'static str)> {
 }
 
 /// The call an approval holds: its tool with all its arguments but an edit's text, a line or more
-/// each. Its name is empty where the dialog doesn't say which tool asks.
+/// each. Its name is empty where the dialog doesn't say which tool asks. The mark of a line break
+/// goes by its code where a text holds one.
 pub fn held(approval: &vendetta_app_wire::Approval) -> Call {
     let arguments = [&approval.code, &approval.path, &approval.args];
     let said: Vec<String> = arguments
         .into_iter()
         .flatten()
         .filter(|text| !text.trim().is_empty())
-        .map(|text| crate::secret_card::visible(text))
+        .map(|text| crate::secret_card::visible(text).replace(BREAK.trim(), "\\u{21b5}"))
         .collect();
     Call {
         name: crate::secret_card::visible(approval.tool.trim()),
@@ -329,9 +330,19 @@ pub fn held(approval: &vendetta_app_wire::Approval) -> Call {
 }
 
 /// Whether the line [`asks`] makes says all of a request, so it may be allowed beside that line
-/// alone: nothing of the call is missing, and no edit has lines to read.
+/// alone: nothing of the call is missing, no edit has lines to read, and among several arguments
+/// none has a line that could read as another.
 pub fn says_all(approval: &vendetta_app_wire::Approval) -> bool {
-    !approval.partial && approval.old.is_none() && approval.new.is_none()
+    let lines = |text: &Option<String>| text.as_deref().unwrap_or("").trim().lines().count();
+    let (code, path) = (lines(&approval.code), lines(&approval.path));
+    // A text of several lines stands set in beneath its name.
+    let args = approval.args.as_deref().unwrap_or("");
+    let set_in = args.lines().any(|line| line.starts_with("  "));
+    let alone = path == 0 && args.is_empty();
+    !approval.partial
+        && approval.old.is_none()
+        && approval.new.is_none()
+        && (alone || (code < 2 && path < 2 && !set_in))
 }
 
 /// What an approval asks for, in one line: the call it holds. One without an argument adds what

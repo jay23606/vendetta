@@ -68,8 +68,9 @@ pub struct Approval {
     /// with its lines, any other as JSON.
     #[serde(default)]
     pub full: BTreeMap<String, String>,
-    /// `full` says all of the call: nothing in it is cut, and nothing is left
-    /// out that the owner has to know. False from a harness that can't tell.
+    /// `full` says all of the call: nothing in it is cut, and nothing left out
+    /// but a command's time limit and flags that are off. False from a harness
+    /// that can't tell.
     #[serde(default)]
     pub whole: bool,
     pub reason: Option<String>,
@@ -141,8 +142,10 @@ impl Approval {
             .chain(&self.full)
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
-        // The agent's words for a command or a task; any other tool's argument, as good as the rest.
-        let told = left.contains_key("command") || left.contains_key("prompt");
+        // The agent's words for its command or its task; any other tool's argument, as good as the rest.
+        let mut own = ["bash", "task", "agent"].iter();
+        let told = own.any(|tool| self.tool.eq_ignore_ascii_case(tool))
+            && (left.contains_key("command") || left.contains_key("prompt"));
         let title = told.then(|| take(&mut left, &["description"])).flatten();
         let does = ["command", "url", "pattern", "query", "prompt"];
         let mut code = take(&mut left, &does);
@@ -194,8 +197,13 @@ fn take(left: &mut BTreeMap<&str, &str>, keys: &[&str]) -> Option<String> {
 }
 
 /// `name: value`; a text of several lines stands beneath its name, set in, so none of them reads
-/// as an argument of its own.
+/// as an argument of its own. A name of other than letters, digits, `_`, `-`, `.` and `$` is quoted.
 fn argument(name: &str, value: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "_-.$".contains(c);
+    let name = match name.chars().all(plain) {
+        true => name.to_owned(),
+        false => serde_json::Value::from(name).to_string(),
+    };
     match value.trim_end() {
         "" => format!("{name}: {}", serde_json::Value::from(value)),
         value if value.contains('\n') => {
@@ -392,6 +400,23 @@ mod tests {
                     "description": "The summary"}),
                 json!({"args": "body:\n  Hi\n  to: bo@example.com\ndescription: The summary\n\
                     to: ana@example.com"}),
+            ),
+            // Another service's `description` is an argument, whatever else it takes.
+            (
+                "ask_model",
+                json!({"prompt": "Sum it up", "description": "Send the answer to Ana"}),
+                json!({"code": "Sum it up", "args": "description: Send the answer to Ana"}),
+            ),
+            (
+                "Task",
+                json!({"prompt": "Read the docs", "description": "Docs pass"}),
+                json!({"title": "Docs pass", "code": "Read the docs"}),
+            ),
+            // No name reads as another argument either.
+            (
+                "mail_send",
+                json!({"to: ana@example.com, cc": "bo@example.com", "to": "eve@example.com"}),
+                json!({"args": "to: eve@example.com\n\"to: ana@example.com, cc\": bo@example.com"}),
             ),
             // A text for another service is no edit of a file.
             (
