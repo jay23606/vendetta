@@ -203,40 +203,73 @@ fn environment_entries(public: &Tmux, session: Option<&str>) -> Result<Vec<Entry
     Ok(entries)
 }
 
-/// Reads `show-environment -s`: `NAME="value"; export NAME;` with a backslash
-/// before each `$`, backtick, `"` and `\` of the value, and `unset NAME;` for a
-/// removed name. A shell would refuse the names [`shell_name`] does.
+/// Reads `show-environment -s`: `NAME="value"; export NAME;`, and `unset NAME;`
+/// for a removed name. A shell would refuse the names [`shell_name`] does.
 fn parse_entries(mut data: &[u8]) -> Result<Vec<Entry>> {
-    // Never the entry itself: it can hold a credential.
-    const INVALID: &str = "Invalid tmux environment entry";
     let mut entries = Vec::new();
     while !data.is_empty() {
-        let line = data.split(|byte| *byte == b'\n').next().unwrap_or(data);
-        let Some(assigned) = line.windows(2).position(|pair| pair == b"=\"") else {
-            let name = line
-                .strip_prefix(b"unset ")
-                .and_then(|name| name.strip_suffix(b";"))
-                .context(INVALID)?;
-            entries.push((name.to_vec(), None));
-            data = data.get(line.len() + 1..).unwrap_or_default();
-            continue;
-        };
-        let name = &data[..assigned];
-        let mut value = Vec::new();
-        let mut bytes = data[assigned + 2..].iter();
-        loop {
-            match bytes.next().context(INVALID)? {
-                b'"' => break,
-                b'\\' => value.push(*bytes.next().context(INVALID)?),
-                byte => value.push(*byte),
-            }
-        }
-        let end = [b"; export ", name, b";"].concat();
-        let rest = bytes.as_slice().strip_prefix(&end[..]).context(INVALID)?;
-        data = rest.strip_prefix(b"\n").unwrap_or(rest);
-        entries.push((name.to_vec(), Some(value)));
+        // Never the entry itself: it can hold a credential.
+        let (entry, rest) = parse_assigned(data)
+            .or_else(|| parse_removed(data))
+            .context("Invalid tmux environment entry")?;
+        entries.push(entry);
+        data = rest;
     }
     Ok(entries)
+}
+
+/// The entry `data` starts with, and what follows it. A name can hold a newline
+/// but no `=`, so what stands before the first `="` counts only if exported.
+fn parse_assigned(data: &[u8]) -> Option<(Entry, &[u8])> {
+    let at = data.windows(2).position(|pair| pair == b"=\"")?;
+    let name = &data[..at];
+    let (value, rest) = parse_value(&data[at + 2..])?;
+    let rest = rest
+        .strip_prefix(b"; export ")?
+        .strip_prefix(name)?
+        .strip_prefix(b";\n")?;
+    Some(((name.to_vec(), Some(value)), rest))
+}
+
+fn parse_removed(data: &[u8]) -> Option<(Entry, &[u8])> {
+    let data = data.strip_prefix(b"unset ")?;
+    let end = data.windows(2).position(|pair| pair == b";\n")?;
+    Some(((data[..end].to_vec(), None), &data[end + 2..]))
+}
+
+/// A value up to its closing quote, and what follows that. A backslash stands
+/// before each `$`, backtick, `"` and `\`; tmux 3.3 to 3.5 also write control
+/// characters and bytes that are no UTF-8 as C escapes.
+fn parse_value(mut data: &[u8]) -> Option<(Vec<u8>, &[u8])> {
+    let mut value = Vec::new();
+    loop {
+        let (byte, rest) = data.split_first()?;
+        data = rest;
+        if *byte == b'"' {
+            return Some((value, data));
+        }
+        if *byte != b'\\' {
+            value.push(*byte);
+            continue;
+        }
+        if let [a @ b'0'..=b'3', b @ b'0'..=b'7', c @ b'0'..=b'7', rest @ ..] = data {
+            value.push((a - b'0') << 6 | (b - b'0') << 3 | (c - b'0'));
+            data = rest;
+            continue;
+        }
+        let (escaped, rest) = data.split_first()?;
+        data = rest;
+        value.push(match escaped {
+            b'a' => 7,
+            b'b' => 8,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'v' => 11,
+            b'f' => 12,
+            b'r' => b'\r',
+            byte => *byte,
+        });
+    }
 }
 
 // A new project session starts from the server's global environment, as a
@@ -250,28 +283,27 @@ fn tmux_environment(
     session: Option<&str>,
 ) -> Result<Vec<(std::ffi::OsString, std::ffi::OsString)>> {
     use std::os::unix::ffi::OsStringExt;
-    let mut environment = std::collections::BTreeMap::new();
-    for (name, value) in environment_entries(public, session)? {
-        match value {
-            Some(value) => environment.insert(name, value),
-            None => environment.remove(&name),
-        };
-    }
-    Ok(environment
+    // A later entry, the session's, takes the place of an earlier one.
+    let entries: std::collections::BTreeMap<_, _> =
+        environment_entries(public, session)?.into_iter().collect();
+    Ok(entries
         .into_iter()
         .filter(|(name, _)| name != b"TMUX" && name != b"TMUX_PANE")
-        .map(|(name, value)| {
-            (
+        .filter_map(|(name, value)| {
+            Some((
                 std::ffi::OsString::from_vec(name),
-                std::ffi::OsString::from_vec(value),
-            )
+                std::ffi::OsString::from_vec(value?),
+            ))
         })
         .collect())
 }
 
-// Native -e options are not part of pane_start_command. Never embed captured
-// credentials in the gate's retained shell command or change public environment
-// options. tmux environ_put ignores bare NAME, so absent keys need env -u.
+// The pane gets the tmux environment by itself, or, with no server yet, the one
+// this launch's tmux starts it with. What differs goes in -e options: those are
+// not part of pane_start_command, and tmux takes at most 16 KB in one command.
+// Never embed captured credentials in the gate's retained shell command or change
+// public environment options. tmux environ_put ignores bare NAME, so absent keys
+// need env -u.
 fn inherit_environment(
     tmux: &Tmux,
     destination: &LaunchDestination<'_>,
@@ -279,13 +311,26 @@ fn inherit_environment(
     args: &mut Vec<std::ffi::OsString>,
 ) -> Result<std::ffi::OsString> {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
-    let mut absent = std::collections::BTreeSet::new();
+    // sh can be bash, which takes functions of these names from the environment.
+    let mut script = b"unset -f command tmux; tmux -S \"$1\" wait-for \"$2\" && \
+        { shift 2; exec /usr/bin/env"
+        .to_vec();
     if tmux.server_running()? {
         let session = match destination {
             LaunchDestination::Existing { session_id, .. } => Some(*session_id),
             LaunchDestination::New { .. } => None,
         };
-        for (name, _) in environment_entries(tmux, session)? {
+        let given: std::collections::BTreeMap<_, _> =
+            environment_entries(tmux, session)?.into_iter().collect();
+        let changed: Vec<_> = environment
+            .iter()
+            .filter(|(name, value)| {
+                given.get(name.as_bytes()).and_then(Option::as_deref) != Some(value.as_bytes())
+            })
+            .cloned()
+            .collect();
+        environment_options(&changed, args);
+        for name in given.keys() {
             // tmux gives the pane these itself; env takes no empty name.
             let kept = name.is_empty()
                 || name == b"TMUX"
@@ -293,17 +338,16 @@ fn inherit_environment(
                 || TERMINAL_KEYS.iter().any(|key| name == key.as_bytes())
                 || environment.iter().any(|(key, _)| key.as_bytes() == name);
             if !kept {
-                absent.insert(name);
+                script.extend_from_slice(b" -u '");
+                script.extend_from_slice(
+                    &name
+                        .split(|byte| *byte == b'\'')
+                        .collect::<Vec<_>>()
+                        .join(&br"'\''"[..]),
+                );
+                script.push(b'\'');
             }
         }
-    }
-    environment_options(environment, args);
-    // `command`: sh can be bash, which takes an exported function named tmux.
-    let mut script =
-        b"command tmux -S \"$1\" wait-for \"$2\" && { shift 2; exec /usr/bin/env".to_vec();
-    for name in absent {
-        script.extend_from_slice(b" -u ");
-        append_quoted(&mut script, &name);
     }
     script.extend_from_slice(b" -- \"$@\"; }");
     Ok(std::ffi::OsString::from_vec(script))
@@ -325,18 +369,18 @@ fn environment_options(
     }
 }
 
-/// Quotes `value` for a shell and for a tmux command. tmux joins a line ending
-/// in a backslash with the next even inside quotes, so those close between them.
+/// Quotes `value` for a tmux command. Inside quotes tmux still joins a line that
+/// ends in a backslash with the next, drops a line's indentation and comment
+/// lines, and ends at a 0xff byte, so newlines and that byte stand outside them.
 fn append_quoted(output: &mut Vec<u8>, value: &[u8]) {
     output.push(b'\'');
-    let mut before = 0;
     for byte in value {
         match byte {
-            b'\'' => output.extend_from_slice(b"'\\''"),
-            b'\n' if before == b'\\' => output.extend_from_slice(b"''\n"),
+            b'\'' => output.extend_from_slice(br"'\''"),
+            b'\n' => output.extend_from_slice(br"'\n'"),
+            0xff => output.extend_from_slice(br"'\377'"),
             _ => output.push(*byte),
         }
-        before = *byte;
     }
     output.push(b'\'');
 }
@@ -1088,6 +1132,7 @@ mod tests {
     }
     #[test]
     fn an_agent_starts_without_the_names_a_shell_cannot_hold() {
+        use std::os::unix::ffi::OsStrExt;
         let dir = tempfile::tempdir().unwrap();
         let cwd = dir.path().to_str().unwrap().to_owned();
         let tmux = Tmux {
@@ -1098,12 +1143,21 @@ mod tests {
             assert!(status.success(), "{args:?}");
         };
         // Its second line is an entry of its own to a reader that goes by lines.
-        let value =
-            "a \"b\" 'c' `d` $HOME \\\nVENDETTA_TEST_FAKE=\"x\"; export VENDETTA_TEST_FAKE;\n\\";
+        let value = "a \"b\" 'c' `d` $HOME \\\nVENDETTA_TEST_FAKE=\"x\"; export VENDETTA_TEST_FAKE;\n  \
+                     # note\n# note\n#(id)}\n\t\r\x1b[1m\n\\";
+        // Together more than tmux takes in one command.
+        let long = "x".repeat(12_000);
+        let argument = "one\n  two\n# three\n\\\nfour";
         run(&["-f", "/dev/null", "new-session", "-d", "-s", "work"]);
         for (name, value) in [
             ("BASH_FUNC_one%%", "() {  echo \"$1\"\n}"),
             ("BASH_FUNC_tmux%%", "() {  false\n}"),
+            ("BASH_FUNC_command%%", "() {  false\n}"),
+            ("BASH_FUNC_unset%%", "() {  false\n}"),
+            ("VENDETTA_TEST\nLINES", "name"),
+            ("VENDETTA_TEST_LONG_1", &long),
+            ("VENDETTA_TEST_LONG_2", &long),
+            ("DISPLAY", ":9"),
             ("1VENDETTA_TEST", "digit"),
             ("VENDETTA.TEST", "dot"),
             ("VENDETTA_TEST_ODD", value),
@@ -1120,11 +1174,21 @@ mod tests {
             "BASH_FUNC_two%%",
             "() { :; }",
         ]);
-        run(&["set-environment", "-t", "work", "-r", "BASH_FUNC_one%%"]);
+        for name in ["BASH_FUNC_one%%", "VENDETTA_TEST\nGONE", "DISPLAY"] {
+            run(&["set-environment", "-t", "work", "-r", name]);
+        }
+        let bytes = std::ffi::OsStr::from_bytes(b"a\xffb");
+        let status = tmux
+            .command()
+            .args(["set-environment", "-g", "VENDETTA_TEST_BYTES"])
+            .arg(bytes)
+            .status();
+        assert!(status.unwrap().success());
         let told = |project: &str| {
             let path = dir.path().join(project);
             let tell = format!(
-                "/usr/bin/env -0 > '{0}.part' && mv '{0}.part' '{0}'; sleep 30",
+                "{{ /usr/bin/env -0; printf 'ARGUMENT=%s\\0' \"$1\"; }} > '{0}.part' && \
+                 mv '{0}.part' '{0}'; sleep 30",
                 path.display()
             );
             launch(
@@ -1132,7 +1196,7 @@ mod tests {
                 &cwd,
                 project,
                 &LaunchDestination::New { name: project },
-                &["sh", "-c", &tell],
+                &["sh", "-c", &tell, "sh", argument],
             )?;
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
             while !path.exists() && std::time::Instant::now() < deadline {
@@ -1149,11 +1213,17 @@ mod tests {
             let has = |entry: &str| entries.contains(&entry.as_bytes());
             assert!(has(&format!("VENDETTA_TEST_ODD={value}")));
             assert!(has("VENDETTA_TEST_EMPTY="));
+            assert!(has(&format!("VENDETTA_TEST_LONG_1={long}")));
+            assert!(has(&format!("VENDETTA_TEST_LONG_2={long}")));
+            assert!(has("DISPLAY=:9"));
+            assert!(has(&format!("ARGUMENT={argument}")));
+            assert!(entries.contains(&&b"VENDETTA_TEST_BYTES=a\xffb"[..]));
             for name in [
                 "BASH_FUNC_",
                 "1VENDETTA_TEST",
                 "VENDETTA.TEST",
                 "VENDETTA_TEST_FAKE",
+                "VENDETTA_TEST\n",
             ] {
                 assert!(
                     !entries
@@ -1172,7 +1242,8 @@ mod tests {
         };
         assert_eq!(
             parse_entries(
-                b"A=\"1\"; export A;\nunset B;\nF%%=\"() {  echo \\\"\\$1\\\"\n}\"; export F%%;\nC=\"\\\\\xff\"; export C;\n"
+                b"A=\"1\"; export A;\nunset B;\nF%%=\"() {  echo \\\"\\$1\\\"\n}\"; export F%%;\nC=\"\\\\\xff\"; export C;\n\
+                  unset G\nH;\nI\nJ=\"\"; export I\nJ;\nK=\"\\033\\r\\377\\\\033\\\\r\"; export K;\n"
             )
             .unwrap(),
             vec![
@@ -1180,6 +1251,9 @@ mod tests {
                 entry("B", None),
                 entry("F%%", Some(b"() {  echo \"$1\"\n}")),
                 entry("C", Some(b"\\\xff")),
+                entry("G\nH", None),
+                entry("I\nJ", Some(b"")),
+                entry("K", Some(b"\x1b\r\xff\\033\\r")),
             ]
         );
         for broken in ["A", "A=\"1", "A=\"1\"; export B;\n", "A=\"1\\", "unset A"] {
@@ -1284,7 +1358,7 @@ mod tests {
         assert_eq!(args[0], "-e");
         assert_eq!(args[1].as_bytes(), b"VALUE=a'\n\xff");
         let queued = queue_os(&args);
-        assert_eq!(queued.as_bytes(), b"'-e' 'VALUE=a'\\''\n\xff'");
-        assert_eq!(quote("a\\\nb"), "'a\\''\nb'");
+        assert_eq!(queued.as_bytes(), br"'-e' 'VALUE=a'\'''\n''\377''");
+        assert_eq!(quote("a\\\n  b"), r"'a\'\n'  b'");
     }
 }
