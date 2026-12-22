@@ -54,6 +54,9 @@ SHARED = {'sccache', 'gpg-agent', 'keyboxd', 'scdaemon', 'dirmngr',
           'libvirtd', 'virtqemud', 'virtlogd', 'virtlockd', 'virtnetworkd', 'virtstoraged',
           'catatonit', 'conmon', 'rootlessport', 'aardvark-dns', 'slirp4netns', 'pasta'}
 
+# Seconds from SIGTERM to SIGKILL.
+GRACE = float(os.environ.get('VENDETTA_TEST_GRACE_MS', '3000')) / 1000
+
 # The write end of the reaper's pipe, held open for this process's life.
 _pipe = None
 
@@ -123,7 +126,7 @@ def _marked(name, token):
     return found
 
 
-def kill_marked(name, token, grace=3.0):
+def kill_marked(name, token, grace=GRACE):
     """Stops every process of this user whose environment has `name=token`: SIGTERM once,
     as a second one cuts some programs' cleaning up short, then SIGKILL `grace` seconds later.
     Returns the command name of each process it signalled, by PID."""

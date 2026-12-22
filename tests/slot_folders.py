@@ -78,7 +78,8 @@ print(json.dumps(seen))
 
 def slot_env(locks, **more):
     env = {**os.environ, 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101',
-           'VENDETTA_MAX_LOAD': '100000', 'VENDETTA_TEST_OWN_FOLDERS_MS': '50', 'PYTHON': PYTHON, 'STAY': STAY,
+           'VENDETTA_MAX_LOAD': '100000', 'VENDETTA_TEST_OWN_FOLDERS_MS': '50',
+           'VENDETTA_TEST_GRACE_MS': '60000', 'PYTHON': PYTHON, 'STAY': STAY,
            **EXTRA, 'VENDETTA_SLOT_LOCKS': str(locks), **more}
     # An outer run's mark would leave the ending to it.
     for name in ('VENDETTA_SLOT', 'VENDETTA_SLOT_HELD', 'VENDETTA_TEST_RUN'):
