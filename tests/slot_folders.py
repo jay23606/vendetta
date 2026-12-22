@@ -45,6 +45,9 @@ from portable_tools import stub_path  # noqa: E402
 # The environment of the run: the portable pass adds its own.
 EXTRA = {}
 
+# A guard no case comes near but on a very busy machine, below STAY's life.
+PATIENCE = 240
+
 # A process to leave behind, which tests/slot or the test ends. Not `sleep`: macOS shows no mark of its
 # own programs.
 STAY = 'import time; time.sleep(300)'  # sleep-ok: as above
@@ -88,7 +91,7 @@ def slot(real, locks, state, *flags):
     # The other worker's lock: no state folder of the check's is named so.
     return subprocess.run([str(ROOT / 'tests/slot'), '--integration', *flags, sys.executable, '-c', CHECK,
                            'ffffffffffffffff.lock', str(ROOT / 'tests/fixtures')],
-                          env=env, capture_output=True, text=True, timeout=120)
+                          env=env, capture_output=True, text=True, timeout=PATIENCE)
 
 
 # Leaves a `vendetta` of the check's running with a state folder of `sys.argv[1]` bytes: a copy of
@@ -110,7 +113,7 @@ subprocess.Popen(argv, executable=core, env={**os.environ, "XDG_STATE_HOME": sta
 def state_of(real, locks, folder, length):
     env = slot_env(locks, XDG_RUNTIME_DIR=str(real))
     return subprocess.run([str(ROOT / 'tests/slot'), '--integration', sys.executable, '-c', LONG, str(length), folder],
-                          env=env, capture_output=True, text=True, timeout=120)
+                          env=env, capture_output=True, text=True, timeout=PATIENCE)
 
 
 # Adds `[include] path = <the check's state>/vendetta/providers/gitconfig` to the global git config,
@@ -126,7 +129,7 @@ if sys.argv[1] != "keep":
 def git_config(real, locks, state, config, mode):
     env = slot_env(locks, XDG_RUNTIME_DIR=str(real), XDG_STATE_HOME=str(state), GIT_CONFIG_GLOBAL=str(config))
     return subprocess.run([str(ROOT / 'tests/slot'), '--integration', sys.executable, '-c', GIT, mode],
-                          env=env, capture_output=True, text=True, timeout=120)
+                          env=env, capture_output=True, text=True, timeout=PATIENCE)
 
 
 # Says what the test may look at and waits for its word; then leaves processes behind: one of its own,
@@ -203,7 +206,7 @@ def leaves(directory, kind):
                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
         assert process.stdout.readline() == 'running\n', (kind, process.communicate())
         during = held(locks)
-        out, err = process.communicate('\n', timeout=60)
+        out, err = process.communicate('\n', timeout=PATIENCE)
     pids = {name: int(pid) for name, pid in map(str.split, out.splitlines())}
     try:
         assert process.returncode == 200 and len(pids) == 4, (kind, process.returncode, out, err)
@@ -281,7 +284,7 @@ def cut_off(directory, how, flags):
         check = 'cargo test' if flags == ['cargo'] else shlex.join(command)
         command = [sys.executable, '-c', RUN, str(folder), check, '5' if how == 'limit' else '0']
     else:
-        command = [*(['timeout', '60'] if how == 'timeout' else []), str(ROOT / 'tests/slot'), *flags, *command]
+        command = [*(['timeout', str(PATIENCE)] if how == 'timeout' else []), str(ROOT / 'tests/slot'), *flags, *command]
     env = slot_env(locks, RUSTC_WRAPPER='true')
     env['PATH'] = f'{folder}:{env["PATH"]}'
     with Started(command, cwd=directory, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -308,7 +311,7 @@ def cut_off(directory, how, flags):
         assert sorted(said) == ['command', 'command', 'left', 'left'], (case, said)
         assert number == signal.SIGKILL or said[0] == said[1] == 'command', (case, said)
         # A script that called tests/slot stops, as it would had the signal ended a plain command.
-        assert process.wait(timeout=30) == -number or how == 'timeout', (case, process.returncode)
+        assert process.wait(timeout=PATIENCE) == -number or how == 'timeout', (case, process.returncode)
         freed(locks)
         assert not any(procs.alive(int(pid)) for pid in pids.values()), case
 
@@ -318,10 +321,10 @@ def nested(directory):
     inner = (f'"$PYTHON" -c "$STAY" </dev/null >/dev/null 2>&1 & "{ROOT}/tests/slot" --light true; '
              'kill -0 $! && echo $!')
     done = subprocess.run([str(ROOT / 'tests/slot'), '--gate', 'sh', '-c', inner], cwd=directory,
-                          env=slot_env(directory / 'nested'), capture_output=True, text=True, timeout=60)
+                          env=slot_env(directory / 'nested'), capture_output=True, text=True, timeout=PATIENCE)
     assert done.returncode == 0 and not procs.alive(int(done.stdout)), done
     done = subprocess.run([str(ROOT / 'tests/slot'), '--gate'], cwd=directory, env=slot_env(directory / 'nested'),
-                          capture_output=True, text=True, timeout=60)
+                          capture_output=True, text=True, timeout=PATIENCE)
     assert done.returncode == 64, done
 
 
@@ -385,7 +388,7 @@ def checks():
             if argv[0] == 'python' and not shutil.which('python'):
                 argv = ['/usr/bin/env', sys.executable, *argv[1:]]
             named = subprocess.run([str(ROOT / 'tests/slot'), '--integration', *argv],
-                                   env=env, capture_output=True, text=True, timeout=120)
+                                   env=env, capture_output=True, text=True, timeout=PATIENCE)
             assert named.returncode == 0, (argv, named.stdout, named.stderr)
             assert named.stdout.strip() not in ('', str(real)), (argv, named.stdout, named.stderr)
             if argv[-1] == str(script) and argv[0] == sys.executable:
@@ -405,7 +408,7 @@ def checks():
             web.pop(port, None)
         ported = subprocess.run([str(ROOT / 'tests/slot'), '--integration', 'bash', '-c',
                                  f'{stamp}; echo "$E2E_WEB_PORT" # bun run e2e'],
-                                env=web, cwd=tmp, capture_output=True, text=True, timeout=120)
+                                env=web, cwd=tmp, capture_output=True, text=True, timeout=PATIENCE)
         assert ported.returncode == 0 and ported.stdout.strip().isdigit(), (ported.stdout, ported.stderr)
         print("PASS a web e2e check behind run.py's macOS stamp takes the web lock and its ports")
 
@@ -438,7 +441,7 @@ def checks():
         # cargo test) runs in place: with the one slot held, waiting for another never ends.
         env = slot_env(locks, XDG_RUNTIME_DIR=str(real), VENDETTA_SLOTS='1')
         done = subprocess.run([str(ROOT / 'tests/slot'), str(ROOT / 'tests/slot'), 'sh', '-c', 'echo nested'],
-                              cwd=directory, env=env, capture_output=True, text=True, timeout=60)
+                              cwd=directory, env=env, capture_output=True, text=True, timeout=PATIENCE)
         assert done.returncode == 0 and done.stdout.strip() == 'nested', done
         print('PASS a command inside a build slot that asks for one again runs in place')
 
