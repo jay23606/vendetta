@@ -31,7 +31,7 @@ const BUDGET: Duration = Duration::from_secs(30);
 /// a page is built.
 const COMPARE_BUDGET: Duration = Duration::from_secs(15);
 /// The most files a snapshot reads in: past it the work tree is too large.
-const MAX_PATHS: usize = 20_000;
+const MAX_PATHS: usize = if cfg!(test) { 500 } else { 20_000 };
 /// The most bytes of changed and new files a snapshot reads in.
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 

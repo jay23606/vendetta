@@ -19,31 +19,46 @@ const NOTICE: &str = "Vendetta team update";
 struct Pair {
     host: Host,
     manager: Value,
-    member: Value,
+    members: Vec<Value>,
     manager_pid: u32,
     /// The sandbox's fixture agents, held: one ends when dropped.
     manager_agent: super::Agent,
-    member_agent: super::Agent,
-    /// A second member: a turn's news is told once per member and reply.
-    other_agent: super::Agent,
+    member_agents: Vec<super::Agent>,
     /// Kept subscribed: a worker keeps notifications only while one is.
     _listener: vendetta_protocol_rt::Client,
 }
 
-/// A sandbox with a manager and its muted member, both idle.
+/// A sandbox with a manager and one member, both idle.
 fn pair() -> Pair {
+    team(1)
+}
+
+/// A sandbox with a manager and two muted members, all idle: a turn's news is told once
+/// per member and reply.
+fn quiet_team() -> Pair {
+    let pair = team(2);
+    pair.as_owner(
+        "mute_agents",
+        json!({"agents": pair.members, "muted": true}),
+    )
+    .unwrap();
+    pair
+}
+
+/// A sandbox with a manager and `members`, all idle.
+fn team(members: usize) -> Pair {
     let host = Host::start_with(
         "host",
         &[NAME],
         "",
         &[
-            ("VENDETTA_TEST_LINK_REFRESH_MS", "300"),
+            ("VENDETTA_TEST_LINK_REFRESH_MS", "100"),
             ("VENDETTA_TEST_RELAY_WINDOW_MS", "400"),
         ],
     );
     host.create(NAME);
     let repo = &host.repos[NAME];
-    for _ in 0..3 {
+    for _ in 0..=members {
         host.worker
             .call(
                 "create_agent",
@@ -52,28 +67,26 @@ fn pair() -> Pair {
             .unwrap();
     }
     let mut agents = Vec::new();
-    wait("three sandbox agents idle", || {
+    wait("the sandbox's agents idle", || {
         agents = host
             .agents(NAME)
             .into_iter()
             .filter(|agent| agent["state"] == "idle" && agent["session_id"] != "")
             .collect();
-        agents.len() == 3
+        agents.len() == members + 1
     });
-    let owner = host.worker.owner();
-    let as_owner = |method: &str, params: Value| host.worker.as_agent(&owner, method, params);
-    let (manager, member, other) = (agents[0].clone(), agents[1].clone(), agents[2].clone());
-    as_owner(
-        "assign_agents",
-        json!({"manager": manager["conversation_key"],
-               "members": [member["conversation_key"], other["conversation_key"]]}),
-    )
-    .unwrap();
-    as_owner(
-        "mute_agents",
-        json!({"agents": [member["conversation_key"], other["conversation_key"]], "muted": true}),
-    )
-    .unwrap();
+    let manager = agents.remove(0);
+    let members: Vec<Value> = agents
+        .iter()
+        .map(|member| member["conversation_key"].clone())
+        .collect();
+    host.worker
+        .as_agent(
+            &host.worker.owner(),
+            "assign_agents",
+            json!({"manager": manager["conversation_key"], "members": members}),
+        )
+        .unwrap();
     let pid = |agent: &Value| agent["sandbox"]["pid"].as_u64().unwrap() as u32;
     let inside = host.inside(NAME);
     let listener = host
@@ -82,11 +95,13 @@ fn pair() -> Pair {
     Pair {
         _listener: listener,
         manager_agent: inside.agent_at(pid(&manager)),
-        member_agent: inside.agent_at(pid(&member)),
-        other_agent: inside.agent_at(pid(&other)),
+        member_agents: agents
+            .iter()
+            .map(|member| inside.agent_at(pid(member)))
+            .collect(),
         manager_pid: pid(&manager),
         manager: manager["conversation_key"].clone(),
-        member: member["conversation_key"].clone(),
+        members,
         host,
     }
 }
@@ -192,7 +207,7 @@ fn a_sandbox_managers_setting_is_set_through_the_host_by_either_key_and_only_by_
     // A member leads no team, as on the host.
     let refused = pair.as_owner(
         "set_team_updates",
-        json!({"agent": pair.member, "on": true}),
+        json!({"agent": pair.members[0], "on": true}),
     );
     assert!(format!("{:#}", refused.unwrap_err()).contains("manages no team"));
 
@@ -267,7 +282,7 @@ fn a_sandbox_follows_the_hosts_global_setting_and_a_sandbox_that_strays_returns(
 
 #[test]
 fn a_sandbox_managers_turn_for_a_team_update_is_quiet_unless_its_setting_is_on() {
-    let pair = pair();
+    let pair = quiet_team();
     wait("the sandbox's team listed", || pair.shown() == json!(false));
     let quiet = || {
         pair.host
@@ -285,7 +300,7 @@ fn a_sandbox_managers_turn_for_a_team_update_is_quiet_unless_its_setting_is_on()
     // Off: the sandbox's relay sends the update quietly, and the host lists
     // the manager's turn so.
     let before = pair.typed(pair.manager_pid).len();
-    pair.turn(&pair.member_agent, "MEMBER_ONE");
+    pair.turn(&pair.member_agents[0], "MEMBER_ONE");
     wait("the manager told", || told(before));
     wait("its turn is quiet", || quiet() == Some(json!(true)));
     pair.turn(&pair.manager_agent, "MANAGER_ONE");
@@ -297,7 +312,7 @@ fn a_sandbox_managers_turn_for_a_team_update_is_quiet_unless_its_setting_is_on()
     )
     .unwrap();
     let before = pair.typed(pair.manager_pid).len();
-    pair.turn(&pair.other_agent, "MEMBER_TWO");
+    pair.turn(&pair.member_agents[1], "MEMBER_TWO");
     wait("the manager told again", || told(before));
     wait("its turn is no quiet one", || quiet() == Some(json!(false)));
 }
@@ -351,7 +366,7 @@ fn journal_turn(pair: &Pair, agent: &super::Agent, title: &str) {
 
 #[test]
 fn a_sandbox_managers_quiet_reply_stays_silent_on_the_host_through_the_activity_feed() {
-    let pair = pair();
+    let pair = quiet_team();
     wait("the sandbox's team listed", || pair.shown() == json!(false));
     let alerts = || -> Vec<String> {
         pair.host.worker.call("notifications", json!({})).unwrap()["notifications"]
@@ -370,7 +385,7 @@ fn a_sandbox_managers_quiet_reply_stays_silent_on_the_host_through_the_activity_
     // Off: the turn a team update starts ends quietly, and the host's owner
     // hears nothing of it.
     let before = pair.typed(pair.manager_pid).len();
-    pair.turn(&pair.member_agent, "MEMBER_ONE");
+    pair.turn(&pair.member_agents[0], "MEMBER_ONE");
     wait("the manager told", || told(before));
     wait("its turn is quiet", || {
         pair.host
@@ -389,7 +404,7 @@ fn a_sandbox_managers_quiet_reply_stays_silent_on_the_host_through_the_activity_
     )
     .unwrap();
     let before = pair.typed(pair.manager_pid).len();
-    pair.turn(&pair.other_agent, "MEMBER_TWO");
+    pair.turn(&pair.member_agents[1], "MEMBER_TWO");
     wait("the manager told again", || told(before));
     journal_turn(&pair, &pair.manager_agent, "LOUD_MANAGER");
     wait("the loud reply alerts", || {
