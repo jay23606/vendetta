@@ -43,8 +43,20 @@ fn left(limit: Duration) -> Duration {
     })
 }
 
-/// Ends a git call out of time: asked first, as one killed at once leaves its lock
-/// files, on which every later fetch would fail.
+/// A git call that ran out of time and was ended.
+#[derive(Debug)]
+struct CutOff(String);
+
+impl std::fmt::Display for CutOff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "git {} took too long", self.0)
+    }
+}
+
+impl std::error::Error for CutOff {}
+
+/// Ends a git call out of time: asked first, as one killed at once clears nothing
+/// away. One asked while it moves refs may still leave a lock ([`Mirror::unlock`]).
 fn end(child: &mut Child) {
     if let Ok(pid) = i32::try_from(child.id()) {
         // SAFETY: the child is not waited for yet, so its pid is still its own.
@@ -69,6 +81,8 @@ pub(crate) const MAINTAIN_LOOSE: u64 = 256;
 pub(crate) const MAINTAIN_PACKS: u64 = 8;
 /// Stamp file inside a bare mirror recording when maintenance last started.
 const MAINTAINED_MARKER: &str = "vendetta-maintained";
+/// Held, shared, by every git call that writes the mirror's refs, for as long as it runs.
+const WRITING: &str = "vendetta-writing";
 /// The longest one maintenance step runs, in its own thread, off the main loop.
 const MAINTAIN_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// Maintenance, in order: loose objects nothing reaches, an hour old so none a
@@ -138,14 +152,22 @@ fn run_with(
     input: Option<&[u8]>,
     limit: Duration,
 ) -> Result<(bool, Vec<u8>)> {
-    command
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    command.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
+    run_on(command, args, input, limit)
+}
+
+/// [`run_with`], the command's stdin already set: piped when it takes `input`.
+fn run_on(
+    mut command: Command,
+    args: &[&str],
+    input: Option<&[u8]>,
+    limit: Duration,
+) -> Result<(bool, Vec<u8>)> {
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().context("Running git")?;
     let writer = input.map(|input| {
         let mut stdin = child.stdin.take().expect("piped");
@@ -173,7 +195,7 @@ fn run_with(
         }
         if start.elapsed() > limit {
             end(&mut child);
-            bail!("git {} took too long", args.first().unwrap_or(&""));
+            bail!(CutOff((*args.first().unwrap_or(&"")).to_owned()));
         }
         thread::sleep(Duration::from_millis(5));
     };
@@ -501,6 +523,8 @@ pub struct Mirror {
     loose: HashMap<String, bool>,
     /// Asking failed since last fetched: the rest are not asked for one by one.
     loose_error: Option<String>,
+    /// A call writing refs was cut off, and may have left locks behind.
+    cut_off: bool,
 }
 
 impl Mirror {
@@ -534,6 +558,7 @@ impl Mirror {
             stamp: None,
             loose: HashMap::new(),
             loose_error: None,
+            cut_off: false,
         })
     }
 
@@ -587,6 +612,64 @@ impl Mirror {
         Ok(text(out))
     }
 
+    fn writing(&self) -> std::io::Result<std::fs::File> {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.dir.join(WRITING))
+    }
+
+    /// Runs git with `args`, which writes the mirror's refs. It holds [`WRITING`] as its
+    /// stdin, so the lock lasts just as long as it does, its writer gone or not.
+    fn write_refs(&mut self, args: &[&str]) -> Result<bool> {
+        self.unlock();
+        let writing = self.writing()?;
+        writing
+            .try_lock_shared()
+            .context("The mirror is being cleared")?;
+        let mut git = command(Some(&self.dir), args);
+        git.stdin(Stdio::from(writing));
+        let ran = run_on(git, args, None, LIMIT);
+        if ran.as_ref().is_err_and(|error| error.is::<CutOff>()) {
+            self.cut_off = true;
+            self.unlock();
+        }
+        ran.map(|(ok, _)| ok)
+    }
+
+    /// Removes the ref locks a cut-off call left, on which every later fetch would
+    /// fail: only when no call writing refs still runs, this plugin's or one an ended
+    /// plugin left, as a lock may be that one's. Else before the next write.
+    fn unlock(&mut self) {
+        if !self.cut_off {
+            return;
+        }
+        let Ok(writing) = self.writing() else {
+            return;
+        };
+        if writing.try_lock().is_err() {
+            return;
+        }
+        for left in ["packed-refs.lock", "packed-refs.new"] {
+            let _ = std::fs::remove_file(self.dir.join(left));
+        }
+        let mut walk = vec![self.dir.join("refs")];
+        while let Some(dir) = walk.pop() {
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    walk.push(path);
+                } else if path.extension().is_some_and(|end| end == "lock") {
+                    // No ref is ever named so: git refuses it.
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+        self.cut_off = false;
+    }
+
     fn refs_snapshot(&self) -> Result<String> {
         self.git(&["for-each-ref", "--format=%(refname)%00%(objectname)"])
     }
@@ -598,23 +681,19 @@ impl Mirror {
         let stamp = refs_stamp(common);
         let before = self.refs_snapshot()?;
         let url = format!("file://{}", common.display());
-        let (ok, _) = run(
-            Some(&self.dir),
-            &[
-                "-c",
-                "protocol.file.allow=always",
-                "fetch",
-                "--quiet",
-                "--no-tags",
-                "--no-write-fetch-head",
-                "--prune",
-                "--force",
-                &url,
-                "+refs/heads/*:refs/heads/*",
-                "+refs/remotes/*:refs/remotes/*",
-            ],
-            None,
-        )?;
+        let ok = self.write_refs(&[
+            "-c",
+            "protocol.file.allow=always",
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--prune",
+            "--force",
+            &url,
+            "+refs/heads/*:refs/heads/*",
+            "+refs/remotes/*:refs/remotes/*",
+        ])?;
         ensure!(ok, "Fetching {} failed", common.display());
         let after = self.refs_snapshot()?;
         let branches: HashMap<String, String> = after
@@ -837,20 +916,22 @@ impl Mirror {
     }
 
     /// Keeps `sha` reachable as `name` (under `refs/changes/`).
-    pub fn pin(&self, name: &str, sha: &str) -> Result<()> {
-        self.git(&["update-ref", &format!("refs/changes/{name}"), sha])?;
+    pub fn pin(&mut self, name: &str, sha: &str) -> Result<()> {
+        let ok = self.write_refs(&["update-ref", &format!("refs/changes/{name}"), sha])?;
+        ensure!(ok, "git update-ref kept no {name}");
         Ok(())
     }
 
     /// Drops every pin under `refs/changes/{prefix}`.
-    pub fn unpin(&self, prefix: &str) -> Result<()> {
+    pub fn unpin(&mut self, prefix: &str) -> Result<()> {
         let refs = self.git(&[
             "for-each-ref",
             "--format=%(refname)",
             &format!("refs/changes/{prefix}"),
         ])?;
         for name in refs.lines().filter(|name| !name.is_empty()) {
-            self.git(&["update-ref", "-d", name])?;
+            let ok = self.write_refs(&["update-ref", "-d", name])?;
+            ensure!(ok, "git update-ref dropped no {name}");
         }
         Ok(())
     }
@@ -1246,5 +1327,71 @@ size-garbage: 0
                 packs: 8,
             }
         );
+    }
+
+    #[test]
+    fn only_the_locks_a_cut_off_call_left_in_the_mirror_are_cleared() {
+        use std::os::unix::ffi::OsStrExt;
+        let temp = tempfile::tempdir().unwrap();
+        let common = temp.path().join("repo.git");
+        let git = |args: &[&str]| {
+            let (ok, out) = run(Some(&common), args, None).unwrap();
+            assert!(ok, "git {args:?}");
+            text(out).trim().to_owned()
+        };
+        std::fs::create_dir(&common).unwrap();
+        git(&["init", "-q", "--bare"]);
+        let commit = |message: &str| {
+            let who = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
+            let made = ["commit-tree", EMPTY_TREE, "-m", message];
+            git(&["hash-object", "-w", "-t", "tree", "/dev/null"]);
+            let sha = git(&[&who[..], &made[..]].concat());
+            git(&["update-ref", "refs/heads/team/work", &sha]);
+        };
+        commit("one");
+        let mut mirror = Mirror::open(&temp.path().join("mirrors"), &common).unwrap();
+        mirror.fetch(&common).unwrap();
+        commit("two");
+
+        let locks = [
+            mirror.dir.join("refs/heads/team/work.lock"),
+            mirror.dir.join("packed-refs.lock"),
+            common.join("refs/heads/team/other.lock"),
+        ];
+        let leave = || {
+            locks
+                .each_ref()
+                .map(|lock| std::fs::write(lock, "").unwrap())
+        };
+        let left = || locks.each_ref().map(|lock| lock.exists());
+        // Blocks until it is ended, on a pipe nobody writes to.
+        let pipe = temp.path().join("pipe");
+        let path = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a live NUL-terminated path, which mkfifo does not keep.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+        let cut_off = |mirror: &mut Mirror| {
+            let args = ["hash-object", "--no-filters", &pipe.to_string_lossy()];
+            let ended = within(Instant::now(), || mirror.write_refs(&args));
+            assert!(ended.unwrap_err().is::<CutOff>());
+        };
+
+        // A fetch that failed of itself: whose lock it met nobody knows.
+        leave();
+        assert!(mirror.fetch(&common).is_err());
+        assert_eq!(left(), [true; 3]);
+        // One cut off while another call still writes refs: the lock may be that one's.
+        let other = mirror.writing().unwrap();
+        other.lock_shared().unwrap();
+        cut_off(&mut mirror);
+        assert!(mirror.fetch(&common).is_err());
+        assert_eq!(left(), [true; 3]);
+        // That one ended: the next fetch clears them and works. The repo's own stay.
+        drop(other);
+        assert!(mirror.fetch(&common).unwrap());
+        assert_eq!(left(), [false, false, true]);
+        // With no other, they go as soon as the call is cut off.
+        leave();
+        cut_off(&mut mirror);
+        assert_eq!(left(), [false, false, true]);
     }
 }
