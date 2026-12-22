@@ -1,6 +1,7 @@
 //! Prompt delivery, model/effort switching, interrupts, prompt tracking, and caller identity.
 
 use super::super::*;
+use std::cell::Cell;
 use vendetta_harness::wire::Took;
 use vendetta_protocol::rpc::control::{
     AgentPlace, Caller, CallerIdentity, Flagged, NotifyReply, WorkTree,
@@ -270,7 +271,7 @@ fn still_shown(
 }
 
 /// How long a terminal may take to take what was typed, and then to say which
-/// conversation it shows.
+/// conversation it shows. `VENDETTA_TEST_TAKEN_MS` in a test.
 const DRAWN: Duration = Duration::from_secs(3);
 const NAMED: Duration = Duration::from_secs(2);
 const LOOKS: Duration = Duration::from_millis(50);
@@ -322,13 +323,13 @@ pub(in crate::control::methods) fn submit_guarded(
 /// long as it does, by what its prompt `holds`: pastes it into an empty prompt
 /// alone, and presses Enter once it stands there and nowhere else, so that
 /// Enter never picks from a question, a menu, or another conversation. Refuses
-/// with nothing typed; errs when it stands unsent, or when which conversation
-/// took it is not known.
+/// with nothing typed, by its reason when what the prompt holds cannot be read;
+/// errs when it stands unsent, or when what took it is not known.
 pub(in crate::control::methods) fn submit_seen(
     target: &dyn vendetta_agents::terminals::terminal::Input,
     text: &str,
     typing_lock: Option<&vendetta_agents::agents::screen_input::TypingLock>,
-    holds: impl Fn(&str) -> Option<vendetta_harness::native::Typed>,
+    holds: impl Fn(&str) -> Result<Option<vendetta_harness::native::Typed>>,
     shows: impl Fn() -> bool,
     switches: bool,
 ) -> std::result::Result<Result<()>, InputBlockReason> {
@@ -343,23 +344,38 @@ pub(in crate::control::methods) fn submit_seen(
     if !shows() {
         return Err(InputBlockReason::ConversationUnknown);
     }
-    if !within(EMPTY, || holds(&text) == Some(Typed::Absent)) {
-        return Err(InputBlockReason::TerminalPrompt);
+    let held = Cell::new(None);
+    let empty = || match holds(&text) {
+        Ok(Some(Typed::Absent)) => true,
+        Ok(_) => {
+            held.set(Some(InputBlockReason::TerminalPrompt));
+            false
+        }
+        Err(error) => {
+            held.set(Some(InputBlockReason::from_error(error)));
+            false
+        }
+    };
+    if !within(EMPTY, empty) {
+        return Err(held.get().unwrap_or(InputBlockReason::TerminalPrompt));
     }
     if typing_lock.is_some_and(TypingLock::preempted) {
         return Err(InputBlockReason::Busy);
     }
     let typing = typing_lock.map(TypingLock::typing);
-    let stands = || holds(&text) == Some(Typed::InPrompt);
+    // None while that cannot be read: neither there nor taken.
+    let stands = || Some(holds(&text).ok()? == Some(Typed::InPrompt));
+    let there = || stands() == Some(true);
+    let gone = || stands() == Some(false);
     let entered = vendetta_protocol::deadline("ENTERED", ENTERED);
     let by = std::time::Instant::now() + entered;
     if let Err(error) = target.paste(&text) {
         return Ok(Err(error));
     }
-    let seen = within(entered, stands) && shows() && stands();
+    let seen = within(entered, there) && shows() && there();
     if !seen || std::time::Instant::now() >= by {
         return Ok(Err(anyhow::anyhow!(
-            "Not sent: something opened in the terminal as this was typed, or it was too slow to tell; it may stand unsent in the terminal's prompt"
+            "Not sent: something opened in the terminal as this was typed, or it was too slow to tell or could not be read; it may stand unsent in the terminal's prompt"
         )));
     }
     if let Err(error) = target.key(KeyPress::plain("enter")) {
@@ -368,14 +384,14 @@ pub(in crate::control::methods) fn submit_seen(
     drop(typing);
     // A terminal still switching draws nothing of it until it has.
     let taken = || {
-        !stands() && {
+        gone() && {
             std::thread::sleep(LOOKS);
-            !stands()
+            gone()
         }
     };
-    if !within(DRAWN, taken) {
+    if !within(vendetta_protocol::deadline("TAKEN", DRAWN), taken) {
         return Ok(Err(anyhow::anyhow!(
-            "The terminal did not take what was typed, so whether it runs is not known; look at the terminal"
+            "The terminal did not take what was typed, or could not be read since, so whether it runs is not known; look at the terminal"
         )));
     }
     if !switches {

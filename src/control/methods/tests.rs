@@ -1838,7 +1838,8 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
     use vendetta_agents::agents::screen_input::{Busy, lock_pane, stop_lock_pane_within};
     use vendetta_agents::terminals::terminal::{Input, Pane, Terminal};
 
-    struct PreemptDuringCapture(Pane);
+    /// Its flag: whether its screen can be read.
+    struct PreemptDuringCapture(Pane, bool);
 
     impl Terminal for PreemptDuringCapture {
         fn socket(&self) -> &std::path::Path {
@@ -1854,6 +1855,7 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
             unreachable!()
         }
         fn capture(&self, _: &Pane, _: u32) -> Result<String> {
+            anyhow::ensure!(self.1, "cannot be read");
             // Simulate an owner Stop arriving in the gap during `before()`.
             assert_eq!(
                 stop_lock_pane_within(&self.0, Duration::from_millis(1)).err(),
@@ -1934,7 +1936,7 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
         agents: Vec::new(),
     };
     let agent: Agent = serde_json::from_value(json!({
-        "provider": "agy", "title": "", "pid": 1, "session_id": "", "state": "idle",
+        "provider": vendetta_layers_testing::SCREENED, "title": "", "pid": 1, "session_id": "", "state": "idle",
         "question_pending": false, "detail": "", "updated_ms": 1, "source": "hook", "cwd": "/tmp"
     }))
     .unwrap();
@@ -1971,7 +1973,7 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
     let via_guarded = super::conversation::submit_guarded(
         &agent,
         Some(&pane),
-        &PreemptDuringCapture(pane.clone()),
+        &PreemptDuringCapture(pane.clone(), true),
         &target,
         "hello",
         Some(&lock),
@@ -1979,16 +1981,29 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
     );
     assert_eq!(via_guarded.unwrap_err(), InputBlockReason::Busy);
     assert!(!submitted.load(Ordering::SeqCst));
+    let unread = super::conversation::submit_guarded(
+        &agent,
+        Some(&pane),
+        &PreemptDuringCapture(pane.clone(), false),
+        &target,
+        "hello",
+        None,
+        (&vendetta_agents::agents::discovery::Runs::Itself, false),
+    );
+    assert_eq!(unread.unwrap_err(), InputBlockReason::ScreenUnread);
+    assert!(!submitted.load(Ordering::SeqCst));
 }
 
 /// A terminal, and its input: a question covers its prompt from the look
-/// numbered `opens` on, where a paste is lost and Enter picks an answer.
+/// numbered `opens` on, where a paste is lost and Enter picks an answer. The
+/// looks in `unread` cannot read its screen.
 #[derive(Clone)]
 struct Asking(std::sync::Arc<std::sync::Mutex<Prompting>>);
 
 struct Prompting {
     looks: usize,
     opens: usize,
+    unread: std::ops::Range<usize>,
     prompt: String,
     did: Vec<String>,
 }
@@ -1998,22 +2013,31 @@ impl Asking {
         Self(std::sync::Arc::new(std::sync::Mutex::new(Prompting {
             looks: 0,
             opens,
+            unread: 0..0,
             prompt: prompt.into(),
             did: Vec::new(),
         })))
     }
 
-    fn holds(&self, text: &str) -> Option<vendetta_harness::native::Typed> {
+    fn unread(self, looks: std::ops::Range<usize>) -> Self {
+        self.0.lock().unwrap().unread = looks;
+        self
+    }
+
+    fn holds(&self, text: &str) -> Result<Option<vendetta_harness::native::Typed>> {
         use vendetta_harness::native::Typed;
         let mut its = self.0.lock().unwrap();
         its.looks += 1;
+        if its.unread.contains(&its.looks) {
+            return Err(anyhow::anyhow!("cannot be read").context(InputBlockReason::ScreenUnread));
+        }
         if its.looks >= its.opens {
-            return None;
+            return Ok(None);
         }
         if its.prompt.is_empty() {
-            return Some(Typed::Absent);
+            return Ok(Some(Typed::Absent));
         }
-        (its.prompt == text).then_some(Typed::InPrompt)
+        Ok((its.prompt == text).then_some(Typed::InPrompt))
     }
 
     /// What typing `text` there answers, and all that was typed.
@@ -2087,6 +2111,41 @@ fn enter_never_goes_to_a_question_that_opened_as_a_command_was_typed() {
     for text in ["see @src", "@src", "/review it", "over\\"] {
         let (said, did) = Asking::new(9, "").takes(text, shows);
         assert_eq!((said.as_str(), &did[0]), ("sent", &format!("{text} ")));
+    }
+}
+
+/// A screen that cannot be read is neither an empty prompt, nor one holding the
+/// command, nor one that took it.
+#[test]
+fn an_unread_screen_never_passes_for_what_a_command_waits_to_see() {
+    let instance = vendetta_instance::Instance::new("unread-prompt");
+    instance.set_var("VENDETTA_TEST_TAKEN_MS", "300");
+    instance.set_var("VENDETTA_TEST_ENTERED_MS", "300");
+    let _entered = instance.enter();
+    let types = |looks| {
+        let (said, did) = Asking::new(99, "").unread(looks).takes("/status", || true);
+        (said, did.len())
+    };
+    let unread = format!("{:?}", InputBlockReason::ScreenUnread);
+    assert_eq!(types(1..99), (unread, 0));
+    // Looked at before the paste, until it stands there, once more, then
+    // twice for its going after Enter.
+    for from in 2..4 {
+        let (said, typed) = types(from..99);
+        assert!(said.starts_with("Not sent"), "{from}: {said}");
+        assert_eq!(typed, 1, "{from}: no Enter");
+    }
+    for from in 4..6 {
+        let (said, typed) = types(from..999);
+        assert!(
+            said.contains("whether it runs is not known"),
+            "{from}: {said}"
+        );
+        assert_eq!(typed, 2, "{from}");
+    }
+    // One missed look is looked again.
+    for missed in [1, 2, 4, 5] {
+        assert_eq!(types(missed..missed + 1), ("sent".into(), 2), "{missed}");
     }
 }
 

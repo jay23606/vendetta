@@ -83,8 +83,15 @@ impl Terminal for Stub {
         shown.captures += 1;
         shown.screen.map(str::to_owned).context("cannot be read")
     }
-    fn screen(&self, _: &Pane) -> Result<Screen> {
-        unreachable!()
+    fn screen(&self, pane: &Pane) -> Result<Screen> {
+        Ok(Screen {
+            text: self.capture(pane, 0)?,
+            width: 80,
+            height: 24,
+            cursor_x: 0,
+            cursor_y: 0,
+            cursor_visible: true,
+        })
     }
     fn input_activity(&self, _: &str, _: &str, _: &Pane) -> Result<String> {
         unreachable!()
@@ -225,6 +232,30 @@ fn a_harness_that_cannot_be_asked_is_told_apart_from_an_unread_screen() {
     assert_eq!(
         InputBlockReason::from_error(unknown),
         InputBlockReason::HarnessUnavailable
+    );
+}
+
+#[test]
+fn what_a_prompt_holds_is_an_error_when_it_cannot_be_told() {
+    let mut pane = shown_in("prompt", "idle");
+    let holds = |pane: Option<&Pane>, agent: &Agent, screen| {
+        let held = screen_input::holds(agent, pane, &Stub::new(screen), "/ps");
+        held.map_err(InputBlockReason::from_error)
+    };
+    let agent = pane.agents[0].clone();
+    assert_eq!(holds(Some(&pane), &agent, Some(PROMPT)), Ok(None));
+    assert_eq!(
+        holds(Some(&pane), &agent, None),
+        Err(InputBlockReason::ScreenUnread)
+    );
+    assert_eq!(
+        holds(None, &agent, Some(PROMPT)),
+        Err(InputBlockReason::NoTerminal)
+    );
+    pane.agents[0].provider = "nobody".parse().unwrap();
+    assert_eq!(
+        holds(Some(&pane), &pane.agents[0], Some(PROMPT)),
+        Err(InputBlockReason::HarnessUnavailable)
     );
 }
 
