@@ -467,8 +467,8 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
         except subprocess.TimeoutExpired:
             told = relay.pass_on(process, told)
             with contextlib.suppress(OSError, ValueError):
-                # Asked to end once, and killed if it has not in 3 s; tests/slot ends what it leaves.
-                if timeout and time.time() - float(started.read_text()) > timeout + 3 * timed_out:
+                # Asked to end once, and killed if it has not in 10 s; tests/slot ends what it leaves.
+                if timeout and time.time() - float(started.read_text()) > timeout + 10 * timed_out:
                     relay.send(process, signal.SIGKILL if timed_out else signal.SIGTERM)
                     timed_out = True
     relay.stop_if_heard()

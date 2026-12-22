@@ -11,18 +11,24 @@ SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
 # What this process was sent, in order.
 heard = []
 _last = {}
+_child = None
 
 
 def _hear(number, _):
     # `timeout` signals its command and then the group: the same signal twice within a second is one.
     now = time.monotonic()
-    if now - _last.get(number, -9) > 1:
-        heard.append(number)
+    again = now - _last.get(number, -9) <= 1
     _last[number] = now
+    if not again:
+        heard.append(number)
+        if _child:
+            send(_child, number)
 
 
-def listen():
-    """From here on signals are only noted in `heard`, but those ignored already (`nohup`)."""
+def listen(child=None):
+    """From here on signals are noted in `heard` and sent to `child`, but those ignored already (`nohup`)."""
+    global _child
+    _child = child
     for number in SIGNALS:
         if signal.getsignal(number) != signal.SIG_IGN:
             signal.signal(number, _hear)

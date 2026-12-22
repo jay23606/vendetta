@@ -288,9 +288,8 @@ def main(argv):
             raise
     try:
         token = uuid.uuid4().hex
-        relay.listen()
         child = subprocess.Popen(command, env={**env, MARK: token}, start_new_session=True)
-        told = 0
+        relay.listen(child)
         states, used = set(), set()
         while True:
             sample(token, real, states, used)
@@ -298,7 +297,7 @@ def main(argv):
                 code = child.wait(timeout=SAMPLE_SECONDS)
                 break
             except subprocess.TimeoutExpired:
-                told = relay.pass_on(child, told)
+                pass
         sample(token, real, states, used)
         clean()
         own_paths = {str(root)} if root is not None else set()
