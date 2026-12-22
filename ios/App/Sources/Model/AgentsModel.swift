@@ -38,17 +38,6 @@ extension AppModel {
         return KnownHarnesses.name(id)
     }
 
-    /// The harness a launch in a sandbox names (`[WireHarness].sandboxProvider`).
-    func sandboxProvider(_ chosen: String) -> String? {
-        harnesses.sandboxProvider(chosen, default: launchOptions?.defaultProvider)
-    }
-
-    /// What a sandbox's project says while a harness it does not run is picked.
-    var sandboxOnly: String {
-        let names = harnesses.inSandboxes.map(\.name)
-        return names.isEmpty ? "No agents" : names.joined(separator: ", ") + " only"
-    }
-
     /// Live and exited conversations, as Vendetta's activity history lists them.
     @discardableResult
     func refreshHistory(timeout: Double = 45) async -> Bool {
@@ -277,37 +266,28 @@ extension AppModel {
         }
     }
 
-    /// Starts an agent in a project's Agents window. Vendetta answers at once
+    /// What a new agent's form chooses from.
+    var newAgentKnown: NewAgentForm.Known {
+        NewAgentForm.Known(
+            projects: ProjectSession.launchable(projects), listed: projectsLoaded,
+            sandboxed: Set(listing.groups.values.filter { $0.sandbox != nil }.map(\.name)), options: launchOptions, harnesses: harnesses,
+            own: ownWorkerName)
+    }
+
+    /// Starts an agent as its form says: `launch` is `NewAgentForm.create`, the project, place, harness, login, model,
+    /// effort, and team it names. Vendetta answers at once
     /// with its new chat, which opens here and shows how the start goes; a
     /// refusal starts nothing. A manager starts with `members` as its team and
-    /// is briefed with `task`. A model or effort left out is the provider's
-    /// own; `login` the login it runs on (`LaunchLogin.wire`), else its default. A manager's `team`
-    /// is what the agents it creates of its provider
-    /// run with; a part left out is the config's. An agent's `prompt` is its
+    /// is briefed with `task`. An agent's `prompt` is its
     /// first message, shown in the chat at once and sent once it takes input,
     /// with `attachments`, photos and voice notes. An `ephemeral` one goes
-    /// once idle for the server's `ephemeral_after_ms`. One in Chats sends
-    /// neither project nor folder; one in a project record its id, and
-    /// `place` when not its default.
+    /// once idle for the server's `ephemeral_after_ms`.
     @discardableResult
     func startAgent(
-        in project: ProjectSession, place: String? = nil, provider: String?, pick: LaunchPick = LaunchPick(), login: JSON? = nil, manager: Bool = false,
-        members: [String] = [], task: String = "", team: LaunchPick = LaunchPick(), prompt: String = "",
+        _ launch: [String: JSON], manager: Bool = false, members: [String] = [], task: String = "", prompt: String = "",
         ephemeral: Bool = false, attachments: [OutgoingAttachment] = [], inTeam: String? = nil
     ) async -> Bool {
-        // Chats names no project: the worker makes the new chat a folder of its own there.
-        var args = project.createArgs(place: place)
-        // A received shared project starts it at its sharer's, by its group.
-        if let group = project.group {
-            args["group"] = .string(group)
-        } else if project.record == nil, !project.isChats, let shared = listing.groups.values.first(where: { $0.name == project.name && $0.sharedBy != nil }) {
-            args["group"] = .string(shared.id)
-        }
-        if let provider { args["provider"] = .string(provider) }
-        if let model = pick.model { args["model"] = .string(model) }
-        if let effort = pick.effort { args["effort"] = .string(effort) }
-        // The login it runs on; a sandbox project's are its Sharing's.
-        if let login, project.group == nil, !isSandboxProject(project.name) { args["login"] = login }
+        var args = launch
         let task = task.trimmingCharacters(in: .whitespacesAndNewlines)
         let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !manager && !prompt.isEmpty { args["prompt"] = .string(prompt) }
@@ -320,9 +300,6 @@ extension AppModel {
             args["manager"] = true
             if !members.isEmpty { args["members"] = .array(members.map(JSON.string)) }
             if !task.isEmpty { args["task"] = .string(task) }
-            if let named = provider ?? launchOptions?.defaultProvider, let team = TeamChoices.create(provider: named, team) {
-                args["team"] = team
-            }
         }
         switch await request("agents", "create", .object(args)) {
         case .done(let value):

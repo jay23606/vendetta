@@ -148,6 +148,18 @@ struct AccentPicker: View {
     @Bindable private var store = AccentStore.shared
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SettingsLabel("Color", symbol: "swatchpalette").accessibilityHidden(true)
+            swatches
+        }
+        ColorPicker(
+            selection: Binding(get: { store.custom }, set: { store.custom = $0; store.choice = .custom }),
+            supportsOpacity: false
+        ) { SettingsLabel("Custom color", symbol: "eyedropper") }
+        .accessibilityIdentifier("accent-custom")
+    }
+
+    private var swatches: some View {
         // As many beside each other as a finger can tell apart, the rest beneath.
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 0)], spacing: 0) {
             ForEach(AccentChoice.allCases.filter { $0 != .custom }) { choice in
@@ -167,11 +179,6 @@ struct AccentPicker: View {
         .padding(.horizontal, -6)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Color")
-        ColorPicker(
-            selection: Binding(get: { store.custom }, set: { store.custom = $0; store.choice = .custom }),
-            supportsOpacity: false
-        ) { SettingsLabel("Custom color", symbol: "eyedropper") }
-        .accessibilityIdentifier("accent-custom")
     }
 
     private func swatch(_ color: Color, check: Color, selected: Bool) -> some View {

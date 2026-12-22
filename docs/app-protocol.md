@@ -1646,7 +1646,7 @@ source has it, so the model list shows the picked login's. `placement`
 places and harnesses with something denied; `PLACE` as `projects` names places, `host` for
 this worker) is what [placement rules](configuration.md#placement) deny: `reason` the harness
 there, `logins` those logins there, `default_login` what a start there takes when it differs.
-The kit's `logins::row` and `placement::verdict` read it for every app), `history` (`list_history`,
+The kit's `logins::row` and `placement::denied` read it for every client), `history` (`list_history`,
 replied as `entries:[{id,title,provider,project,state,updated_ms,topic?,conversation_key,muted,kept,ephemeral,deletes_ms?,avatar?}]`,
 live agents first with running ones leading, then by recent activity; an entry
 with an app chat carries it as `topic`; `avatar` is the picture its chat would show,

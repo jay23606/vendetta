@@ -102,10 +102,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(HarnessLogos.blob(model.harnesses.harness("pi-agent"), dark: false))
         XCTAssertNil(model.logos.menuImage(model.harnesses.harness("pi-agent")))
 
-        XCTAssertEqual(model.sandboxProvider(""), "claude")
-        XCTAssertEqual(model.sandboxProvider("codex"), "claude")
-        XCTAssertEqual(model.sandboxOnly, "Claude only")
-
         // A later start reads them from the disk cache when the list arrives, asking for none.
         var asked: [String] = []
         let later = HarnessLogos(cache: model.blobs) { id in
@@ -1654,7 +1650,9 @@ final class AppModelTests: XCTestCase {
         let settled = try XCTUnwrap(Approvals.card(approvals[0]))
         XCTAssertEqual(settled.outcome, "Allowed · runs once")
         XCTAssertEqual(settled.title, "List all call/request sites and topics")
-        XCTAssertNotNil(settled.codeFolded)
+        // Six lines show whole.
+        XCTAssertEqual(settled.code?.contains("uniq -c"), true)
+        XCTAssertNil(settled.codeFolded)
         let edit = try XCTUnwrap(Approvals.card(approvals[2]))
         XCTAssertEqual(edit.kind, .edit)
         XCTAssertEqual(edit.diff.map(\.sign), [" ", "-", "+", " "])
@@ -2199,7 +2197,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(MockSocket.lastCreate?["model"].string, "opus")
     }
 
-    /// On a place with placement rules the sheet grays what it refuses and
+    /// On a place with placement rules the form grays what it refuses and
     /// preselects its default login; a start sends the login picked, and one
     /// the place refuses starts nothing, with why.
     func testPlacementGraysAndTheLoginPickIsSent() async throws {
@@ -2213,31 +2211,33 @@ final class AppModelTests: XCTestCase {
         model.start()
         _ = await wait { model.isOnline && model.synced }
         await model.refreshProjects()
-        let options = try XCTUnwrap(model.launchOptions)
-        let shop = try XCTUnwrap(model.projects.first { $0.name == "shop" })
-        let gpu = try XCTUnwrap(shop.place(nil)?.place)
-        XCTAssertEqual(options.harnessDenied("codex", place: gpu), "Codex stays off the GPU box")
-        XCTAssertNil(options.harnessDenied("codex", place: "host"))
-        XCTAssertEqual(options.allowedProvider("codex", place: gpu), "")
-        let omp = options.loginRow("omp", place: gpu, host: "gpu-box")
+        var form = NewAgentForm(opened: "shop")
+        form.know(model.newAgentKnown)
+        XCTAssertEqual(form.shown.harnesses.first { $0.id == "codex" }?.reason, "Codex stays off the GPU box")
+        form.pick(provider: "codex")
+        XCTAssertEqual(form.shown.provider, "")
+        form.pick(provider: "omp")
         XCTAssertEqual(
-            omp.logins.map(\.label),
+            form.shown.logins.map(\.label),
             ["Claude on gpu-box", "Claude on the coordinator", "Codex on the coordinator", "omp's own login"])
-        XCTAssertEqual(omp.logins.first?.reason, "The GPU box takes Claude only from the coordinator")
-        XCTAssertEqual(omp.preselected?.label, "Claude on the coordinator")
-        XCTAssertEqual(options.loginRow("omp", place: "host").preselected?.label, "Claude on this computer")
-        XCTAssertEqual(
-            options.choices(for: "omp", on: omp.login("codex=coordinator"))?.models.map(\.id), ["openai-codex/gpt-5.5"])
+        XCTAssertEqual(form.shown.logins.first?.reason, "The GPU box takes Claude only from the coordinator")
+        XCTAssertEqual(form.takenLogin?.label, "Claude on the coordinator")
+        form.pick(login: "codex=coordinator")
+        XCTAssertEqual(form.choices?.models.map(\.id), ["openai-codex/gpt-5.5"])
 
-        let started = await model.startAgent(in: shop, provider: "omp", login: omp.login("codex=coordinator")?.wire)
+        let started = await model.startAgent(form.create)
         XCTAssertTrue(started)
         XCTAssertEqual(MockSocket.lastCreate?["login"], ["provider": "codex", "source": "coordinator"])
-        let refused = await model.startAgent(in: shop, provider: "omp", login: ["provider": "claude", "source": "own"])
+        var args = form.create
+        args["login"] = ["provider": "claude", "source": "own"]
+        let refused = await model.startAgent(args)
         XCTAssertFalse(refused)
         XCTAssertEqual(
             model.toast?.text,
             "omp's own Claude login may not be used on gpu-box: The GPU box takes Claude only from the coordinator")
-        let denied = await model.startAgent(in: shop, provider: "codex")
+        args["login"] = nil
+        args["provider"] = "codex"
+        let denied = await model.startAgent(args)
         XCTAssertFalse(denied)
         XCTAssertEqual(model.toast?.text, "codex may not run on gpu-box: Codex stays off the GPU box")
     }
@@ -2260,7 +2260,7 @@ final class AppModelTests: XCTestCase {
         let started = await model.startAgent(in: shop, provider: nil)
         XCTAssertTrue(started)
         XCTAssertEqual(MockSocket.lastCreate?["project_id"].string, shop.record)
-        XCTAssertNil(MockSocket.lastCreate?["place"].string, "the default place goes unnamed")
+        XCTAssertEqual(MockSocket.lastCreate?["place"].string, "gpu-box", "the place shown is named, the default too")
         XCTAssertNil(MockSocket.lastCreate?["cwd"].string)
         _ = await model.startAgent(in: shop, place: "host", provider: nil)
         XCTAssertEqual(MockSocket.lastCreate?["place"].string, "host")
@@ -3179,6 +3179,25 @@ final class AppModelTests: XCTestCase {
     }
 }
 
+extension AppModel {
+    /// Starts an agent as the form does with these picked in `project`.
+    @discardableResult
+    func startAgent(
+        in project: ProjectSession, place: String? = nil, provider: String?, pick: LaunchPick = LaunchPick(), manager: Bool = false,
+        members: [String] = [], task: String = "", team: LaunchPick = LaunchPick(), prompt: String = "", inTeam: String? = nil
+    ) async -> Bool {
+        var known = newAgentKnown
+        known.projects = [project]
+        var form = NewAgentForm(opened: project.name, place: place)
+        form.manager = manager
+        form.know(known)
+        if let provider { form.pick(provider: provider) }
+        form.agentPick = pick
+        form.teamPick = team
+        return await startAgent(form.create, manager: manager, members: members, task: task, prompt: prompt, inTeam: inTeam)
+    }
+}
+
 extension PageReply {
     var isReply: Bool {
         if case .reply = self { return true }
@@ -3196,13 +3215,13 @@ final class NewChatProjectTests: XCTestCase {
         ])
 
     func testItStartsInTheProjectItWasOpenedFromElseInChats() {
-        XCTAssertEqual(NewChatScreen.defaultProject(list, opened: "shkolo-calendar")?.name, "shkolo-calendar")
-        XCTAssertEqual(NewChatScreen.defaultProject(list, opened: nil), .chats)
-        XCTAssertEqual(NewChatScreen.defaultProject(list, opened: Kit.constants.chats), .chats)
+        XCTAssertEqual(NewAgentForm.first(list, opened: "shkolo-calendar")?.name, "shkolo-calendar")
+        XCTAssertEqual(NewAgentForm.first(list, opened: nil), .chats)
+        XCTAssertEqual(NewAgentForm.first(list, opened: Kit.constants.chats), .chats)
     }
 
     func testOpenedFromAProjectItCannotStartInItPicksNone() {
-        XCTAssertNil(NewChatScreen.defaultProject(list, opened: "aquarium"))
+        XCTAssertNil(NewAgentForm.first(list, opened: "aquarium"))
     }
 }
 
@@ -3635,13 +3654,13 @@ extension AppModelTests {
         model.start()
         _ = await wait { model.isOnline && model.synced }
         await model.refreshProjects()
-        let said = Dictionary(uniqueKeysWithValues: launchable(model).map { ($0.name, model.startsOn($0)) })
+        var form = NewAgentForm()
+        form.know(model.newAgentKnown)
+        let said = form.rows.mapValues(\.line)
         XCTAssertEqual(said["Chats"], "This computer · A new folder for each chat")
         XCTAssertEqual(said["shop"], "gpu-box · Clones it there first")
         XCTAssertEqual(said["peak-coach"], "mac-mini · forge.example does not answer from mac-mini")
         XCTAssertEqual(said["vendetta"], "This computer · ~/projects/vendetta")
-        XCTAssertEqual(
-            model.startsOn(ProjectSession(name: "soup", cwd: "", group: "g1", sharedBy: "Ana")), "Shared by Ana, in their sandbox")
     }
 
     /// Its projects never read, a new chat says why where its place goes, and Try again reads them.

@@ -440,14 +440,14 @@ extension MockSocket {
 
     private static func views(_ selected: Int) -> JSON {
         let options: [(String, String, Int?)] = [
+            ("This turn", "turn-\(diffChange)", 1), ("Uncommitted", "work-\(diffChange)", workFiles.count),
             ("Branch vs main", "change-\(diffChange)", nil), ("Commits", "commits-\(diffChange)", diffCommits.count),
-            ("Uncommitted", "work-\(diffChange)", workFiles.count), ("This turn", "turn-\(diffChange)", 1),
         ]
         return [
             "kind": "segmented", "label": "Views",
             "options": .array(options.enumerated().map { index, option in
                 var value: [String: JSON] = ["label": .string(option.0)]
-                if index == 0 { value["short"] = "Branch" }
+                if index == 2 { value["short"] = "Branch" }
                 if let count = option.2 { value["count"] = .number(Double(count)) }
                 if index == selected { value["selected"] = true } else { value["on"] = ["page": .string(option.1)] }
                 return .object(value)
@@ -536,7 +536,7 @@ extension MockSocket {
             }
             nodes["pr"] = ["kind": "button", "label": "PR #41", "icon": ["symbol": "git"], "style": "secondary",
                            "on": ["url": "https://git.example.dev/vendetta/pulls/41"]]
-            nodes["views"] = views(0)
+            nodes["views"] = views(2)
             let item = { (path: String) in "change \(diffChange) · \(path)" }
             let keys = files(&nodes, page: page, branchFiles, branchThreads, item: item)
             nodes["top"] = root(top + keys)
@@ -552,7 +552,7 @@ extension MockSocket {
                                   "text": "This is an earlier revision of the change", "on": ["page": .string("commits-\(diffChange)")]]
                 top.append("newer")
             }
-            nodes["views"] = views(1)
+            nodes["views"] = views(3)
             var rows: [JSON] = []
             for commit in diffCommits.reversed() {
                 let short = String(commit.sha.prefix(12))
@@ -579,7 +579,7 @@ extension MockSocket {
             return (commit.subject, nodes)
         case "work-\(diffChange)":
             nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "link-backoff → main · uncommitted"]
-            nodes["views"] = views(2)
+            nodes["views"] = views(1)
             nodes["uncommitted"] = [
                 "kind": "notice", "kicker": "Not committed yet", "tone": "ask",
                 "text": "Staged, unstaged, and untracked changes in ~/projects/vendetta-wt/link-backoff. They are never part of a revision or merged state; comments on them move to the commit that holds their line.",
@@ -592,7 +592,7 @@ extension MockSocket {
             return ("Uncommitted · \(title)", nodes)
         case "turn-\(diffChange)":
             nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "link-backoff → main · this turn"]
-            nodes["views"] = views(3)
+            nodes["views"] = views(0)
             nodes["began"] = ["kind": "row", "kicker": "Turn began",
                               "spans": [["time": ago(4), "style": "age"], ["text": "read again when you open this view or the agent's turn ends", "faint": true]]]
             let item = { (path: String) in "change \(diffChange) this turn · \(path)" }

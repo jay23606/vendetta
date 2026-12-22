@@ -158,8 +158,8 @@ final class ScreenRowTests: XCTestCase {
         let bar = Quiet.tabBar()
         XCTAssertEqual(bar.shadowColor ?? .clear, .clear)
         for item in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
-            XCTAssertEqual(item.normal.badgeBackgroundColor, Quiet.askInkUI)
-            XCTAssertEqual(item.selected.badgeBackgroundColor, Quiet.askInkUI)
+            XCTAssertEqual(item.normal.badgeBackgroundColor, Quiet.askUI)
+            XCTAssertEqual(item.selected.badgeBackgroundColor, Quiet.askUI)
         }
     }
 
@@ -292,6 +292,8 @@ final class ScreenRowTests: XCTestCase {
 
     @Observable final class Asked {
         var request: String? = "first"
+        /// Whether another card stands above.
+        var above = true
         @ObservationIgnored var drawn = ""
         @ObservationIgnored var enabled = false
         @ObservationIgnored var made = 0
@@ -310,24 +312,42 @@ final class ScreenRowTests: XCTestCase {
 
     private struct Guarded: View {
         let asked: Asked
-        var body: some View { AnswerGuard(request: asked.request) { Answers(asked: asked, request: asked.request) } }
+        var body: some View {
+            VStack(spacing: 0) {
+                if asked.above { Color.red.frame(height: 80) }
+                AnswerGuard(request: asked.request) { Answers(asked: asked, request: asked.request) }
+                Spacer(minLength: 0)
+            }
+            .frame(height: 300)
+            .coordinateSpace(.named(CardSpace.name))
+        }
     }
 
-    /// Answers that took another request's place are new ones, and take no press for a moment; a first request's do at once.
-    func testAnswersHoldStillAfterTheirRequestChanged() {
+    /// Answers take no press until they stood still for a moment: as they are drawn, once another request took
+    /// their place, and once the card above went and they moved up.
+    func testAnswersHoldStillWhereTheyCameToStand() {
         let asked = Asked()
+        func held(since: ContinuousClock.Instant, _ why: String) {
+            draw { asked.enabled }
+            XCTAssertTrue(asked.enabled, why)
+            XCTAssertGreaterThanOrEqual(ContinuousClock.now - since, .milliseconds(Kit.constants.answerGuardMs), why)
+        }
+        var since = ContinuousClock.now
         _ = show(Guarded(asked: asked))
-        XCTAssertTrue(asked.enabled, "a card's first request")
+        held(since: since, "drawn")
         XCTAssertEqual(asked.made, 1)
-        let changed = ContinuousClock.now
+
+        since = .now
         asked.request = "second"
-        draw { asked.drawn == "second" && asked.made == 2 }
-        XCTAssertEqual(asked.drawn, "second")
+        draw { asked.drawn == "second" && asked.made == 2 && !asked.enabled }
         XCTAssertEqual(asked.made, 2, "its own buttons, not the first's")
-        if ContinuousClock.now - changed < .milliseconds(Kit.constants.answerGuardMs) { XCTAssertFalse(asked.enabled) }
-        draw { asked.enabled }
-        XCTAssertTrue(asked.enabled)
-        XCTAssertGreaterThanOrEqual(ContinuousClock.now - changed, .milliseconds(Kit.constants.answerGuardMs))
+        held(since: since, "another request")
+
+        since = .now
+        asked.above = false
+        draw { !asked.enabled }
+        held(since: since, "moved up")
+        XCTAssertEqual(asked.made, 2, "the same buttons")
     }
 
     /// What a project's heading counts as waiting is known before it draws.

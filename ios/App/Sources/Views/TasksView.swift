@@ -119,14 +119,12 @@ struct TasksView: View {
         List {
             if let tasks = shown {
                 if !tasks.available {
-                    ContentUnavailableView {
-                        Label("Tasks unavailable", systemImage: "checklist")
-                    } description: {
-                        Text(tasks.message ?? "Try again later.")
-                    } actions: {
+                    EmptyState("Tasks unavailable", tasks.message ?? "Try again later.") {
                         Button("Try again") { model.refreshTasks() }
                             .buttonStyle(QuietButtonStyle(primary: true))
                     }
+                    .aloneInScroll()
+                    .quietListRows()
                 } else {
                     content(tasks)
                 }
@@ -168,13 +166,11 @@ struct TasksView: View {
     @ViewBuilder
     private func content(_ tasks: TaskList) -> some View {
         if sections.isEmpty && finished.isEmpty {
-            ContentUnavailableView {
-                Label("All clear", systemImage: "checkmark.seal")
-            } description: {
-                Text(project.map { "No active tasks in \($0)." } ?? "No active tasks.")
-            } actions: {
+            EmptyState(project.map { "No active tasks in \($0)" } ?? "No active tasks") {
                 Button("New task") { editing = .new(project) }.buttonStyle(QuietButtonStyle(primary: true))
             }
+            .aloneInScroll()
+            .quietListRows()
         }
         // What is late or due today, then personal tasks and each project's, snoozed ones last; or one project's by when.
         ForEach(sections) { section in

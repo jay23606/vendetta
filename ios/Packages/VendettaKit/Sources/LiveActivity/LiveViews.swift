@@ -5,7 +5,8 @@ import UIKit
 // The Live Activity's presentations. Type is 17/600 for the headline, 15 for
 // rows, 13 for details; numbers and timers use tabular digits; text gives up
 // whole words before it truncates. The status activity leads with who needs
-// the owner, then what each asks, then how much of each plan is used.
+// the owner, then what each asks, then how much of each plan is used; an
+// agent that waits alone leads with its own name.
 
 /// The activity's shapes and distances in one place.
 public enum LiveStyle {
@@ -75,6 +76,9 @@ public struct LivePresentation {
         secondary = content.subtitle ?? (counters.isEmpty ? nil : counters)
     }
 
+    /// The one that needs the owner, when no other does.
+    var single: LiveContent.Ask? { fleet?.needs == 1 && asks.count == 1 ? asks[0] : nil }
+
     /// The status activity with nothing running.
     public var isQuiet: Bool { fleet?.state == .quiet }
 
@@ -91,7 +95,7 @@ public struct LiveAnswerButton {
 
 private struct LiveAnswerButtonKey: EnvironmentKey {
     static let defaultValue = LiveAnswerButton { ask, option, primary, island in
-        AnyView(LiveAnswerLabel(option.label, primary: primary, locked: ask.approval, island: island))
+        AnyView(LiveAnswerLabel(option.label, primary: primary, locked: ask.approval && primary, island: island))
     }
 }
 
@@ -103,7 +107,7 @@ extension EnvironmentValues {
 }
 
 /// An answer's label: a faint fill, the first one step stronger; an approval's
-/// Allow carries Face ID's sign, since Face ID gates it.
+/// Allow carries Face ID's sign.
 public struct LiveAnswerLabel: View {
     let title: String
     let primary: Bool
@@ -190,7 +194,9 @@ struct LiveStatusBody: View {
     private var high: Bool { presentation.usage.contains(where: \.high) }
 
     var body: some View {
-        if asks.isEmpty {
+        if let ask = presentation.single {
+            LiveSingle(ask: ask, presentation: presentation, island: island)
+        } else if asks.isEmpty {
             stack {
                 if !presentation.usage.isEmpty { LiveUsageRows(usage: presentation.usage, island: island) }
             }
@@ -218,14 +224,7 @@ struct LiveStatusBody: View {
 
     private func stack(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: island ? 5 : LiveStyle.gap) {
-            if let failure = presentation.failure {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.footnote).frame(width: LiveStyle.icon)
-                    LiveLine(failure).font(.footnote.weight(.semibold))
-                }
-                .foregroundStyle(LiveTone.ink("alarm", island: island))
-                .accessibilityIdentifier("live-failure")
-            }
+            if let failure = presentation.failure { LiveFailure(text: failure, island: island) }
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,6 +272,139 @@ struct LiveStatusBody: View {
     }
 }
 
+/// What went wrong with an answer.
+struct LiveFailure: View {
+    let text: String
+    let island: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.footnote).frame(width: LiveStyle.icon)
+            LiveLine(text).font(.footnote.weight(.semibold))
+        }
+        .foregroundStyle(LiveTone.ink("alarm", island: island))
+        .accessibilityIdentifier("live-failure")
+    }
+}
+
+/// The one agent that waits: its name, what it asks, its answers, and the plans with who works at the line's end.
+/// In the island its icon, host and wait stand beside the camera, so its name has the whole line.
+struct LiveSingle: View {
+    let ask: LiveContent.Ask
+    let presentation: LivePresentation
+    let island: Bool
+
+    private var high: Bool { presentation.usage.contains(where: \.high) }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            if ask.approval, !ask.answers.isEmpty {
+                card(.whole, foot: true)
+                card(.whole, small: true, foot: true)
+                card(.whole, foot: false)
+                card(.whole, small: true, foot: false)
+            }
+            card(.cut(2), foot: true)
+            if high || presentation.failure != nil { card(.cut(1), foot: true) }
+            card(.cut(2), foot: false)
+            card(.cut(1), foot: false)
+        }
+    }
+
+    private func card(_ words: LiveAskWords, small: Bool = false, foot: Bool) -> some View {
+        VStack(alignment: .leading, spacing: island ? 5 : 9) {
+            LiveLink(url: ask.link) {
+                VStack(alignment: .leading, spacing: 1) {
+                    head
+                    if let text = ask.text {
+                        LiveAskText(text: text, words: words, small: small)
+                            .foregroundStyle(LiveTone.text(island: island))
+                            .padding(.leading, island ? 0 : LiveStyle.icon + 8)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            LiveAnswers(ask: ask, options: words.answers(ask), island: island)
+            if foot { self.foot }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var title: some View {
+        LiveLine(ask.agent).font(.headline).foregroundStyle(LiveTone.text(island: island))
+    }
+
+    @ViewBuilder private var head: some View {
+        if island {
+            title.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: 8) {
+                LiveAskIcon(ask: ask, size: LiveStyle.icon, island: false)
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    // The name shortens; the host and the time never do.
+                    title.layoutPriority(1)
+                    if let host = ask.host { LiveHost(host: host, island: false).padding(.leading, 7) }
+                    Spacer(minLength: 10)
+                    if let since = ask.since { LiveWait(since: since, island: false) }
+                }
+            }
+            .frame(height: 22)
+        }
+    }
+
+    @ViewBuilder private var foot: some View {
+        if let failure = presentation.failure {
+            LiveFailure(text: failure, island: island)
+        } else if !presentation.usage.isEmpty {
+            LiveUsageStrip(usage: presentation.usage, aside: presentation.fleet?.aside, island: island)
+        } else if let fleet = presentation.fleet {
+            LiveAside(fleet: fleet, island: island)
+        }
+    }
+}
+
+/// An ask's state icon, named for VoiceOver.
+struct LiveAskIcon: View {
+    let ask: LiveContent.Ask
+    let size: CGFloat
+    let island: Bool
+
+    var body: some View {
+        LiveStateIcon(state: ask.approval ? .approval : .question, size: size, island: island)
+            .accessibilityElement(children: .ignore).accessibilityLabel(ask.approval ? "Approval" : "Question")
+            .frame(width: LiveStyle.icon)
+    }
+}
+
+/// The machine an agent runs on, never cut.
+struct LiveHost: View {
+    let host: String
+    let island: Bool
+
+    var body: some View {
+        Text(host).font(.footnote).lineLimit(1).foregroundStyle(LiveTone.faint(island: island)).fixedSize()
+    }
+}
+
+/// What an ask says, as much of it as `words` draws.
+struct LiveAskText: View {
+    let text: String
+    let words: LiveAskWords
+    /// At 13 pt, else 15.
+    var small = true
+
+    var body: some View {
+        Group {
+            switch words {
+            case .whole: Text(text).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+            case .cut(let lines): LiveText(text, lines: lines, height: small ? 18 : 20)
+            }
+        }
+        .font(small ? .footnote : .subheadline)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// How much of what an ask says is drawn: all of it, or cut at some lines.
 enum LiveAskWords {
     case whole, cut(Int)
@@ -293,16 +425,14 @@ struct LiveAskRow: View {
     var body: some View {
         LiveLink(url: ask.link) {
             HStack(alignment: .top, spacing: 8) {
-                LiveStateIcon(state: ask.approval ? .approval : .question, size: LiveStyle.rowIcon, island: island)
-                    .accessibilityElement(children: .ignore).accessibilityLabel(ask.approval ? "Approval" : "Question")
-                    .frame(width: LiveStyle.icon, height: 20)
+                LiveAskIcon(ask: ask, size: LiveStyle.rowIcon, island: island).frame(height: 20)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         ViewThatFits(in: .horizontal) {
                             if let host = ask.host {
                                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                                     title(Text(ask.agent)).fixedSize()
-                                    Text(host).font(.footnote).foregroundStyle(LiveTone.faint(island: island)).fixedSize()
+                                    LiveHost(host: host, island: island)
                                 }
                             }
                             title(LiveLine(ask.agent))
@@ -312,14 +442,7 @@ struct LiveAskRow: View {
                         if let since = ask.since { LiveWait(since: since, island: island) }
                     }
                     if let text = ask.text {
-                        Group {
-                            switch words {
-                            case .whole: Text(text).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
-                            case .cut(let lines): LiveText(text, lines: lines)
-                            }
-                        }
-                        .font(.footnote).foregroundStyle(LiveTone.faint(island: island))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        LiveAskText(text: text, words: words).foregroundStyle(LiveTone.faint(island: island))
                     }
                 }
             }
@@ -353,9 +476,7 @@ struct LiveAskLine: View {
         HStack(spacing: 8) {
             LiveLink(url: ask.link) {
                 HStack(spacing: 8) {
-                    LiveStateIcon(state: ask.approval ? .approval : .question, size: LiveStyle.rowIcon, island: island)
-                        .accessibilityElement(children: .ignore).accessibilityLabel(ask.approval ? "Approval" : "Question")
-                        .frame(width: LiveStyle.icon)
+                    LiveAskIcon(ask: ask, size: LiveStyle.rowIcon, island: island)
                     LiveLine(ask.agent).font(.subheadline.weight(.semibold))
                         .foregroundStyle(LiveTone.text(island: island))
                         // Beside what it asks the name shortens first.
@@ -406,15 +527,13 @@ struct LiveLink<Content: View>: View {
     }
 }
 
-/// How long an ask has waited, a running clock. The system draws nothing in the
-/// widget after a text with one of the newer live formats ("44m"), so none is used.
+/// Since when an ask waits: a time of day, as a running "15:02" would read as one.
 struct LiveWait: View {
     let since: Int64
     let island: Bool
 
     var body: some View {
-        LiveClock(.init(starts: since), alignment: .trailing)
-            .font(.footnote)
+        Text(LiveSince.words(since)).font(.footnote).monospacedDigit().lineLimit(1).fixedSize()
             .foregroundStyle(LiveTone.faint(island: island))
     }
 }
@@ -481,13 +600,21 @@ struct LiveUsageRows: View {
 }
 
 /// The plans on one line, each its name, a short bar, and its percent. Short
-/// of width the bars go, then the emptier plans.
+/// of width `aside` at its end goes, then the bars, then the emptier plans.
 struct LiveUsageStrip: View {
     let usage: [LiveContent.Usage]
+    var aside: String? = nil
     let island: Bool
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
+            if let aside {
+                HStack(spacing: 0) {
+                    line(usage, bars: true, tight: true)
+                    Spacer(minLength: 12)
+                    Text(aside).monospacedDigit().foregroundStyle(LiveTone.faint(island: island)).fixedSize()
+                }
+            }
             ForEach((1...usage.count).reversed(), id: \.self) { count in
                 line(kept(count), bars: true)
                 line(kept(count), bars: false)
@@ -503,12 +630,12 @@ struct LiveUsageStrip: View {
         return first.sorted().map { usage[$0] }
     }
 
-    private func line(_ plans: [LiveContent.Usage], bars: Bool) -> some View {
-        HStack(spacing: 14) {
+    private func line(_ plans: [LiveContent.Usage], bars: Bool, tight: Bool = false) -> some View {
+        HStack(spacing: tight ? 12 : 14) {
             ForEach(Array(plans.enumerated()), id: \.offset) { _, plan in
                 HStack(spacing: 6) {
                     Text("\(plan.name) \(plan.window)").foregroundStyle(LiveTone.faint(island: island)).fixedSize()
-                    if bars { LiveMeter(usage: plan, island: island).frame(width: 34) }
+                    if bars { LiveMeter(usage: plan, island: island).frame(width: tight ? 26 : 34) }
                     LivePercent(usage: plan, island: island)
                 }
                 .accessibilityElement(children: .combine)
@@ -531,20 +658,22 @@ public struct LiveLine: View {
     }
 }
 
-/// The same over at most `lines` lines of 13 pt text.
+/// The same over at most `lines` lines, each `height` tall.
 struct LiveText: View {
     let text: String
     let lines: Int
-    init(_ text: String, lines: Int) {
+    let height: CGFloat
+    init(_ text: String, lines: Int, height: CGFloat) {
         self.text = text
         self.lines = lines
+        self.height = height
     }
 
     var body: some View {
         if lines == 1 {
             LiveLine(text)
         } else {
-            LiveCap(height: 18 * CGFloat(lines) + 1) {
+            LiveCap(height: height * CGFloat(lines) + 1) {
                 ViewThatFits(in: .vertical) {
                     ForEach(LiveWords.candidates(text), id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
                     Text(text).lineLimit(lines)
@@ -699,13 +828,16 @@ public struct LiveLockScreenView: View {
 
     private func status(_ fleet: LiveFleet) -> some View {
         VStack(alignment: .leading, spacing: LiveStyle.gap) {
-            HStack(spacing: 8) {
-                LiveHeadline(fleet: fleet, island: false)
-                Spacer(minLength: 0)
-                LiveAside(fleet: fleet, island: false)
+            let single = presentation.single != nil
+            if !single {
+                HStack(spacing: 8) {
+                    LiveHeadline(fleet: fleet, island: false)
+                    Spacer(minLength: 0)
+                    LiveAside(fleet: fleet, island: false)
+                }
+                .frame(height: 22)
             }
-            .frame(height: 22)
-            LiveCap(height: LiveStyle.lockHeight - 22 - LiveStyle.gap) {
+            LiveCap(height: LiveStyle.lockHeight - (single ? 0 : 22 + LiveStyle.gap)) {
                 LiveStatusBody(presentation: presentation, island: false)
             }
         }
@@ -728,7 +860,7 @@ public struct LiveLockScreenView: View {
 
 // The Dynamic Island, always dark: white text, the dark tones.
 
-/// Expanded, leading: the status's headline beside the camera, or the focal value.
+/// Expanded, leading: the status's headline beside the camera, the host of the one that waits, or the focal value.
 public struct LiveExpandedLeading: View {
     let presentation: LivePresentation
     public init(kind: LiveKind, content: LiveContent) {
@@ -736,7 +868,14 @@ public struct LiveExpandedLeading: View {
     }
     public var body: some View {
         Group {
-            if let fleet = presentation.fleet {
+            if let ask = presentation.single {
+                HStack(spacing: 7) {
+                    LiveAskIcon(ask: ask, size: LiveStyle.icon, island: true)
+                    if let host = ask.host { LiveHost(host: host, island: true) }
+                }
+                .frame(height: 22)
+                .accessibilityElement(children: .combine)
+            } else if let fleet = presentation.fleet {
                 LiveHeadline(fleet: fleet, island: true)
             } else {
                 LiveFocus(presentation: presentation, size: 34, island: true)
@@ -747,7 +886,7 @@ public struct LiveExpandedLeading: View {
     }
 }
 
-/// Expanded, trailing: "12 working", or the activity's glyph.
+/// Expanded, trailing: "12 working", since when the one waits, or the activity's glyph.
 public struct LiveExpandedTrailing: View {
     let presentation: LivePresentation
     public init(kind: LiveKind, content: LiveContent) {
@@ -755,7 +894,9 @@ public struct LiveExpandedTrailing: View {
     }
     public var body: some View {
         Group {
-            if let fleet = presentation.fleet {
+            if let ask = presentation.single {
+                if let since = ask.since { LiveWait(since: since, island: true).frame(height: 22) }
+            } else if let fleet = presentation.fleet {
                 LiveAside(fleet: fleet, island: true).frame(height: 22)
             } else if case .glyph = presentation.focus {
                 // A glyph already leading is not repeated.

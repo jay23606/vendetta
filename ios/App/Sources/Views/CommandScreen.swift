@@ -111,7 +111,7 @@ struct CommandButton: View {
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(outlined ? Quiet.rule2 : .clear))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AnswerButtonStyle())
         .accessibilityIdentifier(id)
     }
 }

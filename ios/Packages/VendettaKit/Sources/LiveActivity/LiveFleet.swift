@@ -41,6 +41,19 @@ public struct LiveFleet: Equatable, Sendable {
     public var count: Int? { needs > 0 ? needs : working > 0 ? working : nil }
 }
 
+/// Since when an agent waits: "since 09:26" by the phone's own clock, "since Mon" where that wasn't today,
+/// "since 12 Dec" where the weekday would mean another week's.
+public enum LiveSince {
+    public static func words(_ ms: Int64, now: Date = Date(), locale: Locale = .autoupdatingCurrent, zone: TimeZone = .autoupdatingCurrent) -> String {
+        let at = Date(timeIntervalSince1970: Double(ms) / 1000)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: at), to: calendar.startOfDay(for: now)).day ?? 0
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: zone)
+        return "since " + at.formatted(days <= 0 ? style.hour().minute() : days < 7 ? style.weekday(.abbreviated) : style.day().month(.abbreviated))
+    }
+}
+
 /// Text shortened at a word: the text, then without its last word, the one
 /// before it, and so on, each ending in "…". A break is a space, or after a
 /// hyphen, underscore, or slash, as in project names.

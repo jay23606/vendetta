@@ -86,7 +86,7 @@ struct UiSectionHead: View {
                     .padding(.leading, lead)
             }
             if narrow, !gauges.isEmpty {
-                UiGauges(keys: gauges, scope: scope).padding(.leading, lead).padding(.top, 6)
+                UiGauges(keys: gauges, scope: scope, fills: true).padding(.leading, lead).padding(.top, 6)
             }
         }
         .padding(.vertical, 10)
@@ -99,12 +99,14 @@ struct UiSectionHead: View {
 struct UiGauges: View {
     var keys: [String]
     var scope: UiScope
+    /// Spread over the whole width, as under a phone's title.
+    var fills = false
 
     var body: some View {
         if !keys.isEmpty {
             HStack(spacing: 16) {
                 ForEach(keys, id: \.self) { key in
-                    if let meter = scope.read(key).meter { UiMeterView(meter: meter) }
+                    if let meter = scope.read(key).meter { UiMeterView(meter: meter, fills: fills) }
                 }
             }
         }
@@ -146,6 +148,8 @@ struct UiMeterBar: View {
 /// A `meter`: its title and figure over a thin bar, its caption under it; compact, a fixed width over a short bar.
 struct UiMeterView: View {
     var meter: UiMeter
+    /// A compact one takes the width it is given.
+    var fills = false
 
     /// A compact meter's width, the same for every one.
     static let compactWidth: CGFloat = 76
@@ -165,7 +169,8 @@ struct UiMeterView: View {
                     }
                     UiMeterBar(value: meter.value, tone: meter.tone, height: 3)
                 }
-                .frame(width: Self.compactWidth)
+                .frame(width: fills ? nil : Self.compactWidth)
+                .frame(maxWidth: fills ? .infinity : nil)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {

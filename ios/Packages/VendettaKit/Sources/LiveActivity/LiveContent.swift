@@ -131,7 +131,7 @@ public struct LiveContent: Codable, Hashable, Sendable {
         }
         public var approval: Bool { kind == "approval" }
         /// The answers that may stand beside its words: none without them (previews off), and an approval's
-        /// only where the server sent all of them.
+        /// only where the server sent all of them. An approval's are Allow, then Deny.
         public var answers: [Option] {
             guard let text, !text.isEmpty, !(approval && text.hasSuffix("…")) else { return [] }
             return options ?? []

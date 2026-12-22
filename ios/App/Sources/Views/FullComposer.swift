@@ -236,7 +236,8 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .frame(maxHeight: .infinity, alignment: .top)
+            // A line or two stays, whatever stands under it.
+            .frame(minHeight: 72, maxHeight: .infinity, alignment: .top)
             .accessibilityIdentifier("full-composer")
             if !attachments.isEmpty || model.preparing > 0 {
                 AttachmentTray(attachments: $attachments, edit: { editing = EditingPhoto(index: $0) }) { index in

@@ -47,6 +47,7 @@ pub mod media;
 pub mod mentions;
 pub mod models;
 pub mod names;
+pub mod new_agent;
 pub mod overview;
 pub mod page_links;
 pub mod page_marks;

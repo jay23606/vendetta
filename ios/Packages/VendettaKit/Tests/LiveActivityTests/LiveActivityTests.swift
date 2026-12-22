@@ -129,6 +129,18 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(["Which one?", "Which of the…", nil].map { answers("question", $0) }, [1, 1, 0])
     }
 
+    func testAWaitSaysSinceWhen() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        let now = Date(timeIntervalSince1970: 1_797_928_200)  // Tue 22 Dec 2026, 09:30
+        func words(_ hours: Double, _ locale: String = "en_GB") -> String {
+            LiveSince.words(Int64((now.timeIntervalSince1970 - hours * 3600) * 1000), now: now, locale: Locale(identifier: locale), zone: zone)
+        }
+        XCTAssertEqual(words(0.5), "since 09:00")
+        XCTAssertEqual(words(0.5, "en_US").replacingOccurrences(of: "\u{202F}", with: " "), "since 9:00 AM")
+        XCTAssertEqual(words(10), "since Mon")
+        XCTAssertEqual(words(24 * 8), "since 14 Dec")
+    }
+
     @MainActor func testAnAnswerWaitsForTheAppsHandlerAndReturnsItsFailure() async {
         LiveAnswer.handler = { topic, message, data in "\(topic)/\(message)/\(data)" }
         let failure = await LiveAnswer.perform(topic: "t", message: "m", data: "d")

@@ -1,5 +1,5 @@
 // The new chat screen: the message box on its own, Ephemeral in its head, menus for the project and
-// what the agent runs on, Send to start it, and To Master. Where its buttons sit, a voice
+// what the agent runs on, Start, and To Master. Where its buttons sit, a voice
 // note, and a pasted photo: e2e/new-chat.spec.ts.
 import { describe, expect, test, vi } from "vitest";
 import { type Opened, newAgent, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, startSelecting, waitFor, within } from "../test/app";
@@ -25,7 +25,7 @@ for (const size of [
       // Nothing typed: To Master and Start wait for text, the mic between them.
       expect(await chat().findByRole("button", { name: /^Start the (agent|manager) in / })).toBeDisabled();
       expect(chat().getByRole("button", { name: "Record a voice message" })).toBeInTheDocument();
-      expect(chat().getByRole("button", { name: "To Master" })).toBeDisabled();
+      expect(chat().getByRole("button", { name: "Send to Master" })).toBeDisabled();
       // The project dropdown: Chats, first in its list; another is picked from it.
       await waitFor(() => expect(chat().getByRole("button", { name: /^Project: / })).toHaveAccessibleName("Project: Chats"));
       await user.click(chat().getByRole("button", { name: /^Project: / }));
@@ -46,7 +46,7 @@ for (const size of [
       await user.paste("open");
       await user.keyboard("{Control>}b{/Control}");
       await user.paste(" issues");
-      await waitFor(() => expect(chat().getByRole("button", { name: "To Master" })).toBeEnabled());
+      await waitFor(() => expect(chat().getByRole("button", { name: "Send to Master" })).toBeEnabled());
       // The menus show what it runs on.
       expect(within(chat().getByRole("group", { name: "Agent" })).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringMatching(/Claude/), expect.stringMatching(/^Claude on this computer$/), "Default model", "Default effort"]);
       await user.click(chat().getByRole("button", { name: "Start the agent in dot" }));
@@ -69,7 +69,7 @@ for (const size of [
       await newChat(user);
       await user.click(chat().getByRole("textbox", { name: "First message" }));
       await user.paste("Remind me what is due this week");
-      await user.click(chat().getByRole("button", { name: "To Master" }));
+      await user.click(chat().getByRole("button", { name: "Send to Master" }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
       const master = await screen.findByRole("main", { name: "Master" });
       await waitFor(() => expect(all(".bubble--owner", master).at(-1)).toHaveTextContent(/^Remind me what is due this week$/));
@@ -94,7 +94,7 @@ test("opened from a project, it starts there; a manager takes the text as its re
   await user.click(await screen.findByRole("menuitemradio", { name: /Manager/ }));
   const request = await chat().findByRole("textbox", { name: "Request" });
   // A manager's request starts a manager: To Master is for an agent's message.
-  expect(chat().queryByRole("button", { name: "To Master" })).toBeNull();
+  expect(chat().queryByRole("button", { name: "Send to Master" })).toBeNull();
   // Its model and effort, and beside them its team's.
   expect(within(chat().getByRole("group", { name: "Agent" })).getByRole("button", { name: "Model: Default model" })).toBeInTheDocument();
   expect(within(chat().getByRole("group", { name: "Its team" })).getByRole("button", { name: /^Team model: / })).toBeInTheDocument();

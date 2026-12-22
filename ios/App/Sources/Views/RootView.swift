@@ -218,9 +218,7 @@ struct SplitLayout: View {
                     PluginPageScreen(plugin: home.plugin, page: page, home: true).id(home.id)
                         .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
                 } else {
-                    ContentUnavailableView(
-                        "Choose a conversation", systemImage: "bubble.left.and.bubble.right",
-                        description: Text("Master, Vendetta, and every agent are in the list."))
+                    EmptyState("Choose a conversation", "Master, Vendetta, and every agent are in the list.")
                 }
             }
         }
@@ -326,9 +324,7 @@ struct InspectionSheet: View {
         if let reply = current.reply {
             TerminalView(text: reply.text)
         } else if let failed = current.failed {
-            ContentUnavailableView {
-                Label(failed, systemImage: "exclamationmark.triangle")
-            } actions: {
+            EmptyState(failed) {
                 Button("Try again") { model.inspect(topic: current.topic) }
                     .buttonStyle(QuietButtonStyle())
             }
