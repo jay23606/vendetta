@@ -367,8 +367,10 @@ extension AppModelTests {
         let window: UIWindow
         private let host: UIViewController
 
-        init(_ model: AppModel, width: CGFloat, height: CGFloat) {
-            window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
+        /// In the app's scene: a window in none gets no keyboard, and the list opens only while its box is typed in.
+        init(_ model: AppModel, width: CGFloat, height: CGFloat) throws {
+            window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first))
+            window.frame = CGRect(x: 0, y: 0, width: width, height: height)
             host = UIHostingController(rootView: NavigationStack { ChatView(topic: "t-running") }
                 .environment(model).environment(AudioPlayback()))
             window.rootViewController = host
@@ -404,7 +406,7 @@ extension AppModelTests {
             let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
             model.setDraftAttachments([try PhotoPreparation.jpeg(from: image)], for: "t-running")
         }
-        let chat = MentionChat(model, width: width, height: height)
+        let chat = try MentionChat(model, width: width, height: height)
         addTeardownBlock { @MainActor in chat.window.isHidden = true }
         _ = await wait { chat.settle(); return chat.field != nil }
         try XCTUnwrap(chat.field).becomeFirstResponder()
