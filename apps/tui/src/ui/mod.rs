@@ -270,6 +270,9 @@ struct App {
     history: Vec<vendetta_protocol::history::Entry>,
     deleted_history: HashSet<(String, String, u32, String)>,
     history_rows: Vec<usize>,
+    /// The agent of each row in `history_rows`, by which a rebuild finds the
+    /// selected one again.
+    history_keys: Vec<(String, String, u32, String)>,
     /// Whether the worker has listed the history yet; until then it is a
     /// snapshot's.
     history_listed: bool,
@@ -406,6 +409,7 @@ impl App {
             deleted_history: HashSet::new(),
             history_rows: vec![],
             history_listed: false,
+            history_keys: Vec::new(),
             history_selected: 0,
             history_offset: 0,
             history_height: 20,

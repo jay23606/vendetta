@@ -225,15 +225,15 @@ fn x_on_an_exited_conversation_confirms_then_deletes_only_it_and_esc_sends_nothi
     assert!(app.history.iter().all(|entry| !entry.exited));
 }
 
-#[test]
-fn a_deletion_done_while_hints_show_leaves_their_rows_until_they_are_gone() {
-    let flow = Flow::new();
+/// Three exited conversations in the history, which the worker resumes and
+/// deletes, and their sessions as the list shows them.
+fn exited_three(flow: &Flow) -> (App, Vec<vendetta_protocol::history::Entry>) {
     let mut app = history_app();
-    app.config.confirm_jumps = false;
     let mut entries = Vec::new();
     for (pid, session) in [(4241, "first"), (4242, "second"), (4243, "third")] {
         let mut entry = archived(&app.panes[1]);
         entry.session_id = session.into();
+        entry.detail = session.into();
         entry.pid = pid;
         entries.push(entry);
     }
@@ -250,11 +250,83 @@ fn a_deletion_done_while_hints_show_leaves_their_rows_until_they_are_gone() {
     );
     app.focus = Focus::History;
     rendered(&mut app, 120, 40);
-    let shown = |app: &App| -> Vec<String> {
-        let rows = app.history_rows.iter();
-        rows.map(|&index| app.history[index].session_id.clone())
-            .collect()
-    };
+    (app, entries)
+}
+
+fn shown(app: &App) -> Vec<String> {
+    let rows = app.history_rows.iter();
+    rows.map(|&index| app.history[index].session_id.clone())
+        .collect()
+}
+
+/// What the worker is asked to resume `session` by.
+fn resumes(entries: &[vendetta_protocol::history::Entry], session: &str) -> Vec<Value> {
+    let index = entries.iter().position(|entry| entry.session_id == session);
+    vec![json!({"id": format!("h{}", index.unwrap())})]
+}
+
+#[test]
+fn a_hint_keeps_its_row_once_a_deletion_done_meanwhile_leaves_the_list() {
+    let flow = Flow::new();
+    let (mut app, entries) = exited_three(&flow);
+    assert!(app.config.confirm_jumps, "the default");
+    let before = shown(&app);
+    app.select_position(0);
+    flow.key(&mut app, KeyCode::Char('x'));
+    flow.key(&mut app, KeyCode::Enter);
+    app.begin_jump(String::new());
+    flow.deleted(&mut app);
+    let hint = app.jump_hints().labels[1].clone();
+    for c in hint.chars() {
+        flow.key(&mut app, KeyCode::Char(c));
+    }
+    assert!(matches!(app.mode, Mode::Normal));
+    assert!(flow.worker.calls_of("resume_agent").is_empty());
+    app.settle_rows();
+    assert_eq!(shown(&app), before[1..]);
+    flow.key(&mut app, KeyCode::Enter);
+    assert_eq!(
+        flow.worker.calls_of("resume_agent"),
+        resumes(&entries, &before[1]),
+        "{}",
+        app.error
+    );
+}
+
+#[test]
+fn a_row_selected_below_a_deleted_one_stays_selected() {
+    let flow = Flow::new();
+    let (mut app, entries) = exited_three(&flow);
+    let before = shown(&app);
+    app.select_position(0);
+    flow.key(&mut app, KeyCode::Char('x'));
+    flow.key(&mut app, KeyCode::Enter);
+    app.select_position(1);
+    flow.deleted(&mut app);
+    assert_eq!(shown(&app), before[1..]);
+    assert_eq!(app.selected_history().unwrap().session_id, before[1]);
+    // A filter that hides a row above it, and its end, keep it too.
+    app.select_position(1);
+    app.query = before[2].clone();
+    app.rebuild();
+    assert_eq!(shown(&app), before[2..]);
+    app.query.clear();
+    app.rebuild();
+    assert_eq!(app.selected_history().unwrap().session_id, before[2]);
+    flow.key(&mut app, KeyCode::Enter);
+    assert_eq!(
+        flow.worker.calls_of("resume_agent"),
+        resumes(&entries, &before[2]),
+        "{}",
+        app.error
+    );
+}
+
+#[test]
+fn a_deletion_done_while_hints_show_leaves_their_rows_until_they_are_gone() {
+    let flow = Flow::new();
+    let (mut app, entries) = exited_three(&flow);
+    app.config.confirm_jumps = false;
     let before = shown(&app);
     app.select_position(0);
     flow.key(&mut app, KeyCode::Char('x'));
@@ -272,18 +344,15 @@ fn a_deletion_done_while_hints_show_leaves_their_rows_until_they_are_gone() {
     for c in hint.chars() {
         flow.key(&mut app, KeyCode::Char(c));
     }
-    let opened = entries
-        .iter()
-        .position(|entry| entry.session_id == before[1])
-        .unwrap();
     assert_eq!(
         flow.worker.calls_of("resume_agent"),
-        vec![json!({"id": format!("h{opened}")})],
+        resumes(&entries, &before[1]),
         "{}",
         app.error
     );
     app.settle_rows();
     assert_eq!(shown(&app), before[1..]);
+    assert_eq!(app.selected_history().unwrap().session_id, before[1]);
 }
 
 #[test]
