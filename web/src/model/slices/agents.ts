@@ -211,9 +211,11 @@ export class AgentsSlice {
    * the chat shows the start (`Topic.start`) until the agent is ready. Never
    * retried. A manager also takes `members`, chats to put in its team, `task`,
    * the owner's request, and `team`, its members' model and effort. `inTeam`, a manager's
-   * chat, starts either in that manager's team.
+   * chat, starts either in that manager's team. `opens`, asked as it is
+   * answered, says whether its chat may still open.
    */
-  async createAgent(this: AppStore, args: { project?: string; cwd?: string; project_id?: string; place?: string; provider?: string; model?: string; effort?: string; login?: Login; manager?: boolean; members?: string[]; task?: string; team?: Record<string, Wire.LaunchChoice>; group?: string; prompt?: string; ephemeral?: boolean; attachments?: Outgoing[]; voice?: VoiceNote; inTeam?: string }): Promise<RequestOutcome> {
+  async createAgent(this: AppStore, args: { project?: string; cwd?: string; project_id?: string; place?: string; provider?: string; model?: string; effort?: string; login?: Login; manager?: boolean; members?: string[]; task?: string; team?: Record<string, Wire.LaunchChoice>; group?: string; prompt?: string; ephemeral?: boolean; attachments?: Outgoing[]; voice?: VoiceNote; inTeam?: string; opens?: () => boolean }): Promise<RequestOutcome> {
+    const from = location.hash;
     // Neither a project nor a folder: a chat, in a new folder in Chats.
     const payload: Record<string, unknown> = {};
     if (args.project) payload.project = args.project;
@@ -264,7 +266,8 @@ export class AgentsSlice {
     if (outcome.kind !== "uncertain") for (const f of files) if (f.upload) this.videoUploads.cancel(f.upload);
     if (outcome.kind === "done") {
       const topic = str(obj(outcome.value).topic);
-      if (topic) {
+      // Someone who went elsewhere meanwhile stays there.
+      if (topic && location.hash === from && (args.opens?.() ?? true)) {
         if (!this.state.topics[topic]) this.opening = new Set(this.opening).add(topic);
         this.show({ kind: "topic", topic });
       }

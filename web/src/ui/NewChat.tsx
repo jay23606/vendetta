@@ -18,7 +18,7 @@ import { PhotoEditor } from "./PhotoEditor";
 import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
 import { PlacePicker } from "./Places";
 import { CHATS } from "../kit/constants";
-import { useChosenProject, useNewAgent, useProjectRows } from "./newAgentForm";
+import { type NewAgentPicks, useChosenProject, useNewAgent, useProjectRows } from "./newAgentForm";
 import { ChoicePicker, teamDefaults } from "./TeamChoices";
 import { HostPick, LoginMenu, MenuButton, ProjectOption, ProjectSquare, ProviderMenu } from "./picks";
 import { finePointer } from "./viewport";
@@ -35,9 +35,15 @@ interface Held {
   note?: VoiceNote;
   kind: "agent" | "manager";
   ephemeral: boolean;
+  /** Where it was opened, and what it was to start. */
+  opened: string;
+  project: LaunchProject;
+  picks: NewAgentPicks;
 }
 /** Those, the oldest first: each next form opens with one. */
 let refusedForms: Held[] = [];
+/** How many forms are open. */
+let standing = 0;
 
 /** A form's opening text: a refused one's, then what else was left typed. */
 const leftTyped = (back?: Held) => {
@@ -71,11 +77,14 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   const closed = useRef(false);
   /** The attached photo open in the editor, by its place. */
   const [editing, setEditing] = useState<number>();
-  const [picked, setPicked] = useState<LaunchProject>();
+  const opened = JSON.stringify([from, startOn, inTeam]);
+  // Opened with a page's words, or from a project of its own, it starts as that says.
+  const [resumed] = useState(back && draft === undefined && (back.opened === opened || (from === undefined && inTeam === undefined)) ? back : undefined);
+  const [picked, setPicked] = useState<LaunchProject | undefined>(resumed?.project);
   /** A voice note whose start was refused, kept to be sent once one can. */
   const [note, setNote] = useState<VoiceNote | undefined>(back?.note);
-  const [ephemeral, setEphemeral] = useState(back?.ephemeral ?? false);
-  const [kind, setKind] = useState<"agent" | "manager">(back?.kind ?? "agent");
+  const [ephemeral, setEphemeral] = useState((draft === undefined && back?.ephemeral) || false);
+  const [kind, setKind] = useState<"agent" | "manager">((draft === undefined && back?.kind) || "agent");
   const [pickingPlace, setPickingPlace] = useState(false);
   const [busy, setBusy] = useState<"start" | "master" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -100,9 +109,11 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
     // The keyboard comes up with the field, as on iOS.
     field.current?.focus();
     closed.current = false;
+    standing += 1;
     refusedForms = refusedForms.filter((held) => held !== back);
     return () => {
       closed.current = true;
+      standing -= 1;
       void recorder.finish(true);
     };
   }, [recorder, back]);
@@ -115,7 +126,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   const project = useChosenProject(projects, picked, projects && defaultProject(projects, from), from !== undefined);
   const managing = kind === "manager";
   const [startsAt] = useState(() => (startOn ? { project: from ?? CHATS, place: startOn } : undefined));
-  const { form, provider, choices, choice, team, lostPlace, pickPlace, pickProvider, pickLogin, setChoice, setTeam } = useNewAgent({ project, manager: managing, place: startsAt });
+  const { form, provider, choices, choice, team, picked: picks, lostPlace, pickPlace, pickProvider, pickLogin, setChoice, setTeam } = useNewAgent({ project, manager: managing, place: startsAt, back: resumed?.picks });
   const rowOf = useProjectRows(projects, provider, form.provider, managing);
   const after = idleWords(options?.ephemeral_after_ms ?? 30 * 60_000);
   const filled = !!text.trim() || attachments.length > 0;
@@ -145,11 +156,13 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
     const typed = text.trim();
     // Sent: the draft goes, and comes back only if the start is refused.
     writeLocal(DRAFT, "");
-    const launch = { ...form.create, ...(ephemeral ? { ephemeral: true } : {}), ...(inTeam ? { inTeam } : {}), voice, attachments: attachments.length ? attachments : undefined };
+    // Its chat opens unless another form is being written by then.
+    const opens = () => !closed.current || standing === 0;
+    const launch = { ...form.create, opens, ...(ephemeral ? { ephemeral: true } : {}), ...(inTeam ? { inTeam } : {}), voice, attachments: attachments.length ? attachments : undefined };
     const outcome = await store.createAgent({ ...launch, ...(managing ? { manager: true, members: [], task: typed } : { prompt: typed || undefined }) });
     setBusy(null);
     if (outcome.kind !== "done") {
-      if (closed.current) refusedForms.push({ text, attachments, note: voice, kind, ephemeral });
+      if (closed.current) refusedForms.push({ text, attachments, note: voice, kind, ephemeral, opened, project, picks });
       // Where a later form holds words of its own, they stay the draft.
       if (!closed.current || !readLocal(DRAFT, "")) writeLocal(DRAFT, text);
       return setError(outcome.kind === "failed" ? outcome.message : (agentToast("create", "uncertain", outcome.message)?.text ?? outcome.message));

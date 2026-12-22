@@ -41,19 +41,26 @@ export function useOwnName(): string | undefined {
   });
 }
 
+/** What the owner picked in a form but its project, for the form that takes its place. */
+export interface NewAgentPicks {
+  placed?: { project: string; place: string; seen?: Wire.ProjectPlace };
+  provider: string;
+  picks: { harness: string; login?: Login; choice: Choice; team: Choice };
+}
+
 /**
  * A new agent's form for `project`. A place picked belongs to its project: another starts on its own default. The harness
  * is remembered between forms; a login, model, effort and team belong to the harness they were picked for.
  */
-export function useNewAgent({ project, manager, place: startOn }: { project?: LaunchProject; manager: boolean; /** The place picked to begin with, in the project named. */ place?: { project: string; place: string } }) {
+export function useNewAgent({ project, manager, place: startOn, back }: { project?: LaunchProject; manager: boolean; /** The place picked to begin with, in the project named. */ place?: { project: string; place: string }; /** What an earlier form had picked. */ back?: NewAgentPicks }) {
   const options = useApp((s) => s.launchOptions);
   const harnesses = useApp((s) => s.harnesses);
   const own = useOwnName();
   const key = project && launchKey(project);
   const sandbox = useApp(() => inSandbox(project));
-  const [placed, setPlaced] = useState<{ project: string; place: string; seen?: Wire.ProjectPlace } | undefined>(startOn);
-  const [provider, setProvider] = useState(() => readLocal(PROVIDER, ""));
-  const [picks, setPicks] = useState<{ harness: string; login?: Login; choice: Choice; team: Choice }>({ harness: "", choice: { model: "", effort: "" }, team: { model: "", effort: "" } });
+  const [placed, setPlaced] = useState<NewAgentPicks["placed"]>(back ? back.placed : startOn);
+  const [provider, setProvider] = useState(() => back?.provider ?? readLocal(PROVIDER, ""));
+  const [picks, setPicks] = useState<NewAgentPicks["picks"]>(back?.picks ?? { harness: "", choice: { model: "", effort: "" }, team: { model: "", effort: "" } });
   const mine = placed && placed.project === key ? placed : undefined;
   const listed = mine && project && placesOf(project).find((p) => p.place === mine.place);
   // Kept as last listed: once it is gone, it reads as it did.
@@ -91,6 +98,8 @@ export function useNewAgent({ project, manager, place: startOn }: { project?: La
     /** The harness picked, which a sandbox may not run: `form.provider` is the one it starts with. */
     provider,
     choices,
+    /** All of it as it stands, for a form that takes this one's place. */
+    picked: { placed: mine, provider, picks } satisfies NewAgentPicks,
     choice: kept.choice,
     team: kept.team,
     /** The place picked once its project lists it no more, for its picker to show. */
