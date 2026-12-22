@@ -34,7 +34,9 @@ const FOOTERS: &[&str] = &[
 /// captures it); `None` when its prompt shows. Claude draws a panel or dialog
 /// under a `▔` rule, in place of its prompt between two `─` rules. A reply can
 /// quote either: neither counts with the prompt drawn below it, and only one
-/// that ends the screen with its own footer is a panel or a choice.
+/// that ends the screen with its own footer is a panel or a choice. A small
+/// terminal cuts a panel's footer off: its title right under a rule across the
+/// whole terminal is enough, as Claude indents what it quotes.
 pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
     let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
     let rule = |line: &str, c: char| {
@@ -78,16 +80,23 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
     if region.is_empty() {
         return None;
     }
-    if footed(&region) {
-        let title = region[0].trim();
-        if let Some((_, name)) = PANELS.iter().find(|(start, _)| title.starts_with(start)) {
-            return Some(Blocker::Panel {
-                name: (*name).into(),
-            });
-        }
-        if let Some(choice) = choice(&region) {
-            return Some(choice);
-        }
+    let width = lines.iter().map(|line| line.chars().count()).max();
+    let titled = top.is_some_and(|top| {
+        lines[top].starts_with('\u{2594}')
+            && Some(lines[top].chars().count()) == width
+            && lines[top + 1] == region[0]
+    });
+    let footed = footed(&region);
+    let title = region[0].trim();
+    if (footed || titled)
+        && let Some((_, name)) = PANELS.iter().find(|(start, _)| title.starts_with(start))
+    {
+        return Some(Blocker::Panel {
+            name: (*name).into(),
+        });
+    }
+    if footed && let Some(choice) = choice(&region) {
+        return Some(choice);
     }
     Some(Blocker::Unknown {
         text: text(&region),
@@ -247,6 +256,39 @@ mod tests {
                 blocker(&under(panel)),
                 Some(Blocker::Panel { name: name.into() }),
                 "{panel}"
+            );
+        }
+    }
+
+    /// In a small terminal, whose screen ends before the panel's footer.
+    #[test]
+    fn a_panel_cut_off_before_its_footer_is_still_one() {
+        let rule = "▔".repeat(46);
+        for (panel, name) in [
+            (
+                "  Settings  Status   Config   Usage   Stats\n\n  Version:                    2.1.354\n  Model:\n  claude-sonnet-5-6\n  MCP servers:                1 failed ·     ↓",
+                "Settings",
+            ),
+            (
+                "  Help  General   Commands   Custom commands\n\n  Claude understands your codebase, makes\n  edits with your permission, and executes   ↓",
+                "/help",
+            ),
+        ] {
+            let open = format!("● ok\n\n✻ Churned for 0s · done 8:47\n{rule}\n{panel}\n");
+            assert_eq!(
+                blocker(&open),
+                Some(Blocker::Panel { name: name.into() }),
+                "{panel}"
+            );
+            // Quoted, it is indented, and never closed.
+            let quoted = open.replace(&rule, &format!("  {}", "▔".repeat(44)));
+            assert!(
+                matches!(blocker(&quoted), Some(Blocker::Unknown { .. })),
+                "{quoted}"
+            );
+            assert_eq!(
+                blocker(&format!("{open}\n{}\n❯ \n{0}\n", "─".repeat(46))),
+                None
             );
         }
     }
