@@ -23,6 +23,8 @@ pub const MEMORY_USED: f64 = 0.9;
 pub enum State {
     /// Its figures, as read.
     Live,
+    /// Its worker missed its last answers: its figures as last read, at this time (ms).
+    Late { heard_ms: i64 },
     /// Its worker answered without its figures: the plugin is off there.
     Off,
     /// Its worker was linked and is no longer, since this time (ms).
@@ -46,9 +48,9 @@ impl HostView {
         &self.snapshot.name
     }
 
-    /// It has figures to draw: live and sampled twice.
+    /// It has figures to draw: read, if late, and sampled twice.
     fn measured(&self) -> bool {
-        self.state == State::Live && self.snapshot.cpu.is_some()
+        matches!(self.state, State::Live | State::Late { .. }) && self.snapshot.cpu.is_some()
     }
 
     pub fn warnings(&self) -> Vec<Warning> {
@@ -80,6 +82,16 @@ impl HostView {
         out
     }
 
+    /// A warning as a notice words it: a late host's says when it was read.
+    fn notice(&self, warning: &Warning, now_ms: i64) -> String {
+        match self.state {
+            State::Late { heard_ms } => {
+                format!("{} · as of {}", warning.text, clock(heard_ms, now_ms))
+            }
+            _ => warning.text.clone(),
+        }
+    }
+
     fn fullest_disk(&self) -> Option<f64> {
         self.snapshot
             .disks
@@ -89,15 +101,18 @@ impl HostView {
     }
 
     /// The summary the Overview reads, and the fleet's own line.
-    pub fn summary(&self) -> Value {
+    pub fn summary(&self, now_ms: i64) -> Value {
         let s = &self.snapshot;
         let state = match self.state {
-            State::Live if s.cpu.is_none() => "measuring",
-            State::Live => "live",
+            State::Live | State::Late { .. } if s.cpu.is_none() => "measuring",
+            State::Live | State::Late { .. } => "live",
             State::Off => "off",
             State::Unreachable { .. } => "unreachable",
         };
         let mut out = json!({"name": s.name, "state": state});
+        if let State::Late { heard_ms } = self.state {
+            out["as_of"] = json!(clock(heard_ms, now_ms));
+        }
         if self.measured() {
             out["cpu"] = json!(round(s.cpu_avg.or(s.cpu).unwrap_or(0.0)));
             out["memory"] = json!(round(s.memory.map(|m| m.share()).unwrap_or(0.0)));
@@ -107,7 +122,7 @@ impl HostView {
             out["warnings"] = self
                 .warnings()
                 .iter()
-                .map(|w| json!({"kind": w.kind, "text": w.text}))
+                .map(|w| json!({"kind": w.kind, "text": self.notice(w, now_ms)}))
                 .collect();
         }
         out
@@ -224,7 +239,12 @@ fn host(nodes: &mut Map<String, Value>, view: &HostView, collapsed: bool, now_ms
             format!("Unreachable since {}", clock(*since_ms, now_ms))
         }
         State::Off => "Resources off".into(),
-        State::Live if s.cpu.is_none() => "Measuring…".into(),
+        State::Live | State::Late { .. } if s.cpu.is_none() => "Measuring…".into(),
+        State::Late { heard_ms } => format!(
+            "As of {} · load {}",
+            clock(*heard_ms, now_ms),
+            format::load(s.load[0])
+        ),
         State::Live => format!(
             "{} · up {} · load {}",
             format::count(s.cores as usize, "core", "cores"),
@@ -426,7 +446,7 @@ fn host(nodes: &mut Map<String, Value>, view: &HostView, collapsed: bool, now_ms
         children.push(key);
     }
     // Sandboxes show whenever read, on a host whose own figures do not.
-    if view.state == State::Live && !s.sandboxes.is_empty() {
+    if matches!(view.state, State::Live | State::Late { .. }) && !s.sandboxes.is_empty() {
         let table = format!("mt:{name}");
         nodes.insert(
             table.clone(),
@@ -482,7 +502,7 @@ pub fn build(hosts: &[HostView], now_ms: i64) -> Value {
             let key = format!("warn:{}:{}", view.name(), warning.kind);
             nodes.insert(
                 key.clone(),
-                json!({"kind": "notice", "kicker": view.name(), "text": warning.text, "tone": "ask"}),
+                json!({"kind": "notice", "kicker": view.name(), "text": view.notice(&warning, now_ms), "tone": "ask"}),
             );
             notices.push(key);
         }
@@ -960,11 +980,45 @@ mod tests {
     }
 
     #[test]
+    fn a_late_host_shows_its_last_figures_and_their_time() {
+        let mut hosts = sample_hosts();
+        let live = build(&hosts, NOW);
+        let heard_ms = NOW - 60_000;
+        hosts[2].state = State::Late { heard_ms };
+        let late = build(&hosts, NOW);
+        let (live, late) = (&live["nodes"]["host:mac"], &late["nodes"]["host:mac"]);
+        assert_eq!(
+            late["subtitle"],
+            json!(format!("As of {} · load 2.10", clock(heard_ms, NOW)))
+        );
+        assert_eq!(late["trailing"], live["trailing"]);
+        assert_eq!(late["children"], live["children"]);
+        let summary = hosts[2].summary(NOW);
+        assert_eq!(summary["state"], "live");
+        assert_eq!(summary["as_of"], json!(clock(heard_ms, NOW)));
+
+        // Its warnings say when they were read, on the page and the Overview.
+        hosts[0].state = State::Late { heard_ms };
+        let dated = format!(" · as of {}", clock(heard_ms, NOW));
+        let page = build(&hosts, NOW);
+        let warnings = hosts[0].summary(NOW)["warnings"].clone();
+        assert!(!warnings.as_array().unwrap().is_empty());
+        for warning in warnings.as_array().unwrap() {
+            assert!(warning["text"].as_str().unwrap().ends_with(&dated));
+            let key = format!("warn:arch:{}", warning["kind"].as_str().unwrap());
+            assert_eq!(page["nodes"][&key]["text"], warning["text"]);
+        }
+    }
+
+    #[test]
     fn the_summary_says_each_hosts_state() {
         let hosts = sample_hosts();
-        let states: Vec<Value> = hosts.iter().map(|h| h.summary()["state"].clone()).collect();
+        let states: Vec<Value> = hosts
+            .iter()
+            .map(|h| h.summary(NOW)["state"].clone())
+            .collect();
         assert_eq!(states, ["live", "live", "live", "unreachable"]);
-        let arch = hosts[0].summary();
+        let arch = hosts[0].summary(NOW);
         assert_eq!(arch["cpu"], 0.88);
         assert_eq!(arch["warnings"].as_array().unwrap().len(), 3);
         let off = HostView {
@@ -974,7 +1028,7 @@ mod tests {
             },
             state: State::Off,
         };
-        assert_eq!(off.summary()["state"], "off");
+        assert_eq!(off.summary(NOW)["state"], "off");
         let page = build(&[off], NOW);
         assert_eq!(page["nodes"]["host:x"]["subtitle"], "Resources off");
     }

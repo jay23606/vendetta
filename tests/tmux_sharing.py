@@ -310,8 +310,8 @@ def main():
     def hint_of(predicate, what):
         """The row and its jump hint, in the panel that has hints (the focused one)."""
         row = shown(lambda s: next((line for line in s.splitlines()
-                                    if predicate(line) and re.match(r'│[› ]\s*\d+', line)), None), what)
-        return row, re.match(r'│[› ]\s*(\d+)', row).group(1)
+                                    if predicate(line) and re.match(r' [› ]\s*\d+', line)), None), what)
+        return row, re.match(r' [› ]\s*(\d+)', row).group(1)
 
     def select_row(predicate, what):
         """Selects the row by its jump hint; relative hints move with the
@@ -319,21 +319,22 @@ def main():
         press('Escape')
 
         def selected():
-            if any(line.startswith('│›') and predicate(line) for line in screen().splitlines()):
+            if any(line.startswith(' ›') and predicate(line) for line in screen().splitlines()):
                 return True
             time.sleep(.3)  # sleep-ok: retry pacing; the selection settles before the next hint
             row, hint = hint_of(predicate, what)
-            if not row.startswith('│›'):
+            if not row.startswith(' ›'):
                 press(*hint)
             time.sleep(.3)  # sleep-ok: retry pacing; the hint's selection draws before it is read
-            return any(line.startswith('│›') and predicate(line) for line in screen().splitlines())
+            return any(line.startswith(' ›') and predicate(line) for line in screen().splitlines())
         try:
             wait(selected, f'{what}, selected', timeout=30, every=.2)
         except AssertionError:
             raise AssertionError(f'{what}, selected\n{screen()}')
 
     def agent_row(line):
-        return 'Shopping list' in line and '⇄' in line
+        # Its title in the tree's columns: the preview's header, beside another row, has it too.
+        return 'Shopping list' in line[:90] and '⇄' in line
 
     def project_row(line):
         return 'groceries ⇄ Georgi' in line

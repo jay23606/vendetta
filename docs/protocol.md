@@ -1590,8 +1590,9 @@ left out.
 
 The plugin serves the `resources` service: `snapshot` (the worker's alone) answers this
 host's figures, `summary` (plugins and the owner) `{hosts: [{name, state, cpu?, memory?,
-disk?, warnings?: [{kind, text}]}]}`, `state` one of `live`, `measuring`, `unsupported`,
-`off`, `unreachable`, the figures shares of 0 to 1.
+disk?, as_of?, warnings?: [{kind, text}]}]}`, `state` one of `live`, `measuring`, `unsupported`,
+`off`, `unreachable`, the figures shares of 0 to 1; `as_of` (`14:02`) marks a `live` host
+that stopped answering, its last figures held for 10 minutes.
 
 The `diff` plugin serves the `diff` service: `chats_git` (plugins) answers `{chats: [{owner,
 added, removed, state, pr?: {number, state}}]}`, one per conversation key (`owner`): its open
