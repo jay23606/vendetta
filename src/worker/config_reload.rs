@@ -31,71 +31,256 @@ const SHARED: [&str; 2] = ["master", "icons"];
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
-    /// Parse and validate the config file, with the coordinator's shared
-    /// layer and, on a coordinator, coordinator.toml's [[shared]], without
-    /// applying it.
-    Check,
-    /// Each value this worker runs with and where it comes from: default,
-    /// coordinator, or this worker.
+    /// Each value set, and where it comes from: coordinator, or this worker.
+    /// With KEY, that key or table alone, its unset keys' defaults too.
     Show {
         /// One key or table, dotted: `auto_delete.after`, `plugins.ntfy`.
         key: Option<String>,
     },
+    /// Set one key, and have the worker apply it: `vendetta config set
+    /// auto_delete.enabled true`. The rest of the file stays as it is.
+    Set {
+        /// The key, dotted: `auto_delete.after`, `plugins.ntfy.url`.
+        key: String,
+        /// Its value; for a list, each entry in turn; `-` to read it from stdin.
+        #[arg(allow_hyphen_values = true)]
+        value: Vec<String>,
+    },
+    /// Take one key or table out of the config, back to its default, and have
+    /// the worker apply it.
+    Unset {
+        /// The key or table, dotted: `auto_delete.after`, `plugins.ntfy`.
+        key: String,
+    },
+    /// Open the config in your editor ($VISUAL, $EDITOR); it is saved once it
+    /// is valid, and the worker applies it.
+    Edit,
+    /// Print the config file's path.
+    Path,
+    /// Check the config file without applying it: its values, its keys, and
+    /// what the coordinator shares.
+    Check,
     /// Have the worker read and apply the config file now; it also does
     /// whenever the file changes.
     Reload,
 }
 
 pub(crate) fn command(config: Option<PathBuf>, command: Command) -> Result<()> {
+    use crate::worker::config_edit;
+    let path = config.unwrap_or_else(vendetta_base::config::default_path);
     match command {
-        Command::Check => {
-            let path = match config {
-                Some(path) => path,
-                None => vendetta_base::config::default_path(),
-            };
-            // A coordinator alone: its coordinator.toml is what there is to check.
-            if !path.exists() && vendetta_base::settings::coordinator_file::config_path().exists() {
-                return check_shared(&path);
-            }
-            let loaded = Loaded::read(&path)?;
-            for key in &loaded.unknown {
-                eprintln!("Warning: {}: unknown key `{key}` ignored", path.display());
-            }
-            vendetta_plugins::commands::report(&loaded.config.plugins, &crate::builtin_commands());
-            check_tui(&loaded, &path)?;
-            let joined = loaded.config.coordinator.is_some();
-            if let Some(warning) = vendetta_base::settings::placement::ignored(
-                &vendetta_base::settings::placement::own_rules(&path),
-                joined,
-            ) {
-                eprintln!("Warning: {warning}");
-            }
-            check_shared(&path)?;
-            println!("{} is valid", path.display());
-            Ok(())
-        }
+        Command::Check => check(&path),
         Command::Show { key } => {
-            let path = config.unwrap_or_else(vendetta_base::config::default_path);
-            for line in crate::worker::config_show::lines(&path, key.as_deref())? {
+            let lines = crate::worker::config_show::lines(&path, key.as_deref())?;
+            if lines.is_empty() {
+                eprintln!(
+                    "{} sets nothing: every key has its default (`vendetta config show TABLE` \
+                     lists a table's)",
+                    path.display()
+                );
+            }
+            for line in lines {
                 println!("{line}");
             }
             Ok(())
         }
+        Command::Set { key, value } => set(&path, &key, value),
+        Command::Unset { key } => {
+            let (parts, _) = config_edit::resolve(&path, &key)?;
+            let key = crate::config_keys::dotted(&parts);
+            if !config_edit::unset(&path, &parts)? {
+                println!("{} does not set {key}", path.display());
+                return Ok(());
+            }
+            println!("{key} is unset");
+            applied(&path, &parts);
+            Ok(())
+        }
+        Command::Edit => {
+            if config_edit::edit(&path)? {
+                println!("Saved {}", path.display());
+                applied(&path, &[]);
+            } else {
+                println!("No change");
+            }
+            Ok(())
+        }
+        Command::Path => {
+            println!("{}", path.display());
+            Ok(())
+        }
         Command::Reload => {
-            let reply = vendetta_protocol_rt::Client::connect(
-                &vendetta_protocol_rt::socket_path()?,
-                "config-reload",
-            )
-            .context("The worker applies the config; start it with `vendetta notify start`")?
-            .call_timeout(
-                "config_reload",
-                json!({}),
-                ASKED_WAIT + Duration::from_secs(5),
-            )?;
-            println!("{}", reply["summary"].as_str().unwrap_or("Config reloaded"));
+            println!("{}", reload()?);
             Ok(())
         }
     }
+}
+
+/// Has the running worker apply its config file now; what that changed.
+fn reload() -> Result<String> {
+    let reply = vendetta_protocol_rt::Client::connect(
+        &vendetta_protocol_rt::socket_path()?,
+        "config-reload",
+    )
+    .context("The worker applies the config; start it with `vendetta notify start`")?
+    .call_timeout(
+        "config_reload",
+        json!({}),
+        ASKED_WAIT + Duration::from_secs(5),
+    )?;
+    Ok(reply["summary"]
+        .as_str()
+        .unwrap_or("Config reloaded")
+        .to_owned())
+}
+
+/// What the worker answers a reload that changes nothing.
+const UNCHANGED: &str = "Config unchanged";
+
+/// `vendetta config set KEY VALUE...`.
+fn set(path: &Path, key: &str, words: Vec<String>) -> Result<()> {
+    use crate::worker::config_edit;
+    let (parts, node) = config_edit::resolve(path, key)?;
+    let key = crate::config_keys::dotted(&parts);
+    let typed = !words.is_empty() && words != ["-"];
+    let words = match words.as_slice() {
+        [dash] if dash == "-" => {
+            let text = std::io::read_to_string(std::io::stdin()).context("Read the value")?;
+            vec![text.trim_end_matches(['\n', '\r']).to_owned()]
+        }
+        [] => anyhow::bail!("Give {key} a value, or `-` to read it from stdin"),
+        _ => words,
+    };
+    // On is more than a key: the plugin installed, and what it needs set.
+    if let [plugins, name, enabled] = parts.as_slice()
+        && plugins == "plugins"
+        && enabled == "enabled"
+    {
+        return match words.join(" ").as_str() {
+            "true" | "on" | "yes" => crate::plugins::switch::enable(name, path),
+            "false" | "off" | "no" => crate::plugins::switch::disable(name, path),
+            _ => anyhow::bail!("{key}: it takes on or off"),
+        };
+    }
+    let value = config_edit::read(&parts, node, &words)?;
+    let credential = config_edit::credential(&parts, node, &value);
+    anyhow::ensure!(
+        !(credential && typed),
+        "{key} looks like a password or token, which your shell would keep in its history: \
+         pipe it to `vendetta config set {key} -`"
+    );
+    let changed = config_edit::set(path, &parts, node, &value)?;
+    if credential {
+        println!("{key} is set");
+    } else {
+        println!("{key} = {value}");
+    }
+    say(&changed);
+    applied(path, &parts);
+    Ok(())
+}
+
+/// Says what a change did beside what was asked.
+fn say(changed: &crate::worker::config_edit::Changed) {
+    if !changed.replaced.is_empty() {
+        println!("In place of {}", changed.replaced.join(", "));
+    }
+    if let Some(name) = &changed.left_off {
+        println!("The plugin {name} stays off: turn it on with `vendetta plugin enable {name}`");
+    }
+    if changed.private {
+        println!("Only you can read the config file from now on");
+    }
+    if changed.master {
+        println!("This worker runs a Master now");
+    }
+}
+
+/// Says when a change to the key at `parts` of the config at `path` takes effect,
+/// having the worker apply it when it runs on that file.
+pub(crate) fn applied(path: &Path, parts: &[String]) {
+    let layers = vendetta_base::settings::shared::Layers::read(path).unwrap_or_default();
+    let at: Vec<&str> = parts.iter().map(String::as_str).collect();
+    if !at.is_empty() && layers.source(&at) == vendetta_base::settings::shared::Source::Coordinator
+    {
+        println!("The coordinator's value applies now");
+    }
+    match at.first() {
+        Some(&"tui") => {
+            println!("The chooser reads it when it next opens");
+            return;
+        }
+        Some(&"owner") => println!("It applies once you confirm it: vendetta owner confirm"),
+        Some(&"secrets") => println!("It applies once you confirm it: vendetta secret confirm"),
+        _ => {}
+    }
+    if path != vendetta_base::config::default_path() {
+        return;
+    }
+    let running = vendetta_base::worker_state::Paths::new()
+        .and_then(|paths| paths.lock("worker.lock"))
+        .is_ok_and(|lock| lock.is_none());
+    if !running {
+        println!("It applies when the worker starts: vendetta notify start");
+        return;
+    }
+    match reload() {
+        // The worker saw the file change before it was asked.
+        Ok(summary) if summary == UNCHANGED => println!("The worker applied it"),
+        Ok(summary) => println!("{summary}"),
+        Err(error) => eprintln!("The worker did not apply it: {error:#}"),
+    }
+}
+
+/// `vendetta config check`.
+fn check(path: &Path) -> Result<()> {
+    if !path.exists() {
+        // A coordinator alone: its coordinator.toml is what there is to check.
+        if !vendetta_base::settings::coordinator_file::config_path().exists() {
+            println!("No config at {}: every key has its default", path.display());
+        }
+        return check_shared(path);
+    }
+    let loaded = Loaded::read(path)?;
+    let mut warnings: Vec<String> = loaded
+        .unknown
+        .iter()
+        .map(|key| {
+            let hint = crate::config_keys::parts(key)
+                .map(|parts| crate::config_keys::unknown(&parts))
+                .unwrap_or_else(|_| format!("{key} is no config key"));
+            format!("{hint} (ignored)")
+        })
+        .collect();
+    warnings.extend(crate::worker::config_check::warnings(path)?);
+    vendetta_plugins::commands::report(&loaded.config.plugins, &crate::builtin_commands());
+    check_tui(path)?;
+    let joined = loaded.config.coordinator.is_some();
+    warnings.extend(
+        vendetta_base::settings::placement::ignored(
+            &vendetta_base::settings::placement::own_rules(path),
+            joined,
+        )
+        .map(str::to_owned),
+    );
+    for warning in &warnings {
+        eprintln!("Warning: {warning}");
+    }
+    check_shared(path)?;
+    let broken = crate::worker::config_check::broken(path)?;
+    if !broken.is_empty() {
+        anyhow::bail!(
+            "{} loads, but not all of its plugins work with it:\n  {}",
+            path.display(),
+            broken.join("\n  ")
+        );
+    }
+    match warnings.len() {
+        0 => println!("{} is valid", path.display()),
+        1 => println!("{} is valid, with a warning", path.display()),
+        count => println!("{} is valid, with {count} warnings", path.display()),
+    }
+    Ok(())
 }
 
 /// The shared layer beside `path`: every key one the coordinator may share
@@ -122,9 +307,11 @@ fn check_shared(path: &Path) -> Result<()> {
 
 /// `[tui]` and its profiles, by the chooser's own `check`, when a plugin
 /// registers `vendetta tui`: the worker reads none of it.
-fn check_tui(loaded: &Loaded, path: &Path) -> Result<()> {
+pub(super) fn check_tui(path: &Path) -> Result<()> {
     let Ok(commands) =
-        vendetta_plugins::commands::resolve(&loaded.config.plugins, &crate::builtin_commands())
+        vendetta_base::config::Config::load(Some(path.to_owned())).and_then(|config| {
+            vendetta_plugins::commands::resolve(&config.plugins, &crate::builtin_commands())
+        })
     else {
         return Ok(());
     };
@@ -248,7 +435,7 @@ pub(super) struct Outcome {
 impl Outcome {
     pub(super) fn summary(&self) -> String {
         if self.sections.is_empty() {
-            return "Config unchanged".to_owned();
+            return UNCHANGED.to_owned();
         }
         let mut parts = vec![format!(
             "changed {}",

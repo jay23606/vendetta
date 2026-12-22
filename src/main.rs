@@ -4,6 +4,7 @@
 mod chooser;
 mod config_keys;
 mod control;
+mod interactive;
 mod plugins;
 mod tools;
 mod worker;
@@ -200,7 +201,7 @@ enum Action {
         #[command(subcommand)]
         command: vendetta_secrets::cli::Command,
     },
-    /// Check config.toml, or have the worker apply it now.
+    /// Your settings: show, set, and check any key of config.toml.
     Config {
         #[command(subcommand)]
         command: worker::config_reload::Command,
@@ -297,8 +298,8 @@ enum Action {
         #[command(subcommand)]
         command: ApiCommand,
     },
-    /// Plugins from a Git repository: install, list, update, remove, turn
-    /// on or off, and search the public index.
+    /// Plugins: which are on, turning one on or off, and installing, updating,
+    /// and removing them.
     #[command(name = "plugin")]
     PluginInstall {
         #[command(subcommand)]

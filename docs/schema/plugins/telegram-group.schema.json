@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "Telegram group bridge settings under `[plugins.telegram-group]`.",
+  "description": "One agent shared in a Telegram group: people there mention it or reply to it.",
   "properties": {
     "allowed_user_ids": {
       "default": [],

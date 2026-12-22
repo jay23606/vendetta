@@ -1102,6 +1102,10 @@
             }
           },
           "type": "object",
+          "x-docs": "start/connect",
+          "x-needs": [
+            "public_url"
+          ],
           "x-shared": "some"
         },
         "apps": {
@@ -1165,6 +1169,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/marketplace",
+          "x-needs": [],
           "x-shared": "some"
         },
         "claude-proxy": {
@@ -1279,6 +1285,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#claude-proxy",
+          "x-needs": [],
           "x-shared": "some"
         },
         "dashboard": {
@@ -1313,6 +1321,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/overview#in-the-apps",
+          "x-needs": [],
           "x-shared": "some"
         },
         "desktop-alerts": {
@@ -1347,6 +1357,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/notifications#desktop-alerts",
+          "x-needs": [],
           "x-shared": "some"
         },
         "dictation": {
@@ -1528,6 +1540,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/voice#dictation",
+          "x-needs": [],
           "x-shared": "some"
         },
         "diff": {
@@ -1562,6 +1576,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/changes",
+          "x-needs": [],
           "x-shared": "some"
         },
         "discord": {
@@ -1746,6 +1762,14 @@
             }
           },
           "type": "object",
+          "x-docs": "using/messaging",
+          "x-needs": [
+            "owner_id",
+            "guild_id",
+            "category_id",
+            "channel_id",
+            "token"
+          ],
           "x-shared": "some"
         },
         "forges": {
@@ -1888,6 +1912,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#forges",
+          "x-needs": [],
           "x-shared": "some"
         },
         "git-proxy": {
@@ -2011,6 +2037,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#git-proxy",
+          "x-needs": [],
           "x-shared": "some"
         },
         "github": {
@@ -2085,6 +2113,10 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#github",
+          "x-needs": [
+            "client_id"
+          ],
           "x-shared": "some"
         },
         "harness-agy": {
@@ -2119,6 +2151,8 @@
             }
           },
           "type": "object",
+          "x-docs": "start/install#provider-integrations",
+          "x-needs": [],
           "x-shared": "some"
         },
         "harness-claude": {
@@ -2153,6 +2187,8 @@
             }
           },
           "type": "object",
+          "x-docs": "start/install#provider-integrations",
+          "x-needs": [],
           "x-shared": "some"
         },
         "harness-codex": {
@@ -2187,6 +2223,8 @@
             }
           },
           "type": "object",
+          "x-docs": "start/install#provider-integrations",
+          "x-needs": [],
           "x-shared": "some"
         },
         "harness-omp": {
@@ -2221,6 +2259,8 @@
             }
           },
           "type": "object",
+          "x-docs": "start/install#provider-integrations",
+          "x-needs": [],
           "x-shared": "some"
         },
         "harness-opencode": {
@@ -2255,6 +2295,8 @@
             }
           },
           "type": "object",
+          "x-docs": "start/install#provider-integrations",
+          "x-needs": [],
           "x-shared": "some"
         },
         "hud": {
@@ -2535,6 +2577,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/hud#desktop-hud",
+          "x-needs": [],
           "x-shared": "some"
         },
         "hud-kitty": {
@@ -2631,6 +2675,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/hud#kitty-hud-hyprland",
+          "x-needs": [],
           "x-shared": "some"
         },
         "local-secrets": {
@@ -2686,6 +2732,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#local-secrets",
+          "x-needs": [],
           "x-shared": "some"
         },
         "ntfy": {
@@ -2788,6 +2836,10 @@
             }
           },
           "type": "object",
+          "x-docs": "using/notifications#ntfy",
+          "x-needs": [
+            "url"
+          ],
           "x-shared": "some"
         },
         "personal-hub": {
@@ -2841,6 +2893,10 @@
             }
           },
           "type": "object",
+          "x-docs": "using/tasks",
+          "x-needs": [
+            "vault"
+          ],
           "x-shared": "some"
         },
         "pictures": {
@@ -2875,6 +2931,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#roles",
+          "x-needs": [],
           "x-shared": "some"
         },
         "proton-pass": {
@@ -2931,6 +2989,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#proton-pass",
+          "x-needs": [],
           "x-shared": "some"
         },
         "resources": {
@@ -2965,6 +3025,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#resources",
+          "x-needs": [],
           "x-shared": "some"
         },
         "scopes": {
@@ -3035,6 +3097,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#agent-scopes",
+          "x-needs": [],
           "x-shared": "some"
         },
         "shortcuts": {
@@ -3108,6 +3172,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/terminals#anywhere-on-the-desktop",
+          "x-needs": [],
           "x-shared": "some"
         },
         "speech": {
@@ -3581,6 +3647,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/voice#transcription",
+          "x-needs": [],
           "x-shared": "some"
         },
         "tailscale": {
@@ -3662,6 +3730,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#tailscale",
+          "x-needs": [],
           "x-shared": "some"
         },
         "telegram": {
@@ -3835,11 +3905,16 @@
             }
           },
           "type": "object",
+          "x-docs": "using/messaging",
+          "x-needs": [
+            "owner_id",
+            "token"
+          ],
           "x-shared": "some"
         },
         "telegram-group": {
           "additionalProperties": false,
-          "description": "Telegram group bridge settings under `[plugins.telegram-group]`.",
+          "description": "One agent shared in a Telegram group: people there mention it or reply to it.",
           "properties": {
             "allowed_user_ids": {
               "default": [],
@@ -3989,6 +4064,10 @@
             }
           },
           "type": "object",
+          "x-docs": "using/messaging",
+          "x-needs": [
+            "token"
+          ],
           "x-shared": "some"
         },
         "terminal-kitty": {
@@ -4109,6 +4188,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/terminals#kitty",
+          "x-needs": [],
           "x-shared": "some"
         },
         "terminal-tmux": {
@@ -4222,6 +4303,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/terminals#tmux",
+          "x-needs": [],
           "x-shared": "some"
         },
         "tools": {
@@ -4264,6 +4347,8 @@
             }
           },
           "type": "object",
+          "x-docs": "running/plugins#skills-and-mcp-tools-you-share",
+          "x-needs": [],
           "x-shared": "some"
         },
         "usage": {
@@ -4298,6 +4383,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/usage",
+          "x-needs": [],
           "x-shared": "some"
         },
         "voice-brain": {
@@ -4371,6 +4458,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/voice#voice-calls",
+          "x-needs": [],
           "x-shared": "some"
         },
         "voice-elevenlabs": {
@@ -4519,6 +4608,11 @@
             }
           },
           "type": "object",
+          "x-docs": "using/voice#voice-calls",
+          "x-needs": [
+            "token",
+            "voice"
+          ],
           "x-shared": "some"
         },
         "webhooks": {
@@ -4675,6 +4769,8 @@
             }
           },
           "type": "object",
+          "x-docs": "using/webhooks",
+          "x-needs": [],
           "x-shared": "some"
         }
       },
