@@ -3,7 +3,10 @@
 use super::*;
 use serde_json::json;
 use std::collections::HashMap;
-use vendetta_harness::{conformance, hooks::ancestor};
+use vendetta_harness::{
+    conformance,
+    hooks::{Holder, holder},
+};
 use vendetta_protocol::State;
 
 const ID: &str = "8450c25d-669c-4a04-9749-d85544c1b90c";
@@ -64,8 +67,8 @@ fn its_hook_is_found_on_its_own_branch_of_the_process_tree() {
         (50, (10, "agy".into())),
     ]);
     let detect = Agy.declaration().detect;
-    assert_eq!(ancestor(40, &tree, &Agy, &detect), Some(20));
-    assert_eq!(ancestor(10, &tree, &Agy, &detect), None);
+    assert_eq!(holder(40, &tree, &Agy, &detect), Some(Holder::Agent(20)));
+    assert_eq!(holder(10, &tree, &Agy, &detect), None);
 }
 
 #[test]

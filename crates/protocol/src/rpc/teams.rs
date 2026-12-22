@@ -394,6 +394,9 @@ pub struct AgentDeleted {
     /// The chats and topics deleted with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topics: Option<usize>,
+    /// As [`super::agents::Closed::continues`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
 }
 
 /// Keeps conversations from auto-delete, or stops keeping them.

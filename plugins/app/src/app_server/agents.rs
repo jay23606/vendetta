@@ -718,12 +718,18 @@ pub(super) fn stop_agent(shared: &Shared, conversation: &str) -> Result<Value> {
     if receipt["id"] != id {
         return Err(uncertain());
     }
+    let mut stopped = json!({});
+    // Why what it was doing goes on without it.
+    if receipt["continues"].is_string() {
+        stopped["continues"] = receipt["continues"].clone();
+    }
     if receipt["terminated"] == true {
-        return Ok(json!({}));
+        return Ok(stopped);
     }
     // It got the SIGTERM and runs on: the chat shows it stopping, then Force stop.
     if receipt["stopping"] == true {
-        return Ok(json!({"stopping": true}));
+        stopped["stopping"] = true.into();
+        return Ok(stopped);
     }
     if receipt["rejected"] != true {
         return Err(uncertain());
@@ -798,7 +804,11 @@ pub(super) fn restart_agent(shared: &Shared, conversation: &str, force: bool) ->
         return Err(uncertain());
     }
     if receipt["restarted"] == true {
-        return Ok(json!({"resending": receipt["resending"]}));
+        let mut restarted = json!({"resending": receipt["resending"]});
+        if receipt["continues"].is_string() {
+            restarted["continues"] = receipt["continues"].clone();
+        }
+        return Ok(restarted);
     }
     if receipt["rejected"] != true {
         return Err(uncertain());

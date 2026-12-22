@@ -42,7 +42,7 @@ record = dict(provider="codex", pid=me, process_start=start, session_id=f"fixtur
 path = state / f"{me}.json"
 path.with_suffix(".tmp").write_text(json.dumps(record))
 path.with_suffix(".tmp").replace(path)
-print(f"FIXTURE READY {me}", flush=True)
+print("FIXTURE HISTORY\n" * 60 + f"\x1b[48;5;24m{'w' * 600}\x1b[m\nFIXTURE READY {me}", flush=True)
 with open(log, "ab", buffering=0) as output:
     while True:
         data = os.read(0, 4096)
@@ -164,6 +164,25 @@ def kitty_only(kitty, host, env, socket, config, temp, project):
     wait_for(lambda: 'FIXTURE READY' in kitty.text(window), 'Fixture never drew')
     read = rpc.call('read_agent', {'id': first['id']})
     assert 'FIXTURE READY' in json.dumps(read), read
+    # A line that wraps is as many rows here as Kitty shows.
+    drawn = rpc.call('screen', {'id': first['id']})
+    rows = [''.join(run['t'] for run in row) for row in drawn['lines']]
+    wide = [len(row) for row in rows if row.startswith('ww')]
+    assert len(wide) > 1 and set(wide[:-1]) == {drawn['cols']} and sum(wide) == 600, (wide, drawn['cols'])
+    # What it shows is the live screen, its colours and cursor too, whatever the owner scrolled to.
+    pane = next(item for item in host.call('panes') if item['id'].endswith(f'_{window}'))
+    place = {'server': pane['server'], 'target': f"{pane['session']}:{pane['window']}.{pane['id']}"}
+    def live():
+        return host.call('screen', {'pane': place, 'viewer_tty': None})
+    shown = live()
+    lines = shown['text'].splitlines()
+    ready = next(at for at, line in enumerate(lines) if 'FIXTURE READY' in line)
+    assert '48:5:24' in shown['text'].replace(';', ':'), shown
+    assert (shown['cursor_x'], shown['cursor_y'], shown['cursor_visible']) == (0, ready + 1, True), shown
+    kitty.run('scroll-window', '--match', f'id:{window}', 'start')
+    wait_for(lambda: 'FIXTURE READY' not in kitty.text(window), 'The window did not scroll back')
+    assert live() == shown, live()
+    kitty.run('scroll-window', '--match', f'id:{window}', 'end')
     log = Path(env['FIXTURE_LOG'])
     sent = rpc.call('send_message', {'id': first['id'], 'text': 'typed-through-kitty'})
     wait_for(lambda: log.exists() and b'typed-through-kitty' in log.read_bytes(), f'Prompt not typed: {sent}')

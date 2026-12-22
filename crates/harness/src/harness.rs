@@ -8,7 +8,7 @@ use vendetta_protocol::{FinalReference, Profile};
 
 /// The version of these calls and their types. A harness speaking another is
 /// refused at `hello`.
-pub const CONTRACT: u32 = 10;
+pub const CONTRACT: u32 = 11;
 
 /// The error of a call a harness does not answer.
 fn unsupported<T>(call: &str) -> Result<T> {
@@ -109,10 +109,36 @@ pub trait Harness: Send + Sync {
     fn typed(&self, _screen: &str, _text: &str) -> Result<Option<crate::native::Typed>> {
         unsupported("typed")
     }
+    /// What the prompt that has the keys on `screen`, a shared server's
+    /// terminal, holds of `text`: `Absent`, nothing at all, or `InPrompt`,
+    /// that alone.
+    fn holds(
+        &self,
+        _screen: &crate::native::Drawn,
+        _text: &str,
+    ) -> Result<Option<crate::native::Typed>> {
+        unsupported("holds")
+    }
     /// The whole set of live agents whose status the harness derives from
     /// their transcripts. A newly watched path's status comes from its tail.
     fn watch(&self, _agents: &[Watched]) -> Result<()> {
         unsupported("watch")
+    }
+    /// What each of `query.clients` that is a client of shared server
+    /// `query.server` shows.
+    fn clients(&self, _query: &ClientsQuery) -> Result<Clients> {
+        unsupported("clients")
+    }
+    /// Ends the turn of a conversation a shared server runs; done once it
+    /// has ended, or none was running.
+    fn end_turn(&self, _turn: &SharedTurn) -> Result<()> {
+        unsupported("end_turn")
+    }
+    /// Gives a prompt to a conversation a shared server runs, whichever its
+    /// terminals show. An error after which the server may have it leaves
+    /// that uncertain; one it never got is [`Took::Refused`].
+    fn prompt(&self, _prompt: &SharedPrompt) -> Result<Took> {
+        unsupported("prompt")
     }
 
     // Launch.

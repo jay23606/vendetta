@@ -34,6 +34,8 @@ pub(super) fn watch(mut sets: BTreeMap<String, Vec<Watched>>) {
     for id in ids {
         let mut set = sets.remove(&id).unwrap_or_default();
         set.sort_by(|left, right| (left.pid, &left.path).cmp(&(right.pid, &right.path)));
+        // Two terminals may show one conversation.
+        set.dedup();
         if watched.get(&id) == Some(&set) {
             continue;
         }

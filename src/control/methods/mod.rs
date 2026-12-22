@@ -151,6 +151,7 @@ pub(crate) struct Control {
 
 impl Control {
     pub(crate) fn new(terminals: Arc<vendetta_agents::terminals::terminal::Terminals>) -> Self {
+        discovery::look_through(terminals.clone());
         let namespace = format!(
             "{}-{}",
             std::process::id(),
@@ -404,7 +405,7 @@ impl Control {
         &self,
         plan: &vendetta_agents::agents::deletion::Deletion,
     ) -> Result<()> {
-        vendetta_agents::agents::deletion::carry_out(plan, &self.terminals, self.caller())
+        vendetta_agents::agents::deletion::carry_out(plan, &self.terminals, self.caller()).map(drop)
     }
 
     pub(crate) fn terminals(&self) -> &vendetta_agents::terminals::terminal::Terminals {

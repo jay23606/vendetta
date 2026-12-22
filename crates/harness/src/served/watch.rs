@@ -86,7 +86,8 @@ impl Reader {
     }
 
     /// Writes the agent's status record when its own transcript's status
-    /// changed since the last one written.
+    /// changed since the last one written, unless a hook has said something
+    /// later.
     fn write(&mut self, kit: &Kit, directory: &Path) {
         let Some((session_id, true)) = self.header.clone() else {
             return;
@@ -97,20 +98,20 @@ impl Reader {
         if self.written.as_ref() == Some(&status) {
             return;
         }
+        let (cwd, terminal) = crate::status::place(self.agent.pid, self.agent.shared);
         let record = HookRecord {
             provider: kit.id.clone(),
             pid: self.agent.pid,
             process_start: self.agent.start.clone(),
+            shared: self.agent.shared,
             session_id,
             state: status.state,
             activity: None,
             question_pending: Some(status.question_pending),
             detail: status.detail.clone(),
             updated_ms: status.updated_ms,
-            cwd: vendetta_protocol_rt::process::cwd(self.agent.pid)
-                .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            terminal: vendetta_protocol_rt::process::terminal_variables(self.agent.pid),
+            cwd,
+            terminal,
             heartbeat_ms: 0,
             stale: false,
             background: Vec::new(),
@@ -123,7 +124,7 @@ impl Reader {
             unseen: None,
             model_moved: None,
         };
-        if record.write(directory).is_ok() {
+        if record.outdated(directory) || record.write(directory).is_ok() {
             self.written = Some(status);
         }
     }
@@ -254,6 +255,7 @@ mod tests {
     fn reader() -> Reader {
         Reader {
             agent: Watched {
+                shared: false,
                 pid: 1,
                 start: "1".into(),
                 path: PathBuf::new(),

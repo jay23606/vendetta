@@ -344,6 +344,7 @@ pub mod tests {
                 pid: 100 + i,
                 command: "fish".into(),
                 title: "Terminal title".into(),
+                title_fixed: false,
                 cwd: "/tmp/project".into(),
                 dead: false,
                 program: None,
@@ -372,6 +373,7 @@ pub mod tests {
             dead: false,
             program: None,
             title: "Master".into(),
+            title_fixed: false,
             cwd: vendetta_protocol_rt::master_directory()
                 .to_string_lossy()
                 .into_owned(),

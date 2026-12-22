@@ -1,7 +1,9 @@
 //! A pane's visible screen as styled runs of text, for clients that draw it
-//! themselves: `screen`, which the chooser previews a sandbox's agent with.
+//! themselves: `screen`, which the chooser previews a sandbox's agent with. And
+//! as its harness reads it ([`drawn`]).
 //! Untrusted terminal output, never kept.
 use std::hash::{Hash, Hasher};
+use vendetta_harness::native::{Drawn, Run};
 use vendetta_protocol::rpc::agents::{ScreenRun, ScreenShown};
 
 /// The most of a screen sent.
@@ -25,49 +27,20 @@ pub fn runs(screen: &crate::terminals::terminal::Screen) -> ScreenShown {
     let parsed = parser.screen();
     let (rows, cols) = parsed.size();
     let (rows, cols) = (rows.min(ROWS), cols.min(COLUMNS));
+    let style = |cell: &vt100::Cell| Style {
+        fg: color(cell.fgcolor()),
+        bg: color(cell.bgcolor()),
+        bold: cell.bold(),
+        dim: cell.dim(),
+        italic: cell.italic(),
+        underline: cell.underline(),
+        inverse: cell.inverse(),
+    };
+    let blank = |style: &Style| style.bg.is_none() && !style.inverse && !style.underline;
     let lines: Vec<Vec<ScreenRun>> = (0..rows)
         .map(|row| {
-            let mut runs: Vec<(Style, String)> = Vec::new();
-            for col in 0..cols {
-                let Some(cell) = parsed.cell(row, col) else {
-                    continue;
-                };
-                if cell.is_wide_continuation() {
-                    continue;
-                }
-                let style = Style {
-                    fg: color(cell.fgcolor()),
-                    bg: color(cell.bgcolor()),
-                    bold: cell.bold(),
-                    dim: cell.dim(),
-                    italic: cell.italic(),
-                    underline: cell.underline(),
-                    inverse: cell.inverse(),
-                };
-                let text = if cell.has_contents() {
-                    cell.contents()
-                } else {
-                    " "
-                };
-                match runs.last_mut() {
-                    Some((last, run)) if *last == style => run.push_str(text),
-                    _ => runs.push((style, text.to_owned())),
-                }
-            }
-            // Blanks that show nothing end a row early.
-            while let Some((style, run)) = runs.last_mut()
-                && style.bg.is_none()
-                && !style.inverse
-                && !style.underline
-            {
-                let kept = run.trim_end_matches(' ').len();
-                run.truncate(kept);
-                if !run.is_empty() {
-                    break;
-                }
-                runs.pop();
-            }
-            runs.into_iter()
+            row_runs(parsed, row, cols, style, blank)
+                .into_iter()
                 .map(|(style, t)| ScreenRun {
                     t,
                     fg: style.fg,
@@ -92,6 +65,65 @@ pub fn runs(screen: &crate::terminals::terminal::Screen) -> ScreenShown {
         lines,
         hash: format!("{:016x}", hasher.finish()),
     }
+}
+
+/// The whole screen as its harness reads it.
+pub fn drawn(screen: &crate::terminals::terminal::Screen) -> Drawn {
+    let parser = parse(screen);
+    let parsed = parser.screen();
+    let (rows, cols) = parsed.size();
+    let style = |cell: &vt100::Cell| (color(cell.bgcolor()), cell.dim());
+    let blank = |(background, _): &(Option<String>, bool)| background.is_none();
+    let run = |((background, dim), text)| Run {
+        text,
+        background,
+        dim,
+    };
+    let row = |row| {
+        let runs = row_runs(parsed, row, cols, style, blank).into_iter();
+        runs.map(run).collect()
+    };
+    Drawn {
+        rows: (0..rows).map(row).collect(),
+        cursor: screen
+            .cursor_visible
+            .then_some((screen.cursor_x, screen.cursor_y)),
+    }
+}
+
+/// The first `cols` cells of `row` as runs of one style each, without the
+/// blanks at its end in a style that is `blank`: they show nothing.
+fn row_runs<S: PartialEq>(
+    parsed: &vt100::Screen,
+    row: u16,
+    cols: u16,
+    style: impl Fn(&vt100::Cell) -> S,
+    blank: impl Fn(&S) -> bool,
+) -> Vec<(S, String)> {
+    let mut runs: Vec<(S, String)> = Vec::new();
+    let cells = (0..cols).filter_map(|col| parsed.cell(row, col));
+    for cell in cells.filter(|cell| !cell.is_wide_continuation()) {
+        let style = style(cell);
+        let text = if cell.has_contents() {
+            cell.contents()
+        } else {
+            " "
+        };
+        match runs.last_mut() {
+            Some((last, run)) if *last == style => run.push_str(text),
+            _ => runs.push((style, text.to_owned())),
+        }
+    }
+    while let Some((style, run)) = runs.last_mut()
+        && blank(style)
+    {
+        run.truncate(run.trim_end_matches(' ').len());
+        if !run.is_empty() {
+            break;
+        }
+        runs.pop();
+    }
+    runs
 }
 
 /// The captured screen in a terminal emulator. A capture holds physical
@@ -192,5 +224,30 @@ mod tests {
     fn wide_characters_are_sent_once() {
         let value = runs(&screen("界x", 10, 1));
         assert_eq!(value["lines"], json!([[{"t": "界x"}]]));
+    }
+
+    /// Its harness gets all of it, however large, with the cursor while that
+    /// shows.
+    #[test]
+    fn a_harness_reads_a_screens_cells_and_cursor() {
+        let text = "\x1b[48;2;1;2;3m\u{203a} \x1b[2mAsk\x1b[22m   \n\x1b[0m  \x1b[44m \x1b[0m ";
+        let mut screen = screen(text, 400, 200);
+        (screen.cursor_x, screen.cursor_y) = (2, 0);
+        let drawn = super::drawn(&screen);
+        assert_eq!((drawn.rows.len(), drawn.cursor), (200, Some((2, 0))));
+        assert_eq!(
+            serde_json::to_value(&drawn.rows[..3]).unwrap(),
+            json!([
+                [
+                    {"text": "\u{203a} ", "background": "#010203"},
+                    {"text": "Ask", "background": "#010203", "dim": true},
+                    {"text": "   ", "background": "#010203"},
+                ],
+                [{"text": "  "}, {"text": " ", "background": "4"}],
+                [],
+            ])
+        );
+        screen.cursor_visible = false;
+        assert_eq!(super::drawn(&screen).cursor, None);
     }
 }

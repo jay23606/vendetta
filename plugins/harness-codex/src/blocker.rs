@@ -12,17 +12,22 @@ const MAX_TEXT: usize = 1800;
 const PICKER_HINT: &str = "Press enter to";
 /// The title of Codex's session list (`/resume`), which takes typed text.
 const RESUME_TITLE: &str = "Resume a previous session";
+/// What stands between the agents overview and the conversation beside it.
+const DIVIDER: char = '\u{2502}';
 
 /// What holds Codex's terminal on `screen` (plain text, as its host captures
-/// it): a numbered picker under its "Press enter to" footer, or its session
-/// list; `None` for anything else, and whenever its composer shows (a `›`
-/// line near the bottom that is no numbered option).
+/// it): a numbered picker under its "Press enter to" footer, its session list,
+/// or its agents overview; `None` for anything else, and whenever its composer
+/// shows (a `›` line near the bottom that is no numbered option).
 pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
     let lines: Vec<&str> = screen
         .lines()
         .map(str::trim_end)
         .filter(|line| !line.trim().is_empty())
         .collect();
+    if let Some(text) = overview(&lines) {
+        return Some(Blocker::Unknown { text });
+    }
     let bottom = &lines[lines.len().saturating_sub(4)..];
     if bottom
         .iter()
@@ -40,6 +45,35 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
     Some(Blocker::Unknown {
         text: text(&view[list..]),
     })
+}
+
+/// What the agents overview says while it has the keys: its counts by state
+/// under its title, at the top of the screen. The conversation may stay beside
+/// it, composer and all; the overview's last line then says how to focus the
+/// overview while the composer has them.
+fn overview(lines: &[&str]) -> Option<String> {
+    let [title, counts, rule, .., last] = lines else {
+        return None;
+    };
+    let own = |line: &str| line.split(DIVIDER).next().unwrap_or_default().to_owned();
+    let counts = own(counts);
+    let counts = counts.trim_start();
+    let counted = counts.starts_with('\u{2039}')
+        || (counts.strip_prefix("All "))
+            .is_some_and(|all| all.starts_with(|c: char| c.is_ascii_digit() || c == '…'));
+    let ruled = own(rule);
+    let ruled = ruled.trim();
+    let beside = title.contains(DIVIDER);
+    if !counted
+        || ruled.is_empty()
+        || !ruled.chars().all(|c| c == '\u{2500}')
+        || (beside && own(last).contains(" focus "))
+    {
+        return None;
+    }
+    let lines: Vec<String> = lines.iter().map(|line| own(line)).collect();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    Some(text(&lines))
 }
 
 /// A numbered option: `› 1. Label  description`, its cursor optional.
@@ -187,6 +221,49 @@ mod tests {
         };
         assert!(text.starts_with("Resume a previous session"), "{text}");
         assert_eq!(blocker(""), None);
+    }
+
+    /// Codex 0.179's agents overview, as it draws it: over the conversation, or
+    /// beside it in a wide terminal, where either may have the keys.
+    #[test]
+    fn the_agents_overview_holds_the_terminal_while_it_has_the_keys() {
+        let beside = |keys: &str, composer: &str, hints: &str| {
+            format!(
+                "  Command Center  by Project  ^g    │\n   All 1   Needs you 0           ›  │   >_ OpenAI Codex (v0.179.0)\n  ────────────────────────────────  │      /tmp/projA\n                                    │\n  /tmp/projA  1                     │\n  › ○ hello                         │ › hello\n      Ready                         │\n                                    │ • reply to hello\n                                    │ ─────────────────────────\n                                    │ {composer}\n                                    │ ─────────────────────────\n                                    │   mock-model default · /tmp/projA · hello\n  {keys}│{hints}\n"
+            )
+        };
+        let held = "? help · esc back · ↑/↓ move …    ";
+        for composer in ["›", "› draft words"] {
+            let Some(Blocker::Unknown { text }) = blocker(&beside(held, composer, "")) else {
+                panic!("{composer}: not held");
+            };
+            assert!(text.starts_with("Command Center by Project ^g\n"), "{text}");
+            assert!(text.ends_with("? help · esc back · ↑/↓ move …"), "{text}");
+            assert!(
+                !text.contains("draft") && !text.contains("OpenAI"),
+                "{text}"
+            );
+        }
+        let free = "^x a focus Command Center         ";
+        let hints = "   ← for agents · ? for shortcuts";
+        for composer in ["› Ask Codex to do anything", "› draft words"] {
+            assert_eq!(blocker(&beside(free, composer, hints)), None, "{composer}");
+        }
+        let alone = [
+            "  Agent command center  Group: Project  ⌃g\n   All 2   Needs you 1   Working 1   Ready 0   Inactive 0\n  ──────────────────────────────\n      Tasks                │ Task details\n  /tmp/project  2          │\n  › ● Build the dashboard  │ Build the dashboard\n    ● Repair               │ ● Needs input\n\n  ? help · esc back · ↑/↓ move · enter open · n new\n",
+            "  Command Center  by Project  ⌃g\n  ‹  Working 0   Ready 1   Inactive 1\n  ────────────────────────────────────\n      Tasks\n  › ○ Unloaded task\n      Inactive\n",
+            "  Agent command center  Group: Project\n   All 3   Needs you 1   Working 0   Ready 1   Inactive 1\n  ──────────────\n  Task shortcuts\n\n  Navigate\n  ↑      Up\n\n  esc back\n",
+            "  Project\n   All … ›\n  ────────\n  No tas…\n\n  Service…\n",
+        ];
+        for screen in alone {
+            assert!(
+                matches!(blocker(screen), Some(Blocker::Unknown { .. })),
+                "{screen}"
+            );
+        }
+        // What a conversation says of one holds nothing.
+        let told = format!("{HEAD}\n  All 3 tests pass\n  ─────\n\n› Ask Codex to do anything\n");
+        assert_eq!(blocker(&told), None);
     }
 
     #[test]

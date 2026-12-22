@@ -2,10 +2,12 @@
 
 use super::{
     Agent, Arc, Context, Control, Duration, Identity, Input, InputBlockReason, Pane, Path, PathBuf,
-    Result, State, Terminal, ancestors, ensure, fs, history, io, process_key, recent_read,
-    serialized_key,
+    Result, State, Terminal, ancestors, discovery, ensure, fs, history, io, process_key,
+    recent_read, serialized_key,
 };
 use serde_json::{Value, json};
+use vendetta_agents::agents::stopping;
+use vendetta_harness::wire::Process;
 
 /// How long a stop waits for the signalled agent to exit before it reports an
 /// unconfirmed exit; `VENDETTA_TEST_CLOSE_EXIT_MS` in a test.
@@ -148,6 +150,8 @@ impl Control {
                 || (allow_running && agent.state == State::Running),
             if agent.state == State::Approval {
                 InputBlockReason::Approval
+            } else if discovery::conversation_unknown(agent.provider.as_str(), agent.pid) {
+                InputBlockReason::ConversationUnknown
             } else {
                 InputBlockReason::UnknownState
             }
@@ -362,7 +366,11 @@ impl Control {
             identity.pid,
             &identity.start,
         );
-        let (pid, start) = (identity.pid, identity.start.clone());
+        let stopped = Process {
+            pid: identity.pid,
+            start: identity.start.clone(),
+        };
+        let provider = identity.provider.clone();
         let process = match AgentProcess::pin(agent.pid) {
             Ok(process) => process,
             Err(_) => return Ok(rejected()),
@@ -372,9 +380,20 @@ impl Control {
         if self.shutdown_target(id, guard_state).is_err() {
             return Ok(rejected());
         }
+        let idle = matches!(agent.state, State::Idle | State::Input | State::Limited)
+            && agent.background.is_none();
+        let terminals = self.terminals.clone();
+        // Its conversation's work ends with it; not stopped after all, it is not stopping.
+        let terminate = || {
+            let ended = stopping::begin(&key, &provider, &stopped, &*terminals);
+            process
+                .terminate()
+                .inspect_err(|_| stopping::forget(&key))?;
+            anyhow::Ok(ended.and_then(|ended| ended.continues(idle)))
+        };
         // A declared agent the owner stops is paused; nobody else stops one.
         let keys = self.identity_keys(id)?;
-        if vendetta_agents::agents::bindings::is_declared(&keys.0, &keys.1) {
+        let continues = if vendetta_agents::agents::bindings::is_declared(&keys.0, &keys.1) {
             // A schedule or a shell is no owner either.
             if !self.is_owner()? {
                 return Ok(Closed {
@@ -387,26 +406,29 @@ impl Control {
             }
             let paused = vendetta_agents::agents::bindings::pause(&[&keys.0, &keys.1])?;
             // Not stopped after all: not paused either.
-            if let Err(error) = process.terminate() {
+            terminate().inspect_err(|_| {
                 let _ = vendetta_agents::agents::bindings::unpause(
                     &paused,
                     &[keys.0.clone(), keys.1.clone()],
                 );
-                return Err(error);
-            }
+            })?
         } else {
-            process.terminate()?;
+            terminate()?
         }
-        vendetta_agents::agents::stopping::record(&key, pid, &start);
+        .map(str::to_owned);
         // Still running past the wait: it is stopping, and may be force stopped.
         if !process.exited(vendetta_protocol::deadline("CLOSE_EXIT", CLOSE_EXIT))? {
             return Ok(Closed {
                 stopping: true,
+                continues,
                 ..closed(false)
             });
         }
-        vendetta_agents::agents::stopping::forget(&key);
-        Ok(closed(true))
+        stopping::forget(&key);
+        Ok(Closed {
+            continues,
+            ..closed(true)
+        })
     }
 
     /// Force stop: SIGKILL to the exact process a Stop did not end. Any other
@@ -436,7 +458,7 @@ impl Control {
         );
         if identity.executable.as_os_str().is_empty()
             || agent.pid != identity.pid
-            || vendetta_agents::agents::stopping::since(&key).is_none()
+            || stopping::since(&key).is_none()
         {
             return Ok(rejected(
                 "not_stopping: Force stop ends only an agent a Stop did not end; stop it first.",
@@ -448,16 +470,14 @@ impl Control {
             ));
         };
         // The pidfd pins a process: check that it is still the stopped one.
-        if self.controllable(id).is_err()
-            || vendetta_agents::agents::stopping::since(&key).is_none()
-        {
+        if self.controllable(id).is_err() || stopping::since(&key).is_none() {
             return Ok(rejected(
                 "It is no longer running; nothing was force stopped.",
             ));
         }
         process.kill()?;
         process.wait_for_exit(vendetta_protocol::deadline("CLOSE_EXIT", CLOSE_EXIT))?;
-        vendetta_agents::agents::stopping::forget(&key);
+        stopping::forget(&key);
         Ok(Killed {
             id: id.to_owned(),
             killed: true,
@@ -728,10 +748,18 @@ impl Control {
         let Ok((Some(pane), agent)) = self.controllable(id) else {
             return Ok(rejected());
         };
-        let (state, question, stale) = idle_state(
-            &agent,
-            &self.agents.get(id).context("missing identity")?.start,
+        let identity = self.agents.get(id).context("missing identity")?;
+        let stopped = Process {
+            pid: identity.pid,
+            start: identity.start.clone(),
+        };
+        let stop = process_key(
+            &identity.boot,
+            &identity.provider,
+            stopped.pid,
+            &stopped.start,
         );
+        let (state, question, stale) = idle_state(&agent, &stopped.start);
         if pane.managed_project.is_none()
             || !matches!(state, State::Idle | State::Input)
             || question
@@ -759,7 +787,9 @@ impl Control {
             }
             None => Vec::new(),
         };
+        stopping::begin(&stop, agent.provider.as_str(), &stopped, &*self.terminals);
         if let Err(error) = process.terminate() {
+            stopping::forget(&stop);
             let _ = vendetta_agents::agents::bindings::idle_unstop(&marked);
             return Err(error);
         }

@@ -7,8 +7,12 @@
 pub mod fixture;
 pub mod reaper;
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, Once};
-use vendetta_harness::Plugin;
+use vendetta_harness::{
+    Plugin,
+    wire::{Client, Clients, ClientsQuery, SharedTurn, Shown},
+};
 use vendetta_protocol::Declaration;
 
 /// The harness the tests of what the worker does for a harness with a native
@@ -47,6 +51,32 @@ pub const SCREENED: &str = "screened";
 /// The conversations whose titles were read of [`TITLED`], in order.
 pub static TITLES_ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The harness the tests of what the worker does for a harness whose agents
+/// may be clients of one background server (`shared_server`, as Codex) reach:
+/// [`WATCHED`]'s transcripts, and what [`SHOWN`] says each client shows. A
+/// process given [`SERVES`] is the server; [`SHARED_SESSION`] is in a tool's
+/// environment.
+pub const SHARED: &str = "shared";
+pub const SERVES: &str = "31";
+pub const SHARED_SESSION: &str = "FIXTURE_SHARED_SESSION";
+
+/// By pid, what each client of [`SHARED`]'s server shows, none where that is
+/// not certain.
+pub static SHOWN: Mutex<BTreeMap<u32, Option<Shown>>> = Mutex::new(BTreeMap::new());
+
+/// The turns [`SHARED`]'s server was told to end, in order; one of
+/// conversation [`ENDLESS`] never does.
+pub static ENDED: Mutex<Vec<SharedTurn>> = Mutex::new(Vec::new());
+pub const ENDLESS: &str = "endless";
+/// Ending one of the conversations this starts the name of waits for another.
+pub const TOGETHER: &str = "together";
+static ENDING: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
+/// The agents that may yet turn out to be [`SHARED`]'s server's clients.
+pub static STARTING: Mutex<Vec<vendetta_harness::wire::Process>> = Mutex::new(Vec::new());
+/// The [`SHARED`] clients whose title does not settle what they show: a screen
+/// of `Sure` does.
+pub static UNREAD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
 /// Makes this a test process serving the fixture harnesses
 /// (`vendetta_base::harnesses::serve_in_process`). Every test that reaches a
 /// harness, tmux, or the plugins calls it first; later calls do nothing.
@@ -62,6 +92,7 @@ pub fn serve() {
             &Stored,
             &Titled,
             &Screened,
+            &Shared,
         ])
     });
 }
@@ -285,6 +316,70 @@ impl Plugin for Stored {
     }
     fn title_files(&self) -> Vec<std::path::PathBuf> {
         stored_titles().into_iter().collect()
+    }
+}
+
+struct Shared;
+
+impl Plugin for Shared {
+    fn id(&self) -> &'static str {
+        SHARED
+    }
+    fn declaration(&self) -> Declaration {
+        serde_json::from_value(serde_json::json!({
+            "id": SHARED,
+            "name": "Shared",
+            "icon": {"glyph": "S", "fallback": "Shared", "color": "#789abc"},
+            "capabilities": ["transcript_status", "idle_until_recorded"],
+            "detect": {
+                "names": ["shared-agent"],
+                "services": {"commands": [SERVES]},
+                "shared_server": {"session_variable": SHARED_SESSION},
+            },
+            "open_transcript_prefix": "watched-",
+        }))
+        .unwrap()
+    }
+    fn status_records(&self) -> Option<Box<dyn vendetta_harness::StatusRecords>> {
+        Some(Box::new(WatchedRecords(None)))
+    }
+    fn clients(&self, query: &ClientsQuery) -> anyhow::Result<Clients> {
+        let shown = SHOWN.lock().unwrap();
+        let clients = query.clients.iter().filter_map(|client| {
+            let shows = shown.get(&client.process.pid)?.clone();
+            let says = |screen: &vendetta_harness::native::Drawn| {
+                screen.rows.iter().flatten().any(|run| run.text == "Sure")
+            };
+            let sure = !UNREAD.lock().unwrap().contains(&client.process.pid)
+                || client.screen.as_ref().is_some_and(says);
+            Some(Client {
+                process: client.process.clone(),
+                look: !sure && client.screen.is_none(),
+                shows: shows.filter(|_| sure),
+            })
+        });
+        Ok(Clients {
+            clients: clients.collect(),
+            starting: STARTING.lock().unwrap().clone(),
+            silent: false,
+            watch: None,
+        })
+    }
+    fn end_turn(&self, turn: &SharedTurn) -> anyhow::Result<()> {
+        anyhow::ensure!(turn.session_id != ENDLESS, "The turn did not end");
+        if turn.session_id.starts_with(TOGETHER) {
+            let (ending, another) = &ENDING;
+            let mut ending = ending.lock().unwrap();
+            *ending += 1;
+            another.notify_all();
+            let limit = std::time::Duration::from_secs(10);
+            let (_ending, alone) = another
+                .wait_timeout_while(ending, limit, |ending| *ending < 2)
+                .unwrap();
+            anyhow::ensure!(!alone.timed_out(), "No other was ended meanwhile");
+        }
+        ENDED.lock().unwrap().push(turn.clone());
+        Ok(())
     }
 }
 

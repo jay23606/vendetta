@@ -414,6 +414,10 @@ pub struct Closed {
     pub rejected: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Why its turn goes on, or may, in the server its harness's terminals
+    /// share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
 }
 
 /// Force stop: SIGKILL to the exact process a Stop's SIGTERM did not end
@@ -471,6 +475,9 @@ pub struct Restarted {
     /// How many prompts are sent again once it takes input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resending: Option<usize>,
+    /// As [`Closed::continues`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
 }
 
 /// Binds a session profile to the agent a launch started.

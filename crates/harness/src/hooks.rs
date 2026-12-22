@@ -65,30 +65,33 @@ pub fn observe(plugin: &dyn Plugin, raw: &[u8]) -> Result<Option<HookRecord>> {
     let tree = vendetta_protocol_rt::process::table();
     // Its own rules first; the program its worker runs it through only when
     // they find none, so most hooks read no file.
-    let Some(pid) =
-        ancestor(std::process::id(), &tree, plugin, &declaration.detect).or_else(|| {
-            let detect = detect::own(plugin)?;
-            ancestor(std::process::id(), &tree, plugin, &detect)
-        })
-    else {
-        return Ok(None);
+    let holder = holder(std::process::id(), &tree, plugin, &declaration.detect).or_else(|| {
+        let detect = detect::own(plugin)?;
+        holder(std::process::id(), &tree, plugin, &detect)
+    });
+    // Which client shows a shared server's conversation is not the hook's to
+    // say: its record is the server's, for whichever does.
+    let (pid, shared) = match holder {
+        Some(Holder::Agent(pid)) => (pid, false),
+        Some(Holder::Server(pid)) => (pid, true),
+        None => return Ok(None),
     };
     let start = vendetta_protocol_rt::process::process_start(pid);
     ensure!(!start.is_empty(), "Missing process start time");
+    let (cwd, terminal) = crate::status::place(pid, shared);
     Ok(Some(HookRecord {
         provider: declaration.id.to_string(),
         pid,
         process_start: start,
+        shared,
         session_id: session_id.into(),
         state: status.state,
         activity: Some(status.activity),
         question_pending: Some(status.activity == Activity::Input),
         detail: status.detail,
         updated_ms: chrono::Utc::now().timestamp_millis(),
-        cwd: vendetta_protocol_rt::process::cwd(pid)
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        terminal: vendetta_protocol_rt::process::terminal_variables(pid),
+        cwd,
+        terminal,
         heartbeat_ms: 0,
         stale: false,
         background: Vec::new(),
@@ -115,14 +118,22 @@ fn word(value: &Value) -> Option<String> {
     .then(|| text.to_owned())
 }
 
-/// The process among `pid` and its ancestors in `tree` (pid to parent and
-/// name) that is `plugin`'s agent, by `detect`, and may record its hooks.
-pub fn ancestor(
+/// What runs a hook: an agent, or the background server its agents share.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holder {
+    Agent(u32),
+    Server(u32),
+}
+
+/// The nearest process among `pid` and its ancestors in `tree` (pid to parent
+/// and name) that is, by `detect`, `plugin`'s agent that may record its hooks,
+/// or the server its agents share.
+pub fn holder(
     mut pid: u32,
     tree: &HashMap<u32, (u32, String)>,
     plugin: &dyn Plugin,
     detect: &Detect,
-) -> Option<u32> {
+) -> Option<Holder> {
     for _ in 0..128 {
         let (parent, name) = tree.get(&pid)?;
         let needs_command_line = Runtime::of(name).is_some()
@@ -136,7 +147,10 @@ pub fn ancestor(
         if detect::identifies(detect, name, &command_line)
             && plugin.records_hooks(name, &command_line)
         {
-            return Some(pid);
+            return Some(Holder::Agent(pid));
+        }
+        if detect::is_shared_server(detect, name, &command_line) {
+            return Some(Holder::Server(pid));
         }
         if *parent == pid {
             break;
