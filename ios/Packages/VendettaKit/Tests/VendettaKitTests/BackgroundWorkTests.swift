@@ -52,26 +52,26 @@ final class BackgroundWorkTests: XCTestCase {
 
     func testItSaysItsJobsAndTheTimeSinceItsTurnEnded() {
         XCTAssertEqual(
-            backgroundLine(WireTopicBackground(jobs: 2, since_ms: nowMs - 12 * minute), now: now),
+            Spans.background(WireTopicBackground(jobs: 2, since_ms: nowMs - 12 * minute), now: now),
             "Background · 2 jobs · 12m")
         XCTAssertEqual(
-            backgroundLine(WireTopicBackground(jobs: 1, since_ms: nowMs - 10_000), now: now),
+            Spans.background(WireTopicBackground(jobs: 1, since_ms: nowMs - 10_000), now: now),
             "Background · 1 job · just now")
-        XCTAssertEqual(backgroundLine(WireTopicBackground(jobs: 0, since_ms: 0), now: now), "Background")
+        XCTAssertEqual(Spans.background(WireTopicBackground(jobs: 0, since_ms: 0), now: now), "Background")
     }
 
     /// The line's ticks fill the kit's words here: once a count of jobs was
     /// worded, no tick asks the kit anything.
     func testItsTicksAskTheKitNothing() {
         let work = WireTopicBackground(jobs: 3, since_ms: nowMs - 12 * minute)
-        _ = backgroundLine(work, now: now)
+        _ = Spans.background(work, now: now)
         KitCalls.counting = true
         defer { KitCalls.counting = false }
         let before = KitCalls.count
         for tick in 0..<240 {
-            _ = backgroundLine(work, now: now.addingTimeInterval(Double(tick) * 15))
+            _ = Spans.background(work, now: now.addingTimeInterval(Double(tick) * 15))
         }
         XCTAssertEqual(KitCalls.count - before, 0)
-        XCTAssertEqual(backgroundLine(work, now: now.addingTimeInterval(3600)), "Background · 3 jobs · 1h")
+        XCTAssertEqual(Spans.background(work, now: now.addingTimeInterval(3600)), "Background · 3 jobs · 1h")
     }
 }

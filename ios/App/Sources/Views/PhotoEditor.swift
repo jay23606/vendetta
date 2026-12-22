@@ -214,7 +214,7 @@ struct PhotoEditor: View {
                     if item != .crop { crop = nil }
                 } label: {
                     VStack(spacing: 3) {
-                        Image(systemName: item.symbol).font(.system(size: 17))
+                        Image(systemName: item.symbol).font(.system(size: 17)).frame(height: 22)
                         Text(item.label).font(.caption)
                     }
                     .foregroundStyle(item == tool ? Color.white : .white.opacity(0.7))

@@ -230,6 +230,7 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
                     let rewritten = Mention.photoRemoved(text, removed: index + 1)
                     if rewritten != text { text = rewritten }
                 }
+                    .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             middle()

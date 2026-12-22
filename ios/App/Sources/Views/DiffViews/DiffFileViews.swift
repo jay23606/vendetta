@@ -305,7 +305,7 @@ struct UiThread: View {
         VStack(alignment: .leading, spacing: 8) {
             if number != nil || word != nil || !kicker.isEmpty {
                 HStack(spacing: 6) {
-                    if let number { MarkNumber(number: number) }
+                    if let number, !kicker.hasSuffix(" \(number)") { MarkNumber(number: number) }
                     if let word {
                         Text(word).font(Quiet.Fonts.kicker).foregroundStyle(state == "addressed" ? Quiet.live : Quiet.muted)
                     }

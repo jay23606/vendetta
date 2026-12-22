@@ -20,18 +20,18 @@ chat=vendetta://topic/t-running
 
 export ISIM_TIMEOUT=${ISIM_TIMEOUT:-480}
 # In Normal two or more calls in a row fold into a run line: a tap on it opens the calls.
-run parts "wait 8; openurl $chat; wait 10; dump views $out/folded.txt; taptext Worked · 2 tools; wait 4; taptext Working · 5 tools · +63 −2; wait 4; dump views $out/parts.txt; shot $out/parts.png; tapid tool-line-kc1; wait 10; dump views $out/bash.txt; shot $out/bash.png; tapid tool-line-kc1; wait 8; dump views $out/closed.txt; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
-run failed "wait 8; openurl $chat; wait 10; taptext Working · 5 tools · +63 −2; wait 4; tapid tool-line-kg1; wait 25; dump views $out/failed.txt; shot $out/failed.png; wait 30; shot $out/failed-later.png; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
-run unavailable "wait 8; openurl $chat; wait 10; taptext Working · 5 tools · +63 −2; wait 4; tapid tool-line-ku1; wait 25; dump views $out/unavailable.txt; shot $out/unavailable.png; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
+run parts "wait 8; openurl $chat; wait 10; dump views $out/folded.txt; taptext Worked; wait 4; taptext Working; wait 4; dump views $out/parts.txt; shot $out/parts.png; tapid tool-line-kc1; wait 10; dump views $out/bash.txt; shot $out/bash.png; tapid tool-line-kc1; wait 8; dump views $out/closed.txt; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
+run failed "wait 8; openurl $chat; wait 10; taptext Working; wait 4; tapid tool-line-kg1; wait 25; dump views $out/failed.txt; shot $out/failed.png; wait 30; shot $out/failed-later.png; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
+run unavailable "wait 8; openurl $chat; wait 10; taptext Working; wait 4; tapid tool-line-ku1; wait 25; dump views $out/unavailable.txt; shot $out/unavailable.png; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
 run off "wait 8; openurl vendetta://settings; wait 6; tapid show-tool-calls; wait 3; dump views $out/settings.txt; openurl $chat; wait 10; dump views $out/off.txt; shot $out/off.png; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
 cases_done
 
 for screen in folded parts bash closed failed unavailable off; do check keyless $screen; done
 check not has folded tool-line-kc1
-check says folded "Worked · 2 tools"
+check says folded "Worked"
 check has parts tool-line-kc1
 check has parts tool-line-kg1
-check says parts "src/scheduler/attempt.rs"
+check has parts live-edit-card-attempt.rs
 check not has parts tool-detail
 check has bash tool-detail
 check says bash "cargo test -p scheduler -- --test-threads 1"

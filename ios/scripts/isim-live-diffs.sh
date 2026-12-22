@@ -1,6 +1,6 @@
 #!/bin/bash
 # Live diffs in isim, on the app's own mock (-UITestScenario paired, MUX_LIVE_DIFFS): Run's working turn shows its two
-# edits as cards (path, +N −M, the second pending), a card opens to its diff lines and closes again, and with Show Live
+# edits in one group (name, folder, +N −M, the second being written), a file opens to its diff lines and closes again, and with Show Live
 # Diffs turned off in Settings the cards are gone and the tool lines are back. What reaches the server is VendettaTests'
 # (testTheSettingIsOnByDefaultPersistsAndIsSentToTheServer). With SHOTS set, the screenshots are copied there.
 #
@@ -16,22 +16,22 @@ says() { grep -q "text=.*$2" "$out/$1.txt"; }
 chat=vendetta://topic/t-running
 
 export ISIM_TIMEOUT=${ISIM_TIMEOUT:-480}
-run on "wait 8; openurl $chat; wait 10; dump views $out/on.txt; shot $out/on.png; taptext src/scheduler/attempt.rs; wait 3; dump views $out/open.txt; shot $out/open.png; taptext src/scheduler/attempt.rs; wait 3; dump views $out/closed.txt; shot $out/closed.png; quit" MUX_LIVE_DIFFS=1
-run off "wait 8; openurl vendetta://settings; wait 6; tapid show-live-diffs; wait 3; dump views $out/settings.txt; shot $out/settings.png; openurl $chat; wait 10; taptext Working · 3 tools; wait 4; dump views $out/off.txt; shot $out/off.png; quit" MUX_LIVE_DIFFS=1
+run on "wait 8; openurl $chat; wait 10; dump views $out/on.txt; shot $out/on.png; tapid live-edit-lines-attempt.rs; wait 3; dump views $out/open.txt; shot $out/open.png; tapid live-edit-lines-attempt.rs; wait 3; dump views $out/closed.txt; shot $out/closed.png; quit" MUX_LIVE_DIFFS=1
+run off "wait 8; openurl vendetta://settings; wait 6; tapid show-live-diffs; wait 3; dump views $out/settings.txt; shot $out/settings.png; openurl $chat; wait 10; taptext Working; wait 4; dump views $out/off.txt; shot $out/off.png; quit" MUX_LIVE_DIFFS=1
 cases_done
 
 check has on live-edit-card-lease.rs
-check says on "src/scheduler/attempt.rs"
-check says on "src/scheduler/lease.rs"
+check has on live-edit-card-attempt.rs
+check says on "src/scheduler"
 check says on "Uncommitted changes"
-check says on "Pending"
-check not says on "Edit(src/scheduler/attempt.rs)"
+check says on "Writing"
+check not says on "src/scheduler/attempt.rs"
 check says open "fn retry"
 check says open "let result = attempt"
 check not says closed "let result = attempt"
 check has settings show-live-diffs
 check not has off live-edit-card-lease.rs
-check says off "Edit(src/scheduler/attempt.rs)"
+check says off "src/scheduler/attempt.rs"
 
 if [ -n "${SHOTS:-}" ]; then
   mkdir -p "$SHOTS"

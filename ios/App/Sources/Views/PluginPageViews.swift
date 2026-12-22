@@ -297,6 +297,8 @@ struct PhoneHeader: View {
     var page: String
     /// The page's query, where the header has a search field and the bar has none.
     var query: Binding<String>? = nil
+    /// The page's margin.
+    var edge: CGFloat = Quiet.Metrics.side
 
     /// The header's trailing buttons meant for a phone: not the wide layout's alone, nor a way back.
     static func buttons(_ data: UiPage, _ header: JSON) -> [String] {
@@ -353,7 +355,7 @@ struct PhoneHeader: View {
                     }
                 }
             }
-            .padding(.horizontal, Quiet.Metrics.side)
+            .padding(.horizontal, edge)
             .padding(.top, 4)
         }
     }

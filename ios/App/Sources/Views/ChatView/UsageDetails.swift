@@ -105,8 +105,8 @@ struct UsageDetails: View {
             if let logins = info.loginsLine {
                 FactRow(label: "Logins", value: logins).accessibilityIdentifier("agent-info-logins")
             }
+            InfoContext(context: info.context)
         }
-        InfoSection(title: "Context") { InfoContext(context: info.context) }
         if let session = info.session {
             InfoSection(title: "This session") { rows(self.session(session)) }
         }
@@ -181,13 +181,13 @@ struct InfoContext: View {
         if let used = context?.used {
             if let fraction = context?.fraction, let window = context?.window {
                 InfoMeter(
-                    label: "In use", used: fraction,
+                    label: "Context", used: fraction,
                     note: "\(AgentInfo.tokens(used)) of \(AgentInfo.tokens(window)) tokens")
             } else {
-                FactRow(label: "In use", value: "\(AgentInfo.tokens(used)) tokens used")
+                FactRow(label: "Context", value: "\(AgentInfo.tokens(used)) tokens used")
             }
         } else {
-            FactRow(label: "In use", value: "Not recorded")
+            FactRow(label: "Context", value: "Not recorded")
         }
     }
 }
