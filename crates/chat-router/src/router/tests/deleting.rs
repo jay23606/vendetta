@@ -139,6 +139,26 @@ fn telegram_stop_terminates_once_and_preserves_archived_topic() {
 }
 
 #[test]
+fn stop_says_why_the_agents_turn_goes_on() {
+    for why in [None, Some("Its turn may go on.")] {
+        let (_directory, harness, mut router) = platform_fixture("running", true);
+        router.tick().unwrap();
+        harness.lock().close_continues = why.map(str::to_owned);
+        update(&mut router, &harness, 1, "/stop", false);
+        router.tick().unwrap();
+        let sent = sent_text(&harness);
+        let said = sent
+            .iter()
+            .find(|text| text.starts_with("Agent exit confirmed."))
+            .unwrap_or_else(|| panic!("{sent:?}"));
+        match why {
+            Some(why) => assert!(said.ends_with(&format!("restore it. {why}")), "{said}"),
+            None => assert!(said.ends_with("restore it."), "{said}"),
+        }
+    }
+}
+
+#[test]
 fn telegram_stop_blocks_approval_questions_and_uncertain_retry() {
     for blocked in [
         "approval",

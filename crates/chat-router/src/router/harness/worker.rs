@@ -714,7 +714,11 @@ pub fn open_with(
                 }
                 harness.agents.retain(|agent| agent["id"] != args["id"]);
                 harness.lifecycle.push("terminated");
-                Ok(json!({"id":args["id"],"terminated":true}))
+                let mut closed = json!({"id":args["id"],"terminated":true});
+                if let Some(why) = &harness.close_continues {
+                    closed["continues"] = json!(why);
+                }
+                Ok(closed)
             }
             _ => bail!("Unexpected control operation"),
         }

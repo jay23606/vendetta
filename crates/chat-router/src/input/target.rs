@@ -295,13 +295,19 @@ impl Router {
             return done(self.confirm_delete(index, update.sequence));
         }
         if command == Some("/stop") && self.transport.capabilities().owner_chat {
-            if self.terminate_topic(index, update.sequence, true)? {
+            if let reset::Terminated::Exited { continues } =
+                self.terminate_topic(index, update.sequence, true)?
+            {
                 let dropped = self.drop_held(&key)?;
                 self.archive(index)?;
                 if let Some(dropped) = dropped {
                     self.notice(&update.destination, &dropped)?;
                 }
-                return done(self.notice(&update.destination, "Agent exit confirmed. The conversation and topic are preserved; send a new prompt here to restore it."));
+                let mut said = "Agent exit confirmed. The conversation and topic are preserved; send a new prompt here to restore it.".to_owned();
+                if let Some(why) = continues {
+                    said += &format!(" {why}");
+                }
+                return done(self.notice(&update.destination, &said));
             }
             return Ok(None);
         }
