@@ -238,14 +238,14 @@ pub fn validate(settings: &Settings, plugins: &[String]) -> anyhow::Result<()> {
             Some(harness) => anyhow::ensure!(
                 harness.capabilities.launchable,
                 "harnesses: {provider} is not launched by Vendetta; harnesses take default and one of {}",
-                launchable_ids()
+                ids(plugins)
             ),
             None => anyhow::ensure!(
                 plugins
                     .iter()
                     .any(|plugin| plugin.strip_prefix("harness-") == Some(provider.as_str())),
                 "unknown harness {provider}: harnesses take default and one of {}",
-                launchable_ids()
+                ids(plugins)
             ),
         }
     }
@@ -269,6 +269,21 @@ pub fn validate(settings: &Settings, plugins: &[String]) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// The ids a config may name, as a list for the owner: the launchable harnesses', and
+/// those of the harness plugins `plugins` that have declared nothing yet.
+pub(crate) fn ids(plugins: &[String]) -> String {
+    let mut ids: std::collections::BTreeSet<&str> = crate::harnesses::launchable()
+        .map(|harness| harness.id().as_str())
+        .collect();
+    ids.extend(
+        plugins
+            .iter()
+            .filter_map(|plugin| plugin.strip_prefix("harness-"))
+            .filter(|id| crate::harnesses::get(id).is_none()),
+    );
+    ids.into_iter().collect::<Vec<_>>().join(", ")
 }
 
 /// The launchable harnesses' ids, as a list for the owner.
