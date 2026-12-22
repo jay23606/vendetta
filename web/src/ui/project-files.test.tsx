@@ -338,10 +338,20 @@ test("a declared agent out of reach or in a stopped sandbox reads as unknown", a
 test("a declared manager no chat shows folds its team, and stays folded as another team folds", async () => {
   const { user, store } = await open("#/project/billing");
   await waitFor(() => expect(store.projectFiles?.some((f) => f.folder === "/home/demo/billing")).toBe(true));
-  const file = store.projectFiles!.find((f) => f.folder === "/home/demo/billing")!;
-  const { DeclaredRow } = await import("./ProjectFiles");
-  const shown = render(<DeclaredRow file={file} agent={file.agents.find((a) => a.id === "docs")!} depth={0} team={2} onConfirm={() => {}} />);
-  await user.click(within(shown.container).getByRole("button", { name: "Hide 2 agents" }));
+  // One more in its file, in the team of the one no chat shows.
+  store.projectFiles = store.projectFiles!.map((f) => (f.folder === "/home/demo/billing" ? { ...f, agents: [...f.agents, { id: "faq", state: "paused" as const, provider: "claude", manager: "docs" }] } : f));
+  store.changed();
+  const main = within(screen.getByRole("main", { name: "billing" }));
+  const agents = () => main.getByRole("region", { name: "Agents" });
+  const found = () => all(".row", agents()).map((r) => r.dataset.declared ?? norm($(".row__title", r)));
+  await waitFor(() => expect(found()).toEqual(["Billing lead", "Ledger tests", "Invoice API", "docs", "faq", "Invoice export"]));
+  const fold = (name: string) => all<HTMLButtonElement>(".team-fold", agents()).find((b) => b.getAttribute("aria-label") === name)!;
+  await user.click(fold("Hide 1 agent"));
+  await waitFor(() => expect(found()).not.toContain("faq"));
+  expect(norm($(".num", agents()))).toBe("6");
+  await user.type(main.getByRole("searchbox", { name: "Search billing" }), "faq");
+  await waitFor(() => expect(found()).toEqual(["Billing lead", "docs", "faq"]));
+  expect(fold("Hide 1 agent")).toBeDisabled();
   store.toggleTeam("t16");
   expect(store.foldedTeams).toEqual(["declared:/home/demo/billing#docs", "t16"]);
 });
