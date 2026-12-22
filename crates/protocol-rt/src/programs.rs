@@ -37,7 +37,7 @@ pub fn problem(program: &str) -> Option<Problem> {
 }
 
 /// PROGRAM on PATH; `None` names it missing, as `problem` returns it.
-fn on_path(program: &str) -> Result<PathBuf, Problem> {
+pub fn on_path(program: &str) -> Result<PathBuf, Problem> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path)
         .map(|dir| dir.join(program))

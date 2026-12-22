@@ -2,6 +2,7 @@
 //! it comes from: `default`, `coordinator` (its shared layer),
 //! `coordinator, enforced`, or `this worker` (config.toml).
 
+use crate::config_keys::{Node, dotted};
 use anyhow::{Result, bail};
 use std::path::Path;
 use vendetta_base::settings::shared::{Layers, leaves, lookup};
@@ -17,39 +18,71 @@ pub(crate) fn lines(config: &Path, key: Option<&str>) -> Result<Vec<String>> {
             .into_iter()
             .map(|(path, value)| {
                 let parts: Vec<&str> = path.iter().map(String::as_str).collect();
-                line(&path.join("."), value, layers.source(&parts).label())
+                line(&dotted(&path), value, layers.source(&parts).label())
             })
             .collect());
     };
-    let parts: Vec<&str> = key.split('.').collect();
-    if let Some(value) = lookup(&effective, &parts) {
-        let mut found = Vec::new();
-        match value {
-            toml::Value::Table(table) => {
-                leaves(
-                    table,
-                    &mut parts.iter().map(|part| part.to_string()).collect(),
-                    &mut found,
-                );
-            }
-            value => found.push((parts.iter().map(|part| part.to_string()).collect(), value)),
+    let names = crate::config_keys::parts(key)?;
+    let parts: Vec<&str> = names.iter().map(String::as_str).collect();
+    let node = crate::config_keys::node(&names);
+    let set = lookup(&effective, &parts);
+    if set.is_none() && node.is_none() {
+        // A plugin Vendetta does not ship names its own keys.
+        if matches!(parts.as_slice(), ["plugins", name, ..] if vendetta_plugins::shipped_manifest(name).is_none())
+        {
+            return Ok(vec![format!("{key} is unset")]);
         }
-        return Ok(found
-            .into_iter()
-            .map(|(path, value)| {
-                let at: Vec<&str> = path.iter().map(String::as_str).collect();
-                line(&path.join("."), value, layers.source(&at).label())
-            })
-            .collect());
+        bail!("{}", crate::config_keys::unknown(&names));
     }
-    match crate::config_keys::default_of(key) {
-        Some(default) => Ok(vec![format!("{key} = {default}  # default")]),
-        None if crate::config_keys::known(key) => Ok(vec![format!("{key} is unset  # default")]),
-        None => bail!("{key} is no config key (docs/configuration-keys.md lists them)"),
+    let mut lines = Vec::new();
+    match set {
+        Some(toml::Value::Table(table)) => {
+            let mut found = Vec::new();
+            leaves(table, &mut names.clone(), &mut found);
+            // An empty table is itself a leaf: its keys below say more.
+            found.retain(|(path, _)| path.len() > names.len());
+            for (path, value) in found {
+                let at: Vec<&str> = path.iter().map(String::as_str).collect();
+                lines.push(line(&dotted(&path), value, layers.source(&at).label()));
+            }
+        }
+        Some(value) => return Ok(vec![line(key, value, layers.source(&parts).label())]),
+        None => {}
+    }
+    // The table's keys that nothing sets, with their defaults.
+    let children = node.map(Node::children).unwrap_or_default();
+    for (name, child) in &children {
+        let mut path = names.clone();
+        path.push((*name).to_owned());
+        let at: Vec<&str> = path.iter().map(String::as_str).collect();
+        if lookup(&effective, &at).is_none() {
+            lines.push(unset(&dotted(&path), *child));
+        }
+    }
+    if lines.is_empty() {
+        lines.push(match (set, node) {
+            (None, Some(node)) => unset(key, node),
+            _ => format!("[{key}] is set, and empty"),
+        });
+    }
+    Ok(lines)
+}
+
+/// The line for a key nothing sets.
+fn unset(key: &str, node: Node) -> String {
+    match node.default() {
+        Some(default) => format!("{key} = {default}  # default"),
+        None => format!("{key} is unset"),
     }
 }
 
+/// `KEY = VALUE  # SOURCE`; a password or token is said to be set, never printed.
 fn line(key: &str, value: &toml::Value, source: &str) -> String {
+    let parts = crate::config_keys::parts(key).unwrap_or_default();
+    let node = crate::config_keys::node(&parts);
+    if crate::worker::config_edit::credential(&parts, node, value) {
+        return format!("{key} is set, hidden  # {source}");
+    }
     let value = match value {
         toml::Value::Table(table) if table.is_empty() => "{}".to_owned(),
         value => toml::Value::to_string(value),
@@ -97,7 +130,23 @@ mod tests {
             lines(&config, Some("teams.remind_after")).unwrap(),
             ["teams.remind_after = \"15m\"  # default"]
         );
-        assert_eq!(lines(&config, Some("auto_delete")).unwrap().len(), 2);
+        let table = lines(&config, Some("auto_delete")).unwrap();
+        assert!(
+            table.contains(&"auto_delete.ephemeral_after = \"30m\"  # default".to_owned()),
+            "{table:?}"
+        );
         assert!(lines(&config, Some("no.such")).is_err());
+        for text in [
+            "[harnesses.claude.env]\nAPI_KEY = 'sk-1'\n",
+            // A token where a reference belongs, or in a list of tables.
+            "[plugins.telegram]\ntoken = { secret = 'sk-1' }\n",
+            "[plugins.telegram]\ntoken = { env = 'sk-1' }\n",
+            "[[plugins.mine.accounts]]\ntoken = 'sk-1'\n",
+        ] {
+            std::fs::write(&config, text).unwrap();
+            let shown = lines(&config, None).unwrap().join("\n");
+            assert!(shown.contains("is set, hidden"), "{shown}");
+            assert!(!shown.contains("sk-1"), "{shown}");
+        }
     }
 }

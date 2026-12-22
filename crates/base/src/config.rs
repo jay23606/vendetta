@@ -163,6 +163,7 @@ pub struct Instances {
 }
 
 pub use vendetta_protocol::Icons;
+pub use vendetta_protocol_rt::config::{table, unread};
 
 #[derive(Clone, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
@@ -385,14 +386,16 @@ impl Config {
     /// tables that were ignored.
     pub fn parse_with_unknown(raw: &str, path: &std::path::Path) -> Result<(Self, Vec<String>)> {
         let mut unknown = Vec::new();
-        let deserializer =
-            toml::Deserializer::parse(raw).with_context(|| format!("Parse {}", path.display()))?;
+        let deserializer = toml::Deserializer::parse(raw)
+            .map_err(|error| unread(&error, raw))
+            .with_context(|| format!("Parse {}", path.display()))?;
         let mut config: Self = serde_ignored::deserialize(deserializer, |ignored| {
             let key = ignored.to_string();
             if !unknown.contains(&key) {
                 unknown.push(key);
             }
         })
+        .map_err(|error| unread(&error, raw))
         .with_context(|| format!("Parse {}", path.display()))?;
         config.sandboxes.hosts = config.hosts.clone();
         crate::settings::sandboxes::validate_vms(&config.vms)?;
