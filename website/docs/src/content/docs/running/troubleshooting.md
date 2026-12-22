@@ -221,7 +221,7 @@ It still runs an image whose link this install no longer speaks. `vendetta sandb
 
 ### A socket path is too long
 
-Unix socket paths hold at most 107 bytes. Keep `XDG_STATE_HOME` short.
+Unix socket paths hold at most 107 bytes, 103 on macOS. Keep `XDG_STATE_HOME` short.
 
 ### A person's name on the tailnet does not answer
 
