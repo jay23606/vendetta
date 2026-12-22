@@ -230,7 +230,7 @@ function AgentLine({ text, children }: { text: string; children: ReactNode }) {
   const hash = agentLine(text);
   const topic = useAgentRow(hash);
   const inCommand = useInCommand();
-  if (topic && hash) return <AgentRow topic={topic} hash={hash} />;
+  if (topic && hash) return <AgentRow topic={topic} />;
   // One this client has no chat for: a quiet line, never the raw address.
   if (hash && inCommand) return <UnknownAgentRow label={agentLineLabel(text)} />;
   return <>{children}</>;

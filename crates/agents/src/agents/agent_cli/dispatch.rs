@@ -95,12 +95,13 @@ fn finish(result: Result<Value>) -> Result<()> {
 /// ones from the history.
 fn find(client: &Client, text: &str, limit: Option<usize>) -> Result<Value> {
     let reference = reference::parse(text);
+    let own = vendetta_base::enrollment::worker_id();
     let needle = text.trim().to_lowercase();
     ensure!(!needle.is_empty(), "Name something to find");
     let matches = |entry: &Value| -> bool {
         let key = entry["conversation_key"].as_str().unwrap_or_default();
         if let Some(reference) = &reference {
-            return !key.is_empty() && reference::conversation_hash(key) == reference.hash;
+            return reference::names_here(key, own.as_deref(), &reference.hash);
         }
         let title = entry["title"].as_str().unwrap_or_default();
         // A harness's status mark leads some titles: `✳ Fix login`.

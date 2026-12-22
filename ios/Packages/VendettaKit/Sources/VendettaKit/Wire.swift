@@ -1934,13 +1934,15 @@ public struct WireTopic: Codable, Equatable, Sendable {
 	/// the agent's state, and queue what the owner writes meanwhile.
 	public let start: WireStart?
 	/// The hash of the chat's conversation, as `vendetta://conversation/HASH`
-	/// and command mode's `looking_at` name it; absent while none is bound.
+	/// names it; a session's copies in other places share it, so only links
+	/// go by it. Absent while none is bound.
 	public let conversation: String?
-	/// The chat's conversation as every endpoint of a coordinator's fleet
-	/// names it alike, its worker's id with it: the coordinator's app and
-	/// each worker's give the same chat their own `id`, so a client that
-	/// switches endpoints finds its chats again by this. Absent while none is
-	/// bound.
+	/// The chat's conversation in its own place, which no copy of its session
+	/// elsewhere shares; every endpoint of a coordinator's fleet names it alike,
+	/// though each gives the chat its own `id`. A client that switches endpoints
+	/// finds its chats again by this, and what acts on one chat names it by
+	/// this. It changes when the worker joins or leaves a coordinator. Absent
+	/// while none is bound.
 	public let fleet_key: String?
 	/// The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound.
 	public let provider: String?
@@ -2643,6 +2645,19 @@ public struct WireWelcome: Codable, Equatable, Sendable {
 	}
 }
 
+/// What a conversation link opens: what `agents` `conversation` answers.
+public struct WireLinkedChat: Codable, Equatable, Sendable {
+	/// The app chat of the conversation the link names.
+	public let topic: String?
+	/// Without one, why, in words to show.
+	public let reason: String?
+
+	public init(topic: String?, reason: String?) {
+		self.topic = topic
+		self.reason = reason
+	}
+}
+
 /// A conversation from Vendetta's activity history.
 public struct WireHistoryEntry: Codable, Equatable, Sendable {
 	/// A handle valid until the server lists history again.
@@ -2654,7 +2669,7 @@ public struct WireHistoryEntry: Codable, Equatable, Sendable {
 	public let updated_ms: Int64
 	/// The app chat of this conversation, when it has one.
 	public let topic: String?
-	/// Vendetta's identity for the conversation, which notification links hash.
+	/// Vendetta's identity for the conversation as this endpoint sees it.
 	public let conversation_key: String
 	/// The agent is muted, by the owner or its manager: History lists it
 	/// below the rest, and searches rank it after them.

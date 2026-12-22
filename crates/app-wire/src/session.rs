@@ -246,6 +246,18 @@ pub struct Welcome {
     pub list: ChatList,
 }
 
+/// What a conversation link opens: what `agents` `conversation` answers.
+#[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LinkedChat {
+    /// The app chat of the conversation the link names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
+    /// Without one, why, in words to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
 /// A conversation from Vendetta's activity history.
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -260,7 +272,7 @@ pub struct HistoryEntry {
     /// The app chat of this conversation, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
-    /// Vendetta's identity for the conversation, which notification links hash.
+    /// Vendetta's identity for the conversation as this endpoint sees it.
     pub conversation_key: String,
     /// The agent is muted, by the owner or its manager: History lists it
     /// below the rest, and searches rank it after them.

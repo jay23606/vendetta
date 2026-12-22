@@ -315,7 +315,7 @@ pub struct MediaResult {
 pub struct CommandMode {
     #[serde(default)]
     pub on: Option<bool>,
-    /// The conversation hash the owner looks at.
+    /// The chat the owner looks at: its `fleet_key`, else its `conversation`.
     #[serde(default)]
     pub looking_at: Option<String>,
 }

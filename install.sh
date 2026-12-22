@@ -814,6 +814,18 @@ offer_worker_service() (
     printf 'Started vendetta-notify.service; it runs at each login.\n'
 )
 
+# Deletes the folders whole, the shared library's read-only ones in them too, which rm alone
+# can't empty. Files keep their modes: some are hard links to files elsewhere.
+remove_whole() {
+    local folder
+    for folder in "$@"; do
+        [[ -d "$folder" && ! -L "$folder" ]] || continue
+        find "$folder" -type d -exec chmod u+rwx {} + || true
+    done
+    # One rm: a folder it can't delete doesn't keep the others.
+    rm -rf -- "$@"
+}
+
 # Takes out everything an install placed: the providers' integrations, the services, the
 # vendetta:// handler, the skills, the binaries, and the web client and apps. Your config,
 # chats, and state stay unless PURGE is set. Asks first unless YES is set.
@@ -881,7 +893,7 @@ uninstall() (
     rm -rf -- "${data:?}/web" "${data:?}/marketplace/vendetta" "${data:?}/kit"
     rm -f -- "$config/install.toml"
     if [[ -n "$purge" ]]; then
-        rm -rf -- "${config:?}" "${data:?}" "${state:?}" "${cache:?}"
+        remove_whole "${config:?}" "${data:?}" "${state:?}" "${cache:?}"
         printf 'Removed Vendetta and its config, chats, and state.\n'
     else
         printf 'Removed Vendetta. Your config (%s) and chats and state (%s, %s) stay; bash install.sh --uninstall --purge deletes them.\n' \

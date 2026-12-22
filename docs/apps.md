@@ -128,7 +128,8 @@ A chat's menu holds, among others:
   plugins' items such as **Changes**.
 
 Agents link other chats, or one reply in one, as `vendetta://conversation/…`. Tapping
-one opens that chat at the reply and highlights it. A chat's address in the web client,
+one opens that chat at the reply and highlights it, whether the agent that wrote it runs
+in a sandbox, on this worker or on another. A chat's address in the web client,
 `?conversation=HASH&reply=ANCHOR`, does the same.
 
 ## Sending

@@ -299,10 +299,3 @@ export function fnv(text: string): number {
   return hash;
 }
 
-/** A notification's name for a conversation: the first 32 hex digits of SHA-256 over its key. */
-export async function conversationHash(key: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, 32);
-}

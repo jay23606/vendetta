@@ -201,7 +201,12 @@ impl BotClient {
 
     /// An independent client for one background request with the same identity.
     pub fn clone_client(&self) -> Result<Self> {
-        let poller = Self::new(self.token.clone(), self.stop.clone())?;
+        self.clone_with_stop(self.stop.clone())
+    }
+
+    /// [`Self::clone_client`], ended by `stop` instead of this client's own signal.
+    pub fn clone_with_stop(&self, stop: Arc<AtomicBool>) -> Result<Self> {
+        let poller = Self::new(self.token.clone(), stop)?;
         #[cfg(any(test, feature = "testing"))]
         let mut poller = poller;
         #[cfg(any(test, feature = "testing"))]

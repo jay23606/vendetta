@@ -49,10 +49,10 @@ export function PriorityCards() {
 /** `held`: its answers take no press yet. */
 function Card({ card, held, keys }: { card: PriorityCard; held: (message: string) => boolean; keys: boolean }) {
   const pending = useApp((s) => (s.commandLine?.pending?.card.message === card.message ? s.commandLine.pending : undefined));
-  const open = useApp((s) => s.command?.lookingAt?.topic === card.topic);
+  const open = useApp((s) => s.command?.lookingAt === card.topic);
   const approval = card.kind === "approval";
   const message = () => chat.find(store.state, card.topic, card.message);
-  const look = () => store.lookAt(open ? undefined : { topic: card.topic, hash: store.hashOfTopic(card.topic) });
+  const look = () => store.lookAt(open ? undefined : card.topic);
   return (
     <AskCard
       topic={card.topic}

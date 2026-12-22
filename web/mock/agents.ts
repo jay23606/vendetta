@@ -5,7 +5,7 @@ import { type J, minute, newId, now } from "./base";
 import { emit, later, out, setState } from "./engine";
 import { placeFor, projectChoices, projectSet, recordById, withProjectId } from "./projects";
 import { manualOrder, syncList } from "./list";
-import { todos, startedBy, add, blob, blobs, sentPhotos, day, delays, deletedHistory, deletesAt, demoEnded, effortsOf, ephemeral, details, HARNESSES, empty, failures, groups, imageType, kept, keyOf, LAUNCH_OPTIONS, launches, sandboxOf, sandboxRefusal, sandboxes, masterInHistory, messages, projectFiles, providers, resumed, schedulerRunning, schedules, setSchedules, sharing, shownState, stoppedMs, activeMs, tasks, tasksZone, teamChoices, teamChoiceSets, teamUpdates, agentChoices, agentChoiceSets, topics, managerSets, hiddenManagers, deleteRequests, historyPictures } from "./world";
+import { todos, startedBy, add, blob, blobs, conversationHash, oldHash, sentPhotos, day, delays, deletedHistory, deletesAt, demoEnded, effortsOf, ephemeral, details, HARNESSES, empty, failures, groups, imageType, kept, keyOf, LAUNCH_OPTIONS, launches, sandboxOf, sandboxRefusal, sandboxes, masterInHistory, messages, projectFiles, providers, resumed, schedulerRunning, schedules, setSchedules, sharing, shownState, stoppedMs, activeMs, tasks, tasksZone, teamChoices, teamChoiceSets, teamUpdates, agentChoices, agentChoiceSets, topics, managerSets, hiddenManagers, deleteRequests, historyPictures } from "./world";
 import { timing } from "./schedules";
 import { custom } from "./custom";
 import { colorList, setColor } from "./colors";
@@ -512,6 +512,15 @@ export function handleAgents(ws: any, frame: J) {
       return ok(LAUNCH_OPTIONS);
     case "history":
       return ok(tagged(frame.args, { entries: historyEntries() }));
+    case "conversation": {
+      // The chat a link's hash opens, else why none, as the server finds it.
+      const hash = frame.args?.hash;
+      const topic = Object.keys(topics).find((id) => [conversationHash(keyOf(id)), oldHash(id)].includes(hash));
+      if (topic) return ok({ topic });
+      const listed = historyEntries().some((e) => conversationHash(e.conversation_key) === hash);
+      const gone = [...deletedHistory].some((key) => conversationHash(key) === hash);
+      return ok({ reason: listed ? "That conversation has no chat in the app" : gone ? "That conversation was deleted" : "Vendetta can't find that conversation" });
+    }
     case "rename": {
       const topic = topics[frame.args?.topic];
       if (!topic) return out(ws, JSON.stringify({ type: "agents_result", request: frame.request, action: frame.action, ok: false, message: "That chat has no conversation to name" }));

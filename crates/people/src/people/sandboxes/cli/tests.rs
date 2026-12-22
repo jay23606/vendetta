@@ -36,6 +36,28 @@ fn a_sandboxs_folder_goes_whole_while_something_keeps_adding_to_it_by_its_path()
         .collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+/// Its copies of the shared skills are read-only, folders too.
+#[test]
+fn a_sandboxs_folder_goes_with_the_read_only_skill_copies_in_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("sandboxes/gitdemo");
+    let copy = folder.join("vendetta-tools/store/0a1b");
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(copy.join("SKILL.md"), "x").unwrap();
+    for (path, mode) in [(copy.join("SKILL.md"), 0o444), (copy.clone(), 0o555)] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    remove_folder(&folder).unwrap();
+    assert!(
+        std::fs::read_dir(dir.path().join("sandboxes"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+}
+
 /// A person's refresh that leaves a sandbox on an old image fails, so
 /// the admin's people update does; the admin's own only says so.
 /// A container whose process is gone goes in one recreate: a stop that

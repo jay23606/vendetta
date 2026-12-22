@@ -1,7 +1,7 @@
 // Attachments, RPC requests, tool call details, narration, voice mode, command mode, and queue actions.
 import * as chat from "../../kit/chatState";
 import { type MentionRef } from "../../kit/mentions";
-import { type Ref, parseReference } from "../../kit/references";
+import { type Ref } from "../../kit/references";
 import * as kit from "../../kit/rust";
 import type * as Wire from "../../kit/wire";
 import { commandFrame, earcon } from "../command";
@@ -270,7 +270,7 @@ export class MediaAndVoiceSlice {
       state: () => this.state,
       away: () => awayHosts(this.state, this.endpoints),
       voice: () => this.voiceMode,
-      lookingAt: () => this.command?.lookingAt?.topic,
+      lookingAt: () => this.command?.lookingAt,
       press: (button, message) => this.press(button, message),
       stopMaster: () => {
         if (this.masterTopic) void this.interruptAgent(this.masterTopic);
@@ -315,22 +315,19 @@ export class MediaAndVoiceSlice {
   }
 
   /** The agent open beside the Master, or none: the Master is told whom "it" means. */
-  lookAt(this: AppStore, target?: { topic: string; hash?: string }) {
-    if (!this.command || this.command.lookingAt?.topic === target?.topic) return;
-    this.command = { ...this.command, lookingAt: target };
-    this.sendFrame(commandFrame(true, target?.hash));
+  lookAt(this: AppStore, topic?: string) {
+    if (!this.command || this.command.lookingAt === topic) return;
+    this.command = { ...this.command, lookingAt: topic };
+    this.sendCommand();
     this.sendPresence();
-    if (target) this.markRead(target.topic);
+    if (topic) this.markRead(topic);
     this.changed();
   }
 
-  /** A chat's conversation hash: its own, else as a reference to it gave it; undefined while it has none. */
-  hashOfTopic(this: AppStore, topic: string): string | undefined {
-    const own = this.state.topics[topic]?.conversation;
-    if (own) return own;
-    for (const list of Object.values(this.state.messages))
-      for (const message of list) for (const ref of message.refs ?? []) if (ref.topic === topic) return parseReference(ref.link)?.hash;
-    return undefined;
+  /** Command mode is on, looking at this very chat: by the key only it has, not the hash its session's copies share. */
+  sendCommand(this: AppStore) {
+    const chat = this.command?.lookingAt ? this.state.topics[this.command.lookingAt] : undefined;
+    this.sendFrame(commandFrame(true, chat?.fleetKey ?? chat?.conversation));
   }
 
   /** The chat a conversation hash names: the one a message's `refs` give, else one another reference gave. */

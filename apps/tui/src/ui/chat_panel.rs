@@ -183,13 +183,8 @@ impl App {
             return Ok(None);
         }
         match chats.panel_key(key) {
-            Outcome::Terminal {
-                conversation,
-                fleet_key,
-                worker,
-            } => {
-                let hashes: Vec<String> = conversation.into_iter().chain(fleet_key).collect();
-                match self.chat_pane(&hashes) {
+            Outcome::Terminal { chat, worker } => {
+                match self.chat_pane(&chat) {
                     Some(target) => return Ok(Some(Flow::Exit(Some(target)))),
                     // Its screen, read-only, in the chat's place.
                     None if self.worker_screen().is_some() => {

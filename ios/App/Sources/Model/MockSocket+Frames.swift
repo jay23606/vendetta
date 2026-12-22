@@ -449,6 +449,11 @@ extension MockSocket {
                 }
                 Self.ran.append(frame["request"].string ?? "")
             }
+            if Self.unsupported.contains(frame["action"].string ?? "") {
+                push(["type": "agents_result", "request": frame["request"], "action": frame["action"], "ok": false,
+                      "message": "Unsupported agent action"])
+                return
+            }
             if let refused = MockSharing.shared.agentsRefusal(frame) {
                 push(["type": "agents_result", "request": frame["request"], "action": frame["action"], "ok": false,
                       "reason": .string(refused.reason), "message": .string(refused.message)])
@@ -462,6 +467,10 @@ extension MockSocket {
             case "history":
                 Self.historyReads += 1
                 value = Self.tagged(frame["args"], ["entries": .array(Self.history(now: now))])
+            case "conversation":
+                value = Self.linkedChat(
+                    frame["args"]["hash"].string ?? "",
+                    topics: (snapshot()["topics"].array ?? []).compactMap { $0["id"].string }, entries: Self.history(now: now))
             case "delete":
                 // As the server: by chat or by conversation key, refused as the worker refuses.
                 let entries = Self.history(now: now)

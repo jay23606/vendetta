@@ -169,7 +169,7 @@ struct CommandAgentRow: View {
         let state = model.listing.topics[row.topic].map { model.headState($0) } ?? .unknown
         Button {
             Haptics.select()
-            command.look(at: .init(topic: row.topic, hash: row.hash))
+            command.look(at: .init(topic: row.topic))
         } label: {
             AgentRow(topic: model.listing.topics[row.topic], title: model.listing.displayName(row.topic), state: state) {
                 RowChevron()

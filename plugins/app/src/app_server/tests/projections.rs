@@ -144,6 +144,11 @@ fn mentions_add_a_references_block_for_names_still_in_the_text() {
         .to_string(),
     )
     .unwrap();
+    fixture.hub.lock().set_chats(vec![crate::app::BoundChat {
+        topic: helper.clone(),
+        conversation_key: "k1".into(),
+        ..Default::default()
+    }]);
     let (mut socket, _token, _snapshot) = pair(&fixture);
     write(
         &mut socket,
@@ -152,10 +157,16 @@ fn mentions_add_a_references_block_for_names_still_in_the_text() {
     );
     next_of(&mut socket, "sent");
     let message = next_of(&mut socket, "message")["message"].clone();
+    // Its line has its chat's `fleet_key`, and so does the message's ref.
+    let name = fixture.hub.lock().topic_fleet_key(&helper).unwrap();
+    let link = format!("vendetta://conversation/{name}");
     assert_eq!(
         message["text"],
-        "ask @Helper\n\nVendetta references:\n- @Helper: Vendetta agent in project vendetta (claude), conversation_key k1"
+        format!(
+            "ask @Helper\n\nVendetta references:\n- @Helper: Vendetta agent in project vendetta (claude), link {link}, conversation_key k1"
+        )
     );
+    assert_eq!(message["refs"], json!([{"link": link, "topic": helper}]));
     write(
         &mut socket,
         json!({"type":"send","client_id":"t","topic":topic,"text":"see @task",
@@ -522,4 +533,133 @@ fn a_history_entry_carries_the_avatar_set_on_it() {
         })
     );
     assert_eq!(entries[1].avatar, None);
+}
+
+/// Until the router reports its chats, its file names them: a link opens the
+/// same one of a session's copies each time, and none of a removed worker's.
+#[test]
+fn a_link_opens_one_of_the_files_copies_the_same_each_time() {
+    use vendetta_protocol::reference::conversation_hash;
+    let own = vendetta_protocol::serialized_key("conversation", &["claude", "session"]);
+    let away = vendetta_protocol::worker_key("00112233aabbccdd", &own).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let _calls = fake_control(socket_path.clone(), |method, _| {
+        (method == "list_history").then(|| Ok(json!({"entries": []})))
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    let mut app = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone());
+    let mut keys = vec![own.clone(), away.clone()];
+    keys.extend((0..6).map(|at| vendetta_protocol::sandbox_key(&format!("s{at}"), &own).unwrap()));
+    let chats: Vec<(String, String)> = keys
+        .into_iter()
+        .map(|key| {
+            (
+                key,
+                app.create("✓ shop / CTO", None).unwrap().thread.unwrap(),
+            )
+        })
+        .collect();
+    let (mut socket, _, _) = pair(&fixture);
+    let mut asked = 0;
+    let mut linked = |chats: &[(String, String)]| {
+        let topics: Vec<Value> = chats
+            .iter()
+            .map(|(key, chat)| json!({"conversation_key": key, "destination": {"thread": chat}}))
+            .collect();
+        // Longer each time, so the app reads it again.
+        asked += 1;
+        std::fs::write(
+            fixture.directory.join("messaging-app-owner.json"),
+            json!({"topics": topics, "asked": "x".repeat(asked)}).to_string(),
+        )
+        .unwrap();
+        write(
+            &mut socket,
+            json!({"type":"agents","request":asked.to_string(),"action":"conversation",
+                "args":{"hash":conversation_hash(&own)}}),
+        );
+        let reply = next_of(&mut socket, "agents_result");
+        assert_eq!(reply["ok"], true, "{reply}");
+        serde_json::from_value::<wire::LinkedChat>(reply["value"].clone()).unwrap()
+    };
+    // The nearest copy, whatever order the file has them in.
+    let mut turned = chats.clone();
+    for _ in 0..chats.len() {
+        turned.rotate_left(1);
+        assert_eq!(linked(&turned).topic.as_ref(), Some(&chats[0].1));
+    }
+    // Only a removed worker's left: the reason, not a chat no app shows.
+    assert_eq!(linked(&chats[1..2]).topic.as_ref(), Some(&chats[1].1));
+    let other = "57d7de7dc0f986f4".to_owned();
+    fixture
+        .hub
+        .lock()
+        .set_worker_names(vec![other.clone()], vec![other]);
+    let gone = linked(&chats[1..2]);
+    assert_eq!(gone.topic, None);
+    assert_eq!(
+        gone.reason.as_deref(),
+        Some("Vendetta can't find that conversation")
+    );
+}
+
+/// A link no chat of the app's is known by: the server finds its chat, says
+/// a deleted one was deleted, and never says so of one it only does not list.
+#[test]
+fn a_links_chat_is_found_or_said_why_not() {
+    use vendetta_protocol::reference::{conversation_hash, key_hash};
+    let key =
+        |session: &str| vendetta_protocol::serialized_key("conversation", &["claude", session]);
+    let boxed = |session: &str| vendetta_protocol::sandbox_key("shop", &key(session)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let listed = boxed("listed");
+    let _calls = fake_control(socket_path.clone(), move |method, _| match method {
+        "list_history" => Some(Ok(
+            json!({"entries": [{"id": "h1", "conversation_key": listed}]}),
+        )),
+        _ => None,
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    let mut app = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone());
+    let chat = app.create("✓ shop / CTO", None).unwrap().thread.unwrap();
+    std::fs::write(
+        fixture.directory.join("messaging-app-owner.json"),
+        json!({"topics": [
+            {"conversation_key": boxed("live"), "destination": {"thread": chat}},
+            {"conversation_key": boxed("deleted"), "deleted": true, "destination": {"thread": "t-gone"}},
+            {"conversation_key": boxed("reset"), "deleted": true, "superseded": true},
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let (mut socket, _, _) = pair(&fixture);
+    let mut ask = |hash: String| {
+        write(
+            &mut socket,
+            json!({"type":"agents","request":hash,"action":"conversation","args":{"hash":hash}}),
+        );
+        let reply = next_of(&mut socket, "agents_result");
+        assert_eq!(reply["ok"], true, "{reply}");
+        serde_json::from_value::<wire::LinkedChat>(reply["value"].clone()).unwrap()
+    };
+    // As its sandbox writes it, and as the host did before.
+    for hash in [conversation_hash(&key("live")), key_hash(&boxed("live"))] {
+        assert_eq!(ask(hash).topic.as_ref(), Some(&chat));
+    }
+    for (session, reason) in [
+        ("listed", "That conversation has no chat in the app"),
+        ("deleted", "That conversation was deleted"),
+        ("reset", "Vendetta can't find that conversation"),
+        // Another person's private one reads as one that never was.
+        ("private", "Vendetta can't find that conversation"),
+    ] {
+        let found = ask(conversation_hash(&key(session)));
+        assert_eq!(
+            (found.topic, found.reason.as_deref()),
+            (None, Some(reason)),
+            "{session}"
+        );
+    }
 }

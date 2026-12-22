@@ -64,8 +64,6 @@ pub(super) struct Flags {
     pub(crate) declared: Option<crate::app_wire::Declared>,
     /// Another person shares it with this one.
     pub(crate) shared: Option<crate::app_wire::SharedFrom>,
-    /// The sharer's own conversation key.
-    pub(crate) shared_key: Option<String>,
     /// Who this person shares it with.
     pub(crate) shares: Vec<crate::app_wire::ShareTo>,
     /// Its harness provider ID (`claude`, `codex`, `omp`, …).
@@ -254,7 +252,6 @@ impl Router {
                         .as_ref()
                         .map(crate::app_wire::declared_from_info),
                     shared: agent.shared.as_ref().map(crate::app_wire::shared_from_info),
-                    shared_key: agent.shared.as_ref().map(|shared| shared.key.clone()),
                     shares: agent
                         .shares
                         .iter()
@@ -291,7 +288,6 @@ impl Router {
                 checkout: listed.checkout,
                 declared: listed.declared,
                 shared: listed.shared,
-                shared_key: listed.shared_key,
                 shares: listed.shares,
                 reload_pending: listed.reload_pending,
                 stale_ms: listed.stale_ms,
@@ -495,9 +491,25 @@ impl Router {
     /// The referenced chat or reply's message here, else the web client's
     /// deep link, else the referenced chat here.
     pub(super) fn reference_target(&self, wanted: &Reference) -> Option<String> {
-        let topic = self.state.topics.iter().rev().find(|topic| {
-            bound(topic) && reference::conversation_hash(&topic.conversation_key) == wanted.hash
-        });
+        let topic = reference::opened(
+            self.state
+                .topics
+                .iter()
+                .rev()
+                .filter(|topic| {
+                    let own = self.fleet_id.as_deref();
+                    bound(topic)
+                        && reference::names_here(&topic.conversation_key, own, &wanted.hash)
+                })
+                .map(|topic| {
+                    let live = self
+                        .handles
+                        .values()
+                        .any(|agent| agent.conversation_key == topic.conversation_key);
+                    (topic, topic.conversation_key.as_str(), live)
+                }),
+            None,
+        );
         let destination = topic.and_then(|topic| topic.destination.as_ref());
         if let (Some(topic), Some(destination)) = (topic, destination) {
             let here = match &wanted.anchor {

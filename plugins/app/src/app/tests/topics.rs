@@ -349,7 +349,6 @@ fn a_shared_project_is_its_own_group_with_its_sharer_and_its_chats_say_who_share
             conversation_key: "peer-key".into(),
             sandbox: Some(sandbox.clone()),
             shared: Some(shared.clone()),
-            shared_key: Some("sharer-key".into()),
             ..Default::default()
         },
         crate::app::BoundChat {
@@ -387,9 +386,6 @@ fn a_shared_project_is_its_own_group_with_its_sharer_and_its_chats_say_who_share
         "sandbox": {"name": "groceries", "state": "running"}})),
         "{groups:?}"
     );
-    // A reference link to the sharer's key opens the shared chat.
-    let hash = vendetta_protocol::reference::conversation_hash("sharer-key");
-    assert_eq!(state.chats.get(&hash), Some(&chat));
 }
 
 /// A record's group titles its chats and notices by the record's name, never

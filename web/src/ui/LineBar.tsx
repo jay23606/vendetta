@@ -49,7 +49,7 @@ export function LineBar() {
   const sentAt = useApp((s) => s.voiceMode?.sentAt);
   const canRepeat = useApp((s) => !!s.voiceMode?.last);
   const spoken = useApp((s) => (s.speaker.current ? reading(s.speaker.current.text, s.speaker.progress) : ""));
-  const looking = useApp((s) => (s.command?.lookingAt ? chat.displayName(s.state, s.command.lookingAt.topic) : undefined));
+  const looking = useApp((s) => (s.command?.lookingAt ? chat.displayName(s.state, s.command.lookingAt) : undefined));
   const column = useApp((s) => !!s.command?.lookingAt);
   const thinking = phase === "sending" || phase === "waiting";
   // Stop ends the Master's turn, as the composer's Stop does.

@@ -150,7 +150,6 @@ fn the_masters_chat_is_marked_by_the_workers_flag_never_its_name() {
         checkout: None,
         declared: None,
         shared: None,
-        shared_key: None,
         shares: Vec::new(),
         reload_pending: false,
         stale_ms: None,

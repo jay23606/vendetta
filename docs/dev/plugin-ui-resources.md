@@ -19,7 +19,7 @@ sandboxes as a [plugin page](plugin-ui.md). Worker side: `src/control/methods/re
   main loop with the service; worker calls run on a second connection in their own
   watched loop, so a slow answer never holds up the page.
 - Test timers: `VENDETTA_TEST_RESOURCES_SLOW_MS`, `…_RESOURCES_HOLD_MS`,
-  `VENDETTA_TEST_DASHBOARD_RESOURCES_MS`.
+  `…_DASHBOARD_RESOURCES_MS`.
 
 ## Page and nav
 

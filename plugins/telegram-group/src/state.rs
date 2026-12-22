@@ -126,18 +126,20 @@ impl StateStore {
         vendetta_protocol::media_folder(&self.dir.join(STATE_FILE))
     }
 
-    /// Advances `last_update_id` monotonically and persists if changed.
+    /// Saves the update being taken. It may be lower than the last: after a week without updates,
+    /// or with another bot, Telegram's ids start elsewhere. An update taken before never comes
+    /// back, as each poll starts past the one saved here ([`Self::next_offset`]).
     pub fn set_last_update_id(&mut self, update_id: i64) -> Result<()> {
         ensure!(update_id >= 0, "Telegram update_id must be non-negative");
-        if self
-            .data
-            .last_update_id
-            .is_some_and(|prev| prev >= update_id)
-        {
-            return Ok(());
-        }
-        self.data.last_update_id = Some(update_id);
+        let before = self.data.last_update_id.replace(update_id);
+        // Unsaved, it is not taken: it stays at Telegram for the next run.
         self.save_if_changed()
+            .inspect_err(|_| self.data.last_update_id = before)
+    }
+
+    /// Where the next poll starts, which confirms every update before it.
+    pub fn next_offset(&self) -> Option<i64> {
+        self.data.last_update_id.map(|id| id.saturating_add(1))
     }
 
     /// Persists `state.json` atomically (`0600`) only when its serialized bytes changed.
@@ -229,12 +231,12 @@ mod tests {
     }
 
     #[test]
-    fn monotonic_update_id_and_validation() {
+    fn update_id_follows_telegram_down_and_is_validated() {
         let tmp = tempfile::tempdir().unwrap();
         let mut store = StateStore::open_in(tmp.path().join("state")).unwrap();
         store.set_last_update_id(50).unwrap();
         store.set_last_update_id(40).unwrap();
-        assert_eq!(store.data.last_update_id, Some(50));
+        assert_eq!(store.next_offset(), Some(41));
         assert!(store.set_last_update_id(-1).is_err());
     }
 }

@@ -2,15 +2,14 @@
 //! `…/reply/ANCHOR` for one final reply in it (`docs/protocol.md`), and the
 //! chat and message one names among those the apps hold.
 use crate::chat::{State, key};
+use crate::models::{AgentState, Topic};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use vendetta_app_wire as wire;
+pub use vendetta_app_wire::conversation::{
+    ANCHOR_LEN, HASH_LEN, conversation_hash, place_hash, reply_anchor,
+};
 
 const PREFIX: &str = "vendetta://conversation/";
-/// Hex digits in a conversation hash.
-pub const HASH_LEN: usize = 32;
-/// Hex digits in a reply anchor.
-pub const ANCHOR_LEN: usize = 16;
 
 /// A chat, by its conversation's hash, and one reply in it by its anchor; lowercase.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -73,24 +72,6 @@ pub fn link(reference: &Reference) -> String {
     }
 }
 
-fn hex(bytes: &[u8], len: usize) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()[..len].to_owned()
-}
-
-/// The hash naming a conversation by its key.
-pub fn conversation_hash(key: &str) -> String {
-    hex(&Sha256::digest(key.as_bytes()), HASH_LEN)
-}
-
-/// A final reply's anchor, from its text: for replies kept from before
-/// messages carried theirs.
-pub fn reply_anchor(text: &str) -> String {
-    hex(
-        &Sha256::digest(format!("agent\n{}", text.trim())),
-        ANCHOR_LEN,
-    )
-}
-
 /// A message's `refs` without entries that are not reference links, anchors
 /// lowercase and invalid ones dropped; none when nothing is left.
 pub fn clean(refs: Vec<wire::Ref>) -> Option<Vec<wire::Ref>> {
@@ -106,11 +87,25 @@ pub fn clean(refs: Vec<wire::Ref>) -> Option<Vec<wire::Ref>> {
     (!refs.is_empty()).then_some(refs)
 }
 
-/// The chat held here that a conversation hash names: the one the tapped
-/// message's `linked` refs give, else the chat of that conversation, else one
-/// any other message's refs give, newest first.
+/// The chat held here that a link's hash names: the very chat whose
+/// `fleet_key` it is, as an alert names one; else the one the tapped message's
+/// `linked` refs give, else the chat of that conversation, else one any other
+/// message's refs give, newest first. Of a session's copies the live one
+/// opens, then the one in the fewest places around it, then the first, as the
+/// server chooses (`vendetta_app_wire::conversation::opened`); the copy in the
+/// place the link was written in is the server's to say, in `linked`.
 pub fn topic_of(state: &State, hash: &str, linked: &[wire::Ref]) -> Option<String> {
     let hash = hash.to_ascii_lowercase();
+    let held = |name: fn(&Topic) -> Option<&String>| {
+        let named = state.topics.values().filter(|t| name(t) == Some(&hash));
+        named
+            .min_by_key(|t| {
+                let exited = t.state == AgentState::Exited;
+                let around = [t.sandbox.is_some(), t.worker.is_some(), t.shared.is_some()];
+                (exited, around.into_iter().filter(|is| *is).count(), &t.id)
+            })
+            .map(|t| t.id.clone())
+    };
     let named = |refs: &[wire::Ref]| {
         refs.iter()
             .find(|r| {
@@ -121,15 +116,11 @@ pub fn topic_of(state: &State, hash: &str, linked: &[wire::Ref]) -> Option<Strin
             })
             .and_then(|r| r.topic.clone())
     };
-    if let Some(topic) = named(linked) {
-        return Some(topic);
-    }
-    if let Some(topic) = state
-        .topics
-        .values()
-        .find(|t| t.conversation.as_deref() == Some(hash.as_str()))
+    if let Some(topic) = held(|t| t.fleet_key.as_ref())
+        .or_else(|| named(linked))
+        .or_else(|| held(|t| t.conversation.as_ref()))
     {
-        return Some(topic.id.clone());
+        return Some(topic);
     }
     let mut linking: Vec<_> = state
         .messages
@@ -226,17 +217,6 @@ mod tests {
         assert_eq!(of_parts("abc", None), None);
     }
 
-    #[test]
-    fn hashes_match_the_server() {
-        assert_eq!(conversation_hash("k").len(), HASH_LEN);
-        // As crates/protocol/src/reference.rs writes it.
-        assert_eq!(reply_anchor(" Done \n"), reply_anchor("Done"));
-        assert_eq!(
-            reply_anchor("Done"),
-            hex(&Sha256::digest(b"agent\nDone"), 16)
-        );
-    }
-
     fn state(frames: &[Value]) -> State {
         let mut chat = crate::chat::Chat::new();
         for frame in frames {
@@ -295,5 +275,69 @@ mod tests {
             Some("4")
         );
         assert_eq!(reply(&state, Some("t1"), &"0".repeat(16)), None);
+    }
+
+    #[test]
+    fn of_a_sessions_copies_the_live_then_the_nearest_opens() {
+        let topic = |id: &str, state: &str, extra: Value| {
+            let mut topic = json!({"id": id, "title": id, "state": state, "group": "g", "master": false,
+                "manager": false, "read": "0", "created_ms": 1, "muted": false, "kept": false,
+                "ephemeral": false, "reload_pending": false, "conversation": HASH});
+            let extra = extra.as_object().unwrap().clone();
+            topic.as_object_mut().unwrap().extend(extra);
+            topic
+        };
+        let boxed = json!({"sandbox": {"name": "shop", "state": "running"}});
+        let away = json!({"sandbox": {"name": "shop", "state": "running"},
+            "worker": {"id": "00112233aabbccdd", "name": "arch"}});
+        let opened = |topics: Value| {
+            let state = state(&[
+                json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d1",
+                "features": {}, "groups": [], "root_read": "0", "queues": [], "older": [],
+                "topics": topics, "messages": []}),
+            ]);
+            topic_of(&state, HASH, &[])
+        };
+        let host = topic("t3", "idle", json!({}));
+        let (away, boxed) = (topic("t1", "idle", away), topic("t2", "idle", boxed));
+        assert_eq!(opened(json!([away, boxed, host])).as_deref(), Some("t3"));
+        assert_eq!(opened(json!([away, boxed])).as_deref(), Some("t2"));
+        let ended = topic("t0", "exited", json!({}));
+        assert_eq!(opened(json!([ended, away])).as_deref(), Some("t1"));
+        let twin = topic("t4", "idle", json!({}));
+        assert_eq!(opened(json!([twin, host])).as_deref(), Some("t3"));
+    }
+
+    /// An alert names its agent's own chat by `fleet_key`: that very copy opens
+    /// from the chats held, though another is live or nearer, or a message's
+    /// refs say otherwise.
+    #[test]
+    fn a_fleet_key_opens_its_own_chat_among_a_sessions_copies() {
+        let topic = |id: &str, state: &str, fleet_key: &str, sandbox: Value| {
+            json!({"id": id, "title": id, "state": state, "group": "g", "master": false,
+                "manager": false, "read": "0", "created_ms": 1, "muted": false, "kept": false,
+                "ephemeral": false, "reload_pending": false, "conversation": HASH,
+                "fleet_key": fleet_key, "sandbox": sandbox})
+        };
+        let (host, boxed) = ("a".repeat(32), "b".repeat(32));
+        let shop = json!({"name": "shop", "state": "running"});
+        let state = state(&[
+            json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d1",
+            "features": {}, "groups": [], "root_read": "0", "queues": [], "older": [],
+            "topics": [topic("t1", "idle", &host, Value::Null), topic("t2", "exited", &boxed, shop)],
+            "messages": []}),
+        ]);
+        let open = |hash: &str| topic_of(&state, hash, &[]);
+        assert_eq!(open(&host).as_deref(), Some("t1"));
+        assert_eq!(open(&boxed.to_uppercase()).as_deref(), Some("t2"));
+        // Links' shared hash still opens the live copy.
+        assert_eq!(open(HASH).as_deref(), Some("t1"));
+        let linked = [wire::Ref {
+            link: format!("vendetta://conversation/{boxed}"),
+            topic: Some("t1".into()),
+            anchor: None,
+        }];
+        assert_eq!(topic_of(&state, &boxed, &linked).as_deref(), Some("t2"));
+        assert_eq!(open(&"c".repeat(32)), None);
     }
 }

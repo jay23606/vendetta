@@ -74,6 +74,8 @@ pub(in crate::ui) struct Teams {
     /// This worker's name in its coordinator's fleet (`coordinator_status`);
     /// none off a coordinator, where a host's own agents name no place.
     pub(super) own_worker: Option<String>,
+    /// Its id there, which wraps its conversations' keys elsewhere in the fleet.
+    pub(super) own_worker_id: Option<String>,
     /// The owner's pins and manual order, and when each conversation was created.
     pub(super) order: order::Order,
 }

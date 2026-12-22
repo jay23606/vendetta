@@ -137,8 +137,8 @@ extension AppModel {
     }
 
     /// Opens what a reference link names: its chat, as the linking message's
-    /// `refs` say or else the history entry whose conversation key hashes to
-    /// it, and with an anchor the newest reply carrying it, which the chat
+    /// `refs` say, or a chat here is known by, or else the server finds, and
+    /// with an anchor the newest reply carrying it, which the chat
     /// scrolls to and highlights. A reply it cannot find opens the chat at its
     /// end; a chat it cannot find opens nothing. Either says so in a toast.
     /// `from` is the chat the link was tapped in: another chat opens over it,
@@ -157,37 +157,39 @@ extension AppModel {
         if let from, case .topic(from)? = current { push(.topic(topic)) } else { show(.topic(topic)) }
     }
 
-    /// The chat a reference link names, or nil with a toast saying why.
+    /// The chat a reference link names, or nil with a toast saying why. One
+    /// no chat here is known by, as a link written before links read the same
+    /// everywhere, the server finds.
     private func chat(for reference: Reference, refs: [WireRef]?) async -> String? {
         if let topic = state.topic(for: reference, linkedFrom: refs) { return topic }
-        let hash = reference.hash
-        func named(_ entry: HistoryEntry) -> Bool {
-            !entry.conversationKey.isEmpty && SHA256Hex.of(entry.conversationKey).prefix(32) == hash
-        }
-        func chat() -> String? {
-            history.first(where: named)?.topic.flatMap { state.topics[$0] != nil ? $0 : nil }
-        }
-        // History already loaded usually names it, with no round trip.
-        if let topic = chat() { return topic }
-        // A tap often wakes the app before its connection is back, so a
-        // failed request is retried; only a loaded history decides it's gone.
+        // A tap often wakes the app before its connection is back, so a request
+        // no answer came to is asked again; an answer, a refusal too, ends it.
         let deadline = Date().addingTimeInterval(30)
-        var loaded = false
-        while !loaded, Date() < deadline {
+        var named: Date?
+        while Date() < deadline {
             if isOnline {
-                loaded = await refreshHistory(timeout: 8)
+                switch await request("agents", "conversation", ["hash": .string(reference.hash)], timeout: 8) {
+                case .done(let value):
+                    let topic = value["topic"].string
+                    if let topic, state.topics[topic] != nil { return topic }
+                    // Its `topic` event may be on its way; a chat this phone is never told of can't open here.
+                    let since = named ?? Date()
+                    named = since
+                    if topic == nil || Date().timeIntervalSince(since) >= 5 {
+                        toast = Toast(text: value["reason"].string ?? "Vendetta can't find that conversation", isError: true)
+                        return nil
+                    }
+                case .failed(let message) where message != Self.words.offline:
+                    toast = Toast(text: message, isError: true)
+                    return nil
+                case .failed, .uncertain:
+                    break
+                }
             }
-            if !loaded { try? await Task.sleep(nanoseconds: 500_000_000) }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if let topic = state.topic(for: reference, linkedFrom: refs) { return topic }
         }
-        if let topic = chat() { return topic }
-        if !loaded {
-            toast = .init(text: "Couldn't reach Vendetta to open that conversation", isError: true)
-        } else {
-            toast = .init(
-                text: history.contains(where: named)
-                    ? "That conversation has no chat in the app" : "That conversation is no longer in Vendetta's history",
-                isError: true)
-        }
+        toast = Toast(text: "Couldn't reach Vendetta to open that conversation", isError: true)
         return nil
     }
 

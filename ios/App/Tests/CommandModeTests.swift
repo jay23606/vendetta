@@ -136,7 +136,7 @@ extension AppModelTests {
         XCTAssertEqual(reply.rows.map(\.topic), ["t-approval", "t-running", "t-question"])
         XCTAssertEqual(reply.more, 1)
         // The sheet tells the Master which agent "it" is, and closing it says none.
-        command.look(at: .init(topic: "t-running", hash: reply.rows[1].hash))
+        command.look(at: .init(topic: "t-running"))
         let looking = await wait { MockSocket.commandFrames.count == 2 }
         XCTAssertTrue(looking)
         XCTAssertEqual(
@@ -309,6 +309,27 @@ extension AppModelTests {
         let row = await wait { command.reply?.rows.map(\.topic) == ["t-later"] }
         XCTAssertTrue(row)
         XCTAssertEqual(command.reply?.text, "Started one more.")
+        endCommand(model)
+    }
+
+    /// The Master acts on the chat on screen, never its session's copy elsewhere.
+    func testLookingAtNamesTheVeryChatByItsOwnKey() async throws {
+        let (model, command, _) = try await commandLine()
+        let socket = try XCTUnwrap(MockSocket.live)
+        let shared = MockSocket.conversationHash("t-running")
+        for (id, key) in [("t-host", "b"), ("t-boxed", "c")] {
+            guard case .object(var topic) = MockSocket.topic(id, id, "idle", group: "g-mux") else { return XCTFail("a topic") }
+            topic["conversation"] = .string(shared)
+            topic["fleet_key"] = .string(String(repeating: key, count: 32))
+            socket.event(["type": "topic", "topic": .object(topic)])
+            let told = await wait { model.state.topics[id] != nil }
+            XCTAssertTrue(told)
+            let before = MockSocket.commandFrames.count
+            command.look(at: .init(topic: id))
+            let sent = await wait { MockSocket.commandFrames.count == before + 1 }
+            XCTAssertTrue(sent)
+            XCTAssertEqual(MockSocket.commandFrames.last?["looking_at"].string, String(repeating: key, count: 32))
+        }
         endCommand(model)
     }
 

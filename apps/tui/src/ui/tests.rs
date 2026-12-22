@@ -5690,6 +5690,99 @@ fn alt_r_reads_the_selected_agents_chat() {
     assert_eq!(all(&app), 0);
 }
 
+/// The chat of the agent whose conversation is `key`, as the app names it.
+fn chat_named(key: &str) -> crate::chat::ChatName {
+    use vendetta_protocol::reference::{conversation_hash, place_hash};
+    crate::chat::ChatName {
+        conversation: Some(conversation_hash(key)),
+        fleet_key: Some(place_hash(key, None)),
+    }
+}
+
+/// One session on the host, in a sandbox and on another worker: what a chat
+/// asks for reaches its own place's agent, or none.
+#[test]
+fn a_chats_actions_never_reach_its_sessions_copy_elsewhere() {
+    let terminals = &crate::terminal::tests::terminals("/unused".into());
+    let copies = || {
+        let mut app = team_fixture();
+        let host = live_key("omp", 200, "s-200");
+        let boxed = vendetta_protocol::sandbox_key("shop", &host).unwrap();
+        let away = vendetta_protocol::worker_key("00112233aabbccdd", &host).unwrap();
+        let mut listed = vec![serde_json::json!({"provider": "omp", "pid": 200,
+            "conversation_key": host, "manager": true})];
+        let mut sandboxes = HashMap::new();
+        for (title, key) in [("Boxed", &boxed), ("Away", &away)] {
+            let handle = crate::sandboxes_ui::handle(key);
+            app.unplaced.push(vendetta_protocol::agent::Agent {
+                pid: handle,
+                title: title.into(),
+                ..app.panes[0].agents[0].clone()
+            });
+            sandboxes.insert(
+                handle,
+                crate::sandboxes_ui::SandboxAgent {
+                    process_key: key.clone(),
+                    conversation_key: key.clone(),
+                    project: "shop".into(),
+                    ..Default::default()
+                },
+            );
+            listed.push(serde_json::json!({"provider": "omp", "pid": handle,
+                "conversation_key": key, "manager": true}));
+        }
+        app.teams = Teams::listed(&listed, &[]);
+        app.teams.sandboxes = sandboxes;
+        app.rebuild();
+        app.chats_shown = true;
+        (app, [host, boxed, away])
+    };
+    let selected = |app: &App| app.rows[app.selected].label.clone();
+    let terminal = |app: &mut App, key: &str| {
+        let chat = chat_named(key);
+        let outcome = crate::chat::Outcome::Terminal { chat, worker: None };
+        app.chat_outcome(outcome, terminals, &None).unwrap()
+    };
+    let (mut app, [host, boxed, away]) = copies();
+    // The host's own pane; the others' screens, never that pane.
+    assert!(matches!(
+        terminal(&mut app, &host),
+        Some(Flow::Exit(Some(_)))
+    ));
+    for (key, title) in [(&boxed, "Boxed"), (&away, "Away")] {
+        assert!(terminal(&mut app, key).is_none());
+        assert!(selected(&app).contains(title), "{}", selected(&app));
+    }
+    // Back at the agents, the open chat's own is selected.
+    for (key, title) in [(&boxed, "Boxed"), (&host, "Lead"), (&away, "Away")] {
+        let chat = Some(chat_named(key));
+        app.chat_outcome(crate::chat::Outcome::Hide { chat }, terminals, &None)
+            .unwrap();
+        assert!(selected(&app).contains(title), "{}", selected(&app));
+    }
+    // The team dialog is the chat's own manager's.
+    for key in [&host, &boxed, &away] {
+        app.team_dialog = None;
+        app.chat_team_choices(&chat_named(key), "Lead".into(), terminals);
+        assert_eq!(app.team_dialog.as_ref().unwrap().manager, *key);
+    }
+    // The chat's own agent not listed: neither copy stands in for it.
+    let (mut app, _) = copies();
+    app.unplaced.retain(|agent| agent.title != "Boxed");
+    app.teams.managers.remove(&boxed);
+    app.rebuild();
+    app.selected = row_of(&app, "Fix B");
+    assert!(terminal(&mut app, &boxed).is_none());
+    assert!(app.error.contains("no terminal here"), "{}", app.error);
+    let chat = Some(chat_named(&boxed));
+    app.chat_outcome(crate::chat::Outcome::Hide { chat }, terminals, &None)
+        .unwrap();
+    assert!(selected(&app).contains("Fix B"), "{}", selected(&app));
+    app.team_dialog = None;
+    app.chat_team_choices(&chat_named(&boxed), "Boxed".into(), terminals);
+    assert!(app.team_dialog.is_none() && app.error.contains("where it runs"));
+}
+
 #[test]
 fn a_chats_team_choices_open_by_its_conversation_with_no_pane_needed() {
     let terminals = &crate::terminal::tests::terminals("/unused".into());
@@ -5697,13 +5790,11 @@ fn a_chats_team_choices_open_by_its_conversation_with_no_pane_needed() {
     // The manager's pane gone: the worker still lists its conversation.
     app.panes.clear();
     app.rebuild();
-    let hashes = crate::chat::conversation_hashes("k-200", None);
-    app.chat_team_choices(&hashes, "Lead".into(), terminals);
+    app.chat_team_choices(&chat_named("k-200"), "Lead".into(), terminals);
     assert!(app.team_dialog.is_some(), "{}", app.error);
     // Not a manager the worker lists: it says where to set it.
     app.team_dialog = None;
-    let hashes = crate::chat::conversation_hashes("k-201", None);
-    app.chat_team_choices(&hashes, "Fix A".into(), terminals);
+    app.chat_team_choices(&chat_named("k-201"), "Fix A".into(), terminals);
     assert!(app.team_dialog.is_none() && app.error.contains("where it runs"));
 }
 
@@ -5750,8 +5841,7 @@ fn g_then_a_plugin_pages_letter_opens_it_from_the_previews_chat_as_in_chats() {
 fn ctrl_g_from_an_open_chat_selects_its_agent() {
     let mut app = team_fixture();
     app.selected = row_of(&app, "Lead");
-    let key = live_key("omp", 202, "s-202");
-    let chat = crate::chat::conversation_hashes(&key, None);
+    let chat = Some(chat_named("k-202"));
     app.chats_shown = true;
     let terminals = &crate::terminal::tests::terminals("/unused".into());
     app.chat_outcome(crate::chat::Outcome::Hide { chat }, terminals, &None)
@@ -5765,12 +5855,8 @@ fn ctrl_g_from_an_open_chat_selects_its_agent() {
     );
     // With no chat open, the selection stays.
     app.selected = row_of(&app, "Lead");
-    app.chat_outcome(
-        crate::chat::Outcome::Hide { chat: Vec::new() },
-        terminals,
-        &None,
-    )
-    .unwrap();
+    app.chat_outcome(crate::chat::Outcome::Hide { chat: None }, terminals, &None)
+        .unwrap();
     assert_eq!(app.selected, row_of(&app, "Lead"));
 }
 
@@ -5794,7 +5880,7 @@ fn ctrl_g_from_an_open_chat_selects_its_agent_in_the_projects_view() {
         .agents[0]
         .clone();
     let key = live_key(beta.provider.as_str(), beta.pid, &beta.session_id);
-    let chat = crate::chat::conversation_hashes(&key, None);
+    let chat = Some(chat_named(&key));
     app.chats_shown = true;
     let terminals = &crate::terminal::tests::terminals("/unused".into());
     app.chat_outcome(crate::chat::Outcome::Hide { chat }, terminals, &None)

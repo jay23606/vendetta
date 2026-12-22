@@ -1,41 +1,12 @@
 //! Length-prefixed identity keys shared across core and plugins.
 
-use std::fmt::Write as _;
-
-/// Length-prefixed, self-describing identity keys shared by the core and plugins.
-pub fn serialized_key(kind: &str, values: &[&str]) -> String {
-    let extra: usize = values.iter().map(|v| 5 + v.len()).sum();
-    let mut key = String::with_capacity(12 + kind.len() + extra);
-    let _ = write!(&mut key, "vendetta:{kind}:v1");
-    for value in values {
-        let _ = write!(&mut key, "/{}:{}", value.len(), value);
-    }
-    key
-}
+use vendetta_app_wire::conversation::key_parts as serialized_parts;
+pub use vendetta_app_wire::conversation::serialized_key;
 
 /// A process is unique by sandbox boot, PID, and start time, whatever terminal shows it.
 pub fn process_key(boot: &str, provider: &str, pid: u32, start: &str) -> String {
     let pid = pid.to_string();
     serialized_key("process", &[boot, provider, &pid, start])
-}
-
-/// The values of a [`serialized_key`] of `kind` with exactly `N` of them.
-fn serialized_parts<'a, const N: usize>(key: &'a str, kind: &str) -> Option<[&'a str; N]> {
-    let mut rest = key
-        .strip_prefix("vendetta:")?
-        .strip_prefix(kind)?
-        .strip_prefix(":v1")?;
-    let mut parts = [""; N];
-    for part in &mut parts {
-        let (length, value) = rest.strip_prefix('/')?.split_once(':')?;
-        if length.is_empty() || (length.len() > 1 && length.starts_with('0')) {
-            return None;
-        }
-        let (value, remaining) = value.split_at_checked(length.parse().ok()?)?;
-        *part = value;
-        rest = remaining;
-    }
-    rest.is_empty().then_some(parts)
 }
 
 /// A host process key: never a sandbox's, whose processes `/proc` here does

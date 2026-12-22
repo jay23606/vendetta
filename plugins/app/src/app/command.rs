@@ -25,7 +25,8 @@ pub(crate) fn without_marker(prompt: &str) -> &str {
 
 impl State {
     /// Connection `connection` enters command mode looking at the agent
-    /// whose conversation hash is `looking_at`, or leaves it.
+    /// whose chat's `fleet_key` is `looking_at`, or its `conversation`
+    /// without one, or leaves it.
     pub(crate) fn set_command(&mut self, connection: u64, on: bool, looking_at: Option<String>) {
         if on {
             self.command.insert(connection, looking_at);
@@ -65,28 +66,62 @@ impl State {
         }
         let mut marker = format!("{MARKER_LEAD}the owner hears your reply aloud.");
         if let Some(hash) = looking_at {
-            let title = self
-                .chats
-                .get(hash)
+            let chat = self
+                .chat_with_fleet_key(hash)
+                .or_else(|| self.linked_chat(hash, None));
+            let title = chat
                 .and_then(|chat| self.topic(chat))
                 .map(|meta| self.wire_topic(meta).title)
                 .unwrap_or_default();
-            let title = one_line(&title, TITLE_CHARS);
-            let title = serde_json::to_string(if title.is_empty() { "Untitled" } else { &title })
-                .unwrap_or_default();
+            let (link, place) = chat
+                .and_then(|chat| self.named_for(chat))
+                .unwrap_or_else(|| (hash.clone(), String::new()));
             marker.push_str(&format!(
-                " Looking at {title} ({}).",
-                vendetta_protocol::reference::link(hash, None)
+                " Looking at {} ({}){place}.",
+                quoted(&title, "Untitled"),
+                vendetta_protocol::reference::link(&link, None)
             ));
         }
         marker.push(']');
         Some(marker)
+    }
+
+    /// The hash that names `chat`'s conversation to the Master: the one every
+    /// link has, unless the session has a copy in another place. Then it is the
+    /// chat's `fleet_key`, with the place in words, so the Master acts on this
+    /// copy.
+    fn named_for(&self, chat: &str) -> Option<(String, String)> {
+        use vendetta_protocol::reference;
+        let hash = reference::conversation_hash(self.conversation_keys.get(chat)?);
+        let copied =
+            self.links.get(&hash).into_iter().flatten().any(|other| {
+                other != chat && self.topic(other).is_some() && !self.worker_gone(other)
+            });
+        if !copied {
+            return Some((hash, String::new()));
+        }
+        let shown = self.wire_topic(self.topic(chat)?);
+        let mut place = match (&shown.sandbox, &shown.shared) {
+            (Some(sandbox), _) => format!(" in sandbox {}", quoted(&sandbox.name, "")),
+            (None, Some(shared)) => format!(" shared by {}", quoted(&shared.by, "")),
+            (None, None) => " in no sandbox".to_owned(),
+        };
+        if let Some(worker) = &shown.worker {
+            place.push_str(&format!(" on worker {}", quoted(&worker.name, "")));
+        }
+        Some((self.topic_fleet_key(chat)?, format!(", the copy{place}")))
     }
 }
 
 /// Whether `value` is a conversation hash, as `looking_at` names one.
 pub(crate) fn is_hash(value: &str) -> bool {
     value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// A name in a marker, quoted as one short line: `none` when it has no words.
+fn quoted(name: &str, none: &str) -> String {
+    let name = one_line(name, TITLE_CHARS);
+    serde_json::to_string(if name.is_empty() { none } else { &name }).unwrap_or_default()
 }
 
 /// One line of an agent's title, without control characters, at most `limit`.

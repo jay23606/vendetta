@@ -89,8 +89,9 @@ impl Client {
     }
 
     pub fn connect(path: &Path, plugin: &str) -> Result<Self> {
-        let stream = crate::bounded::connect(path, Instant::now() + hello_wait())
-            .with_context(|| format!("Control socket {} is unavailable", path.display()))?;
+        let stream =
+            crate::bounded::connect(path, Instant::now() + crate::deadline::within(hello_wait()))
+                .with_context(|| format!("Control socket {} is unavailable", path.display()))?;
         let mut client = Self::over(stream, plugin)?;
         client.origin = Some((path.to_owned(), plugin.to_owned()));
         Ok(client)
@@ -212,6 +213,9 @@ impl Client {
     }
 
     fn call_inner(&self, method: &str, params: Value, timeout: Option<Duration>) -> Result<Value> {
+        let timeout = timeout
+            .map(crate::deadline::within)
+            .or_else(crate::deadline::left);
         let id = self.shared.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
         self.shared

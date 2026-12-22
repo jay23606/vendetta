@@ -38,7 +38,7 @@ wire_types! {
     ToolDetailResult, PartKind, Part, WorkKind, WorkCount, ToolRun, Subagent, SubagentStatus, Avatar, QueueItem, Queue, Features, VoiceCallPhase,
     VoiceCallEnd, VoiceCallStart, VoiceCallStarted, VoiceCall, VoiceCallFocus, VoiceCallProvider,
     VoiceCallStop, Harness, HarnessLogo, Harnesses, Snapshot, ChatList, ListSection, ListRow,
-    ListBand, Pinned, WorkerAddress, WorkerState, Older, OlderResult, Welcome, HistoryEntry,
+    ListBand, Pinned, WorkerAddress, WorkerState, Older, OlderResult, Welcome, LinkedChat, HistoryEntry,
     ProjectChoices, ProjectChoice, ProjectPlace, PlaceKind, ProjectRefusal, ProjectCheckout,
     StaleBuild, TopicCheckout, LaunchChoice, LaunchProvider, LaunchModel, AgentChoiceChange,
     TeamChoices, TeamUpdates, UploadKind, Upload, UploadStart, UploadChunk, UploadCancel, UploadStatus,

@@ -38,7 +38,7 @@ export function commandTurns(state: chat.ChatState, list: readonly Message[] | u
 export function CommandScreen({ narrow }: { narrow: boolean }) {
   const master = useApp((s) => s.masterTopic);
   const on = useApp((s) => !!s.command);
-  const looking = useApp((s) => s.command?.lookingAt?.topic);
+  const looking = useApp((s) => s.command?.lookingAt);
   const linked = useLinkedTopics(master);
   return (
     <div className={cx("command-screen", narrow && "is-narrow", looking && !narrow && "has-column")}>

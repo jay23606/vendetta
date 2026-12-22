@@ -264,7 +264,6 @@ impl App {
                     checkout: chat.checkout.clone(),
                     declared: chat.declared.clone(),
                     shared: chat.shared.clone(),
-                    shared_key: chat.shared_key.clone(),
                     shares: chat.shares.clone(),
                     reload_pending: chat.reload_pending,
                     stale_ms: chat.stale_ms,

@@ -1,0 +1,81 @@
+{
+  "about": "A conversation link's hash is the same at every place its conversation is seen from (crates/app-wire/src/conversation.rs). `written_before` hashes the key as that place wraps it, as links were written before; `before` says which of those still open what.",
+  "hash": "7244c5684937f896b9e8603016462bcd",
+  "seen": [
+    {
+      "at": "in its sandbox, or on its own host",
+      "key": "vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "written_before": "7244c5684937f896b9e8603016462bcd"
+    },
+    {
+      "at": "on the sandbox's host",
+      "key": "vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "written_before": "8de9e464aec45072644eb8beea1717b5"
+    },
+    {
+      "at": "a worker's own agent, on the coordinator and other workers",
+      "key": "vendetta:worker:v1/16:00112233aabbccdd/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "written_before": "af0df53806f1da7c4b9f4de0c9196edf"
+    },
+    {
+      "at": "a worker's sandbox, there",
+      "key": "vendetta:worker:v1/16:00112233aabbccdd/103:vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "written_before": "1abf08f57b0734d97566cd482458186a"
+    },
+    {
+      "at": "shared by another person",
+      "key": "vendetta:peer:v1/3:ana/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "written_before": "5f7fd0c671cde322ef50089f7b34c664"
+    },
+    {
+      "at": "a sandbox shared by another person",
+      "key": "vendetta:peer:v1/3:ana/103:vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "written_before": "0bb711bea72980ec549297cb7f50ab45"
+    }
+  ],
+  "others": [
+    "vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-000000000000",
+    "vendetta:conversation:v1/5:codex/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+    "vendetta:machine:v1/4:shop/72:vendetta:conversation:v1/5:codex/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+    "vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6ex",
+    "vendetta:process:v1/4:boot/6:claude/1:7/1:9",
+    ""
+  ],
+  "before": [
+    {
+      "link": "7244c5684937f896b9e8603016462bcd",
+      "key": "vendetta:worker:v1/16:00112233aabbccdd/103:vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "opens": true
+    },
+    {
+      "link": "8de9e464aec45072644eb8beea1717b5",
+      "key": "vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "opens": true
+    },
+    {
+      "link": "8de9e464aec45072644eb8beea1717b5",
+      "key": "vendetta:worker:v1/16:00112233aabbccdd/103:vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "opens": true
+    },
+    {
+      "link": "8de9e464aec45072644eb8beea1717b5",
+      "key": "vendetta:peer:v1/3:ana/103:vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "opens": true
+    },
+    {
+      "link": "1abf08f57b0734d97566cd482458186a",
+      "key": "vendetta:worker:v1/16:00112233aabbccdd/103:vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "opens": true
+    },
+    {
+      "link": "1abf08f57b0734d97566cd482458186a",
+      "key": "vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "opens": false
+    },
+    {
+      "link": "ebdde83461893b37b0aeaae0514df4c2",
+      "key": "vendetta:machine:v1/4:shop/73:vendetta:conversation:v1/6:claude/36:4cfd2b61-7a1e-4c55-9d0e-1f2a3b4c5d6e",
+      "opens": false
+    }
+  ]
+}

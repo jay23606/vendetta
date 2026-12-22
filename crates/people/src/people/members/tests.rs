@@ -189,6 +189,26 @@ fn an_update_makes_their_master_or_stops_it_and_keeps_its_sandbox() {
     assert_eq!(master(off(), &none).0, Status::Done);
 }
 
+/// A target's copies of the shared skills are read-only, folders too.
+#[test]
+fn a_persons_folders_go_with_the_read_only_skill_copies_in_them() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let (root, runtime) = (dir.path().join("people/ana"), dir.path().join("run"));
+    let copy = root.join("targets/sandboxes/m/vendetta-tools/store/0a1b");
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(copy.join("SKILL.md"), "x").unwrap();
+    for (path, mode) in [(copy.join("SKILL.md"), 0o444), (copy.clone(), 0o555)] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let sockets = crate::people::person::runtime(&runtime, "ana");
+    std::fs::create_dir_all(&sockets).unwrap();
+    super::ops::remove_folders("ana", &root, None, &runtime).unwrap();
+    assert!(!root.exists() && !sockets.exists());
+    // Again, as a removal that stopped halfway is run again.
+    super::ops::remove_folders("ana", &root, None, &runtime).unwrap();
+}
+
 #[test]
 fn removing_takes_each_sandbox_then_the_workers_then_the_folder() {
     let seen = Seen {

@@ -127,10 +127,12 @@ Events (`type`):
   `{place, path, name, branch?, cwd?}` is the checkout or worktree its agent works in, `name` its folder's, `branch` the branch it has out (a detached one's short commit), `cwd` the agent's own folder with the home folder written `~`:
   apps group a project's chats by it (`place` and `path`), absent in Chats and for another
   person's chats. `conversation` is
-  the 32-hex hash of the chat's conversation, as `vendetta://conversation/HASH` and
-  `command {looking_at}` name it, absent while the chat has no conversation bound;
-  `fleet_key`, absent then too, names it alike on every endpoint of a coordinator's fleet
-  ([Workers](#workers)). `created_ms` is when the chat's conversation was created, as the
+  the 32-hex hash of the chat's conversation, as `vendetta://conversation/HASH`
+  names it ([References](#references)), absent while the chat has no conversation bound:
+  only links go by it, since a session's copies in other places share it;
+  `fleet_key`, absent then too, names this chat alone, alike on every endpoint of a
+  coordinator's fleet ([Workers](#workers)), and changes when its worker joins or leaves
+  one; `command {looking_at}` names it by that. `created_ms` is when the chat's conversation was created, as the
   worker's listings give it ([`created_ms`](protocol.md#methods)), else when the chat was made.
   A `topic` event follows each change. `master` marks the Master's chat, by the worker's flag on its
   agent, never its name, and stays once given, as a Master that exits before its first message
@@ -571,7 +573,9 @@ never replaces them.
 Each endpoint numbers its chats itself, so one conversation's topic has another `id`
 on the coordinator than on a worker. A topic's `fleet_key` names its conversation alike
 on every endpoint of the fleet: the hash of its key, an endpoint's own key wrapped with
-its worker's id. Once a switched-to endpoint's snapshot is in, a client moves its open
+its worker's id, or with an empty one while the worker has joined no coordinator. It then
+tells apart the worker's own agents, each sandbox's and each person's, but names no worker.
+Once a switched-to endpoint's snapshot is in, a client moves its open
 chat and its drafts to the topics with the same `fleet_key` through the kit's
 `carry` (`crates/kit/src/carry.rs`, cases in `fixtures/kit/carry.json`). A just-started
 endpoint may name a conversation only after its snapshot, in a later `topic`: the open chat
@@ -794,7 +798,7 @@ own IDs for them, unique on that device. The server saves each with what it
 does, before it runs, so the same one sent again by that device, as after a
 dropped link, runs nothing: a send is answered with its first `sent`, a request
 with its first result, or with that once it ends, and a press with nothing. Reads
-run again: `agents` `projects`, `options`, `history`, `project_colors`,
+run again: `agents` `projects`, `options`, `history`, `conversation`, `project_colors`,
 `project_files`, `info`, `commands`, `team_choices`, and `team_updates`, and `schedule` `list`,
 `history`, and `preview`. One refused before it ran (`send_failed`, `error`) is
 not kept, so it may go again under the same ID. One still running when the
@@ -820,13 +824,15 @@ connected.
 `mentions` lists the agent chats (`{kind:"agent", id}`) and hub tasks
 (`{kind:"task", id}`) the text names as `@Name`. The server appends a
 "Vendetta references:" block telling the agent how to find each one the text
-still names; a queued message takes `mentions` the same way. A send also
+still names, an agent by `link vendetta://conversation/HASH, conversation_key KEY`, `HASH`
+its chat's `fleet_key`; a queued message takes `mentions` the same way. A send also
 names its own photos: `{kind:"photo", id:"N"}` is `@Photo N`, its Nth
 attachment from 1, which must be a photo; the block calls it album member N
 when there are several attachments, as the agent receives them. The message keeps
 the block; clients show its text without it, each `@Name` it lists a link: an
-agent's to its chat as the [reference](#references) to its
-`conversation_key`, a task's to that task, a photo's (`vendetta://photo/N`) to
+agent's the `link` its line has, which `refs` lists too with the chat it opens (without
+one, the reference to `conversation_key` as a worker joined to no coordinator names it), a
+task's to that task, a photo's (`vendetta://photo/N`) to
 the message's own Nth attachment.
 
 Attachments are base64. Photos must be JPEG, PNG, or WebP up to 8 MiB; voice
@@ -1488,8 +1494,8 @@ browser has no recognition of its own.
 ### Command mode
 
 `command {on, looking_at?}` puts the device in command mode (`on: true`) or takes it
-out, and is sent again whenever `looking_at` changes: the `conversation_key` hash (32
-hex) of the agent open beside the Master in the command screen, absent when none. It
+out, and is sent again whenever `looking_at` changes: the `fleet_key`, else the
+`conversation`, of the chat open beside the Master in the command screen, absent when none. It
 holds for the connection: a dropped connection is `on: false`. The server calls the
 worker's [`set_command_mode`](protocol.md#command-mode) for the device, and sends it
 again after reconnecting to the worker. While a device is on:
@@ -1503,7 +1509,9 @@ again after reconnecting to the worker. While a device is on:
   ```
 
   The "Looking at" sentence comes only with `looking_at`; `TITLE` is that agent's
-  title, quoted as untrusted data, one line of at most 80 characters. The server
+  title, quoted as untrusted data, one line of at most 80 characters. When its session has
+  a copy in another place, `HASH` is that of its key as the Master's worker lists it, and
+  the place follows: `…HASH), the copy in sandbox "NAME" on worker "NAME".` The server
   takes the command feed's waiting events from the worker
   ([`command_feed_take`](protocol.md#command-mode)) and puts their notice after the
   owner's words, separated by a blank line, so the Master answers with everything
@@ -1645,7 +1653,8 @@ with an app chat carries it as `topic`; `avatar` is the picture its chat would s
 the owner's for that chat, else the one drawn for the conversation (`generated`), which
 `fetch` returns; `muted` marks an agent the owner or its manager
 muted, which clients list below the rest and rank after them in searches; no event says history changed, so a client
-holding it reads it again when a chat appears, goes, or changes `state`), `create` (an optional
+holding it reads it again when a chat appears, goes, or changes `state`), `conversation {hash}`
+(`{topic?, reason?}`: the chat a [reference link](#references) names, or why none opens), `create` (an optional
 `model` and `effort` from `options` start it on them; `login` (`{provider, source}`, one of
 its provider's `logins`) the login it starts on, its harness's other logins routed as
 configured; absent, `default_login`, or placement's for the place; refused `login_denied` or
@@ -1886,7 +1895,13 @@ With `[plugins.ntfy] app_links = true`, an alert's tap target is
 A reference link names an agent's chat or one final reply in it:
 
 - `vendetta://conversation/HASH`, the chat: `HASH` is the first 32 lowercase
-  hex digits of SHA-256 over the conversation's `conversation_key`.
+  hex digits of SHA-256 over the conversation's own key: its `conversation_key`
+  without the `worker`, `peer` and `machine` keys around it
+  ([Keys](protocol.md#keys)). It is the same in a sandbox, on its host, on every
+  worker of a coordinator, and for a person it is shared with. A hash of the
+  key with any of those around it names the conversation too, wherever its key
+  still carries them. A topic's `fleet_key` as `HASH` opens that chat alone, never a
+  copy of its session in another place: an alert's link has it.
 - `vendetta://conversation/HASH/reply/ANCHOR`, one final reply: `ANCHOR` is
   the first 16 lowercase hex digits of SHA-256 over `agent`, a newline, and
   the reply's trimmed text as `vendetta agent messages` returns it.
@@ -1894,16 +1909,20 @@ A reference link names an agent's chat or one final reply in it:
   the web client, `<web base>` as for [pages](#pages).
 
 Agents write them as Markdown links, `[Login fix is done](vendetta://…)`, and
-messages list them in `refs`. Tapping one, a client opens its `topic`, or
-without one the chat of the `history` entry whose `conversation_key` hashes to
-`HASH`. With an `ANCHOR`, it scrolls to the message whose `anchor` matches,
-the newest if several, among all the chat's messages it holds, rendering older
-ones as needed, and highlights it briefly. A reply it cannot find opens the
-chat at its end, and a chat it cannot find opens nothing; either way a toast
-says so. Discord gets a link to the chat's channel, or to the reply's message
-when the router delivered it; otherwise Telegram and Discord get the web link
-when `public_url` is set, else Discord the chat's channel, else the link's
-label as plain text.
+messages list them in `refs`. Tapping one, a client opens the chat it holds whose
+`fleet_key` is `HASH`, as a tapped alert names it, else the ref's `topic`, else the
+chat whose `conversation` is `HASH`, or else the one `agents` `conversation {hash}`
+answers: `{topic?, reason?}`, `reason` the words for the toast when it has no chat
+here. It says a conversation was deleted only when this app's chat of it was; one it
+cannot find and one the asker may not see read the same. When one session is in two
+chats, the live one opens, then the one in the same place as the chat the link is in.
+With an `ANCHOR`, it scrolls to the message whose `anchor` matches, the newest if
+several, among all the chat's messages it holds, rendering older ones as needed, and
+highlights it briefly. A reply it cannot find opens the chat at its end, and a chat
+it cannot find opens nothing; either way a toast says so. Discord gets a link to the
+chat's channel, or to the reply's message when the router delivered it; otherwise
+Telegram and Discord get the web link when `public_url` is set, else Discord the
+chat's channel, else the link's label as plain text.
 
 ### Pages
 

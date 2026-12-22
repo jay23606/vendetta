@@ -221,14 +221,8 @@ impl Model {
             .into_iter()
             .filter_map(|link| match link.kind {
                 vendetta_kit::mentions::LinkKind::Agent => {
-                    let hash = link.link.rsplit('/').next()?;
-                    let topic = self
-                        .chat
-                        .state
-                        .topics
-                        .values()
-                        .find(|t| t.conversation.as_deref() == Some(hash))?;
-                    Some(("agent".to_owned(), topic.id.clone()))
+                    let names = crate::chat::KeyNames::of(&link.id, self.own_worker.as_deref());
+                    Some(("agent".to_owned(), self.topic_of(&names)?))
                 }
                 vendetta_kit::mentions::LinkKind::Task => Some(("task".to_owned(), link.id)),
                 vendetta_kit::mentions::LinkKind::Photo => {
