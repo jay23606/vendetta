@@ -20,7 +20,7 @@
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* Times and labels, second lines and controls, a row's title, reading, headings, a page's title, a phone's title. */
+  /* Times and labels, second lines and controls, a row's title, reading, headings and titles, large words. */
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-row: 0.875rem;
@@ -89,7 +89,7 @@
 
   --ink: light-dark(#15171b, #f3f4f6);
   --ink-2: light-dark(#555b66, #a4a9b1);
-  --ink-3: light-dark(#60676f, #868c95);
+  --ink-3: light-dark(#60676f, #8b919a);
 
   --hover: light-dark(rgb(16 20 28 / 0.045), rgb(255 255 255 / 0.055));
   --press: light-dark(rgb(16 20 28 / 0.08), rgb(255 255 255 / 0.09));
@@ -108,11 +108,11 @@
   /* At its usage limit: orange, apart from the question's yellow and the alarm's red. */
   --tone-limit: light-dark(#cc5f12, #ff9950);
   --tone-quiet: var(--ink-3);
-  --tone-live-ink: light-dark(#0f7a49, #3ecf8e);
+  --tone-live-ink: light-dark(#0e7747, #3ecf8e);
   --tone-ready-ink: light-dark(#1f62d0, #5b9eff);
   --tone-ask-ink: light-dark(#8f5e00, #f2b63c);
-  --tone-alarm-ink: light-dark(#c5332a, #ff6a61);
-  --tone-limit-ink: light-dark(#ae4d0a, #ff9950);
+  --tone-alarm-ink: light-dark(#c13028, #ff6a61);
+  --tone-limit-ink: light-dark(#a94a08, #ff9950);
   /* A sign or words on a filled tone. */
   --on-tone: light-dark(#ffffff, #0b0c0e);
 
@@ -137,8 +137,8 @@
   --scrim: light-dark(rgb(24 28 36 / 0.32), rgb(0 0 0 / 0.6));
 
   /* A change's lines. */
-  --add: light-dark(#14804f, #4fd39a);
-  --del: light-dark(#c9352b, #ff7d75);
+  --add: light-dark(#0e7747, #4fd39a);
+  --del: light-dark(#c13028, #ff7d75);
   --add-ground: light-dark(rgb(22 149 92 / 0.11), rgb(62 207 142 / 0.13));
   --del-ground: light-dark(rgb(220 63 53 / 0.1), rgb(255 106 97 / 0.13));
 
