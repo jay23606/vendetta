@@ -226,6 +226,67 @@ fn x_on_an_exited_conversation_confirms_then_deletes_only_it_and_esc_sends_nothi
 }
 
 #[test]
+fn a_deletion_done_while_hints_show_leaves_their_rows_until_they_are_gone() {
+    let flow = Flow::new();
+    let mut app = history_app();
+    app.config.confirm_jumps = false;
+    let mut entries = Vec::new();
+    for (pid, session) in [(4241, "first"), (4242, "second"), (4243, "third")] {
+        let mut entry = archived(&app.panes[1]);
+        entry.session_id = session.into();
+        entry.pid = pid;
+        entries.push(entry);
+    }
+    app.update_history(entries.clone());
+    flow.list_history(&entries);
+    flow.worker.reply(
+        "resume_agent",
+        json!({"target": "$7:@8.%9", "server_key": "/tmp/vendetta-test,100,1000",
+               "launch_token": null, "next": ""}),
+    );
+    flow.worker.reply(
+        "delete_selection",
+        json!({"continues": "Its turn may go on."}),
+    );
+    app.focus = Focus::History;
+    rendered(&mut app, 120, 40);
+    let shown = |app: &App| -> Vec<String> {
+        let rows = app.history_rows.iter();
+        rows.map(|&index| app.history[index].session_id.clone())
+            .collect()
+    };
+    let before = shown(&app);
+    app.select_position(0);
+    flow.key(&mut app, KeyCode::Char('x'));
+    flow.key(&mut app, KeyCode::Enter);
+    app.begin_jump(String::new());
+    flow.deleted(&mut app);
+    // Said at once; the row goes once the hints do.
+    assert!(
+        app.notice.ends_with(". Its turn may go on."),
+        "{}",
+        app.notice
+    );
+    assert_eq!(shown(&app), before);
+    let hint = app.jump_hints().labels[1].clone();
+    for c in hint.chars() {
+        flow.key(&mut app, KeyCode::Char(c));
+    }
+    let opened = entries
+        .iter()
+        .position(|entry| entry.session_id == before[1])
+        .unwrap();
+    assert_eq!(
+        flow.worker.calls_of("resume_agent"),
+        vec![json!({"id": format!("h{opened}")})],
+        "{}",
+        app.error
+    );
+    app.settle_rows();
+    assert_eq!(shown(&app), before[1..]);
+}
+
+#[test]
 fn x_on_a_live_history_entry_is_refused_and_the_tree_keeps_its_close_confirmation() {
     let flow = Flow::new();
     let mut app = history_app();
