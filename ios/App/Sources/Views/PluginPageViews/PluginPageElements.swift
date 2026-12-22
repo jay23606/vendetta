@@ -338,6 +338,7 @@ struct UiRow: View {
     @Environment(\.uiTile) private var tile
     @Environment(\.uiCard) private var card
     @Environment(\.uiNarrowCards) private var narrowCards
+    @Environment(\.uiBesideLanes) private var besideLanes
     var key: String
     var node: JSON
     var scope: UiScope
@@ -508,7 +509,8 @@ struct UiRow: View {
                         HStack(alignment: .firstTextBaseline, spacing: 7) {
                             // A project's own row has its colour.
                             if title == node["project"]["name"].string { ProjectSquare(project: title).alignmentGuide(.firstTextBaseline) { $0[.bottom] } }
-                            Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
+                            Text(title).font(besideLanes ? Quiet.Fonts.meta : Quiet.Fonts.rowTitle)
+                                .foregroundStyle(besideLanes ? Quiet.ink2 : Quiet.ink)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
                             if timed, let time = spans.last {

@@ -93,11 +93,17 @@ struct UiStack: View {
                 ForEach(keys, id: \.self) { UiNodeView(key: $0, scope: scope) }
             }
         } else {
+            // Lanes reach the screen's sides: a list beside them is a line of its own, on their edge.
+            let lanes = keys.contains { scope.node($0)["kind"] == "lanes" }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(keys, id: \.self) { key in
                     let child = scope.node(key)
                     if child["kind"] == "lanes" {
                         UiNodeView(key: key, scope: scope).frame(maxHeight: .infinity)
+                    } else if lanes, child["kind"] == "list", child["style"] != "notices" {
+                        UiNodeView(key: key, scope: scope)
+                            .padding(.horizontal, Quiet.Metrics.side)
+                            .environment(\.uiBesideLanes, true)
                     } else {
                         UiNodeView(key: key, scope: scope)
                     }

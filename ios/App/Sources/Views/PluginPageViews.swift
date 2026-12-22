@@ -79,6 +79,7 @@ private struct UiSectionDepthKey: EnvironmentKey { static let defaultValue = 0 }
 private struct UiCardKey: EnvironmentKey { static let defaultValue = false }
 private struct UiNarrowCardsKey: EnvironmentKey { static let defaultValue = false }
 private struct UiLaneKey: EnvironmentKey { static let defaultValue = false }
+private struct UiBesideLanesKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
     /// Rows drawn as a grid's cells: tiles on a wide window, a ruled list on a phone.
@@ -99,6 +100,11 @@ extension EnvironmentValues {
     var uiLane: Bool {
         get { self[UiLaneKey.self] }
         set { self[UiLaneKey.self] = newValue }
+    }
+    /// In a list beside the lanes: a quieter line than a row of its own.
+    var uiBesideLanes: Bool {
+        get { self[UiBesideLanesKey.self] }
+        set { self[UiBesideLanesKey.self] = newValue }
     }
     /// How deep in sections a node is: a section in a section is a quieter label.
     var uiSectionDepth: Int {
