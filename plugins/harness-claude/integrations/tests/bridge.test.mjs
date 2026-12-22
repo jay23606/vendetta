@@ -937,13 +937,50 @@ test('with Claude\'s removal prompts off the Mod leaves its dialog event alone, 
     // Another asked while Claude waits has its dialog behind this one.
     await ask('child-bash', 'child', 'ls');
     assert.deepEqual((await harness.stateWhere(sent => sent.approvals?.length === 2)).approvals.map(open => open.input.command), ['make', 'ls']);
-    await state({ status: 'busy' });
     local.resolve({ result: 'built' });
     await call;
     const child = await harness.stateWhere(sent => sent.approvals?.[0].agent);
     assert.equal(child.approvals[0].agent, 'Render the sheets');
   } finally {
     local.resolve({ result: 'built' });
+    if (call) await call.catch(() => {});
+    await harness.close();
+  }
+});
+
+test('with dialogs read from Claude\'s state, a call nobody is asked about never stays an approval', { timeout: 2000 }, async () => {
+  const harness = await nativeHookHarness({ variables: { CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS: '1' } });
+  harness.$.agent = { list: async () => [{ id: 'child', status: 'running', description: 'Render the sheets' }] };
+  const ask = (id, agent, command) => harness.invoke('tool.check', { tool: 'Bash', tool_use_id: id, input: { command }, approver: 'person', ...(agent ? { agentId: agent } : {}) }, async () => ({ decision: 'ask' }));
+  const runs = (id, agent) => harness.invoke('tool.run', { tool: 'Bash', tool_use_id: id, ...(agent ? { agentId: agent } : {}) }, async () => ({}));
+  const state = e => harness.invoke('session.state', e, async () => ({ status: e.status }));
+  const waiting = () => state({ status: 'waiting', waitingFor: 'permission prompt' });
+  const local = deferred();
+  let call;
+  try {
+    await harness.invoke('turn.start', { turnId: 'turn', text: 'run' }, async () => ({ turnId: 'turn' }));
+    // Auto mode let this one run: it is no dialog's, however long it runs.
+    await ask('child-make', 'child', 'make');
+    await runs('child-make', 'child');
+    // This one it still reviews while the main loop's dialog opens.
+    await ask('child-test', 'child', 'make test');
+    call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: 'root-rm', command: 'rm x' }, () => local.promise);
+    await ask('root-rm', null, 'rm x');
+    await waiting();
+    await harness.stateWhere(sent => sent.state === 'approval');
+    await runs('child-test', 'child');
+    const alone = await harness.stateWhere(sent => sent.approvals?.length === 1 && !sent.approvals[0].agent);
+    assert.equal(alone.approvals[0].input.command, 'rm x');
+    // Answered in the terminal, while one more is under review.
+    await ask('child-lint', 'child', 'make lint');
+    await runs('root-rm');
+    await state({ status: 'busy' });
+    await harness.stateWhere(sent => sent.state === 'running' && sent.can_submit);
+    // Its review ends in a dialog after all.
+    await waiting();
+    assert.equal((await harness.stateWhere(sent => sent.approvals?.[0].agent)).approvals[0].input.command, 'make lint');
+  } finally {
+    local.resolve({ result: '' });
     if (call) await call.catch(() => {});
     await harness.close();
   }

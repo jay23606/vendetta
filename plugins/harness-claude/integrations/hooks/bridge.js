@@ -1575,10 +1575,18 @@ export class NativeBridge {
     this.waits++;
     this.waitingBeats = 0;
     if (this.dialog?.key.startsWith('waiting:')) this.closeDialog(api);
-    if (!this.dialogsByState || waitingOn !== PERMISSION_PROMPT) return;
-    const opened = [...this.asks.values()].filter(ask => !ask.shown);
-    for (const ask of opened) ask.shown = true;
-    if (opened.length) this.dialogShown(api, opened.map(ask => ask.agent).filter(agent => agent !== null));
+    if (!this.dialogsByState) return;
+    // Which call it waits on Claude does not say: each asked about that has
+    // not run may be it. One that auto mode still reviews is told with it, at
+    // the longest until Claude waits on nobody.
+    if (waitingOn === PERMISSION_PROMPT) {
+      const opened = [...this.asks.values()].filter(ask => !ask.shown);
+      for (const ask of opened) ask.shown = true;
+      if (opened.length) this.dialogShown(api, opened.map(ask => ask.agent).filter(agent => agent !== null));
+    } else if (waitingOn === null && this.asking()) {
+      for (const ask of this.asks.values()) ask.shown = false;
+      void this.publish(api);
+    }
   }
   // Tells of a dialog nothing described that a running turn waits on (Claude's
   // own, after a flagged message), and looks whether a known one still holds

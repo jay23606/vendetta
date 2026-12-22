@@ -106,13 +106,23 @@ args = ["--dangerously-skip-permissions"]
 an `rm` that could take your home, a project, or a folder it can't work out, such as
 `rm -rf "$DIR"/*`. In the main conversation it denies the command itself after two minutes;
 a background subagent's prompt waits for you. The variable above turns these prompts off,
-for subagents too. You give up the last check before a destructive delete: a mistaken
-`rm -rf ~` then runs. Claude ignores the variable, and says so as it starts, while its
-settings have a deny or ask rule for Bash, Edit, or Read, or a `PermissionRequest` hook.
+for subagents too. You give up two things:
 
+- The last check before a destructive delete: a mistaken `rm -rf ~` then runs.
+- Claude in Chrome's checks. If your account has it, an agent can act on any site in any
+  Chrome connected to that account, logged in as you, without asking.
+
+Claude ignores the variable while its settings have a deny or ask rule for Bash, Edit, or
+Read, or a `PermissionRequest` hook, and goes on ignoring it until it restarts. What else
+stops it is in
+[Claude's docs](https://code.claude.com/docs/en/permission-modes#turn-off-the-critical-path-removal-prompt-in-bypasspermissions-mode);
+Claude's startup message says whether it is on.
+
+- A model or effort picked for an agent stands in for the one in `args`.
 - A running agent takes a change of `args`, `env`, or `command` when it next restarts or
   resumes: `vendetta agent restart KEY` once it is idle ([Restart](#restart)). Its
-  conversation, profile, model, and effort stay.
+  conversation, profile, model, and effort stay. The Master takes it at its next start:
+  exit it in its terminal, then `vendetta master-start`.
 - Efforts are Claude's `low` to `max`, Codex's `minimal` to `xhigh`, and omp's `off` to
   `max`; OpenCode takes none.
 - `models` replaces the models offered at creation and in a chat's model switch. Unset,
