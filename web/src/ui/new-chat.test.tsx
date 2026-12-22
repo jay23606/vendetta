@@ -8,7 +8,7 @@ const chat = () => newChatScreen();
 
 async function newChat(user: Opened["user"]) {
   await newAgent(user);
-  await screen.findByRole("dialog", { name: "New chat" });
+  await screen.findByRole("dialog", { name: "New agent" });
 }
 
 for (const size of [
@@ -22,8 +22,8 @@ for (const size of [
       const field = chat().getByRole("textbox", { name: "First message" });
       // Focused, ready to type.
       await waitFor(() => expect(field).toHaveFocus());
-      // Nothing typed: the mic, as in a chat's composer, and To Master beside it, waiting for text.
-      expect(chat().queryByRole("button", { name: /^Start in / })).toBeNull();
+      // Nothing typed: To Master and Start wait for text, the mic between them.
+      expect(chat().getByRole("button", { name: /^Start in / })).toBeDisabled();
       expect(chat().getByRole("button", { name: "Record a voice message" })).toBeInTheDocument();
       expect(chat().getByRole("button", { name: "To Master" })).toBeDisabled();
       // The project dropdown: Chats, first in its list; another is picked from it.
@@ -48,9 +48,9 @@ for (const size of [
       await user.paste(" issues");
       await waitFor(() => expect(chat().getByRole("button", { name: "To Master" })).toBeEnabled());
       // The menus show what it runs on.
-      expect(within(chat().getByRole("group", { name: "Agent" })).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringMatching(/Claude/), expect.stringMatching(/Claude · This worker/), "Default model", "Default effort"]);
+      expect(within(chat().getByRole("group", { name: "Agent" })).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringMatching(/Claude/), expect.stringMatching(/^Claude on this computer$/), "Default model", "Default effort"]);
       await user.click(chat().getByRole("button", { name: "Start in dot" }));
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
       // happy-dom has no bold editing command: whether Ctrl+B made it bold is the browser's (e2e/rich-composer).
       await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: recordId("dot"), ephemeral: true, prompt: expect.stringMatching(/^Summarize the (\*\*open\*\*|open) issues$/) })]));
       // Its chat opens ephemeral: its menu offers to end that (the header carries no mark, as iOS's).
@@ -70,7 +70,7 @@ for (const size of [
       await user.click(chat().getByRole("textbox", { name: "First message" }));
       await user.paste("Remind me what is due this week");
       await user.click(chat().getByRole("button", { name: "To Master" }));
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
       const master = await screen.findByRole("main", { name: "Master" });
       await waitFor(() => expect(all(".bubble--owner", master).at(-1)).toHaveTextContent(/^Remind me what is due this week$/));
       expect(await launched()).toEqual([]);
@@ -87,7 +87,7 @@ test("opened from a project, it starts there; a manager takes the text as its re
   await user.click(chat().getByRole("textbox", { name: "First message" }));
   await user.paste("Upgrade the cluster");
   await user.click(chat().getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
   await user.click(here());
   await waitFor(() => expect(chat().getByRole("textbox", { name: "First message" })).toHaveTextContent(/^Upgrade the cluster$/));
   await user.click(chat().getByRole("button", { name: "Type: Agent" }));

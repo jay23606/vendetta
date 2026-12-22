@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { choiceOffered, loginsLine, choiceSummary, defaultProject, parseChoiceChange, idleWords, choiceArgs, defaultLabel, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, sharedProjects, CHATS_PROJECT, resumeNote, modelProblem, parseHarnesses, parseLaunchOptions, parseTeamChoices, projectTeam, providerChoices, rankProjects, sameChoice, sandboxProvider, shortPath, modelName, suggests, teamArg, teamChoice, teamChoiceArgs, withHarnesses } from "./launch";
+import { choiceOffered, loginsLine, choiceSummary, defaultProject, parseChoiceChange, idleWords, choiceArgs, defaultLabel, keepChoice, launchKey, launchPlace, launchProjects, launchWhere, sharedProjects, CHATS_PROJECT, resumeNote, modelProblem, parseHarnesses, parseLaunchOptions, parseTeamChoices, projectTeam, providerChoices, rankProjects, sameChoice, sandboxProvider, shortPath, modelName, suggests, teamArg, teamChoice, teamChoiceArgs, withHarnesses } from "./launch";
 
 const harness = (id: string, efforts: string[], capabilities: string[] = []) => ({ id, name: id, capabilities: ["launch", ...capabilities], efforts, launchable: true, running: true });
 const harnesses = [
@@ -140,7 +140,7 @@ describe("a new agent's logins", () => {
     expect(omp[1].logins).toEqual([]);
   });
   it("says where a running agent takes them", () => {
-    expect(loginsLine([{ provider: "claude", source: "coordinator" }, { provider: "codex", source: "own" }])).toBe("Claude: Coordinator · Codex: This worker");
+    expect(loginsLine([{ provider: "claude", source: "coordinator" }, { provider: "codex", source: "own" }], "desk")).toBe("Claude on the coordinator · Codex on desk");
     expect(loginsLine([])).toBeUndefined();
   });
 });
@@ -258,13 +258,9 @@ describe("where an agent starts, as said", () => {
     expect(launchPlace(true, true)).toBe("sandbox");
     expect(launchPlace(false, false)).toBe("app");
     expect(launchPlace(true, false)).toBe("terminal");
-    expect(launchNote("sandbox", false)).toBe("It starts in the project’s sandbox.");
-    expect(launchNote("app", false)).toBe("It starts in the project.");
     for (const place of ["sandbox", "app"] as const) {
-      expect(launchNote(place, true)).not.toMatch(/Agents window|terminal|pane/);
       expect(resumeNote(place, "soup")).toBe("Resumes the conversation in soup.");
     }
-    expect(launchNote("terminal", false)).toContain("Agents window");
   });
 });
 

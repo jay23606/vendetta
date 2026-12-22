@@ -3,7 +3,7 @@
 import { expect, test } from "vitest";
 import { launched, mock, openApp, poll, projectGroup, recordId, screen, waitFor, within } from "../test/app";
 
-const newChat = () => within(screen.getByRole("dialog", { name: "New chat" }));
+const newChat = () => within(screen.getByRole("dialog", { name: /^New (agent|manager)$/ }));
 
 test("counts each project's agents by state beside its name in the tree, and starts an agent there from its +", async () => {
   const { user } = await openApp();

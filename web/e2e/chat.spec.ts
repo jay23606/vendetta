@@ -147,7 +147,7 @@ const projectGroup = (page: Page, name: string) => page.locator(".sidebar").getB
 test("a project's + opens the new chat screen on that project, and its menu finds any other", async ({ page }) => {
   await open(page);
   await projectGroup(page, "acme-art.shop").getByRole("button", { name: "Start an agent in acme-art.shop" }).click();
-  const screen = page.getByRole("dialog", { name: "New chat" });
+  const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
   const project = screen.getByRole("button", { name: /^Project: / });
   await expect(project).toHaveAccessibleName("Project: acme-art.shop");
   await project.click();
@@ -167,7 +167,7 @@ test("a project's + opens the new chat screen on that project, and its menu find
 test("a project's page starts an agent there", async ({ page }) => {
   await open(page, "#/project/acme-art.shop");
   await page.locator(".screen--project .screen__head").getByRole("button", { name: "New agent" }).click();
-  const screen = page.getByRole("dialog", { name: "New chat" });
+  const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
   await screen.getByRole("textbox", { name: "First message" }).fill("Check the cart");
   await screen.getByRole("button", { name: "Start in acme-art.shop" }).click();
   await expect.poll(async () => (await launched()).map((l) => l.project_id)).toEqual([recordId("acme-art.shop")]);

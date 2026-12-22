@@ -22,8 +22,8 @@ async function open(page: Page, route = "#/", setup: string[] = []) {
 test("#16 New agent in a sandbox project offers Claude alone and says it starts in the sandbox; resuming says so plainly", async ({ page }) => {
   await open(page, "#/project/groceries", ["/sharing?on"]);
   await page.getByRole("button", { name: "New agent" }).first().tap();
-  const screen = page.getByRole("dialog", { name: "New chat" });
-  await screen.getByRole("button", { name: /^Provider: / }).tap();
+  const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
+  await screen.getByRole("button", { name: /^Harness: / }).tap();
   await expect(page.getByRole("menuitemradio")).toHaveText(["Claude"]);
   await page.keyboard.press("Escape");
   await expect(screen.getByText("It starts in the project’s sandbox.")).toBeVisible();
@@ -36,7 +36,7 @@ test.describe("a short phone screen", () => {
   test("New agent from a project fits a short screen: its project, the field, and Start all show", async ({ page }) => {
     await open(page, "#/project/groceries", ["/sharing?on"]);
     await page.getByRole("button", { name: "New agent" }).first().tap();
-    const screen = page.getByRole("dialog", { name: "New chat" });
+    const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
     await screen.getByRole("textbox", { name: "First message" }).fill("Restock the pantry");
     await expect(screen.getByRole("button", { name: "Project: groceries" })).toBeInViewport({ ratio: 1 });
     await expect(screen.getByRole("textbox", { name: "First message" })).toBeInViewport();

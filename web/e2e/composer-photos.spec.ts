@@ -300,7 +300,7 @@ test("a failed message shows its @Photo chips before Vendetta has it, and Send a
 test("the new chat's attached photo opens in the editor, and Done puts the edited one in its place", async ({ page }) => {
   await open(page, "#/");
   await newAgent(page);
-  const screen = page.getByRole("dialog", { name: "New chat" });
+  const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
   await expect(screen).toBeVisible();
   const buffer = await png(page, 400, 300);
   await screen.locator("input[type=file][accept='image/*,video/*']:not([capture])").setInputFiles({ name: "a.png", mimeType: "image/png", buffer });

@@ -1,7 +1,7 @@
 // The kit's words, as the web fills and keeps them, read as fixtures/kit/people.json says.
 import { describe, expect, it } from "vitest";
 import people from "../../../fixtures/kit/people.json";
-import { ago, fileSize, loginName, loginSource, subagentStatus } from "./words";
+import { ago, fileSize, loginWords, subagentStatus } from "./words";
 
 describe("the kit's words", () => {
   it("fills ages as the clock ticks, as the kit words them", () => {
@@ -11,8 +11,8 @@ describe("the kit's words", () => {
   });
 
   it("names logins, subagents and file sizes", () => {
-    expect(loginName("codex")).toBe("Codex");
-    expect(loginSource("coordinator")).toBe("Coordinator");
+    expect(loginWords({ provider: "codex", source: "own" }, "desk")).toBe("Codex on desk");
+    expect(loginWords({ provider: "claude", source: "coordinator" }, "desk")).toBe("Claude on the coordinator");
     expect(subagentStatus("pending")).toBe("Starting");
     for (const size of people.sizes) expect(fileSize(size.bytes)).toBe(size.text);
   });

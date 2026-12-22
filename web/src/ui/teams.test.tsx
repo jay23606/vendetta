@@ -92,8 +92,8 @@ test("New agent in team starts one in the manager's project and team, beneath it
   const { user } = await openApp();
   await openTitled(user, "Fix the HUD resize");
   await user.click(await waitFor(() => main("Fix the HUD resize").getByRole("button", { name: "More" })));
-  await user.click(await screen.findByRole("menuitem", { name: "New Agent in Team…" }));
-  const chat = within(await screen.findByRole("dialog", { name: "New chat" }));
+  await user.click(await screen.findByRole("menuitem", { name: "New agent in team…" }));
+  const chat = within(await screen.findByRole("dialog", { name: "New agent" }));
   expect(chat.getByTestId("new-chat-in-team")).toHaveTextContent(/^Joins Fix the HUD resize’s team$/);
   // Sent to its manager's team, never to the Master.
   expect(chat.queryByRole("button", { name: "To Master" })).toBeNull();
@@ -324,7 +324,7 @@ test("selects agents and starts a manager for them with a request", async () => 
   expect(bar()).toHaveTextContent("2 selected");
   // Neither is in a team.
   expect(within(bar()!).queryByRole("button", { name: "Remove from Manager" })).toBeNull();
-  await user.click(barButton("New Manager"));
+  await user.click(barButton("New manager"));
   const dialog = () => within(screen.getByRole("dialog", { name: "New manager" }));
   await waitFor(() => expect(dialog().getByRole("list", { name: "Team" })).toBeInTheDocument());
   expect(dialog().queryByRole("radiogroup", { name: "Type" })).toBeNull();
@@ -391,7 +391,7 @@ test("removes agents from their manager, and confirms before dissolving a team",
   // A selection with a manager: it may join a team, and its team ends only once confirmed.
   await selectAgents(user);
   await check(user, "Fix the HUD resize");
-  await waitFor(() => expect(barButton("New Manager")).toBeEnabled());
+  await waitFor(() => expect(barButton("New manager")).toBeEnabled());
   expect(barButton("Add to Manager…")).toBeEnabled();
   await user.click(barButton("Remove from Manager"));
   const name = "Stop managing Fix the HUD resize's team?";
@@ -443,7 +443,7 @@ test("selects a range with Shift, and Escape stops selecting", async () => {
   await screen.findByRole("main", { name: "Release notes" });
 });
 
-const newChat = () => within(screen.getByRole("dialog", { name: "New chat" }));
+const newChat = () => within(screen.getByRole("dialog", { name: /^New (agent|manager)$/ }));
 
 async function asManager(user: User) {
   await user.click(newChat().getByRole("button", { name: "Type: Agent" }));
@@ -464,7 +464,7 @@ test("chooses an agent or a manager in the new-agent flow, a manager starting on
   // Its start fails: its chat says so, with Retry, and its row stays.
   await mock("/start?scenario=failed&step=200");
   await user.click(newChat().getByRole("button", { name: "Start in dot" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: /^New (agent|manager)$/ })).toBeNull());
   await waitFor(() => expect(document.querySelector(".chat .start .start__title")).toHaveTextContent(/^The manager didn't start$/));
   expect(within(document.querySelector<HTMLElement>(".chat .start")!).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   const manager = all(".row", group("dot")).find((r) => r.textContent?.includes("New manager"))!;
@@ -495,7 +495,7 @@ async function choose(user: User, scope: Scope, name: string, option: string) {
 
 /** On the new chat screen: picks a provider from its chip. */
 async function pickProvider(user: User, name: string | RegExp) {
-  await user.click(newChat().getByRole("button", { name: /^Provider: / }));
+  await user.click(newChat().getByRole("button", { name: /^Harness: / }));
   await user.click(await screen.findByRole("menuitemradio", { name }));
 }
 
@@ -509,7 +509,7 @@ async function pickProject(user: User, name: string) {
 test("starts an agent on a model and effort of its provider's, sending only what was chosen", async () => {
   const { user } = await openApp();
   await newAgent(user);
-  await screen.findByRole("dialog", { name: "New chat" });
+  await screen.findByRole("dialog", { name: "New agent" });
   // The server's default provider, Claude, suggests its models.
   expect(await offered(user, newChat, "Model")).toEqual({ options: ["Default", "Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2 (1M context)", "Other…"], on: "Default" });
   expect(await offered(user, newChat, "Effort")).toEqual({ options: ["Default", "low", "medium", "high", "xhigh", "max"], on: "Default" });
@@ -544,10 +544,10 @@ test("starts an agent on a model and effort of its provider's, sending only what
   await pickProject(user, "dot");
   await user.click(newChat().getByRole("button", { name: "Start in dot" }));
   await poll(launched, (l) => expect(l).toEqual([{ project_id: recordId("dot"), provider: "claude", model: "claude-opus-4-1", effort: "xhigh", login: { provider: "claude", source: "own" }, prompt: "Sort the dotfiles" }]));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: /^New (agent|manager)$/ })).toBeNull());
   // Left on its defaults, it sends neither.
   await newAgent(user);
-  await screen.findByRole("dialog", { name: "New chat" });
+  await screen.findByRole("dialog", { name: "New agent" });
   expect((await offered(user, newChat, "Model")).on).toBe("Default");
   await pickProvider(user, /^Default/);
   await pickProject(user, "dot");
@@ -560,7 +560,7 @@ test("starts an agent on a model and effort of its provider's, sending only what
 test("starts a manager on a model and effort, and its team's, sending only the team parts set", async () => {
   const { user } = await openApp();
   await newAgent(user);
-  await screen.findByRole("dialog", { name: "New chat" });
+  await screen.findByRole("dialog", { name: "New agent" });
   expect(newChat().queryByRole("button", { name: /^Team model: / })).toBeNull();
   await asManager(user);
   // Default is the config's team choice, named where it has one.
@@ -598,7 +598,7 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Team model & effort" })).toBeNull());
   // Left on the config's, it sends no team.
   await newAgent(user);
-  await screen.findByRole("dialog", { name: "New chat" });
+  await screen.findByRole("dialog", { name: "New agent" });
   await asManager(user);
   await pickProvider(user, "Codex");
   await choose(user, newChat, "Team effort", "high");
@@ -613,12 +613,12 @@ test("starts a manager on a model and effort, and its team's, sending only the t
 test("finds a project by name or folder from the keyboard, most recently used first", async () => {
   const { user } = await openApp();
   await newAgent(user);
-  await screen.findByRole("dialog", { name: "New chat" });
+  await screen.findByRole("dialog", { name: "New agent" });
   const button = () => newChat().getByRole("button", { name: /^Project: / });
   await user.click(button());
   const find = () => newChat().queryByRole("textbox", { name: "Find a project" });
   await waitFor(() => expect(find()).toHaveFocus());
-  const dialogEl = () => screen.getByRole("dialog", { name: "New chat" });
+  const dialogEl = () => screen.getByRole("dialog", { name: "New agent" });
   const names = () => all(".project-option__name", dialogEl()).map((el) => el.textContent);
   const highlighted = () => dialogEl().querySelector(".project-option.is-active .project-option__name")?.textContent;
   // Chats, then the server's order, never alphabetical.
@@ -726,10 +726,10 @@ test("providers show as their own marks in the chat's header and the new chat's 
   const header = screen.getByRole("main", { name: "Web client parity" }).querySelector<HTMLElement>(".chat__head .place")!;
   await waitFor(() => expect(within(header).getByRole("img", { name: "Claude" })).toHaveAttribute("data-provider", "claude"));
   await newAgent(user);
-  const chip = () => newChat().getByRole("button", { name: /^Provider: / });
+  const chip = () => newChat().getByRole("button", { name: /^Harness: / });
   // The server's default, Claude, leads the chip by its mark; its name stays the chip's.
   await waitFor(() => expect(all("[data-provider=claude] img:not(.is-dark)", chip())).toHaveLength(1));
-  expect(chip()).toHaveAccessibleName("Provider: Claude");
+  expect(chip()).toHaveAccessibleName("Harness: Claude");
   await user.click(chip());
   const codex = () => screen.getByRole("menuitemradio", { name: "Codex" });
   await waitFor(() => expect(all("[data-provider=codex] img:not(.is-dark)", codex())).toHaveLength(1));

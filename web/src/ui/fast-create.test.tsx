@@ -16,7 +16,7 @@ const phase = (value: string) => waitFor(() => expect(card()).toHaveAttribute("d
 async function create(user: Opened["user"], text = "Fix the failing test") {
   await newAgent(user);
   await startNewChat(user, { project: "dot", provider: "Claude", text });
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
 }
 
 for (const size of [

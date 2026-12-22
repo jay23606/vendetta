@@ -1,29 +1,28 @@
 // What the new chat, the new manager and the pickers of agents draw alike: a choice that opens a menu, the
 // harness and its login, a project's row, and an agent's.
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Container } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import { type LaunchOptions, type LaunchProject, type Login, CHATS_NOTE, defaultLabel, launchableProviders, sandboxOnlyWords, sandboxProviders, shortPath } from "../kit/launch";
 import type { RowLogin } from "../kit/placement";
 import type { Topic } from "../kit/models";
-import { HOST, isSandbox, placeName, placeView, shownPlace, statusThere } from "../kit/places";
+import { HOST, placeName, placeView, placesOf, shownPlace, startsThere, statusThere } from "../kit/places";
+import { workerIcon } from "../kit/workers";
 import type * as Wire from "../kit/wire";
 import { useApp } from "../model/store";
-import { ChatPicture, Menu, type MenuItem, MutedMark, PlaceLine, ProviderIcon, StateGlyph, colorStyle, colored, cx, providerName, useMenu, usePlace, useProjectColor } from "./common";
+import { ChatPicture, Menu, type MenuItem, MutedMark, PlaceLine, ProviderIcon, StateGlyph, WorkerGlyph, colorStyle, colored, cx, providerName, useMenu, usePlace, useProjectColor } from "./common";
+import { THIS_COMPUTER } from "../kit/places";
 import { harnessVerdict, loginValue } from "./loginPick";
 import { highlight } from "./TopicRow";
 
 /** A choice in words with its menu: quiet in a row of them, or with a field's edge under its label (`field`). */
-export function MenuButton({ label, value, shown, items, icon, lead, field, disabled, wrong, className }: { label: string; value: string; /** What the button reads, when that is more than the value. */ shown?: string; items: MenuItem[]; icon?: ReactNode; /** A word before the value that says what it is. */ lead?: string; field?: boolean; disabled?: boolean; wrong?: boolean; className?: string }) {
+export function MenuButton({ label, value, shown, items, icon, field, disabled, wrong, className }: { label: string; value: string; /** What the button reads, when that is more than the value. */ shown?: string; items: MenuItem[]; icon?: ReactNode; field?: boolean; disabled?: boolean; wrong?: boolean; className?: string }) {
   const menu = useMenu();
   const button = useRef<HTMLButtonElement>(null);
   return (
     <>
       <button ref={button} type="button" className={cx("pick", field && "pick--field", wrong && "is-wrong", className)} aria-label={`${label}: ${value}`} aria-haspopup="menu" aria-expanded={menu.open} disabled={disabled} onClick={menu.fromButton}>
         {icon}
-        <span className="pick__value">
-          {lead && <span className="pick__lead">{lead} </span>}
-          {shown ?? value}
-        </span>
+        <span className="pick__value">{shown ?? value}</span>
         <ChevronDown size={12} className="pick__chevron" aria-hidden />
       </button>
       {menu.at && (
@@ -55,7 +54,7 @@ export function ProviderMenu({ chosen, options, harnesses, sandbox, place, field
       onSelect: () => onChange(p),
     };
   });
-  return <MenuButton label="Provider" value={runs ? providerName(runs) : "Default"} icon={runs ? <ProviderIcon provider={runs} size={14} decorative /> : undefined} items={items} field={field} disabled={disabled} />;
+  return <MenuButton label="Harness" value={runs ? providerName(runs) : "Default"} icon={runs ? <ProviderIcon provider={runs} size={14} decorative /> : undefined} items={items} field={field} disabled={disabled} />;
 }
 
 /** The login the harness runs on. */
@@ -63,7 +62,6 @@ export function LoginMenu({ row, login, field, disabled, onPick }: { row: readon
   return (
     <MenuButton
       label="Login"
-      lead={field ? undefined : "Login"}
       value={row.find((l) => loginValue(l) === loginValue(login))?.label ?? "None allowed here"}
       field={field}
       disabled={disabled}
@@ -77,10 +75,72 @@ export function LoginMenu({ row, login, field, disabled, onPick }: { row: readon
   );
 }
 
-/** A place in words: a host by its name, a sandbox by its own; `short` for one still to be made, where the project already shows. */
-export function usePlaceName(): (place: Wire.ProjectPlace, project: string, short?: boolean) => string {
-  const own = useApp((s) => (s.pairedWorker ? s.workerNameOf({ id: s.pairedWorker, name: "" }) : undefined));
-  return (place, project, short) => (place.place === HOST && own ? own : short && isSandbox(place) && placeView(place, project).new_sandbox ? placeView(place, project).chip : placeName(place, project));
+/** The computer an agent starts on, in words, and its sandbox there. */
+export interface HostWords {
+  /** Its name; none where nothing names the computer Vendetta runs on. */
+  name?: string;
+  host: string;
+  icon: string;
+  sandbox?: string;
+}
+
+/** Places in words. `hostOf`: the computer as an agent's Host row names and draws it. `nameOf`: the place as a list of them names it. */
+export function usePlaceWords() {
+  const workers = useApp((s) => s.workerList);
+  // The worker the app talks to, which its server calls `host`.
+  const own = useApp((s) => s.direct?.id ?? s.pairedWorker);
+  const ownName = useApp((s) => (own ? s.workerNameOf({ id: own, name: "" }) : undefined));
+  const hostOf = (place: Wire.ProjectPlace | undefined, project: string): HostWords => {
+    const view = place && placeView(place, project);
+    const name = view?.host ?? ownName;
+    const worker = workers.find((w) => (view?.host ? w.name === view.host : w.id === own));
+    // A sandbox's system says nothing of its computer's.
+    const os = view?.sandbox ? undefined : place?.os;
+    return { name, host: name ?? THIS_COMPUTER, icon: worker ? workerIcon(worker) : os ? workerIcon({ os }) : "desktop", sandbox: view?.sandbox_name ?? undefined };
+  };
+  const nameOf = (place: Wire.ProjectPlace, project: string) => (place.place === HOST && ownName ? ownName : placeName(place, project));
+  return { hostOf, nameOf };
+}
+
+/**
+ * The computer an agent starts on, always in words, with its sandbox: a menu's button where the project offers several
+ * places, else the words alone. A shared project's agent starts in its sharer's sandbox. With `field`, a dialog's field.
+ */
+export function HostPick({ project, place, sandbox, field, onOpen }: { project: LaunchProject; place?: Wire.ProjectPlace; /** Its agents run in a sandbox, whatever its record says. */ sandbox: boolean; field?: boolean; onOpen: () => void }) {
+  const { hostOf } = usePlaceWords();
+  const words = hostOf(place, project.name);
+  const box = words.sandbox ?? (sandbox ? "sandbox" : undefined);
+  const said = project.group ? `${project.by}’s sandbox` : box ? `${words.host}, ${box.endsWith("sandbox") ? "" : "sandbox "}${box}` : words.host;
+  const shown = project.group ? (
+    <>
+      <Container size={13} aria-hidden />
+      <span className="pick__value">{said}</span>
+    </>
+  ) : (
+    <>
+      <WorkerGlyph icon={words.icon} size={14} />
+      <span className="pick__value pick__host">{words.host}</span>
+      {box && (
+        <>
+          <Container size={13} aria-hidden />
+          <span className="pick__value">{box}</span>
+        </>
+      )}
+    </>
+  );
+  if (!place || placesOf(project).length < 2) {
+    return (
+      <span className={cx("pick is-fixed", field && "pick--field")} role="group" aria-label={`Host: ${said}`}>
+        {shown}
+      </span>
+    );
+  }
+  return (
+    <button type="button" className={cx("pick", field && "pick--field", !startsThere(place, !!project.chats) && "is-wrong")} onClick={onOpen} aria-haspopup="dialog" aria-label={`Host: ${said}`}>
+      {shown}
+      <ChevronDown size={12} className="pick__chevron" aria-hidden />
+    </button>
+  );
 }
 
 /** A project's colour, as the one small square before its name. */
@@ -91,16 +151,17 @@ export function ProjectSquare({ project }: { project: string }) {
 
 /** Where a project's agents start and its folder there; for Chats and a shared one, what stands in for them. */
 function ProjectWhere({ project, query }: { project: LaunchProject; query: string }) {
-  const nameOf = usePlaceName();
+  const { hostOf } = usePlaceWords();
   if (project.chats) return <>{CHATS_NOTE}</>;
   if (project.by) return <>Shared by {project.by}</>;
   const place = shownPlace(project);
   const folder = shortPath(project.cwd);
+  const words = hostOf(place, project.name);
   // Its folder is another host's while the one it starts on has none.
   const elsewhere = !!place && !place.checkout && !query.trim();
   return (
     <>
-      {place && `${nameOf(place, project.name, true)}${folder || elsewhere ? " · " : ""}`}
+      {place && `${words.host}${words.sandbox ? ` · sandbox ${words.sandbox}` : ""}${folder || elsewhere ? " · " : ""}`}
       {elsewhere ? statusThere(place, false) : <span className="mono project-option__folder">{highlight(folder, query)}</span>}
     </>
   );

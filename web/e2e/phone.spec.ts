@@ -59,7 +59,7 @@ test("on a fresh Vendetta, New agent starts in Chats", async ({ page }) => {
   await open(page, "empty");
   await expect(page.getByText("No agents yet")).toBeVisible();
   await page.getByRole("button", { name: "New agent" }).first().tap();
-  const screen = page.getByRole("dialog", { name: "New chat" });
+  const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
   await expect(screen).toBeVisible();
   // The whole page.
   const box = (await screen.boundingBox())!;
@@ -80,7 +80,7 @@ test("on a fresh Vendetta, New agent starts in Chats", async ({ page }) => {
 test("New agent on a phone with projects: the whole page, its project search in a size Safari keeps", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "New agent" }).first().tap();
-  const screen = page.getByRole("dialog", { name: "New chat" });
+  const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
   await screen.getByRole("button", { name: /^Project: / }).tap();
   await expect(screen.getByRole("option", { name: /vendetta/ })).toBeVisible();
   const find = screen.getByRole("textbox", { name: "Find a project" });

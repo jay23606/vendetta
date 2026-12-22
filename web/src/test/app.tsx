@@ -196,7 +196,7 @@ export async function openProject(user: Opened["user"], within: ParentNode) {
 }
 
 /** The new chat screen. */
-export const newChatScreen = () => within(screen.getByRole("dialog", { name: "New chat" }));
+export const newChatScreen = () => within(screen.getByRole("dialog", { name: /^New (agent|manager)$/ }));
 
 /** Polls `read` until `check` passes, as Playwright's `expect.poll`. */
 export function poll<T>(read: () => T | Promise<T>, check: (value: T) => void, timeout = 5000) {
@@ -223,9 +223,9 @@ export async function openRow(user: Opened["user"], title: string | RegExp) {
  * first message (a manager's request), and starts it.
  */
 export async function startNewChat(user: Opened["user"], { project, provider, text = "Hello" }: { project?: string; provider?: string; text?: string } = {}) {
-  const chat = within(await screen.findByRole("dialog", { name: "New chat" }));
+  const chat = within(await screen.findByRole("dialog", { name: "New agent" }));
   if (provider) {
-    await user.click(chat.getByRole("button", { name: /^Provider: / }));
+    await user.click(chat.getByRole("button", { name: /^Harness: / }));
     await user.click(await screen.findByRole("menuitemradio", { name: provider }));
   }
   if (project) {

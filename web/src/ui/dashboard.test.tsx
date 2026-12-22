@@ -377,9 +377,9 @@ describe("desktop", () => {
     await screen.findByRole("dialog", { name: "Delete Personal coach?" });
     await user.keyboard("{Escape}");
 
-    // New agent in project opens New chat dialog with project selected.
+    // New agent in project opens its form with project selected.
     await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "New agent in acme-art.shop" }));
-    const newChatDialog = await screen.findByRole("dialog", { name: "New chat" });
+    const newChatDialog = await screen.findByRole("dialog", { name: "New agent" });
     await waitFor(() => expect(newChatDialog).toHaveTextContent("acme-art.shop"));
     await user.keyboard("{Escape}");
 
@@ -408,7 +408,7 @@ describe("desktop", () => {
     // Start new agent in acme-art.shop from Projects row actions.
     await user.click(shopActions());
     await user.click(await screen.findByRole("menuitem", { name: "New agent here" }));
-    const projectNewChat = await screen.findByRole("dialog", { name: "New chat" });
+    const projectNewChat = await screen.findByRole("dialog", { name: "New agent" });
     await waitFor(() => expect(projectNewChat).toHaveTextContent("acme-art.shop"));
     await user.keyboard("{Escape}");
 

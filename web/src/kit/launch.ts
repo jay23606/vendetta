@@ -1,5 +1,5 @@
 // What a new agent starts with: its provider's model and effort, and the project it starts in.
-import { loginName, loginSource } from "./words";
+import { loginWords } from "./words";
 import type { ProjectGroup, Topic } from "./models";
 import { createArgs } from "./places";
 import * as kit from "./rust";
@@ -84,10 +84,9 @@ function parsePlacement(value: unknown): { placement: NonNullable<Wire.LaunchOpt
 
 export const sameLogin = (a: Login | undefined, b: Login | undefined): boolean => !!a && !!b && a.provider === b.provider && a.source === b.source;
 
-/** An agent's logins as `info` gives them: "Claude: Coordinator · Codex: This worker". */
-export function loginsLine(logins: readonly Wire.AgentLogin[] | undefined): string | undefined {
-  if (!logins?.length) return undefined;
-  return logins.map((login) => `${loginName(login.provider)}: ${loginSource(login.source)}`).join(" · ");
+/** An agent's logins as `info` gives them, on `host`: "Claude on the coordinator · Codex on desk". */
+export function loginsLine(logins: readonly Wire.AgentLogin[] | undefined, host?: string): string | undefined {
+  return logins?.length ? logins.map((login) => loginWords(login, host)).join(" · ") : undefined;
 }
 
 /** A model and effort as the wire carries them, keeping only the parts named. */
@@ -312,7 +311,7 @@ export type LaunchProject = ProjectSession & { group?: string; by?: string; chat
 export const launchKey = (p: LaunchProject) => p.group ?? p.name;
 
 /**
- * Where a new or resumed agent starts, for saying so: in a sandbox project's
+ * Where a new or resumed agent starts: in a sandbox project's
  * sandbox; in the project, for a person who uses Vendetta only through its apps;
  * or, for the admin's own projects, in the project's Agents window on the host.
  */
@@ -344,13 +343,6 @@ export function sandboxProvider(harnesses: readonly Wire.Harness[], chosen: stri
 export function sandboxOnlyWords(harnesses: readonly Wire.Harness[]): string {
   const names = harnesses.filter((h) => h.capabilities.includes("sandboxes")).map((h) => h.name);
   return names.length ? `${names.join(", ")} only` : "No agents";
-}
-
-/** What a new agent's dialog says about where it starts. */
-export function launchNote(place: LaunchPlace, manager: boolean): string {
-  if (place === "sandbox") return manager ? "The manager starts in the project’s sandbox and runs its team there." : "It starts in the project’s sandbox.";
-  if (place === "app") return manager ? "The manager starts in the project and runs its team there." : "It starts in the project.";
-  return `${manager ? "Managers open in the project’s Agents window and run their team from there." : "New agents open in the project’s Agents window."} Approvals still need you at the terminal.`;
 }
 
 /** What resuming a conversation says it does. */

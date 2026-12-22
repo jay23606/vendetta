@@ -9,13 +9,13 @@ import type * as Wire from "../kit/wire";
 export const loginValue = (login: Login | undefined): string => (login ? `${login.provider}/${login.source}` : "");
 
 /**
- * The Login row of `offered` at `place`, the login a start takes (the owner's pick, else the row's preselected one),
+ * The Login row of `offered` at `place`, on the computer `host`, the login a start takes (the owner's pick, else the row's preselected one),
  * the models of that login, and `pick`. A pick belongs to its harness: another harness starts on its default; a pick the
  * place refuses gives way to the preselected one; `reset` (on another harness) drops the pick. `arg` is `create`'s `login`: always the one taken, when the row has one.
  */
-export function useLoginPick(options: LaunchOptions | undefined, place: string, offered: LaunchProvider | undefined) {
+export function useLoginPick(options: LaunchOptions | undefined, place: string, offered: LaunchProvider | undefined, host?: string) {
   const [picked, setPicked] = useState<{ harness: string; login: Login }>();
-  const row = useMemo(() => (offered ? loginRow(options, place, offered.provider) : undefined), [options, place, offered]);
+  const row = useMemo(() => (offered ? loginRow(options, place, offered.provider, host) : undefined), [options, place, offered, host]);
   const mine = picked?.harness === offered?.provider ? picked?.login : undefined;
   const login = row ? keptLogin(row, mine) : undefined;
   // Another place re-grays: a refused pick is dropped, so allowing it again does not bring it back.

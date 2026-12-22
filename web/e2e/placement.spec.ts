@@ -12,14 +12,14 @@ async function newAgent(page: Page) {
   await fetch(`${MOCK}/fleet-places`);
   await page.locator(".screen--project .screen__head").getByRole("button", { name: "New agent" }).click();
   const chat = newChatScreen(page);
-  await expect(chat.getByRole("button", { name: "Place: gpu-rig" })).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Host: gpu-rig" })).toBeVisible();
   return chat;
 }
 
 async function toPlace(page: Page, chat: Locator, from: string, to: string) {
-  await chat.getByRole("button", { name: `Place: ${from}` }).click();
+  await chat.getByRole("button", { name: `Host: ${from}` }).click();
   await page.getByRole("dialog", { name: "Start acme-art.shop on" }).getByRole("option", { name: new RegExp(`^${to}(?![\\w-])`) }).first().click();
-  await expect(chat.getByRole("button", { name: `Place: ${to}` })).toBeVisible();
+  await expect(chat.getByRole("button", { name: `Host: ${to}` })).toBeVisible();
 }
 
 /** A grayed item's reason: inside its menu item, below its label, whole. */
@@ -38,12 +38,12 @@ async function reasonInside(item: Locator, reason: string) {
 
 test("the Login menu lists each login omp runs on, its default picked", async ({ page }) => {
   const chat = await newAgent(page);
-  await chat.getByRole("button", { name: /^Provider: / }).click();
+  await chat.getByRole("button", { name: /^Harness: / }).click();
   await page.getByRole("menuitemradio", { name: "OMP", exact: true }).click();
-  await chat.getByRole("button", { name: "Login: Claude · This worker" }).click();
+  await chat.getByRole("button", { name: "Login: Claude on gpu-rig" }).click();
   const menu = page.getByRole("menu", { name: "Login" });
-  await expect(menu.getByRole("menuitemradio")).toHaveText(["Claude · This worker", "Claude · Coordinator", "Codex · This worker", "Codex · Coordinator", "omp's own login"]);
-  await expect(menu.getByRole("menuitemradio", { name: "Claude · This worker" })).toHaveAttribute("aria-checked", "true");
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["Claude on gpu-rig", "Claude on the coordinator", "Codex on gpu-rig", "Codex on the coordinator", "omp's own login"]);
+  await expect(menu.getByRole("menuitemradio", { name: "Claude on gpu-rig" })).toHaveAttribute("aria-checked", "true");
   await menu.getByRole("menuitemradio", { name: "omp's own login" }).click();
   await expect(chat.getByRole("button", { name: "Login: omp's own login" })).toBeVisible();
   // The menus stay inside the screen.
@@ -54,24 +54,24 @@ test("the Login menu lists each login omp runs on, its default picked", async ({
 
 test("a place that denies a harness grays it with the reason and moves the pick", async ({ page }) => {
   const chat = await newAgent(page);
-  await expect(chat.getByRole("button", { name: "Provider: Claude" })).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Harness: Claude" })).toBeVisible();
   await toPlace(page, chat, "gpu-rig", "mac");
-  await expect(chat.getByRole("button", { name: "Provider: Claude" })).toHaveCount(0);
-  await chat.getByRole("button", { name: /^Provider: / }).click();
+  await expect(chat.getByRole("button", { name: "Harness: Claude" })).toHaveCount(0);
+  await chat.getByRole("button", { name: /^Harness: / }).click();
   await reasonInside(page.getByRole("menuitemradio", { name: /^Claude/ }), "Claude stays off the Mac");
   await expect(page.getByRole("menuitemradio", { name: /^Default/ })).toBeDisabled();
 });
 
 test("a place change re-grays the logins and moves a denied pick to the place's default", async ({ page }) => {
   const chat = await newAgent(page);
-  await chat.getByRole("button", { name: /^Provider: / }).click();
+  await chat.getByRole("button", { name: /^Harness: / }).click();
   await page.getByRole("menuitemradio", { name: "OMP", exact: true }).click();
-  await expect(chat.getByRole("button", { name: "Login: Claude · This worker" })).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Login: Claude on gpu-rig" })).toBeVisible();
   await toPlace(page, chat, "gpu-rig", "mac");
   // Under the place, one muted line each, inside the screen: the refused harness, then omp's refused login.
   const lines = chat.getByTestId("new-chat-placement").locator("p");
-  await expect(lines).toHaveText(["Claude can't start here: Claude stays off the Mac", "Claude · This worker can't be used here: The Mac uses the coordinator's Claude"]);
-  const placeBox = (await chat.getByRole("button", { name: "Place: mac" }).boundingBox())!;
+  await expect(lines).toHaveText(["Claude can't start here: Claude stays off the Mac", "Claude on mac can't be used here: The Mac uses the coordinator's Claude"]);
+  const placeBox = (await chat.getByRole("button", { name: "Host: mac" }).boundingBox())!;
   const linesBox = (await chat.getByTestId("new-chat-placement").boundingBox())!;
   expect(linesBox.y).toBeGreaterThanOrEqual(placeBox.y + placeBox.height - 0.5);
   const screenBox = (await chat.boundingBox())!;
@@ -79,8 +79,8 @@ test("a place change re-grays the logins and moves a denied pick to the place's 
     const b = (await line.boundingBox())!;
     expect(b.x + b.width).toBeLessThanOrEqual(screenBox.x + screenBox.width + 0.5);
   }
-  await chat.getByRole("button", { name: "Login: Claude · Coordinator" }).click();
-  await reasonInside(page.getByRole("menuitemradio", { name: /^Claude · This worker/ }), "The Mac uses the coordinator's Claude");
+  await chat.getByRole("button", { name: "Login: Claude on the coordinator" }).click();
+  await reasonInside(page.getByRole("menuitemradio", { name: /^Claude on mac/ }), "The Mac uses the coordinator's Claude");
   await page.keyboard.press("Escape");
   // Back on gpu-rig, nothing is denied.
   await toPlace(page, chat, "mac", "gpu-rig");

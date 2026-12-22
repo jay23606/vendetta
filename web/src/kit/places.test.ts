@@ -51,7 +51,7 @@ describe("project records", () => {
     expect(placeOf(shop)?.place).toBe("gpu");
     expect(placeOf(shop, "mac")?.place).toBe("mac");
     expect(placeOf(shop, "nowhere")?.place).toBe("gpu");
-    expect(placeTitle("host")).toBe("This host");
+    expect(placeTitle("host")).toBe("This computer");
     expect(placeDetail(shop.places![0])).toBe("Linux · gpu, big");
     expect(placeDetail(notes.places![0])).toBe("");
     expect(shop.places!.map((p) => statusThere(p, false))).toEqual(["Clones it there first", "In ~/work/shop", "forge.test does not answer from mac"]);
@@ -64,11 +64,11 @@ describe("project records", () => {
     const made: Wire.ProjectPlace = { place: "mac/shop", kind: "sandbox", on: "mac", os: "linux", tags: [], checkout: "/src/shop", clonable: false };
     expect([placeName(fresh, "shop"), placeDetail(fresh), statusThere(fresh, false)]).toEqual([
       "New sandbox for shop",
-      "On this host · Linux",
+      "On this computer · Linux",
       "Made first, with its own clone",
     ]);
     expect([placeName(made, "shop"), placeDetail(made)]).toEqual(["shop", "Sandbox on mac · Linux"]);
-    expect(placeNote(fresh, "shop", false)).toBe("Makes a sandbox for shop on this host first");
+    expect(placeNote(fresh, "shop", false)).toBe("Makes a sandbox for shop first");
     expect(placeGroups([fresh, unlinked, made]).hosts).toEqual([unlinked]);
     expect(shop.places!.map((p) => startsThere(p, false))).toEqual([true, true, false]);
     // Only one's own record with more than one place asks where.
@@ -79,7 +79,7 @@ describe("project records", () => {
   });
 
   it("names a worker's place by the worker, its sandbox as on it", () => {
-    expect(["host", "desk", "vm/shop"].map(placeTitle)).toEqual(["This host", "desk", "shop on vm"]);
+    expect(["host", "desk", "vm/shop"].map(placeTitle)).toEqual(["This computer", "desk", "shop on vm"]);
   });
 
   it("offers Chats each place of the fleet that does not refuse, and starts it there by its id; this host names nothing", () => {
