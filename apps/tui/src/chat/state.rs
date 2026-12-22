@@ -256,16 +256,14 @@ impl ChatView {
                 .map(|m| (m.kind.to_owned(), m.id.clone(), m.name.clone()))
                 .collect(),
         };
-        if let Some(chat) = self.model.topic(topic) {
-            self.drafts.set(drafts::key(chat), draft);
+        if self.model.topic(topic).is_some() {
+            self.drafts.set(topic, draft);
         }
     }
 
     /// Drops `topic`'s kept draft, as it went.
     pub(super) fn forget_draft(&mut self, topic: &str) {
-        if let Some(chat) = self.model.topic(topic) {
-            self.drafts.set(drafts::key(chat), drafts::Draft::default());
-        }
+        self.drafts.set(topic, drafts::Draft::default());
     }
 
     /// Puts the drafts kept from an earlier run into the chats that have none.
@@ -278,8 +276,8 @@ impl ChatView {
             .chat
             .state
             .topics
-            .values()
-            .filter_map(|t| Some((t.id.clone(), self.drafts.get(&drafts::key(t))?.clone())))
+            .keys()
+            .filter_map(|id| Some((id.clone(), self.drafts.get(id)?.clone())))
             .collect();
         for (topic, draft) in found {
             let mentioned: Vec<composer::Mention> = draft

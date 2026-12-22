@@ -872,6 +872,48 @@ fn a_draft_outlives_the_chooser_and_shows_on_its_row() {
     assert!(drafts::Drafts::at(path).kept.is_empty());
 }
 
+/// A draft is its chat's whether the worker joined a coordinator or left one
+/// since: a chooser started after either has it, one sent meanwhile never comes
+/// back, and the session's copy in a sandbox never shows it.
+#[test]
+fn a_draft_stays_with_its_chat_as_the_worker_joins_and_leaves() {
+    use vendetta_protocol::reference::{conversation_hash, place_hash};
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("state").join(drafts::FILE);
+    let host = vendetta_protocol::serialized_key("conversation", &["claude", "s"]);
+    let boxed = vendetta_protocol::sandbox_key("shop", &host).unwrap();
+    // A chooser started while the worker is `joined`, on the host's chat.
+    let started = |joined: Option<&str>| {
+        let mut frames = fixture("sync.json")[..1].to_vec();
+        for (at, key) in [&host, &boxed].into_iter().enumerate() {
+            let topic = &mut frames[0]["topics"][at];
+            topic["conversation"] = json!(conversation_hash(key));
+            topic["fleet_key"] = json!(place_hash(key, joined));
+        }
+        let ids = [0, 1].map(|at| frames[0]["topics"][at]["id"].as_str().unwrap().to_owned());
+        let mut view = view(&frames);
+        view.drafts = drafts::Drafts::at(path.clone());
+        view.rebuild();
+        view.open_chat(&ids[1]);
+        assert_eq!(view.composer.text(), "", "{joined:?}: the copy's");
+        view.open_chat(&ids[0]);
+        view.focus = Focus::Composer;
+        view
+    };
+    let (alone, joined) = (None, Some("00112233aabbccdd"));
+    for (then, now) in [(joined, alone), (alone, joined)] {
+        // Written before the change, there after it.
+        typed(&mut started(then), "half a thought");
+        let mut view = started(now);
+        assert_eq!(view.composer.text(), "half a thought", "{then:?} {now:?}");
+        // Sent after it, gone for good.
+        press(&mut view, KeyCode::Enter);
+        assert_eq!(view.composer.text(), "");
+        drop(view);
+        assert_eq!(started(then).composer.text(), "", "{then:?} {now:?}");
+    }
+}
+
 fn queued(count: usize, paused: bool) -> ChatView {
     let mut frames = fixture("sync.json")[..1].to_vec();
     let items: Vec<Value> = (1..=count)
