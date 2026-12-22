@@ -2,7 +2,8 @@
 """This repository's development hooks, one checker for every harness.
 
   check.py pre-tool        a PreToolUse hook's JSON on stdin (Claude, Codex): refuses a
-                           build or test command run outside tests/slot
+                           build or test command run outside tests/slot, and a removal
+                           Claude would stop to ask the owner about
   check.py stop            a Stop hook's JSON on stdin: sends the turn back once when files
                            this session edited are left uncommitted
   check.py command         a shell command on stdin; prints {"refuse": REASON|null} (omp)
@@ -22,6 +23,10 @@ import sys
 REFUSAL = ('Run it through tests/slot, which shares build slots between checkouts: '
            '`tests/slot cargo nextest run -p CRATE NAME`, `tests/slot cargo check -p CRATE`; '
            'an integration test `tests/slot --integration python3 tests/NAME.py`.')
+REMOVAL = ('Claude Code stops to ask the owner about a removal it cannot follow, whatever the permission '
+           'mode. Give it absolute, literal paths, guard a variable as `${NAME:?}`, or leave the files '
+           'and use a new folder.')
+KEYWORDS = {'if', 'then', 'elif', 'else', 'while', 'until', 'do', '{', '!'}
 # Keep in step with COMMIT_NOTICE in crates/harness/src/native.rs.
 COMMIT_NOTICE = 'Vendetta: uncommitted changes you made:'
 CARGO_HEAVY = {'build', 'b', 'check', 'c', 'test', 't', 'nextest', 'clippy', 'run', 'r', 'bench', 'doc'}
@@ -39,7 +44,7 @@ def words(command):
                 body_end = None
             continue
         lines.append(line)
-        heredoc = re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
+        heredoc = re.search(r"(?<!<)<<(?!<)-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
         if heredoc:
             body_end = heredoc.group(1)
     for line in lines:
@@ -108,6 +113,96 @@ def refused(command, depth=0):
             return f'`{base} playwright` ran outside tests/slot. ' + REFUSAL
         if re.search(r'(^|/)ios/scripts/(isim-[^/]*|kit-test)\.sh$', name):
             return f'`{name}` ran outside tests/slot. ' + REFUSAL
+    return None
+
+
+def script_steps(command):
+    """Each step's words, a quote spanning lines and all, heredoc bodies left out. A quoted
+    word starting with `#` hides the rest of its line; an apostrophe in a trailing comment, all."""
+    lines, body_end = [], None
+    for line in command.replace('\\\n', ' ').split('\n'):
+        if body_end is not None:
+            if line.strip() == body_end:
+                body_end = None
+            continue
+        if not line.lstrip().startswith('#'):
+            lines.append(line)
+        heredoc = re.search(r"(?<!<)<<(?!<)-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
+        if heredoc:
+            body_end = heredoc.group(1)
+    lexer = shlex.shlex('\n'.join(lines), posix=True, punctuation_chars=';&|()\n')
+    lexer.whitespace = ' \t\r'
+    lexer.whitespace_split = True
+    lexer.commenters = ''
+    step, comment = [], False
+    for token in lexer:
+        comment = (comment or token.startswith('#')) and '\n' not in token
+        if comment:
+            continue
+        if token.strip(';&|()\n'):
+            step.append(token)
+        elif step:
+            yield step
+            step = []
+    if step:
+        yield step
+
+
+def removed_paths(step):
+    """An `rm` step's flags and paths, redirections left out."""
+    flags, paths, step = [], [], step[1:]
+    while step:
+        word = step.pop(0)
+        if re.match(r'\d*[<>]', word):
+            if word.endswith(('<', '>')) and step:
+                step.pop(0)
+        else:
+            (flags if word.startswith('-') else paths).append(word)
+    return flags, paths
+
+
+def unclear_removal(command, depth=0):
+    """Why Claude would ask the owner about a removal in `command`, or None: a relative glob
+    after a change of directory, or a recursive or globbed path that an empty variable
+    would leave at the top of the disk."""
+    moved, known = False, {}
+
+    def expand(text):
+        return re.sub(r'\$(?:\{(\w+)\}|(\w+))',
+                      lambda found: known.get(found[1] or found[2]) or found[0], text)
+
+    for step in script_steps(command):
+        while step and step[0] in KEYWORDS:
+            step = step[1:]
+        for word in step:
+            assigned = re.fullmatch(r'([A-Za-z_][A-Za-z0-9_]*)=(.*)', word, re.S)
+            if assigned:
+                name, value = assigned[1], expand(assigned[2])
+                known[name] = None if re.search(r'[$`]', value) or not value else value
+            elif word != 'export':
+                break
+        step = program(step)
+        if not step:
+            continue
+        name = os.path.basename(step[0])
+        if name in ('cd', 'pushd', 'popd'):
+            moved = True
+        elif name in ('bash', 'sh', 'zsh') and '-c' in step[1:-1] and depth < 2:
+            inner = unclear_removal(step[step.index('-c') + 1], depth + 1)
+            if inner:
+                return inner
+        elif name == 'rm':
+            flags, paths = removed_paths(step)
+            recursive = any(re.fullmatch(r'--recursive|-[A-Za-z]*[rR][A-Za-z]*', flag) for flag in flags)
+            for path in paths:
+                path = expand(path)
+                globbed = bool(re.search(r'[*?\[]', re.sub(r'\$\{[^}]*\}', '', path)))
+                if moved and globbed and not path.startswith(('/', '~', '$')):
+                    return '`rm` of a relative glob after `cd`. ' + REMOVAL
+                left = [part for part in re.sub(r'\$(?:\{[^}]*\}|\w+|\(.*\)|\$)?', '', path).split('/') if part]
+                if (recursive or globbed) and ('`' in path or '$' in path and ':?' not in path
+                                               and len(left) < (3 if globbed else 2)):
+                    return '`rm` of a path held in a variable. ' + REMOVAL
     return None
 
 
@@ -200,9 +295,14 @@ def main():
     if action == 'pre-tool':
         hook = json.load(sys.stdin)
         command = shell_command(hook.get('tool_input'))
-        if os.environ.get('VENDETTA_IN_SLICE') or not command:
+        if not command:
             return
-        reason = refused(command)
+        reason = None
+        for check in (unclear_removal,) if os.environ.get('VENDETTA_IN_SLICE') else (refused, unclear_removal):
+            try:
+                reason = reason or check(command)
+            except ValueError:  # quotes it can't follow
+                pass
         if reason:
             print(json.dumps({'hookSpecificOutput': {
                 'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
