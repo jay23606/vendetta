@@ -173,10 +173,12 @@ impl Router {
         if recovery::quarantined_create(&self.state.topics[index]) {
             return done(self.rejected_input(update, Refusal::Quarantined, "This conversation's uncertain topic creation was retired without replay. It is quarantined and cannot be routed or deleted here."));
         }
-        let ordinary_prompt = initial.is_none()
+        let provider = self.state.topics[index].provider.clone();
+        let queued = input.queue && self.has(&provider, Capability::QueuesPrompts);
+        let prompt = initial.is_none()
             && (update.media_group_id.is_none() || update.album_target.is_some())
             && !root
-            && command.is_none()
+            && (command.is_none() || queued)
             && update.callback.is_none()
             && update.authorized
             && (update.voice.is_some()
@@ -189,6 +191,7 @@ impl Router {
                 .chars()
                 .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
             && update.reply_to.is_none();
+        let ordinary_prompt = prompt && command.is_none();
         if update.album_target.as_ref().is_some_and(|(key, process)| {
             *key != self.state.topics[index].conversation_key
                 || *process != self.state.topics[index].process_key
@@ -205,8 +208,15 @@ impl Router {
                 .marks
                 .as_ref()
                 .is_some_and(|pending| pending.heard.is_some());
-        if self.held_prompts.contains_key(&key) && ordinary_prompt && !second_pass {
-            return done(self.hold_followup_prompt(update, &key));
+        // Nothing overtakes what this chat sent before it.
+        if self.held_prompts.contains_key(&key) && prompt && !second_pass {
+            // A dialog left open has its card again.
+            self.left_dialogs.remove(&key);
+            let mut update = update.clone();
+            if queued {
+                update.text = Some(text.to_owned());
+            }
+            return done(self.hold_followup_prompt(&update, &key));
         }
         if command == Some("/status")
             && let Some(summary) = self.idle_topic_status(&self.state.topics[index])

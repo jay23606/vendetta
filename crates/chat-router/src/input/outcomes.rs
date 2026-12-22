@@ -32,7 +32,7 @@ impl Router {
             "Agent changed or input is blocked; no attachments were submitted"
         );
         ensure!(
-            self.question_state(&fresh)?.question.is_none(),
+            self.question_state(&fresh)?.question.is_none() || self.goes_past_card(&fresh, update),
             "A structured question is active; no attachments were submitted"
         );
         Ok(())

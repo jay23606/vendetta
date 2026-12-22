@@ -194,9 +194,20 @@ impl Router {
         }
         if command == Some("/stop") {
             if current.state != AgentState::Running {
+                // Nothing else drops what a terminal holds in a chat with no
+                // Cancel on its messages.
+                let dropped = if self.terminal_holds(&key) {
+                    self.drop_held(&key)?
+                } else {
+                    0
+                };
                 return done(self.notice(
                     &update.destination,
-                    "Agent is not running; no interrupt was sent.",
+                    &match dropped {
+                        0 => "Agent is not running; no interrupt was sent.".to_owned(),
+                        1 => "Agent is not running; no interrupt was sent. The message that waited for it was dropped.".to_owned(),
+                        count => format!("Agent is not running; no interrupt was sent. The {count} messages that waited for it were dropped."),
+                    },
                 ));
             }
             self.interrupt(index, update.sequence, &current)?;
@@ -223,7 +234,9 @@ impl Router {
         if initial.is_some() {
             let inspection = self.question_state(&current);
             let inspection = self.input_preflight(update, inspection)?;
-            if current.question_pending || inspection.question.is_some() {
+            if current.question_pending
+                || (inspection.question.is_some() && !self.goes_past_card(&current, update))
+            {
                 self.rejected_input(update, Refusal::QuestionOpen, "A provider question is active. The first message was not submitted; resolve it in the terminal.")?;
                 return done(self.reshow_question(index, &current, &update.destination));
             }

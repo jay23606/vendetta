@@ -360,9 +360,12 @@ impl Router {
         let question = match &fresh {
             Ok(fresh) => {
                 fresh.question_pending
-                    || self
-                        .question_state(fresh)
-                        .map_or(true, |inspection| inspection.question.is_some())
+                    || match self.question_state(fresh) {
+                        Ok(inspection) => {
+                            inspection.question.is_some() && !self.goes_past_card(fresh, &update)
+                        }
+                        Err(_) => true,
+                    }
             }
             Err(_) => true,
         };

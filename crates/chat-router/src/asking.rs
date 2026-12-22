@@ -48,6 +48,15 @@ fn asked_as(dialog: &vendetta_protocol::Dialog) -> Result<vendetta_protocol::Que
     Ok(question)
 }
 
+/// A slash command, which goes into the agent's terminal where its harness
+/// has no other way for it.
+pub(super) fn is_command(update: &Incoming) -> bool {
+    update
+        .text
+        .as_deref()
+        .is_some_and(|text| text.trim_start().starts_with('/'))
+}
+
 impl Router {
     /// Why the process that asked can no longer take an answer from here:
     /// it exited, or another process took its conversation over.
@@ -184,17 +193,17 @@ impl Router {
             let last = self.dialogs.get(key).map(asked_as).transpose()?;
             return Ok((last, true));
         }
-        if read["dialog"].is_null() {
-            self.screen_held.remove(key);
-        }
-        let Some(dialog) =
+        let dialog =
             serde_json::from_value::<Option<vendetta_protocol::Dialog>>(read["dialog"].clone())
                 .ok()
-                .flatten()
-                .filter(|dialog| dialog.validate().is_ok() && dialog.answer.is_some())
-                .filter(|dialog| {
-                    self.left_dialogs.get(key) != Some(&dialog.id) && !dialog.is_panel()
-                })
+                .flatten();
+        // Closed, or a view the next message closes: what it held goes.
+        if read["dialog"].is_null() || dialog.as_ref().is_some_and(|dialog| dialog.is_panel()) {
+            self.screen_held.remove(key);
+        }
+        let Some(dialog) = dialog
+            .filter(|dialog| dialog.validate().is_ok() && dialog.answer.is_some())
+            .filter(|dialog| self.left_dialogs.get(key) != Some(&dialog.id) && !dialog.is_panel())
         else {
             self.dialogs.remove(key);
             return Ok((None, false));
@@ -296,6 +305,83 @@ impl Router {
             && update.reply_voice.is_none()
     }
 
+    /// Whether the agent takes a message now, as its worker says; false when
+    /// that is not known.
+    pub(super) fn takes_input(&mut self, agent: &Agent) -> bool {
+        self.call(
+            "read_agent",
+            json!({"id": agent.id, "lines": 1, "check_input": true}),
+        )
+        .is_ok_and(|checked| {
+            checked["id"] == agent.id
+                && checked["untrusted"] == true
+                && checked["input_ready"] == true
+                && checked["input_blocked_reason"].is_null()
+        })
+    }
+
+    /// Whether `update` goes past the card shown: one of the agent's terminal,
+    /// whose harness takes messages natively (omp, OpenCode). A press or a
+    /// reply is the card's, and a slash command is typed.
+    pub(super) fn goes_past_card(&mut self, agent: &Agent, update: &Incoming) -> bool {
+        update.callback.is_none()
+            && update.reply_to.is_none()
+            && self.dialogs.contains_key(&agent.conversation_key)
+            && !self.typed(agent, is_command(update))
+            && self.takes_input(agent)
+    }
+
+    /// Whether a message, or a slash `command`, can only be typed into the
+    /// agent's terminal, as its chat takes it: every command, and all that
+    /// goes to a harness with no bridge.
+    pub(super) fn typed(&mut self, agent: &Agent, command: bool) -> bool {
+        command || !self.has(agent.provider.as_str(), Capability::NativeInteraction)
+    }
+
+    /// Whether a dialog of the agent's terminal is open as last read, or not
+    /// known to have closed: what is typed there waits for a reading that
+    /// shows it gone.
+    pub(super) fn terminal_holds(&self, key: &str) -> bool {
+        self.dialogs.contains_key(key) || self.screen_held.contains(key)
+    }
+
+    /// Says once, for messages that wait on a terminal which stays unread,
+    /// what waits, why, and how to drop it.
+    fn say_unread(&mut self, index: usize, agent: &Agent) -> Result<()> {
+        let key = &agent.conversation_key;
+        let Some(held) = self.held_prompts.get(key).map(|held| held.len()) else {
+            self.unread_held.remove(key);
+            return Ok(());
+        };
+        let since = self
+            .unread_held
+            .entry(key.clone())
+            .or_insert_with(|| Some(std::time::Instant::now()));
+        if since.is_none_or(|since| since.elapsed() < self.unread_wait) {
+            return Ok(());
+        }
+        *since = None;
+        let destination = self.state.topics[index]
+            .destination
+            .clone()
+            .context("Unbound question topic")?;
+        let name = self.harnesses().name(agent.provider.as_str());
+        let waits = if held == 1 {
+            "Your message waits".to_owned()
+        } else {
+            format!("Your {held} messages wait")
+        };
+        let drop = if self.transport.capabilities().owner_chat {
+            "/stop ends the agent and drops what waits"
+        } else {
+            "/stop drops what waits"
+        };
+        self.notice(
+            &destination,
+            &format!("Vendetta cannot read {name}'s terminal, so it cannot tell whether the dialog there has closed. {waits} until it can, in order. {drop}."),
+        )
+    }
+
     /// The agent's terminal held the owner's message: a dialog its bridge has
     /// just found. Its card, a left one's again; the message waits behind it
     /// unless it is a press or reply, which is refused. False when no card
@@ -358,7 +444,11 @@ impl Router {
         if !marked {
             self.notice(
                 &update.destination,
-                "Held: it goes to the agent once the question above is answered.",
+                if is_command(update) {
+                    "Held: it goes to the agent once the question above is answered. Messages you send meanwhile wait behind it."
+                } else {
+                    "Held: it goes to the agent once the question above is answered."
+                },
             )?;
         }
         Ok(())
@@ -407,11 +497,16 @@ impl Router {
         announce: bool,
     ) -> Result<bool> {
         let state = self.question_state(agent)?;
-        // Not known: whatever card shows stays until a reading says otherwise.
-        if state.unread {
-            return Ok(state.question.is_some() || self.state.topics[index].question_pending);
-        }
         let key = &agent.conversation_key;
+        if state.unread {
+            self.say_unread(index, agent)?;
+            // Not known: the terminal's card stays until a reading says otherwise.
+            if state.question.is_some() {
+                return Ok(true);
+            }
+        } else {
+            self.unread_held.remove(key);
+        }
         let pending = state.question.is_some()
             || (agent.question_pending
                 && matches!(agent.state, AgentState::Idle | AgentState::Input));
@@ -876,6 +971,9 @@ impl Router {
     ) -> Result<bool> {
         let pending = self.sync_question(index, agent, false);
         let pending = self.input_preflight(update, pending)?;
+        if pending && self.goes_past_card(agent, update) {
+            return Ok(false);
+        }
         let key = &agent.conversation_key;
         if self.holds_behind_question(update) && pending {
             self.hold_behind_question(update, agent)?;
@@ -1147,6 +1245,10 @@ impl Router {
             && dialog.leaves(&vendetta_protocol::DialogChoice::Option(index_of))
         {
             self.left_dialogs.insert(key.clone(), dialog.id.clone());
+            // What waits goes once a reading shows it closed.
+            if self.held_prompts.contains_key(&key) {
+                self.screen_held.insert(key.clone());
+            }
             self.state.topics[index].pending = None;
             self.state.topics[index].question_id = None;
             self.state.topics[index].question_pending = false;
@@ -1220,7 +1322,11 @@ impl Router {
             receipt["reason"] == "not_closed",
             "Dialog answer outcome is uncertain"
         );
-        // Typed, and still open: the card goes, and the terminal answers it.
+        // Typed, and not seen closing: the card goes, the terminal shows the
+        // rest, and what waits goes once a reading shows it closed.
+        if self.held_prompts.contains_key(&key) {
+            self.screen_held.insert(key.clone());
+        }
         self.state.topics[index].question_id = None;
         self.state.topics[index].question_pending = false;
         self.questions.remove(&key);

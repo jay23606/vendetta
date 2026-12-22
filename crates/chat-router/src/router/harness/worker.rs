@@ -422,13 +422,23 @@ pub fn open_with(
                 let mut snapshot = json!({"id":args["id"],"text":text,"untrusted":true});
                 if args["check_input"] == true {
                     // A dialog open in the terminal holds input, as the worker reads it.
+                    // A harness that takes messages natively needs no screen.
+                    let screen = !harness.agents.iter().any(|agent| {
+                        agent["id"] == args["id"]
+                            && matches!(agent["provider"].as_str(), Some("omp" | "opencode"))
+                    });
                     let block = harness
                         .readiness_block
                         .clone()
-                        .or_else(|| unread.then(|| "screen_unread".into()))
-                        .or_else(|| harness.dialog.is_some().then(|| "terminal_prompt".into()));
+                        .or_else(|| (screen && unread).then(|| "screen_unread".into()))
+                        .or_else(|| {
+                            (screen && harness.dialog.is_some()).then(|| "terminal_prompt".into())
+                        });
                     snapshot["input_ready"] = json!(block.is_none());
                     snapshot["input_blocked_reason"] = json!(block);
+                    if harness.closes_once_asked {
+                        harness.dialog = None;
+                    }
                 }
                 Ok(snapshot)
             }
@@ -582,8 +592,8 @@ pub fn open_with(
                 ensure!(!harness.fail_input, "paste receipt lost");
                 if let Some(dialog) = harness.dialog_on_input.take() {
                     harness.dialog = Some(dialog);
-                    // A Mod tells of it, reading `input`; Codex's state never knows.
-                    if harness.agents[0]["provider"] != "codex" {
+                    // A Mod tells of it, reading `input`; another's state never knows.
+                    if harness.agents[0]["provider"] == "claude" {
                         harness.agents[0]["state"] = json!("input");
                     }
                     return Ok(

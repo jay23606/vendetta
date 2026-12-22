@@ -950,7 +950,7 @@ fn card_chat() -> (TempDir, Arc<Mutex<Harness>>, Router, Destination) {
     (directory, harness, router, destination)
 }
 
-fn sent_prompts(harness: &Arc<Mutex<Harness>>) -> Vec<String> {
+pub(super) fn sent_prompts(harness: &Arc<Mutex<Harness>>) -> Vec<String> {
     mutations(harness)
         .into_iter()
         .filter(|(name, _)| name == "send_message")
@@ -1200,6 +1200,7 @@ fn dialog_chat(dialog: Value) -> (TempDir, Arc<Mutex<Harness>>, Router, Destinat
         h.question_cards = true;
         h.holds_behind_questions = true;
         h.approval_buttons = true;
+        h.agents[0]["provider"] = json!("claude");
         h.dialog = Some(dialog);
     }
     router.tick().unwrap();
@@ -1207,14 +1208,14 @@ fn dialog_chat(dialog: Value) -> (TempDir, Arc<Mutex<Harness>>, Router, Destinat
     (directory, harness, router, destination)
 }
 
-fn mods_dialog(id: &str) -> Value {
+pub(super) fn mods_dialog(id: &str) -> Value {
     json!({"id": id, "header": "Mods", "question": "Turn on the mods Claude writes in this session?",
            "options": [{"label": "How does this work?"}, {"label": "Turn them on"},
                        {"label": "Not now", "description": "New and changed mods load without asking the next time this session starts."}],
            "answer": {"kind": "pick"}})
 }
 
-fn cards(harness: &Arc<Mutex<Harness>>) -> Vec<Value> {
+pub(super) fn cards(harness: &Arc<Mutex<Harness>>) -> Vec<Value> {
     harness
         .lock()
         .sent
@@ -1294,7 +1295,7 @@ fn the_app_answers_a_dialog_from_its_one_live_card_and_sends_held_messages_after
 
 /// A dialog read off the terminal's screen: its numbered options, Esc, and
 /// leaving it.
-fn screen_dialog(id: &str) -> Value {
+pub(super) fn screen_dialog(id: &str) -> Value {
     json!({"id": id, "question": "Select model",
            "options": [{"label": "Opus"}, {"label": "Haiku"}, {"label": "Cancel (Esc)"}, {"label": "Leave it"}],
            "answer": {"kind": "screen", "picks": 2}})
@@ -1307,6 +1308,7 @@ fn a_message_a_dialog_held_waits_behind_its_card_and_leaving_it_brings_the_card_
         let mut h = harness.lock();
         h.question_cards = true;
         h.holds_behind_questions = true;
+        h.agents[0]["provider"] = json!("claude");
         h.dialog_on_input = Some(screen_dialog(&"e".repeat(32)));
     }
     router.tick().unwrap();

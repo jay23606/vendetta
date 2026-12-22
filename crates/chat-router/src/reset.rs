@@ -552,10 +552,12 @@ impl Router {
             );
             let guard_state = self.transport.capabilities().stop_guards_state;
             if guard_state {
+                // A card its terminal cannot be read behind may be closed.
+                let question = self.question_state(agent)?;
                 ensure!(
                     !matches!(agent.state, AgentState::Approval | AgentState::Unknown)
                         && !agent.question_pending
-                        && self.question_state(agent)?.question.is_none(),
+                        && (question.question.is_none() || question.unread),
                     "Resolve provider questions or approvals locally before shutdown"
                 );
             }

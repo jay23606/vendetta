@@ -114,7 +114,7 @@ Discord layout and behavior:
 | `/read` | Read-only terminal snapshot (untrusted) |
 | `/progress` | The agent's Progress in full (omp and Claude natively, any agent through `vendetta agent plan`); your personal tasks in the Master's topic |
 | `/queue <prompt>`, `/q` | omp's native queue: a follow-up without steering |
-| `/stop` | Telegram and app: SIGTERM the agent once; its conversation and topic stay restorable. Discord: interrupt the turn. |
+| `/stop` | Telegram and app: SIGTERM the agent once; its conversation and topic stay restorable. Discord: interrupt the turn; with the agent idle, drop what waits on its terminal. |
 | `/delete` | Delete the agent and its topic: after Yes/No confirmation on Telegram and in the app, at once on Discord |
 | `/photo <path>` | Send an image file from the agent's host or sandbox; a relative path starts at its directory |
 | `/new` | Reset an idle omp conversation in the same topic, on Telegram and in the app. For Claude, use `/clear` locally. |
@@ -181,7 +181,9 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   message it has to type is not sent and the chat says why; send it again, or type it there.
   A card already shown stays until the terminal shows its dialog closed. In omp and OpenCode your
   messages go past anything open in their terminal; only a slash command waits behind one of
-  their selectors or dialogs, on a card with its text, Dismiss (Esc), and Leave it. Other MCP forms, such as one of
+  their selectors or dialogs, on a card with its text, Dismiss (Esc), and Leave it, and
+  messages you send after it wait behind it. If the terminal stays unreadable while something
+  waits, the chat says so: cancel the message in the apps, or send `/stop`. Other MCP forms, such as one of
   several fields or a number, and Claude outside tmux and Kitty get a message instead,
   "Claude is asking in its terminal:", with the question and its choices; answer it there.
   Once it closes, the message says so. A panel left open while Claude works is never told

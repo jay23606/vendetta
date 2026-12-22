@@ -319,7 +319,7 @@ impl Router {
                 // an agent that cannot read it.
                 let inspection = self.question_state(&fresh);
                 let inspection = self.input_preflight(update, inspection)?;
-                if inspection.question.is_some() {
+                if inspection.question.is_some() && !self.goes_past_card(&fresh, update) {
                     return self.rejected_input(
                         update,
                         Refusal::QuestionOpen,
@@ -330,8 +330,10 @@ impl Router {
             } else if native {
                 let inspection = self.question_state(&fresh);
                 let inspection = self.input_preflight(update, inspection)?;
-                if !inspection.images_supported || inspection.question.is_some() {
-                    let reason = if inspection.question.is_some() {
+                let question =
+                    inspection.question.is_some() && !self.goes_past_card(&fresh, update);
+                if !inspection.images_supported || question {
+                    let reason = if question {
                         Refusal::QuestionOpen
                     } else {
                         Refusal::NoImages

@@ -355,6 +355,9 @@ pub struct Harness {
     pub failing_reads: Vec<String>,
     /// The dialog `read_agent_dialog` answers with.
     pub dialog: Option<Value>,
+    /// Closes that dialog as soon as an agent's readiness was asked, so a
+    /// second question finds it gone.
+    pub closes_once_asked: bool,
     /// `answer_agent_dialog`'s receipt; else answered for the open dialog.
     pub dialog_receipt: Option<Value>,
     /// A dialog the bridge finds holding the terminal as the next message
