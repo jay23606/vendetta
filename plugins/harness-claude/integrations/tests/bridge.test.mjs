@@ -1231,214 +1231,206 @@ test('unknown slash text is rejected before dispatch; a failed run is uncertain'
   assert.equal(bridge.pending, null);
 });
 
-test('a command whose dialog holds the terminal is told, and the session takes nothing until it is answered', async () => {
+// One command of Vendetta's in Claude: `beat` is a heartbeat's look, `screen.open` whether something covers the
+// prompt, `elapse` the 4.5 s after which a command still running is accepted. Sent now, or held behind a turn.
+const commanded = async (text, { busy = false, behind = false } = {}) => {
   const { bridge, $, calls } = fixture();
-  const run = deferred();
-  let fills = 0;
-  let dialog = false;
-  $.clock = { after: (ms, callback) => { const timer = setTimeout(callback, 1); return { cancel: () => clearTimeout(timer) }; } };
-  $.prompt.fill = async ({ text, mode }) => { fills++; assert.equal(text, ''); assert.equal(mode, 'append'); return dialog ? { isFilled: false, refusal: 'dialog', text: '' } : { isFilled: true, text: '' }; };
-  $.command = { list: async () => [{ name: 'model' }], run: () => run.promise };
-  const settled = () => calls.filter(c => c.url.endsWith('/settle')).map(c => c.body.status);
-  const states = () => calls.filter(c => c.url.endsWith('/state')).map(c => c.body);
-  const dispatched = bridge.dispatch($, { id, session_id: 'session', op: 'submit', text: '/model opus', require_idle: false }, bridge.socket);
-  // Slow, with no dialog: the run is awaited, the switch is the owner's.
-  while (fills < 2) await settle();
-  assert.deepEqual(settled(), []);
-  assert.equal(bridge.switchChosen({ source: 'command', requested_model: 'Opus' }), true);
-  assert.equal(bridge.switchChosen({ source: 'command', requested_model: 'sonnet' }), false);
-  assert.equal(bridge.switchChosen({ source: 'picker', requested_model: 'opus' }), false);
-  // Claude reads busy over its dialog while a background subagent works.
-  bridge.sessionState($, { status: 'busy' });
-  dialog = true;
-  const looks = fills;
-  while (fills < looks + 3 && !settled().length) await settle();
-  assert.deepEqual(settled(), ['terminal']);
-  assert.equal(bridge.snapshot().state, 'input');
-  assert.equal(bridge.snapshot().dialog.header, '/model');
-  assert.equal(bridge.canSubmit(), false);
-  assert.equal(bridge.snapshot().terminal_prompt, 'model');
-  // Answered in the terminal: nothing more is told, and input opens again.
-  run.resolve({ text: 'Set model to Opus 5.5' });
-  await dispatched;
-  assert.deepEqual(settled(), ['terminal']);
-  assert.equal(bridge.pending, null);
-  assert.equal(bridge.canSubmit(), true);
-  assert.equal(bridge.snapshot().terminal_prompt, undefined);
-  assert.equal(bridge.switchChosen({ source: 'command', requested_model: 'opus' }), false);
-  assert.ok(states().length);
-});
-
-// Owner, 2026-12-02: /compact from the app outlasted the helper's deadline and
-// read uncertain. One still running with no dialog is accepted; what comes
-// meanwhile waits held and goes once it has run.
-test('a long command like /compact is accepted while it runs, and prompts sent meanwhile wait for it', async () => {
-  const { bridge, $, calls } = fixture();
-  const run = deferred();
-  let now = 0;
-  const submitted = [];
-  $.clock = { now: async () => now, after: (ms, callback) => { const timer = setTimeout(() => { now += ms; callback(); }, 1); return { cancel: () => clearTimeout(timer) }; } };
-  $.prompt.fill = async () => ({ isFilled: true, text: '' });
-  $.prompt.submit = async ({ text }) => { submitted.push(text); return { text }; };
-  $.held = heldStore();
-  $.command = { list: async () => [{ name: 'compact' }], run: () => run.promise };
-  const settled = () => calls.filter(c => c.url.endsWith('/settle')).map(c => c.body.status);
-  await bridge.dispatch($, { id, session_id: 'session', op: 'submit', text: '/compact', require_idle: false }, bridge.socket);
-  assert.deepEqual(settled(), ['accepted']);
-  assert.equal(bridge.pending, null);
-  assert.equal(bridge.canSubmit(), true);
-  // The state that takes the next prompt reached the helper before the settlement: the
-  // worker sends the next prompt as soon as it is told, and reads that state first.
-  const settledAt = calls.findIndex(c => c.url.endsWith('/settle'));
-  assert.equal(calls.slice(0, settledAt).filter(c => c.url.endsWith('/state')).at(-1)?.body.can_submit, true);
-  // Sent while it compacts: held, accepted as waiting, not yet submitted.
-  await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: 'after compaction', require_idle: false }, bridge.socket);
-  assert.deepEqual(settled(), ['accepted', 'accepted']);
-  assert.deepEqual(submitted, []);
-  assert.deepEqual((await $.held.get()).value.map(({ text }) => text), ['after compaction']);
-  // Compacted: the held prompt goes to Claude.
-  run.resolve({ context: [] });
-  while (!submitted.length) await settle();
-  assert.deepEqual(submitted, ['after compaction']);
-  assert.equal(bridge.commandRun, null);
-});
-
-// A command accepted as still running: `beat` is the heartbeat's look, `open` whether something covers the prompt.
-const acceptedCommand = async ({ busy = false, text = '/compact', clock = true, before } = {}) => {
-  const { bridge, $, calls } = fixture();
-  const run = deferred();
-  const screen = { open: false };
-  let now = 0;
-  const submitted = [];
-  $.clock = { ...(clock ? { now: async () => now } : {}), after: (ms, callback) => { const timer = setTimeout(() => { now += ms; callback(); }, 1); return { cancel: () => clearTimeout(timer) }; } };
+  const screen = { open: false }, submitted = [], runs = [];
+  let elapse;
+  $.clock = { after: (ms, callback) => { elapse = callback; return { cancel() {} }; } };
   $.prompt.read = async () => ({ text: '', cursor: 0 });
   $.prompt.fill = async () => screen.open ? { isFilled: false, refusal: 'dialog', text: '' } : { isFilled: true, text: '' };
   $.prompt.submit = async ({ text }) => { submitted.push(text); return { text }; };
   $.held = heldStore();
-  $.command = { list: async () => [{ name: text.slice(1).split(' ')[0] }], run: () => { void before?.(bridge, screen); return run.promise; } };
-  if (busy) bridge.sessionState($, { status: 'busy' });
+  $.command = { list: async () => ['model', 'compact', 'slow'].map(name => ({ name })), run: input => { const run = deferred(); runs.push({ ...run, ...input }); return run.promise; } };
   const send = (sent, key = commandId) => bridge.dispatch($, { id: key, session_id: 'session', op: 'submit', text: sent, require_idle: false }, bridge.socket);
+  const says = (status, waitingFor) => bridge.sessionState($, { status, waitingFor });
   const settled = () => calls.filter(c => c.url.endsWith('/settle')).map(c => c.body.status);
+  const held = async () => (await $.held.get()).value.map(({ text }) => text);
   const beat = async count => { for (let i = 0; i < count; i++) await bridge.watchDialog($); };
-  await send(text, id);
-  assert.deepEqual(settled(), ['accepted']);
-  return { bridge, $, run, screen, submitted, send, settled, beat };
+  if (busy) says('busy');
+  if (behind) { bridge.state = 'running'; bridge.currentTurn = 'turn'; }
+  const sent = send(text, id);
+  for (let i = 0; i < 3; i++) await settle();
+  if (behind) { bridge.state = 'idle'; bridge.currentTurn = null; await bridge.flushHeld($); await settle(); }
+  assert.equal(runs.length, 1);
+  // Runs the switch's hooks as Claude does, past the Mod's own.
+  const hooks = (result, model = 'haiku') => bridge.checkSwitch({ source: 'command', requested_model: model }, async () => result);
+  return { bridge, $, screen, submitted, runs, send, sent, says, settled, held, beat, hooks, elapse: async () => { elapse(); await sent; } };
+};
+// Each state of a command, sent now or held behind a turn: what comes meanwhile waits and goes after it.
+const waitsAndGoes = async (c, behind) => {
+  assert.equal(c.bridge.dialog, null);
+  assert.notEqual(c.bridge.snapshot().state, 'input');
+  if (!behind) await c.elapse();
+  await c.send('after it');
+  assert.deepEqual(c.settled(), ['accepted', 'accepted']);
+  assert.deepEqual(await c.held(), ['after it']);
+  assert.deepEqual(c.submitted, []);
+  c.screen.open = false;
+  c.runs[0].resolve({ text: '' });
+  while (!c.submitted.length) await settle();
+  assert.deepEqual(c.submitted, ['after it']);
+  assert.equal(c.bridge.command, null);
 };
 
-test('a command under a background subagent that opens no dialog runs, and what waited for it goes after it', { timeout: 4000 }, async () => {
-  const { bridge, run, submitted, send, settled, beat } = await acceptedCommand({ busy: true });
-  await beat(60);
-  assert.equal(bridge.snapshot().state, 'idle');
-  assert.equal(bridge.snapshot().dialog, undefined);
-  await send('after it');
-  assert.deepEqual(settled(), ['accepted', 'accepted']);
-  assert.deepEqual(submitted, []);
-  run.resolve({ text: '' });
-  while (!submitted.length) await settle();
-  assert.deepEqual(submitted, ['after it']);
-  await send('and later');
-  assert.deepEqual(submitted, ['after it', 'and later']);
-  assert.equal(bridge.watched.size, 0);
+for (const behind of [false, true]) {
+  const how = behind ? 'held behind a turn' : 'sent now';
+
+  test(`a command ${how} that opens nothing runs, beside a background subagent too`, { timeout: 4000 }, async () => {
+    for (const busy of [false, true]) {
+      const c = await commanded('/compact', { behind, busy });
+      await c.beat(20);
+      await waitsAndGoes(c, behind);
+    }
+  });
+
+  test(`what covers the prompt over a command ${how} is never told while Claude does not say it waits`, { timeout: 4000 }, async () => {
+    for (const busy of [false, true]) {
+      const c = await commanded('/compact', { behind, busy });
+      c.says('busy');
+      if (busy) c.bridge.working.add('a1');
+      c.screen.open = true;
+      await c.beat(20);
+      await waitsAndGoes(c, behind);
+    }
+  });
+
+  test(`a model switch ${how} asks nothing while its hooks run, nor in the seconds their progress outlasts them`, { timeout: 4000 }, async () => {
+    for (const status of ['busy', 'waiting']) {
+      const c = await commanded('/model haiku', { behind });
+      c.says(status, status === 'waiting' ? 'dialog open' : undefined);
+      c.screen.open = true;
+      // Covered before the Mod's own hook too: an organization's run first.
+      await c.beat(20);
+      const checked = deferred();
+      const hooks = c.hooks(checked.promise);
+      await c.beat(20);
+      checked.resolve({});
+      assert.deepEqual(await hooks, { permissionDecision: 'allow' });
+      await c.beat(19);
+      await waitsAndGoes(c, behind);
+    }
+  });
+
+  test(`a question or approval open over a command ${how} is told alone, and what comes meanwhile refused`, { timeout: 4000 }, async () => {
+    const c = await commanded('/compact', { behind });
+    c.bridge.asks.set('asks', { agent: 'a1', tool: 'Bash', input: '{}', shown: true });
+    c.says('waiting', 'permission prompt');
+    c.screen.open = true;
+    await c.beat(20);
+    assert.equal(c.bridge.dialog, null);
+    assert.equal(c.bridge.snapshot().state, 'approval');
+    if (!behind) await c.elapse();
+    await c.send('too early');
+    assert.deepEqual(c.settled(), ['accepted', 'rejected']);
+    c.bridge.asks.clear();
+    c.screen.open = false;
+    c.says('busy');
+    await c.send('after it');
+    assert.deepEqual(await c.held(), ['after it']);
+    c.runs[0].resolve({ text: '' });
+    while (!c.submitted.length) await settle();
+    assert.deepEqual(c.submitted, ['after it']);
+  });
+
+  test(`a dialog of a command ${how} is told and refuses what comes; closed, what comes waits for the command`, { timeout: 4000 }, async () => {
+    // Claude's word, or a model switch's dialog over which a background subagent keeps it busy.
+    for (const [text, status] of [['/slow', 'waiting'], ['/model haiku', 'waiting'], ['/model haiku', 'busy']]) {
+      const c = await commanded(text, { behind });
+      if (text !== '/slow') assert.deepEqual(await c.hooks({ permissionDecision: 'ask' }), { permissionDecision: 'ask' });
+      c.says(status, status === 'waiting' ? 'dialog open' : undefined);
+      c.screen.open = true;
+      await c.beat(1);
+      assert.equal(c.bridge.dialog, null);
+      await c.beat(1);
+      const told = c.bridge.snapshot();
+      assert.equal(told.state, 'input');
+      assert.equal(told.can_submit, false);
+      const { id: first, ...shown } = told.dialog;
+      assert.deepEqual(shown, { asks: true, header: text.split(' ')[0], options: [] });
+      if (!behind) await c.sent;
+      assert.deepEqual(c.settled(), [behind ? 'accepted' : 'terminal']);
+      await c.send('under it');
+      assert.equal(c.settled().at(-1), 'rejected');
+      await c.beat(20);
+      assert.equal(c.bridge.snapshot().dialog.id, first);
+      // Closed with the command still at work.
+      c.screen.open = false;
+      await c.beat(2);
+      assert.equal(c.bridge.dialog, null);
+      await c.send('after it');
+      assert.equal(c.settled().at(-1), 'accepted');
+      assert.deepEqual(await c.held(), ['after it']);
+      // It asks once more, and ends with that dialog open.
+      c.screen.open = true;
+      await c.beat(2);
+      assert.notEqual(c.bridge.snapshot().dialog.id, first);
+      c.runs[0].resolve({ text: '' });
+      while (!c.submitted.length) await settle();
+      assert.equal(c.bridge.dialog, null);
+      assert.deepEqual(c.submitted, ['after it']);
+    }
+  });
+}
+
+test('a command queued behind a turn is told nothing of, whatever Claude waits on there, and holds what comes', { timeout: 4000 }, async () => {
+  const c = await commanded('/slow', { behind: true });
+  // A prompt held before it, or one typed there, runs first.
+  c.bridge.state = 'running'; c.bridge.currentTurn = 'first';
+  c.says('waiting', 'dialog open');
+  c.screen.open = true;
+  await c.beat(3);
+  assert.equal(c.bridge.dialog, null);
+  await c.send('after it');
+  assert.deepEqual(await c.held(), ['after it']);
+  // That turn's end takes nothing past the command.
+  await c.bridge.flushHeld(c.$);
+  assert.deepEqual(await c.held(), ['after it']);
+  assert.equal(c.runs.length, 1);
 });
 
-test('a dialog a command opens long after it was accepted is told, each one, and closed with the command', { timeout: 4000 }, async () => {
-  const { bridge, $, run, screen, submitted, send, settled, beat } = await acceptedCommand({ text: '/slow' });
-  await beat(10);
-  assert.equal(bridge.dialog, null);
-  screen.open = true;
-  bridge.sessionState($, { status: 'waiting', waitingFor: 'dialog open' });
-  await beat(3);
-  assert.equal(bridge.dialog, null);
-  await beat(1);
-  const first = bridge.snapshot();
-  assert.equal(first.state, 'input');
-  assert.equal(first.can_submit, false);
-  assert.equal(first.dialog.header, '/slow');
-  await beat(20);
-  assert.equal(bridge.snapshot().dialog.id, first.dialog.id);
-  // Answered, it asks once more.
-  screen.open = false;
-  await beat(2);
-  assert.equal(bridge.dialog, null);
-  screen.open = true;
-  await beat(4);
-  assert.notEqual(bridge.snapshot().dialog.id, first.dialog.id);
-  screen.open = false;
-  run.resolve({ text: '' });
-  while (bridge.commandRun) await settle();
-  assert.equal(bridge.dialog, null);
-  await send('after it');
-  assert.deepEqual(settled(), ['accepted', 'accepted']);
-  assert.deepEqual(submitted, ['after it']);
+test('a switch still covered 10 s after its hooks asks, though the Mod allowed it: an organization\'s hook may', async () => {
+  const c = await commanded('/model haiku');
+  await c.hooks({});
+  c.says('waiting', 'dialog open');
+  c.screen.open = true;
+  await c.beat(19);
+  assert.equal(c.bridge.dialog, null);
+  await c.beat(1);
+  assert.equal(c.bridge.snapshot().dialog.header, '/model');
 });
 
-test('the hooks of a model switch cover the prompt and ask nothing; the dialog after them is told', { timeout: 4000 }, async () => {
-  const hooks = [];
-  register((event, matcher, fn) => { hooks.push({ event, fn: fn ?? matcher }); });
-  assert.deepEqual(await hooks.find(h => h.event === 'classic.PreModelSwitch').fn({}, { source: 'picker' }, async () => ({ permissionDecision: 'ask' })), { permissionDecision: 'ask' });
-  // Covered from the command's first look on: still accepted as running.
-  const checked = deferred();
-  const { bridge, run, beat } = await acceptedCommand({ busy: true, text: '/model haiku', before: async (bridge, screen) => {
-    screen.open = true;
-    void bridge.switchHooks(() => checked.promise);
-  } });
-  await beat(60);
-  assert.equal(bridge.dialog, null);
-  // The owner's choice holds until the switch has run.
-  assert.equal(bridge.switchChosen({ source: 'command', requested_model: 'haiku' }), true);
-  checked.resolve({ permissionDecision: 'ask' });
-  await settle();
-  await beat(4);
-  assert.equal(bridge.snapshot().state, 'input');
-  run.resolve({ text: '' });
-  while (bridge.dialog) await settle();
-  assert.equal(bridge.checkingSwitch, 0);
-  assert.equal(bridge.switching, null);
+test('a command settles with its run or as accepted, its state told first; a new conversation waits for none', { timeout: 4000 }, async () => {
+  const done = await commanded('/compact');
+  done.runs[0].resolve({ context: [] });
+  await done.sent;
+  assert.deepEqual(done.settled(), ['accepted']);
+  await done.send('next');
+  assert.deepEqual(done.submitted, ['next']);
+  const left = await commanded('/compact');
+  await left.elapse();
+  assert.equal(left.bridge.pending, null);
+  assert.equal(left.bridge.canSubmit(), true);
+  left.bridge.invalidate();
+  left.bridge.state = 'idle';
+  await left.send('in the new one');
+  assert.deepEqual(left.submitted, ['in the new one']);
 });
 
-test('what covers the prompt over a running command is never said to ask unless Claude says so', { timeout: 4000 }, async () => {
-  // Claude busy with the command alone: a panel the person opened.
-  const alone = await acceptedCommand();
-  alone.bridge.sessionState(alone.$, { status: 'busy' });
-  alone.screen.open = true;
-  await alone.beat(60);
-  assert.equal(alone.bridge.dialog, null);
-  // Busy with other work too, it may be the command's: told as open, not as asking.
-  const beside = await acceptedCommand({ busy: true });
-  beside.screen.open = true;
-  await beside.beat(4);
-  const { id: told, ...shown } = beside.bridge.snapshot().dialog;
-  assert.match(told, /^[a-f0-9]{32}$/);
-  assert.deepEqual(shown, { options: [] });
-});
-
-test('a command is accepted once its looks are over with no clock to time it, and a new conversation waits for none', { timeout: 4000 }, async () => {
-  const { bridge, submitted, send } = await acceptedCommand({ clock: false });
-  assert.notEqual(bridge.commandRun, null);
-  bridge.invalidate();
-  bridge.state = 'idle';
-  await send('in the new one');
-  assert.deepEqual(submitted, ['in the new one']);
-});
-
-test('a dialog of a command held behind a turn is told once the turn is over', { timeout: 4000 }, async () => {
-  const { bridge, $ } = fixture();
-  const run = deferred();
-  let open = false;
-  $.prompt.read = async () => ({ text: '', cursor: 0 });
-  $.prompt.fill = async () => open ? { isFilled: false, refusal: 'dialog', text: '' } : { isFilled: true, text: '' };
-  $.held = heldStore();
-  $.held.set([{ id, text: '/model haiku' }], 0);
-  $.command = { run: () => run.promise };
-  await bridge.flushHeld($);
-  open = true;
-  bridge.working.add('a1');
-  bridge.sessionState($, { status: 'busy' });
-  for (let i = 0; i < 4; i++) await bridge.watchDialog($);
-  assert.equal(bridge.snapshot().state, 'input');
-  run.resolve({ text: '' });
-  while (bridge.dialog) await settle();
-  assert.equal(bridge.snapshot().state, 'idle');
+test('a switch the owner chose passes Claude\'s own check while it runs; no other does', async () => {
+  const c = await commanded('/model Opus');
+  const check = (source, requested_model) => c.bridge.checkSwitch({ source, requested_model }, async () => ({}));
+  assert.deepEqual(await check('command', 'opus'), { permissionDecision: 'allow' });
+  assert.deepEqual(await check('command', 'sonnet'), {});
+  assert.deepEqual(await check('picker', 'opus'), {});
+  assert.deepEqual(await c.hooks({ block: 'no' }, 'opus'), { block: 'no' });
+  // However slow its hooks, past the command's acceptance.
+  await c.elapse();
+  assert.deepEqual(await check('command', 'opus'), { permissionDecision: 'allow' });
+  c.runs[0].resolve({ text: '' });
+  while (c.bridge.command) await settle();
+  assert.deepEqual(await check('command', 'opus'), {});
 });
 
 test('a model switch Vendetta did not run is checked as Claude would', async () => {
@@ -1951,11 +1943,16 @@ test('held prompts and commands run in the order they came; a refused command is
   $.held = heldStore();
   await $.held.set([held(1, 'one'), held(2, 'two'), held(3, '/model opus'), held(4, 'four'), held(5, '/probe')], 0);
   $.prompt.submit = async ({ text }) => { order.push(text); return { text }; };
-  $.command = { run: input => { order.push(`/${input.command} ${input.args}`); return input.command === 'probe' ? Promise.reject(new Error('refused')) : new Promise(() => {}); } };
+  const model = deferred();
+  $.command = { run: input => { order.push(`/${input.command} ${input.args}`); return input.command === 'probe' ? Promise.reject(new Error('refused')) : model.promise; } };
   await bridge.flushHeld($);
+  await bridge.flushHeld($);
+  // One command at a time: what is behind it stays held until it has run.
+  assert.deepEqual(order, ['one\n\ntwo', '/model opus']);
+  assert.deepEqual((await $.held.get()).value.map(({ text }) => text), ['four', '/probe']);
+  model.resolve({ text: '' });
+  while (order.length < 4) await settle();
   assert.deepEqual(order, ['one\n\ntwo', '/model opus', 'four', '/probe ']);
-  // The owner's model switch from an app passes Claude's check while it runs.
-  assert.equal(bridge.switchChosen({ source: 'command', requested_model: 'opus' }), true);
   await new Promise(resolve => setImmediate(resolve));
   const dropped = calls.filter(c => c.url.endsWith('/delivery') && c.body.state === 'dropped').map(c => c.body.id);
   assert.deepEqual(dropped, ['5'.repeat(32)]);
@@ -2737,9 +2734,7 @@ test('a dialog of its own that Claude waits on mid-request is told as one, once,
     const told = await harness.stateWhere(state => state.dialog);
     assert.equal(told.state, 'input');
     assert.equal(told.can_submit, false);
-    assert.equal(told.dialog.question, 'dialog open');
-    assert.equal(told.dialog.header, undefined);
-    assert.deepEqual(told.dialog.options, []);
+    assert.deepEqual(told.dialog, { id: told.dialog.id, asks: true, options: [] });
     await beat(30);
     assert.equal(harness.states.at(-1).dialog.id, told.dialog.id);
     assert.equal(fills.length, 0);
@@ -2754,7 +2749,7 @@ test('a dialog of its own that Claude waits on mid-request is told as one, once,
     await beat(4);
     const next = await harness.stateWhere(state => state.dialog);
     assert.notEqual(next.dialog.id, told.dialog.id);
-    assert.equal(next.dialog.question, 'sandbox request');
+    assert.equal(next.dialog.header, 'sandbox request');
     answer.resolve({ turnId: 'turn', index: 0, answer: '', toolUses: [], stopReason: null, usage: null });
     await stepped;
     // Its turn over with no word from Claude: closed too.

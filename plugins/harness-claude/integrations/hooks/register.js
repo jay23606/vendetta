@@ -250,14 +250,7 @@ export const register = on => {
     return result;
   });
 
-  // The owner chose the model Vendetta switches to in an app, after the
-  // switch's cost was theirs to weigh: Claude does not ask again in the
-  // terminal. Another hook's ask or block stands.
-  on('classic.PreModelSwitch', async ($, e, next) => {
-    const result = await bridge.switchHooks(() => next(e));
-    if (!bridge.switchChosen(e) || result.block !== undefined || result.permissionDecision !== undefined) return result;
-    return { ...result, permissionDecision: 'allow' };
-  });
+  on('classic.PreModelSwitch', ($, e, next) => bridge.checkSwitch(e, () => next(e)));
 
   // An MCP server asks the person for input through Claude's own form: told,
   // with how its terminal takes an answer, and closed with its result or

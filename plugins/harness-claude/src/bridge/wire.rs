@@ -58,8 +58,6 @@ pub(super) struct WireSnapshot {
     #[serde(default)]
     pub(super) approval: Option<Value>,
     #[serde(default)]
-    pub(super) terminal_prompt: Option<Value>,
-    #[serde(default)]
     pub(super) dialog: Option<Value>,
     #[serde(default)]
     pub(super) background: Option<Value>,
@@ -114,9 +112,6 @@ pub(super) struct Snapshot {
     /// The main loop's permission dialog open now, which the owner can answer
     /// from Vendetta.
     pub(super) approval: Option<Approval>,
-    /// The slash command Vendetta ran whose dialog waits for an answer in
-    /// Claude's terminal.
-    pub(super) terminal_prompt: Option<String>,
     /// A dialog open in Claude's terminal that the Mod did not raise and
     /// cannot answer.
     pub(super) dialog: Option<native::Dialog>,
@@ -157,8 +152,6 @@ impl Snapshot {
             usage: part(wire.usage),
             stopped: wire.stopped,
             approval: part(wire.approval),
-            terminal_prompt: part::<String>(wire.terminal_prompt)
-                .filter(|name| !name.is_empty() && name.len() <= 64),
             dialog: part::<native::Dialog>(wire.dialog).filter(|dialog| dialog.validate().is_ok()),
             background: part(wire.background).unwrap_or_default(),
             limit: part::<limit::Hit>(wire.limit).filter(limit::Hit::valid),

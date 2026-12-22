@@ -5,10 +5,6 @@ import { generateTitle } from './titles.js';
 import { localCommand, answerCommand, refusal } from './answers.js';
 
 const MAX_HELD = 16;
-// How often, and how many times, a command Vendetta runs is checked for a
-// dialog it opened in Claude's terminal while it has not finished.
-const COMMAND_LOOK_MS = 700;
-const COMMAND_LOOKS = 10;
 // A command still running this long with no dialog (/compact compacting) is
 // Claude's: accepted, well before the helper's deadline (SLASH_TIME, 8 s).
 const COMMAND_RUNNING_MS = 4500;
@@ -57,6 +53,11 @@ const COMMAND_TICKS = 30;
 // Heartbeats between reads of what the session has cost.
 const USAGE_TICKS = 10;
 const MAX_LIMITS = 8;
+// Heartbeats in a row a command's dialog covers the prompt before it is told,
+// and that of a switch no hook the Mod sees asks about: the progress of its
+// hooks covers the prompt for a while after them, over a second under load.
+const COMMAND_ASKS_LOOKS = 2;
+const SWITCH_ALLOWED_LOOKS = 20;
 // Looks at a known dialog without it that close it.
 const DIALOG_CLOSED_LOOKS = 2;
 // Heartbeats Claude waits on the person in a running turn, with nothing told
@@ -447,18 +448,8 @@ export class NativeBridge {
     this.asks = new Map();
     // A call the owner approved from Vendetta, awaiting being made again.
     this.approved = null;
-    // The model switch Vendetta runs for the owner, and the command whose
-    // dialog waits for an answer in Claude's terminal.
-    this.switching = null;
-    // Model switches whose hooks run now: Claude covers the prompt with their
-    // progress, asking nothing.
-    this.checkingSwitch = 0;
-    this.terminalPrompt = null;
-    // A command Vendetta ran that Claude still runs, past its acceptance.
-    this.commandRun = null;
-    // The commands Vendetta ran that may still open a dialog of their own,
-    // each with whether other work already had Claude read busy.
-    this.watched = new Set();
+    // The one command of Vendetta's that Claude has now (startCommand).
+    this.command = null;
     // A dialog open in Claude's terminal that the Mod did not raise and
     // cannot answer: Claude's own confirmations, an MCP server's request.
     this.dialog = null;
@@ -578,8 +569,7 @@ export class NativeBridge {
     this.lastCalls.clear();
     this.tasks.reset();
     this.pending = null;
-    this.commandRun = null;
-    this.watched.clear();
+    this.command = null;
   }
   async refresh(api) {
     if (this.refreshing) {
@@ -605,7 +595,7 @@ export class NativeBridge {
   // so ordinary running tools allow it; questions and permission checks do not.
   canSubmit() {
     const blocking = [...this.tools.values()].some(t => t.tool === 'AskUserQuestion' || t.checking);
-    return !this.suspended && !this.pending && !this.terminalPrompt && !this.dialog && this.activePrompts === 0 && !blocking && !this.asking() && (this.state === 'idle' || this.state === 'running');
+    return !this.suspended && !this.pending && !this.dialog && this.activePrompts === 0 && !blocking && !this.asking() && (this.state === 'idle' || this.state === 'running');
   }
   // A permission dialog, the main loop's or a subagent's, holds the session
   // until the owner answers it in the terminal. Claude tells only when one
@@ -872,7 +862,7 @@ export class NativeBridge {
       can_submit: this.canSubmit(), question, todos: this.tasks.snapshot(), todos_supported: true,
       tools: this.suspended || !(this.state === 'running' || (this.state === 'idle' && this.working.size)) ? [] : this.subagentTools(), 
       subagents: this.suspended ? [] : this.subagents(), usage: this.usage, stopped: this.stopped,
-      ...(approval ? { approval } : {}), ...(this.terminalPrompt ? { terminal_prompt: this.terminalPrompt } : {}),
+      ...(approval ? { approval } : {}),
       ...(this.dialog ? { dialog: { id: this.dialog.id, ...this.dialog.shown } } : {}),
       background: this.suspended ? [] : this.background(),
       ...(this.limit && !this.suspended ? { limit: this.limit } : {}),
@@ -1132,9 +1122,7 @@ export class NativeBridge {
     const local = named && localCommand(named.name, named.args);
     if (local === 'refuse') return this.settle(api, command, 'rejected', socket, undefined, refusal(named.name));
     if (local === 'answer') return this.answerLocally(api, command, socket, named.name);
-    // A command Vendetta ran still runs (/compact compacting): prompts and
-    // commands wait held, in order, and go once it has run.
-    if (this.commandRun) return this.hold(api, command, socket, false);
+    if (this.command) return this.hold(api, command, socket);
     // A panel or dialog someone opened in Claude's terminal holds its keys,
     // and Claude would keep the prompt queued behind it: told as a dialog,
     // the prompt refused, so the worker can close a panel or the owner answer.
@@ -1308,126 +1296,75 @@ export class NativeBridge {
   }
   // A slash command runs as if typed, never folded into a turn as text.
   // Claude refuses mod prompts that start with a slash, so a name it doesn't
-  // know is rejected before dispatch. Sent mid-turn, it is held with the
-  // held prompts, never joining a tool result, and runs once the turn ends:
-  // Claude's run of a command queued behind a turn settles only when it runs,
-  // and the session would take nothing from Vendetta meanwhile.
+  // know is rejected before dispatch. Sent mid-turn or during another command,
+  // it is held with the held prompts, never joining a tool result.
   async runCommand(api, command, socket, name, args) {
     this.pending = command;
     let status = 'rejected';
-    let run = null;
     try {
       // Claude leaves /reload-plugins out of the list mods read, yet runs it:
       // Vendetta reloads the plugin of what the admin shares.
       const known = name === 'reload-plugins' || (await api.command.list()).some(entry => entry.name === name);
-      if (known && this.pending === command && command.session_id === this.session && !this.suspended &&
-          this.currentTurn !== null && this.state === 'running') {
-        this.pending = null;
-        await this.hold(api, command, socket);
-        return;
-      }
       if (known && this.pending === command && command.session_id === this.session && !this.suspended) {
-        status = 'uncertain';
-        // The owner picked this model in an app: Claude's warning that the
-        // switch re-reads the conversation is answered (switchChosen).
-        if (name === 'model') this.switching = { command: command.id, model: args.trim().toLowerCase() };
-        const beside = this.busy;
-        run = api.command.run({ command: name, args }).then(result => !!result && typeof result === 'object', () => false);
-        status = await this.awaitCommand(api, run, command);
-        if (status === 'running') {
-          // Claude runs it: accepted. What Vendetta sends meanwhile is held
-          // and goes once it has run, so nothing waits on Claude's queue. A
-          // dialog it opens only now is told by the heartbeat.
-          status = 'accepted';
-          this.watch(api, run, command.id, name, beside);
-          const running = run;
-          this.commandRun = running;
-          void running.then(() => {
-            if (this.switching?.command === command.id) this.switching = null;
-            if (this.commandRun !== running) return;
-            this.commandRun = null;
-            if (this.currentTurn === null) void this.flushHeld(api).catch(() => {});
-            void this.publish(api);
-          });
+        if (this.command || (this.currentTurn !== null && this.state === 'running')) {
+          this.pending = null;
+          await this.hold(api, command, socket);
+          return;
         }
+        const started = this.startCommand(api, command.id, name, args);
+        let timer = null;
+        const running = new Promise(resolve => {
+          // With no timer, the run and its dialog alone decide.
+          try { timer = api.clock.after(COMMAND_RUNNING_MS, () => resolve('running')); } catch { /* Awaited alone. */ }
+        });
+        const came = await Promise.race([started.ran, started.told, running]);
+        timer?.cancel();
+        status = came === 'read' || (came === 'running' && this.command === started) ? 'accepted'
+          : came === 'terminal' ? came : 'uncertain';
       }
     } catch { /* A failed run is never retried. */ }
-    if (status === 'terminal') {
-      // A dialog the command opened holds Claude's keys: told, and the session
-      // takes nothing from Vendetta until someone answers it in the terminal.
-      this.terminalPrompt = name;
-      const key = `command:${command.id}`;
-      if (!this.dialog) this.openDialog(api, key, { header: `/${name}`, options: [] });
-      await this.settle(api, command, status, socket);
-      void this.publish(api);
-      await run;
-      if (this.terminalPrompt === name) this.terminalPrompt = null;
-      this.closeDialog(api, key);
-    }
-    // Claude checks a switch only after its hooks, however slow.
-    if (this.switching?.command === command.id && !this.commandRun) this.switching = null;
     if (this.pending === command) this.pending = null;
-    if (status === 'terminal') {
-      void this.publish(api);
-      return;
-    }
     // The state goes first: a caller told the command settled sends its next
     // prompt at once, and the state it reads must already take it.
     await this.publish(api);
     await this.settle(api, command, status, socket);
   }
-  // A command's run, 'terminal' once a dialog it opened holds Claude's keys,
-  // or 'running' once it has run COMMAND_RUNNING_MS, or all its looks, without
-  // one: Claude took it.
-  async awaitCommand(api, run, command) {
-    let start = null;
-    try { start = await api.clock.now(); } catch { /* No clock: the looks alone. */ }
-    for (let look = 0; ; look++) {
-      let timer = null;
-      const tick = new Promise(resolve => {
-        // With no timer, the run alone decides.
-        try { timer = api.clock.after(COMMAND_LOOK_MS, () => resolve(null)); } catch { /* Awaited alone. */ }
-      });
-      const ran = await Promise.race([run, tick]);
-      timer?.cancel();
-      if (ran !== null) return ran ? 'accepted' : 'uncertain';
-      if (this.pending !== command) return 'uncertain';
-      let probe = null;
-      // An empty append changes nothing; Claude refuses it while a dialog
-      // holds the keys. None did as the command began, so this one is taken
-      // for the command's: a background subagent has Claude read busy over
-      // it, so its own word is no guide here.
-      try { probe = await api.prompt.fill({ text: '', mode: 'append' }); } catch { /* Unknown is no dialog. */ }
-      if (probe?.refusal === 'dialog' && !this.checkingSwitch) return 'terminal';
-      let now = null;
-      try { if (start !== null) now = await api.clock.now(); } catch { /* Unknown: keep looking. */ }
-      if (typeof now === 'number' && typeof start === 'number' && now - start >= COMMAND_RUNNING_MS) return 'running';
-      if (look + 1 >= COMMAND_LOOKS) return 'running';
-    }
-  }
-  // A command that still runs, or ran as a turn ended, may yet open a dialog.
-  watch(api, run, id, name, beside) {
-    const entry = { id, name, beside, beats: 0, asked: 0 };
-    this.watched.add(entry);
-    void run.catch(() => {}).then(() => {
-      this.watched.delete(entry);
+  // Runs a command, sent now or held until now, as the one Claude has until
+  // its run settles. What each state of it does to the next message, and tells:
+  //
+  //   state                                      next message        told
+  //   queued behind a turn                       held                nothing
+  //   runs, whatever covers the prompt           held                nothing
+  //   runs, a question or approval open          refused             that one
+  //   asks (commandAsks)                         refused             its dialog
+  //   its dialog closed, still runs              held                nothing
+  //   over, or its conversation is               goes after the held nothing
+  startCommand(api, id, name, args) {
+    const command = { id, name, model: name === 'model' ? args.trim().toLowerCase() : null, hooks: null, looks: 0, asked: 0 };
+    this.command = command;
+    command.told = new Promise(resolve => { command.tell = () => resolve('terminal'); });
+    let run;
+    try { run = Promise.resolve(api.command.run({ command: name, args })); } catch (error) { run = Promise.reject(error); }
+    command.ran = run.then(result => result && typeof result === 'object' ? 'read' : null, () => 'dropped');
+    void command.ran.then(() => {
       if (this.dialog?.key.startsWith(`command:${id}:`)) this.closeDialog(api);
-    });
+      if (this.command !== command) return;
+      this.command = null;
+      void this.publish(api);
+      if (this.currentTurn === null) return this.flushHeld(api);
+    }).catch(() => {});
+    return command;
   }
-  // Tells of a dialog a watched command opened: by Claude's own word, or,
-  // while other work has Claude read busy over one, by the refused append
-  // alone. A panel the person opened gives that too, so it is then told as
-  // something open there, never as the command asking.
-  async watchCommands(api) {
-    const [entry] = this.watched;
-    if (!entry) return;
-    const asks = this.waitingOn !== null;
-    const open = this.currentTurn === null && !this.pending && !this.question() && !this.asking() && !this.suspended &&
-      !this.checkingSwitch && (asks || entry.beside || this.working.size > 0) && await this.covered(api);
-    entry.beats = open ? entry.beats + 1 : 0;
-    if (entry.beats < WAITING_BEATS || this.dialog || !this.watched.has(entry)) return;
-    entry.beats = 0;
-    this.openDialog(api, `command:${entry.id}:${++entry.asked}`, asks ? { header: `/${entry.name}`, options: [] } : { options: [] });
+  // Whether the command asks the person, looked at each heartbeat: Claude says
+  // it waits, and something covers the prompt at two looks in a row. The one
+  // exception is a model switch, over whose dialog a background subagent keeps
+  // Claude busy. A switch's hooks cover the prompt too, asking nothing, so it
+  // asks only once they are over (checkSwitch).
+  async commandAsks(api, command) {
+    const may = () => this.currentTurn === null && !this.suspended && !this.question() && !this.asking() &&
+      (command.model === null ? this.waitingOn !== null : command.hooks !== null && (this.waitingOn !== null || this.busy));
+    command.looks = may() && await this.covered(api) && may() ? command.looks + 1 : 0;
+    return command.looks >= (command.hooks === 'allowed' ? SWITCH_ALLOWED_LOOKS : COMMAND_ASKS_LOOKS) && this.command === command && !this.dialog;
   }
   // Whether a dialog holds Claude's keys: an empty append at the caret
   // changes nothing, and Claude refuses it under one. Unknown is none.
@@ -1479,8 +1416,16 @@ export class NativeBridge {
       const untold = this.waitingOn !== null && this.state === 'running' && this.currentTurn !== null &&
         this.turnOver !== this.currentTurn && !this.pending && !this.question() && !this.asking() && !this.suspended;
       this.waitingBeats = untold ? this.waitingBeats + 1 : 0;
-      if (this.waitingBeats >= WAITING_BEATS) this.openDialog(api, `waiting:${this.waits}`, { question: this.waitingOn, options: [] });
-      else await this.watchCommands(api);
+      if (this.waitingBeats >= WAITING_BEATS) {
+        const generic = this.waitingOn === 'dialog open' || this.waitingOn === 'input needed';
+        this.openDialog(api, `waiting:${this.waits}`, { asks: true, ...(generic ? {} : { header: this.waitingOn }), options: [] });
+      }
+      const command = this.command;
+      if (command && await this.commandAsks(api, command)) {
+        command.looks = 0;
+        this.openDialog(api, `command:${command.id}:${++command.asked}`, { asks: true, header: `/${command.name}`, options: [] });
+        command.tell();
+      }
       return;
     }
     // Closed by Claude's word, or with its turn.
@@ -1503,15 +1448,18 @@ export class NativeBridge {
     dialog.quiet = covered ? 0 : dialog.quiet + 1;
     if (dialog.quiet >= DIALOG_CLOSED_LOOKS) this.closeDialog(api, dialog.key);
   }
-  async switchHooks(run) {
-    this.checkingSwitch++;
-    try { return await run(); } finally { this.checkingSwitch--; }
-  }
-  // Whether Claude's check of a model switch is the one Vendetta ran for the
-  // owner, who chose it in an app.
-  switchChosen(e) {
+  // Runs the hooks of a model switch Claude is about to make. The switch the
+  // owner chose in an app, its cost weighed there, is allowed, so Claude does
+  // not ask again in the terminal; another hook's ask or block stands.
+  async checkSwitch(e, run) {
     const asked = typeof e.requested_model === 'string' ? e.requested_model.toLowerCase() : 'default';
-    return this.switching !== null && e.source === 'command' && asked === this.switching.model;
+    const command = e.source === 'command' && this.command?.model === asked ? this.command : null;
+    if (!command) return run();
+    command.hooks = null;
+    const result = await run();
+    const stands = result.block !== undefined || result.permissionDecision !== undefined;
+    command.hooks = result.permissionDecision === 'ask' ? 'ask' : 'allowed';
+    return stands ? result : { ...result, permissionDecision: 'allow' };
   }
   // Claude runs a mod's prompt only once idle, but folds typed prompts into the
   // running turn at the next tool result. Held prompts live in native session
@@ -1558,8 +1506,9 @@ export class NativeBridge {
   async takeHeld(api, take = () => true) {
     for (let attempt = 0; attempt < 4; attempt++) {
       const { value = [], version } = await api.held.get();
-      const taken = value.filter(prompt => heldPrompt(prompt) && take(prompt));
-      const kept = value.filter(prompt => heldPrompt(prompt) && !take(prompt));
+      const valid = value.filter(prompt => heldPrompt(prompt));
+      const taken = valid.filter(take);
+      const kept = valid.filter(prompt => !taken.includes(prompt));
       if (kept.length === value.length) return [];
       if ((await api.held.set(kept, version)).isSet) return taken;
     }
@@ -1584,36 +1533,29 @@ export class NativeBridge {
   // Prompts still held when no tool result came (the turn ended, or the mod
   // reloaded) take Claude's own queue, which runs them once idle: read when
   // that submission enters, dropped when Claude refuses it, as after Escape.
-  // In the order they came, prompts between commands go as one, and each
-  // command runs on its own: read once it has run, dropped when refused.
+  // In the order they came: the prompts before a command go as one, then it
+  // runs, and what is behind it stays held until it is over (startCommand).
   async flushHeld(api) {
-    const held = await this.takeHeld(api).catch(() => []);
-    let prompts = [];
-    const submit = () => {
-      if (!prompts.length) return;
+    if (this.command) return;
+    const first = (prompt, i, all) => !all.slice(0, i).some(({ text }) => slashCommand(text));
+    const prompts = await this.takeHeld(api, first).catch(() => []);
+    const last = prompts.at(-1);
+    const slash = last && slashCommand(last.text);
+    if (slash) prompts.pop();
+    if (prompts.length) {
       const ids = prompts.map(({ id }) => id);
       void api.prompt.submit({ text: prompts.map(({ text }) => text).join('\n\n'), asUser: true }).then(result => {
         const state = typeof result?.text === 'string' ? 'read' : typeof result?.drop === 'string' ? 'dropped' : null;
         if (state) return this.delivered(api, ids, state);
       }, () => {});
-      prompts = [];
-    };
-    for (const prompt of held) {
-      const slash = slashCommand(prompt.text);
-      if (!slash) { prompts.push(prompt); continue; }
-      submit();
-      // The owner picked this model in an app (switchChosen).
-      const switching = slash.name === 'model' ? { command: prompt.id, model: slash.args.trim().toLowerCase() } : null;
-      if (switching) this.switching = switching;
-      let run;
-      try { run = Promise.resolve(api.command.run({ command: slash.name, args: slash.args })); } catch (error) { run = Promise.reject(error); }
-      this.watch(api, run, prompt.id, slash.name, false);
-      void run.then(result => result && typeof result === 'object' ? 'read' : null, () => 'dropped').then(state => {
-        if (switching && this.switching === switching) this.switching = null;
-        if (state) return this.delivered(api, [prompt.id], state);
-      }).catch(() => {});
     }
-    submit();
+    if (!slash) return;
+    void (async () => {
+      // One started while this was taken goes first.
+      while (this.command) await this.command.ran;
+      const state = await this.startCommand(api, last.id, slash.name, slash.args).ran;
+      if (state) await this.delivered(api, [last.id], state);
+    })().catch(() => {});
   }
   // A fresh session's first prompt is held, which accepts it, while the session
   // is named from it: idle, Claude runs the rename at once and then the prompt.

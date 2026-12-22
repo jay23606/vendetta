@@ -55,9 +55,6 @@ pub struct Inspection {
     /// typed in its terminal: the worker restarts it once idle.
     #[serde(default)]
     pub replaced: bool,
-    /// The slash command whose dialog waits for an answer in the terminal.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub terminal_prompt: Option<String>,
     /// A dialog open in the terminal that the bridge cannot answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialog: Option<vendetta_harness::native::Dialog>,
@@ -118,8 +115,6 @@ struct Response {
     config: Option<std::path::PathBuf>,
     #[serde(default)]
     approval: Option<vendetta_harness::native::Approval>,
-    #[serde(default)]
-    terminal_prompt: Option<String>,
     #[serde(default)]
     dialog: Option<vendetta_harness::native::Dialog>,
     /// A Mod bridge's submission's command id, which names its fate.
@@ -714,7 +709,6 @@ impl Client {
             stopped: response.stopped,
             choice_supported: response.choice_supported,
             replaced: response.replaced,
-            terminal_prompt: response.terminal_prompt,
             dialog: response.dialog.filter(|dialog| dialog.validate().is_ok()),
         }))
     }

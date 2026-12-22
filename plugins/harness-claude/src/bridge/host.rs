@@ -661,14 +661,6 @@ impl Host {
                 } else {
                     Value::Null
                 };
-                if let Some(name) = self
-                    .snapshot
-                    .as_ref()
-                    .filter(|_| self.fresh())
-                    .and_then(|s| s.terminal_prompt.as_ref())
-                {
-                    response["terminal_prompt"] = json!(name);
-                }
                 if let Some(dialog) = self
                     .snapshot
                     .as_ref()

@@ -63,7 +63,6 @@ fn host() -> Host {
             usage: None,
             stopped: false,
             approval: None,
-            terminal_prompt: None,
             dialog: None,
             background: Vec::new(),
             limit: None,
@@ -944,10 +943,6 @@ fn a_command_waiting_on_a_terminal_dialog_is_told_and_inspected_as_one() {
         assert!(host.operation(request, &mut response).unwrap().is_none());
         response
     };
-    host.control("/state", br#"{"v":1,"seq":2,"session_id":"session","cwd":"/tmp","state":"idle","can_submit":false,"question":null,"todos":null,"todos_supported":false,"tools":[],"terminal_prompt":"model"}"#).unwrap();
-    let response = inspect(&host);
-    assert_eq!(response["terminal_prompt"], "model");
-    assert_eq!(response["can_submit"], false);
     // A dialog the Mod cannot answer is served as it read it; a malformed one is not.
     let dialog = |seq: u64, id: &str| {
         format!(
@@ -957,6 +952,7 @@ fn a_command_waiting_on_a_terminal_dialog_is_told_and_inspected_as_one() {
     host.control("/state", dialog(10, &"d".repeat(32)).as_bytes())
         .unwrap();
     let response = inspect(&host);
+    assert_eq!(response["can_submit"], false);
     assert_eq!(response["dialog"]["header"], "Model switch");
     assert_eq!(
         response["dialog"]["options"][0]["label"],
@@ -967,10 +963,11 @@ fn a_command_waiting_on_a_terminal_dialog_is_told_and_inspected_as_one() {
     assert!(inspect(&host).get("dialog").is_none());
     // Answered: gone with the next state; a stale one is never served.
     host.control("/state", br#"{"v":1,"seq":12,"session_id":"session","cwd":"/tmp","state":"idle","can_submit":true,"question":null,"todos":null,"todos_supported":false,"tools":[]}"#).unwrap();
-    assert!(inspect(&host).get("terminal_prompt").is_none());
-    host.control("/state", br#"{"v":1,"seq":13,"session_id":"session","cwd":"/tmp","state":"idle","can_submit":false,"question":null,"todos":null,"todos_supported":false,"tools":[],"terminal_prompt":"model"}"#).unwrap();
+    assert!(inspect(&host).get("dialog").is_none());
+    host.control("/state", dialog(13, &"d".repeat(32)).as_bytes())
+        .unwrap();
     host.healthy = None;
-    assert!(inspect(&host).get("terminal_prompt").is_none());
+    assert!(inspect(&host).get("dialog").is_none());
 }
 #[test]
 fn settlement_requires_dispatch_and_never_replays() {
