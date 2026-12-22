@@ -19,7 +19,6 @@
   gap: 5px;
   min-width: 0;
   color: var(--ink-2);
-  white-space: pre;
 }
 /* What comes before keeps its width; the part after it is cut, or with no room for a few letters wraps out of sight. */
 .place__fit {
@@ -37,6 +36,7 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: pre;
 }
 .place__fit > .place__part:last-child {
   flex: 1 1 5em;

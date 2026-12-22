@@ -129,13 +129,14 @@ function Answers({ agent, onPressed }: { agent: OverviewAgent; onPressed: () => 
     if (button && store.press(button, message)) onPressed();
   };
   if (approval) {
+    const [allow, deny] = [buttonOf(approval, "allow"), buttonOf(approval, "deny")];
     return (
       <div className="card__actions dash-card__answers">
-        <AnswerButton answer="approve" filled onClick={() => press(buttonOf(approval, "allow"), approval)}>
-          Approve
+        <AnswerButton answer="approve" filled onClick={() => press(allow, approval)}>
+          {allow?.text ?? "Allow"}
         </AnswerButton>
-        <AnswerButton answer="deny" onClick={() => press(buttonOf(approval, "deny"), approval)}>
-          Deny
+        <AnswerButton answer="deny" onClick={() => press(deny, approval)}>
+          {deny?.text ?? "Deny"}
         </AnswerButton>
       </div>
     );

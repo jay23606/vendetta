@@ -1,4 +1,4 @@
-import { ChevronDown, CircleCheck, CircleMinus, CircleX, Clock } from "lucide-react";
+import { ChevronDown, CircleCheck, CircleMinus, CircleX, Clock, KeyRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Choice, Message } from "../kit/models";
 import { isolated, type SecretCardWords, secretWords, timeLeft } from "../kit/secrets";
@@ -69,6 +69,8 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
     >
       {open ? (
         <ApprovalHead>
+          <KeyRound size={13} aria-hidden />
+          {words.provider}
           <TimeLeft until={card.expires_ms} />
         </ApprovalHead>
       ) : (
@@ -135,7 +137,7 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
 function TimeLeft({ until }: { until: number }) {
   const now = useNow();
   return (
-    <span className="num" data-testid="secret-left">
+    <span className="secret-card__left num" data-testid="secret-left">
       {timeLeft(until, now)}
     </span>
   );

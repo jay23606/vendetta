@@ -9,7 +9,7 @@
   width: var(--step-marker);
   height: var(--step-marker);
   border-radius: 50%;
-  border: 1.5px solid var(--line);
+  border: 1.5px solid var(--ink-3);
   color: var(--ground);
   font-size: 9px;
   font-weight: 700;
