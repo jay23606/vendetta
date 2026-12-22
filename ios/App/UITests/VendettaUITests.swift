@@ -503,6 +503,36 @@ final class VendettaUITests: XCTestCase {
         startNewAgent(app)
         XCTAssertTrue(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 5))
         screenshot(app, "link-voice-note-back")
+        app.buttons["new-chat-cancel"].tap()
+        // One recorded in a chat's message box, small or full, waits there unsent.
+        for full in [false, true] {
+            openChat(app, "topic-t-coach")
+            if full {
+                // Two lines offer the full composer; emptied, it takes a voice note.
+                app.textViews["composer"].tap()
+                app.textViews["composer"].typeText("a\nb")
+                XCTAssertTrue(app.buttons["expand-composer"].waitForExistence(timeout: 5))
+                app.buttons["expand-composer"].tap()
+                let words = app.textViews["full-composer"]
+                XCTAssertTrue(words.waitForExistence(timeout: 5))
+                words.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+            }
+            let record = full ? app.buttons["Record a voice message"] : app.buttons["record"]
+            XCTAssertTrue(record.waitForExistence(timeout: 5))
+            let at = record.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            at.press(forDuration: 1, thenDragTo: at.withOffset(CGVector(dx: 0, dy: -160)))
+            XCTAssertTrue(app.buttons["Send voice message"].waitForExistence(timeout: 5))
+            XCUIDevice.shared.system.open(URL(string: "vendetta://topic/t-lead")!)
+            if ask.waitForExistence(timeout: 2) { ask.tap() }
+            XCTAssertTrue(app.buttons["Send voice message"].waitForNonExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+            openChat(app, "topic-t-coach")
+            let unsent = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'a link opened while you recorded it'"))
+            XCTAssertTrue(unsent.firstMatch.waitForExistence(timeout: 5))
+            if full { XCTAssertEqual(unsent.count, 2) }
+            screenshot(app, "link-voice-note-unsent")
+            app.navigationBars.buttons.firstMatch.tap()
+        }
     }
 
     /// A note half written on a change's line is there when the change is opened again after a link.

@@ -352,6 +352,8 @@ struct ExpandedComposer: View {
     var title: String
     var send: () -> Void
     var voice: ((OutgoingAttachment) -> Void)?
+    /// Takes the note a link cut off.
+    var keptVoice: (OutgoingAttachment) -> Void
 
     var body: some View {
         FullEditor(text: $text, attachments: $attachments, placeholder: placeholder, voice: voice.map { voice in
@@ -359,10 +361,7 @@ struct ExpandedComposer: View {
                 voice(note)
                 dismiss()
             }
-        }, keptVoice: { note in
-            // It covers its own chat.
-            if case .topic(let topic)? = model.current { model.send(text: "", topic: topic, attachments: [note], held: true) }
-        }) {
+        }, keptVoice: keptVoice) {
             HStack(spacing: 8) {
                 Text(title).font(.headline).foregroundStyle(Quiet.ink).lineLimit(1)
                 Spacer(minLength: 8)

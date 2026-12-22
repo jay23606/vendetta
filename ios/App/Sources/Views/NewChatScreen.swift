@@ -58,7 +58,6 @@ struct NewChatScreen: View {
 
     private var session: ProjectSession? { form.project }
 
-    /// A manager's request takes no photos or files.
     @MainActor @Observable
     fileprivate final class Carried {
         var attachments: [OutgoingAttachment] = []
@@ -69,6 +68,7 @@ struct NewChatScreen: View {
         nonmutating set { carried.attachments = newValue }
     }
 
+    /// A manager's request takes no photos or files.
     private var filesRefused: Bool { managing && !attachments.isEmpty }
 
     /// Why nothing starts there as picked, typed or spoken; nil when it can.
@@ -209,8 +209,10 @@ struct NewChatScreen: View {
         .onAppear(perform: load)
         .keepsDraft(Draft.form) {
             // What a page wrote is not the owner's until they change it.
-            note != nil || !attachments.isEmpty || model.preparing > 0 || typed && text != draft
-                ? Draft(text: text, carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened) : nil
+            let words = text != draft && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return words || note != nil || !attachments.isEmpty || model.preparing > 0
+                ? Draft(
+                    text: words ? text : "", carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened) : nil
         }
         // Files shared from another app join the first message.
         .onChange(of: model.shared != nil, initial: true) { _, shared in
@@ -260,6 +262,8 @@ struct NewChatScreen: View {
         guard let kept else { return }
         carried = kept.carried
         note = note ?? kept.note
+        // What was being prepared as it closed was another screen's, or is not ready yet.
+        guard !kept.text.isEmpty || note != nil || !attachments.isEmpty else { return }
         // Opened with a page's words, or from elsewhere, it starts as that says.
         if draft == nil { (ephemeral, kind) = (kept.ephemeral, kept.kind) }
         if kept.opened == opened { form = kept.form }

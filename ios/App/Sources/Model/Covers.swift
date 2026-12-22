@@ -210,7 +210,7 @@ extension AppModel {
         forms.keep()
         guard !covers.isEmpty else {
             run?()
-            letStandingForms()
+            letStandingForms(turn)
             return
         }
         searchOpen = false
@@ -230,15 +230,15 @@ extension AppModel {
                 try? await Task.sleep(for: .milliseconds(50))
             }
             if turn == coverings { run?() }
-            letStandingForms()
+            letStandingForms(turn)
         }
     }
 
-    /// Once a link's screens have moved.
-    private func letStandingForms() {
+    /// Once the link's screens have moved, and no later one's move.
+    private func letStandingForms(_ turn: Int) {
         Task {
             try? await Task.sleep(for: .seconds(1))
-            forms.letStanding()
+            if turn == coverings { forms.letStanding() }
         }
     }
 

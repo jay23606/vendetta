@@ -215,6 +215,7 @@ struct Composer: View {
         .animation(.quietMotion, value: attachments.count)
         .animation(.quietMotion, value: note != nil)
         .onDisappear { _ = recorder.finish(cancel: true) }
+        .asLinkCloses { if recorder.active, let note = recorder.finish() { keepVoice(note) } }
         .fullScreenCover(isPresented: $expanded) {
             ExpandedComposer(
                 text: $text, attachments: $attachments, placeholder: placeholder,
@@ -223,7 +224,8 @@ struct Composer: View {
                     model.send(text: "", topic: topic, replyTo: replyTo?.id, progressItem: replyItem, attachments: [note])
                     replyTo = nil
                     replyItem = nil
-                } : nil
+                } : nil,
+                keptVoice: keepVoice
             )
             .environment(model)
         }
@@ -393,6 +395,11 @@ struct Composer: View {
         guard !askedPeople, let topic, model.isSharedChat(topic) else { return }
         askedPeople = true
         Task { await model.refreshChatPeople(topic) }
+    }
+
+    /// A note a link cut off stays unsent in this chat.
+    private func keepVoice(_ note: OutgoingAttachment) {
+        model.send(text: "", topic: topic, replyTo: replyTo?.id, progressItem: replyItem, attachments: [note], held: true)
     }
 
     private func send() {
