@@ -516,6 +516,48 @@ fn shift_m_releases_a_member_or_dissolves_a_team_and_a_failure_is_never_retried(
 }
 
 #[test]
+fn agents_deleted_on_another_worker_before_one_that_is_not_are_named_with_their_reasons() {
+    for refused in [true, false] {
+        let flow = Flow::new();
+        let mut app = history_app();
+        let agent = |key: &str, name: &str| TeamAgent {
+            key: key.into(),
+            name: name.into(),
+            project: String::new(),
+            cwd: String::new(),
+            provider: "codex".into(),
+            master: false,
+            manager: false,
+            managers: vec![],
+        };
+        flow.worker.answer("delete_agent", move |args| {
+            match args["agent"].as_str().unwrap() {
+                "k-a" => Ok(json!({"deleted": true, "continues": "Its turn may go on."})),
+                "k-b" => Ok(json!({"deleted": true})),
+                _ if refused => Ok(json!({"deleted": false, "reason": "It is kept"})),
+                _ => Err("the link closed".into()),
+            }
+        });
+        let agents = [("k-a", "Alpha"), ("k-b", "Beta"), ("k-c", "Gamma")];
+        app.mode = Mode::DeleteElsewhere(agents.map(|(key, name)| agent(key, name)).into());
+        flow.key(&mut app, KeyCode::Enter);
+        settle_team(&mut app);
+        let failed = if refused {
+            "Gamma was not deleted: It is kept."
+        } else {
+            "Deleting Gamma failed: "
+        };
+        assert!(app.error.starts_with(failed), "{}", app.error);
+        assert!(
+            app.error
+                .ends_with(" Already deleted: Alpha, Beta. Alpha: Its turn may go on."),
+            "{}",
+            app.error
+        );
+    }
+}
+
+#[test]
 fn d_mutes_the_selected_agent_through_the_worker() {
     use super::tests::{row_of, team_fixture};
     let flow = Flow::new();
