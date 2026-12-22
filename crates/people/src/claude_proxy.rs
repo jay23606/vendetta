@@ -250,21 +250,7 @@ pub fn current_targets() -> Result<Vec<Target>> {
         return Ok(Vec::new());
     }
     let state = vendetta_protocol_rt::state_directory();
-    let settings = match crate::people::sandboxes::link::links() {
-        Some(links) => links.settings()?,
-        None => crate::people::sandboxes::settings(None)?,
-    };
-    let sandboxes = settings
-        .projects
-        .keys()
-        .filter_map(|name| {
-            crate::people::sandboxes::Sandbox::new(&settings, name, &state)
-                .ok()
-                // An attached sandbox gets its box's proxies.
-                .filter(|sandbox| !sandbox.attached)
-                .map(|sandbox| (name.clone(), sandbox.directory))
-        })
-        .collect::<Vec<_>>();
+    let sandboxes = crate::people::connections::read_sandboxes()?;
     let people = served_people(&state)?;
     let reported = crate::proxies::reported_sandboxes();
     let store = crate::people::sharing::store::read(&state)?;

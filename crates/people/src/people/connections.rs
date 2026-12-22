@@ -250,15 +250,17 @@ pub fn git_hosts() -> Vec<(String, Vec<String>)> {
 
 /// This user's sandboxes, by name, with their folders.
 pub fn sandboxes() -> Vec<(String, PathBuf)> {
+    read_sandboxes().unwrap_or_default()
+}
+
+/// [`sandboxes`], or why they cannot be read now.
+pub(crate) fn read_sandboxes() -> anyhow::Result<Vec<(String, PathBuf)>> {
     let state = vendetta_protocol_rt::state_directory();
     let settings = match crate::people::sandboxes::link::links() {
-        Some(links) => links.settings(),
-        None => crate::people::sandboxes::settings(None),
+        Some(links) => links.settings()?,
+        None => crate::people::sandboxes::settings(None)?,
     };
-    let Ok(settings) = settings else {
-        return Vec::new();
-    };
-    settings
+    Ok(settings
         .projects
         .keys()
         .filter_map(|name| {
@@ -268,7 +270,7 @@ pub fn sandboxes() -> Vec<(String, PathBuf)> {
                 .filter(|sandbox| !sandbox.attached)
                 .map(|sandbox| (name.clone(), sandbox.directory))
         })
-        .collect()
+        .collect())
 }
 
 /// The folders a git-host provider serves: this person's host, and each of

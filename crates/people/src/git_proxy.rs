@@ -65,7 +65,7 @@ pub fn current_targets() -> Result<Vec<Target>> {
     }
     let state = vendetta_protocol_rt::state_directory();
     let mut targets = targets(
-        &crate::people::connections::sandboxes(),
+        &crate::people::connections::read_sandboxes()?,
         &crate::claude_proxy::served_people(&state)?,
         &crate::proxies::reported_sandboxes(),
         &crate::people::sharing::store::read(&state)?,
