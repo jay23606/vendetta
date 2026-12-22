@@ -202,7 +202,7 @@ impl Router {
             }
             match topic.pending {
                 Some(Pending::Input { sequence }) if sequence == update.sequence => input = true,
-                Some(Pending::Interrupt { sequence } | Pending::Terminate { sequence })
+                Some(Pending::Interrupt { sequence } | Pending::Terminate { sequence, .. })
                     if sequence == update.sequence => {}
                 _ => continue,
             }

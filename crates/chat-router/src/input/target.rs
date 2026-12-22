@@ -208,6 +208,15 @@ impl Router {
                 .marks
                 .as_ref()
                 .is_some_and(|pending| pending.heard.is_some());
+        if matches!(
+            self.state.topics[index].pending,
+            Some(Pending::Terminate { sequence, .. }) if sequence != update.sequence
+        ) && initial.is_none()
+        {
+            // A reset is no prompt: held, it would go as one.
+            let waits = prompt && !commands::new_command(text);
+            return done(self.input_while_exiting(update, index, waits));
+        }
         if matches!(text.split_whitespace().next(), Some("/new" | "/clear"))
             && let Some(refusal) = self
                 .harnesses()
@@ -327,7 +336,7 @@ impl Router {
                     continues,
                 ),
                 reset::Terminated::Stopping { continues } => (
-                    "The agent was told to stop and is still stopping; it is not told again. The conversation and topic are preserved, and this chat is paused for up to 15 minutes.",
+                    "The agent was told to stop and is still stopping; it is not told again. The conversation and topic are preserved. Messages sent here meanwhile wait, and restore it once it has exited.",
                     continues,
                 ),
             };

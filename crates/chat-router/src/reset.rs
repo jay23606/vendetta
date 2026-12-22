@@ -583,7 +583,10 @@ impl Router {
             }
             // Capture the live conversation's restorable metadata before exit.
             self.call("list_history", json!({}))?;
-            self.state.topics[index].pending = Some(Pending::Terminate { sequence });
+            self.state.topics[index].pending = Some(Pending::Terminate {
+                sequence,
+                delete: !stop,
+            });
             self.save()?;
             let receipt = self.call(
                 "close_agent",
@@ -599,9 +602,8 @@ impl Router {
                 return Ok(Terminated::Refused);
             }
             continues = receipt["continues"].as_str().map(str::to_owned);
-            // Signaled, and not seen to exit: the topic stays blocked, as
-            // after any uncertain stop, but its owner knows what happened.
-            if stop && receipt["id"] == agent.id && receipt["stopping"] == true {
+            // Signaled, and not seen to exit yet: `settle_exits` finishes it.
+            if receipt["id"] == agent.id && receipt["stopping"] == true {
                 return Ok(Terminated::Stopping { continues });
             }
             ensure!(
@@ -659,9 +661,30 @@ impl Router {
     }
 
     pub(super) fn delete_topic(&mut self, index: usize, sequence: i64) -> Result<()> {
-        if self.terminate_topic(index, sequence, false)? == Terminated::Refused {
-            return Ok(());
+        match self.terminate_topic(index, sequence, false)? {
+            Terminated::Refused => Ok(()),
+            Terminated::Exited { .. } => self.delete_exited(index, sequence),
+            Terminated::Stopping { continues } => {
+                let topic = &self.state.topics[index];
+                let key = topic.conversation_key.clone();
+                let destination = topic
+                    .destination
+                    .clone()
+                    .context("Agent topic is unbound")?;
+                let mut said = "The agent was told to stop and is still stopping. This chat and its conversation are deleted once it has exited.".to_owned();
+                for more in [self.drop_held(&key)?, continues].into_iter().flatten() {
+                    said += &format!(" {more}");
+                }
+                self.notice(&destination, &said)
+            }
         }
+    }
+
+    /// Deletes the topic and conversation of an agent that has exited, and
+    /// drops what still waited for it.
+    pub(super) fn delete_exited(&mut self, index: usize, sequence: i64) -> Result<()> {
+        let key = self.state.topics[index].conversation_key.clone();
+        self.drop_held(&key)?;
         // The owner's /delete deletes the conversation as the chooser's x
         // does: its history entry, and through each router's deletion
         // request every topic and chat bound to it, this one included.
@@ -750,8 +773,8 @@ pub(super) enum Terminated {
     Refused,
     /// It exited; `continues` is why what it was doing goes on without it.
     Exited { continues: Option<String> },
-    /// The owner's `/stop` signaled it and it still runs; its topic stays
-    /// blocked. `continues` as for an exit.
+    /// It was signaled and still runs; its topic waits for it to exit.
+    /// `continues` as for an exit.
     Stopping { continues: Option<String> },
 }
 

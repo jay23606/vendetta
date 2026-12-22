@@ -94,6 +94,11 @@ impl Router {
         }
         self.recover_spoken()?;
         self.recover_held_inputs()?;
+        if let Ok(agents) = &discovery
+            && let Err(error) = self.settle_exits(agents)
+        {
+            blocked.push(say("a stop", &error));
+        }
         crate::trace::phase("recover");
         self.active()?;
         // A send that failed once heard was settled and told; the tick reports it.

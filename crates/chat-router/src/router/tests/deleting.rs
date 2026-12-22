@@ -173,8 +173,11 @@ fn stop_says_an_agent_is_still_stopping_and_why_its_turn_goes_on() {
             .find(|text| text.contains("is still stopping"))
             .unwrap_or_else(|| panic!("{sent:?}"));
         match why {
-            Some(why) => assert!(said.ends_with(&format!("15 minutes. {why}")), "{said}"),
-            None => assert!(said.ends_with("15 minutes."), "{said}"),
+            Some(why) => assert!(
+                said.ends_with(&format!("once it has exited. {why}")),
+                "{said}"
+            ),
+            None => assert!(said.ends_with("once it has exited."), "{said}"),
         }
         assert!(
             !sent
