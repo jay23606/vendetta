@@ -43,17 +43,15 @@ function resendDropped(message: Message) {
   else store.send(message.resendText ?? "", message.topic);
 }
 
-/** What the agent did with a prompt Vendetta accepted: waiting, read, dropped (with Resend while the chat takes input), or cancelled. */
+/** What the agent did with a prompt Vendetta accepted: queued, read, dropped (with Resend while the chat takes input), or cancelled. */
 function ReceiptMark({ message }: { message: Message }) {
   const open = useApp((s) => takesPrompt(s, message.topic));
   switch (message.receipt) {
     case "waiting":
       return (
-        <>
-          <span className="receipt" title="Vendetta has it; the agent has not read it yet">
-            <Clock size={12} aria-hidden /> Waiting
-          </span>
-        </>
+        <span className="receipt" title="Vendetta has it; the agent has not read it yet">
+          <Clock size={12} aria-hidden /> Queued
+        </span>
       );
     case "read":
       return (

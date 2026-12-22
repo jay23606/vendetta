@@ -407,3 +407,16 @@ test("shows why usage could not be read, and reads it again", async () => {
   expect(dialog().getByRole("region", { name: "This session" })).toHaveTextContent("Not recorded");
   expect(dialog().queryByRole("alert")).toBeNull();
 });
+
+test("an ended chat with something unread says its last words and where it ran; once read, its name is enough", async () => {
+  const { store } = await openApp("#/");
+  const health = () => row("Health check");
+  await waitFor(() => expect(health()).toHaveClass("is-over"));
+  expect(health().querySelector(".row__says, .row__place")).toBeNull();
+  await mock("/say?topic=t8&text=All%20probes%20pass");
+  await waitFor(() => expect(health().querySelector(".row__says")).toHaveTextContent(/^All probes pass$/));
+  expect(health()).not.toHaveClass("is-over");
+  expect(health().querySelector(".row__place")).not.toBeNull();
+  store.markRead("t8");
+  await waitFor(() => expect(health()).toHaveClass("is-over"));
+});

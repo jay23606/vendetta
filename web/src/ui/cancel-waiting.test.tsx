@@ -23,7 +23,7 @@ test("Cancel on a prompt waiting mid-turn takes it back before the agent has it"
   await waitFor(() => expect(chat().querySelector(".strip")).not.toBeNull());
   await user.type(composer(), "Actually, make it longer");
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(mine("Actually, make it longer")?.querySelector(".receipt")).toHaveTextContent("Waiting"));
+  await waitFor(() => expect(mine("Actually, make it longer")?.querySelector(".receipt")).toHaveTextContent("Queued"));
   // Its card on the message box: Send now, then Cancel.
   await waitFor(() => expect(all(".queued__actions button", chat()).map((el) => el.textContent)).toEqual(["Send now", "Cancel"]));
   const cancel = within(chat()).getByTestId("cancel-waiting");
@@ -57,7 +57,7 @@ test("Cancel shows only while Vendetta can keep the prompt, waits for the answer
   await waitFor(() => expect(agentSaid("Here is my answer to A plain prompt")).toBe(true));
   // The worker reports it waiting, then cancellable: Cancel shows only for the second, with no Send now while the agent is idle.
   await mock("/receipt?topic=t4&receipt=waiting");
-  await waitFor(() => expect(receipt()).toHaveTextContent("Waiting"));
+  await waitFor(() => expect(receipt()).toHaveTextContent("Queued"));
   expect(within(chat()).queryByTestId("cancel-waiting")).toBeNull();
   await mock("/receipt?topic=t4&receipt=waiting&cancellable");
   const cancel = await within(chat()).findByTestId("cancel-waiting");

@@ -570,7 +570,7 @@ private final class InfoWords {
             deletesMs: info.starting ? nil : info.deletesMs,
             sharedBy: info.shared?.by, shares: info.shares.map(\.name),
             declared: info.declared.map { HeldDeclared(paused: $0.paused, idleStopped: $0.idle_stopped, failed: $0.failed) },
-            reloadPending: info.reloadPending, staleMs: info.staleMs)
+            reloadPending: info.reloadPending)
         let words = chatNotes(chat: holds, nowMs: Int64(date.timeIntervalSince1970 * 1000))
         notes = (info, minute, words)
         return words

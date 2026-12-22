@@ -1,7 +1,7 @@
 // Native cards for the router's question menus, the answers the agent took,
 // and plain button rows. Every click sends exactly the router's own button;
 // nothing is answered automatically.
-import { Check, ChevronDown, CircleHelp, CircleMinus } from "lucide-react";
+import { Check, ChevronRight, CircleHelp, CircleMinus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { answerableNote } from "../kit/approval";
 import type { Answered, Choice, Message } from "../kit/models";
@@ -9,7 +9,7 @@ import type { AnswerReceipt, MessageLook } from "../kit/chatState";
 import { type AskedPage as AskedPageData, type QuestionCard as Card, askedOf } from "../kit/question";
 import { store } from "../model/store";
 import { AnswerableNote } from "./ApprovalCard";
-import { Button, StateGlyph, cx } from "./common";
+import { Button, QuietLine, StateGlyph, cx } from "./common";
 import { takeDigits } from "./questionKeys";
 import { stepWaiting } from "./shortcuts";
 import { covered, isTextField } from "./viewport";
@@ -218,13 +218,10 @@ export function ResolvedQuestion({ message, highlighted }: { message: Message; h
   const note = answerableNote(run.at(-1)?.question?.answerable);
   return (
     <section className={cx("asked", open && "is-open", highlighted && "is-found")} aria-label={`Question ${ended}`}>
-      <button type="button" className="quiet-line asked__line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <CircleHelp size={14} className="quiet-line__mark" aria-hidden />
-        <span className="quiet-line__lead asked__label">Question · {ended}</span>
-        <span className="quiet-line__what asked__title">{titles.join(" · ")}</span>
+      <QuietLine className="asked__line" mark={<CircleHelp size={14} className="quiet-line__mark" aria-hidden />} lead={`Question · ${ended}`} open={open} onToggle={() => setOpen(!open)}>
+        <span className="quiet-line__what">{titles.join(" · ")}</span>
         {count > 1 && <span className="asked__count">{count} questions</span>}
-        <ChevronDown size={14} className={cx("asked__chevron", open && "is-open")} aria-hidden />
-      </button>
+      </QuietLine>
       {note && <AnswerableNote note={note} />}
       {open && (
         <div className="chat-card asked__pages">
@@ -263,23 +260,18 @@ export function AnsweredCard({ answered, pages, highlighted, receipt }: { answer
   return (
     <section className={cx("answered", cancelled && "is-cancelled", !cancelled && "is-receipt", open && "is-open", highlighted && "is-found")} aria-label={cancelled ? "Question cancelled" : "Answered"}>
       {cancelled ? (
-        <p className="quiet-line">
-          <CircleMinus size={14} className="quiet-line__mark" aria-hidden />
-          <span className="quiet-line__lead answered__label">Question cancelled</span>
-          {items.length > 0 && <span className="quiet-line__what answered__asked">{items.map((item) => item.header ?? item.question).join(" · ")}</span>}
-        </p>
+        <QuietLine mark={<CircleMinus size={14} className="quiet-line__mark" aria-hidden />} lead="Question cancelled">
+          {items.length > 0 && <span className="quiet-line__what">{items.map((item) => item.header ?? item.question).join(" · ")}</span>}
+        </QuietLine>
       ) : (
         <>
           {/* One quiet line: what was asked and what was picked; opened, every question with its answer. */}
-          <button type="button" className="quiet-line answered__line" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <Check size={14} className="quiet-line__mark" aria-hidden />
-            <span className="quiet-line__lead answered__lead">{lead}</span>
+          <QuietLine className="answered__line" mark={<Check size={14} className="quiet-line__mark" aria-hidden />} lead={lead} open={open} onToggle={() => setOpen(!open)}>
             {asking && <span className="quiet-line__what">{asking}</span>}
             {asking && <span aria-hidden>·</span>}
             <span className="answered__pick">{firstAnswer}</span>
             {count > 1 && <span className="answered__more num">+{count - 1}</span>}
-            <ChevronDown size={14} className={cx("asked__chevron", open && "is-open")} aria-hidden />
-          </button>
+          </QuietLine>
           {open && (
             <ol className="chat-card answered__items">
               {items.map((item, index) => (
@@ -313,8 +305,8 @@ export function AnsweredCard({ answered, pages, highlighted, receipt }: { answer
       {(open || cancelled) && asked.length > 0 && (
         <>
           <button type="button" className="answered__toggle" aria-expanded={askedOpen} onClick={() => setAskedOpen(!askedOpen)}>
+            <ChevronRight size={14} className={cx("quiet-line__chevron", askedOpen && "is-open")} aria-hidden />
             {askedOpen ? "Hide what was asked" : "Show what was asked"}
-            <ChevronDown size={14} className={cx("asked__chevron", askedOpen && "is-open")} aria-hidden />
           </button>
           {askedOpen && (
             <div className="chat-card answered__asked-pages">

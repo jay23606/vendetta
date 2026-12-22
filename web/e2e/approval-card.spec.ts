@@ -1,5 +1,5 @@
 // Permission dialogs as approval cards against the mock: Release notes' run of three, the tool,
-// title, folded command and edit, the provider's reason, and Allow once answering in place.
+// title, command and edit, the provider's reason, and Allow once answering in place.
 // APPROVAL_SHOTS names a folder for pictures.
 import { expect } from "@playwright/test";
 import { open, row, sentFrames, test } from "./helpers";
@@ -32,14 +32,13 @@ test("approvals are cards that fold, open, and answer in place", async ({ page }
   await expect(open_.getByRole("button")).toHaveText(["Allow once", "Deny"]);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-open.png` });
 
-  // An answered one opens on a click: its command folded to four lines until shown whole.
+  // An answered one opens on a click, with its command of six lines whole.
   await settled.nth(0).locator(".approval-card__line").click();
   const survey = settled.nth(0);
   await expect(survey.locator(".approval-card__line")).toHaveAttribute("aria-expanded", "true");
   await expect(survey.locator(".approval-card__title")).toHaveText("List the release's merged changes");
-  await expect(survey.getByTestId("approval-code")).toHaveText("cd ~/projects/notes &&\nF=(src/*.md docs/*.md)\nF=(${F:#*draft*})\ngit log --merges --format='%s' v2.3.0..HEAD -- \"${F[@]}\" |");
-  await survey.getByRole("button", { name: "Show all 6 lines" }).click();
-  await expect(survey.getByTestId("approval-code")).toContainText("uniq -c");
+  await expect(survey.getByTestId("approval-code")).toHaveText("cd ~/projects/notes &&\nF=(src/*.md docs/*.md)\nF=(${F:#*draft*})\ngit log --merges --format='%s' v2.3.0..HEAD -- \"${F[@]}\" |\n  sort |\n  uniq -c");
+  await expect(survey.locator(".approval-card__fold")).toHaveCount(0);
   await expect(survey.locator(".approval-card__reason")).toContainText("could not be checked for dangerous rm operations");
   await expect(survey.getByRole("button", { name: "Allow once" })).toHaveCount(0);
   // The edit shows its file and the lines it changes.
@@ -62,20 +61,19 @@ test("approvals are cards that fold, open, and answer in place", async ({ page }
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-answered.png` });
 });
 
-test("an answered approval leaves the chat's row and the strip within a second, without a reload", async ({ page }) => {
+test("an answered approval leaves the chat's row within a second, without a reload", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "#/topic/t3");
   const notes = row(page, "Release notes");
-  const waits = page.locator(".strip", { hasText: "Waiting for your approval" });
   await expect(notes.locator(".row__glyph .state-dot")).toHaveAttribute("aria-label", "Approval required");
-  await expect(waits).toBeVisible();
+  // Its card asks for it: the strip doesn't say it again.
+  await expect(page.locator(".strip", { hasText: "Waiting for" })).toHaveCount(0);
   const loads: string[] = [];
   page.on("framenavigated", (frame) => frame === page.mainFrame() && loads.push(frame.url()));
 
   await page.getByTestId("approval-card").getByRole("button", { name: "Allow once" }).click();
   const fast = { timeout: 1000 };
   await expect(notes.locator(".row__glyph .state-dot")).not.toHaveAttribute("aria-label", "Approval required", fast);
-  await expect(waits).toHaveCount(0, fast);
   expect(loads).toEqual([]);
 });
 

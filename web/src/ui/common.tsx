@@ -6,6 +6,7 @@ export { useBlobUrl } from "./common/media";
 export { PlaceLine, SANDBOX_DOWN, entryPlace, usePlace } from "./common/place";
 export {
   BigNumerals,
+  QuietLine,
   RuledRow,
   RuledTable,
   SectionLabel,

@@ -95,13 +95,14 @@ button.quiet-line:hover {
   overflow-wrap: anywhere;
   white-space: normal;
 }
-.asked__chevron {
+.quiet-line__chevron {
   flex: none;
+  margin-right: -2px;
   color: var(--ink-3);
   transition: transform var(--dur-short) var(--ease-out);
 }
-.asked__chevron.is-open {
-  transform: rotate(180deg);
+.quiet-line__chevron.is-open {
+  transform: rotate(90deg);
 }
 
 /* MARK: A question: what it asks, then each option as a button of its own */

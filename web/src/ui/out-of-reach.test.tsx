@@ -1,6 +1,6 @@
 // An agent whose host, sandbox or share is out of reach hears nothing: no screen offers an answer it would not get.
 import { expect, test } from "vitest";
-import { all, mock, openApp, screen, sentFrames, strip, waitFor, within } from "../test/app";
+import { all, mock, openAbout, openApp, row, screen, sentFrames, strip, waitFor, within } from "../test/app";
 
 const home = () => screen.getByRole("main", { name: "Home" });
 const card = (title: string) => home().querySelector<HTMLElement>(`.ask-card[aria-label^="${title}"]`)!;
@@ -40,6 +40,35 @@ test("a chat whose sandbox is down takes no answer, reply or message, and says w
   expect(sentFrames(["press", "send"])).toHaveLength(0);
 });
 
+test("while its sandbox is down a chat's menus and window offer nothing its agent would have to do", async () => {
+  const { user } = await openApp("#/topic/t9");
+  const main = () => screen.getByRole("main", { name: "Pantry sync" });
+  const items = async (open: () => Promise<void>) => {
+    await open();
+    const names = (await screen.findAllByRole("menuitem")).map((item) => item.textContent ?? "");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryAllByRole("menuitem")).toHaveLength(0));
+    return names;
+  };
+  const bar = () => items(() => user.click(within(main()).getByRole("button", { name: /^More/ })));
+  const listed = () => items(() => user.pointer({ keys: "[MouseRight]", target: row("Pantry sync") }));
+  const window = async () => {
+    const buttons = within(await openAbout(user, "Pantry sync")).queryAllByRole("button", { name: /^(Restart|Stop agent)$/ }).map((b) => b.textContent);
+    await user.keyboard("{Escape}");
+    return buttons;
+  };
+  const acts = /Restart|Stop|Interrupt|View terminal|Rename|Delete/;
+  expect((await bar()).filter((name) => acts.test(name))).toHaveLength(6);
+  expect((await listed()).filter((name) => acts.test(name))).toHaveLength(5);
+  expect(await window()).toEqual(["Restart", "Stop agent"]);
+  await mock("/sandbox?name=groceries&state=unreachable");
+  await waitFor(() => expect(strip()).toHaveTextContent("groceries is unreachable"));
+  const left = [...(await bar()), ...(await listed())];
+  expect(left.filter((name) => acts.test(name))).toEqual([]);
+  expect(left.filter((name) => name.startsWith("Mute"))).toHaveLength(2);
+  expect(await window()).toEqual([]);
+});
+
 test("an approval only its terminal answers says so while its agent waits here", async () => {
   await openApp("#/topic/t9");
   await mock("/state?topic=t9&state=approval");
@@ -48,11 +77,11 @@ test("an approval only its terminal answers says so while its agent waits here",
   await waitFor(() => expect(screen.queryByText("Answer it in the agent’s terminal.")).toBeNull());
 });
 
-test("another person's approval never asks for their agent's terminal", async () => {
+test("another person's approval is theirs to give, and never asks for their agent's terminal", async () => {
   await openApp("#/topic/ts1", { before: () => mock("/sharing?on") });
   try {
     await mock("/state?topic=ts1&state=approval");
-    await waitFor(() => expect(strip()).toHaveTextContent("Waiting for your approval"));
+    await waitFor(() => expect(strip()).toHaveTextContent("Waiting for Ana's approval"));
     expect(screen.queryByText("Answer it in the agent’s terminal.")).toBeNull();
   } finally {
     await mock("/sharing?off");

@@ -157,7 +157,7 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   custom answers, and cancel. For a custom answer, reply to the question, or
   choose **Other / custom**: the app puts your message box in reply to the card,
   Telegram opens a reply, and Discord posts a prompt to reply to. A message sent
-  while a question is open waits, shown Waiting in the app and said so in Telegram
+  while a question is open waits, shown Queued in the app and said so in Telegram
   and Discord, and goes once the question is answered or cancelled. A receipt confirms
   what was accepted. Answering locally removes the buttons.
 - **Approvals** are never offered in Telegram or Discord: answer a permission dialog in

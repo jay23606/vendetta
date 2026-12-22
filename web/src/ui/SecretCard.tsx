@@ -1,11 +1,11 @@
-import { ChevronDown, CircleCheck, CircleMinus, CircleX, Clock, KeyRound } from "lucide-react";
+import { CircleCheck, CircleMinus, CircleX, Clock, KeyRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Choice, Message } from "../kit/models";
 import { isolated, type SecretCardWords, secretWords, timeLeft } from "../kit/secrets";
 import type * as Wire from "../kit/wire";
 import { store } from "../model/store";
 import { ApprovalHead } from "./ApprovalCard";
-import { Button, type Confirmation, ConfirmDialog, cx } from "./common";
+import { Button, type Confirmation, ConfirmDialog, QuietLine, cx } from "./common";
 import { useNow } from "./plugin/motion";
 
 /** A press the server answers only with a toast must not lock the card. */
@@ -74,10 +74,8 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
           <TimeLeft until={card.expires_ms} />
         </ApprovalHead>
       ) : (
-        <button type="button" className="quiet-line approval-card__line" aria-expanded={opened} onClick={() => setOpened((o) => !o)}>
-          <Outcome state={card.decision!.state} />
-          <span className="quiet-line__lead approval-card__outcome">{outcome}</span>
-          <span className="quiet-line__what approval-card__summary">
+        <QuietLine className="approval-card__line" mark={<Outcome state={card.decision!.state} />} lead={outcome} open={opened} onToggle={() => setOpened((o) => !o)}>
+          <span className="quiet-line__what">
             {opened ? (
               words.provider
             ) : (
@@ -86,8 +84,7 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
               </>
             )}
           </span>
-          <ChevronDown size={14} aria-hidden className={cx("asked__chevron", opened && "is-open")} />
-        </button>
+        </QuietLine>
       )}
       {(open || opened) && (
         <div className={cx("approval-card__body", !open && "chat-card")}>

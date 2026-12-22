@@ -73,7 +73,7 @@ export interface ChatMenuContext {
   voiceMode?: boolean;
   /** The chat, or a manager's team at any depth, has something unread. */
   unread?: boolean;
-  /** Its worker is out of reach: read-only. */
+  /** Its agent is out of reach (`outOfReach`): read-only. */
   unreachable?: boolean;
   /** The owner pinned its agent. */
   pinned?: boolean;

@@ -255,7 +255,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const forcing = useApp((s) => !!live && s.forceStopping.has(live.id));
   const interrupting = useApp((s) => !!live && s.interrupting.has(live.id));
   const stopControl = useStopControl(live?.stoppingMs);
-  const doing = useStrip(state === "running" ? live?.id : undefined, true);
+  const doing = useStrip(state === "running" ? live?.id : undefined, { doing: true });
   useEffect(() => {
     if (focused && ref.current && !ref.current.contains(document.activeElement)) {
       ref.current.focus({ preventScroll: true });

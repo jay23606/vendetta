@@ -8,7 +8,8 @@ import { deletionWords, resumeNote } from "../kit/launch";
 import { type StopControl, stopControl } from "../kit/stop";
 import { forceRestartPrompt, restartOffersForce, updateLabel } from "../kit/restart";
 import { providerName } from "../kit/usage";
-import { type Topic, unreachableWorker } from "../kit/models";
+import { type Topic } from "../kit/models";
+import { outOfReach } from "../kit/rowLook";
 import { type HistoryEntry } from "../kit/support";
 import { type DeleteTarget } from "../model/slices/agents";
 import { count, inTeams, managersOf, memberTags, teamSize } from "../kit/teams";
@@ -359,7 +360,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     if (action === "stop" || action === "pause") return stopItem(topic.id, control, shown, forcing, onConfirm);
     return shown;
   };
-  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
+  const away = useApp((s) => outOfReach(topic, s.endpoints));
   const pluginItems = useChatMenuItems(topic.id, topic.state !== "exited");
   const leads = useApp((s) => memberTags(s.state, topic.id, under).map((t) => `${t.id}\t${t.name}`).join("\n"));
   const pending: ChatAction[] = [
@@ -382,7 +383,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     const unread = unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] }));
     const sections = chatMenu(topic, { ...context, unread }, leaving && leavingName ? { [leaving]: leavingName } : {});
     const actions = sections.flatMap((section, i) => [...(i ? [separator] : []), ...section.map(item)]);
-    // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
+    // Read-only, its agent out of reach: the kit's menu alone, nothing a plugin or a team adds.
     return away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
   };
   // Called when a swipe action is chosen, as the row is now: kept apart from what the swipes show.

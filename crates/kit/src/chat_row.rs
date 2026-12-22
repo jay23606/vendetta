@@ -373,8 +373,9 @@ pub fn words(facts: &WordFacts) -> Words {
     let state = facts.state.unwrap_or(AgentState::Unknown);
     let said = || facts.preview.clone().filter(|line| !line.trim().is_empty());
     let ask = match state {
-        AgentState::Question => Some(said().unwrap_or_else(|| state.label().into())),
-        AgentState::Approval => Some(said().unwrap_or_else(|| "Waiting for your approval".into())),
+        AgentState::Question | AgentState::Approval => {
+            Some(said().unwrap_or_else(|| state.label().into()))
+        }
         AgentState::Limited => Some(out_of_usage(facts.resets_ms, facts.now_ms)),
         _ => None,
     };
@@ -449,6 +450,8 @@ pub struct StripFacts {
     /// A card in the chat takes the answer it waits for (`Chat::asking` names its message):
     /// the card says so, and the line isn't there to say it again.
     pub asked: bool,
+    /// Who shares it: an approval of its agent is theirs to give.
+    pub sharer: Option<String>,
     /// The plan's step in hand.
     pub step: Option<String>,
     /// The tool call a running turn has in flight.
@@ -517,7 +520,14 @@ pub fn strip(facts: &StripFacts) -> Option<Strip> {
     match state {
         AgentState::Question | AgentState::Approval if facts.asked => None,
         AgentState::Question => say(state, "Waiting for your answer".into(), facts.since_ms),
-        AgentState::Approval => say(state, "Waiting for your approval".into(), facts.since_ms),
+        AgentState::Approval => say(
+            state,
+            match &facts.sharer {
+                Some(name) => format!("Waiting for {name}'s approval"),
+                None => "Waiting for your approval".into(),
+            },
+            facts.since_ms,
+        ),
         AgentState::Limited => say(state, out_of_usage(facts.resets_ms, facts.now_ms), None),
         AgentState::Running if facts.jobs > 0 => say(
             state,

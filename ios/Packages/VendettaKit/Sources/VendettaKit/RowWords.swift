@@ -146,6 +146,10 @@ public struct StripLine: Equatable, Sendable {
         public var away: String?
         public var sandbox: String?
         public var sandboxDown: String?
+        /// A card in the chat takes the answer it waits for: the card says so.
+        public var asked = false
+        /// Who shares it: an approval of its agent is theirs to give.
+        public var sharer: String?
         /// The plan's step in hand.
         public var step: String?
         /// The newest tool call of a running turn.

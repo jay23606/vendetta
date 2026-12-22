@@ -581,7 +581,7 @@ mod tests {
     fn approval(decision: Option<&str>) -> Message {
         let mut dialog = json!({
             "tool": "Edit", "path": "/src/main.rs",
-            "old": "a\nb\nc\nd\ne\nf\ng", "new": "a\nB\nC\nD\nE\nF\ng",
+            "old": "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nz", "new": "a\nB\nC\nD\nE\nF\nG\nH\nI\nJ\nK\nz",
             "reason": "Edits need approval"
         });
         if let Some(decision) = decision {
@@ -595,26 +595,32 @@ mod tests {
     }
 
     #[test]
-    fn an_open_approval_folds_its_edit() {
+    fn an_open_approval_folds_a_long_edit() {
         let (lines, hit) = approval_card(&approval(None), false, true, 40);
+        let shown = text(&lines);
         assert_eq!(
-            text(&lines),
+            shown[..5],
             [
                 "┃ ⏺ Edit · Needs approval",
                 "┃ main.rs",
                 "┃ /src/main.rs",
                 "┃   a",
                 "┃ - b",
-                "┃ - c",
-                "┃ - d",
-                "┃ … 8 more lines",
+            ]
+        );
+        assert_eq!(
+            shown[13..],
+            [
+                "┃ - k",
+                "┃ + B",
+                "┃ … 10 more lines",
                 "┃ Edits need approval",
                 "┃ 1 [Allow]   2 [Deny]",
             ]
         );
         assert_eq!(hit.unwrap().choices.len(), 2);
         let (opened, _) = approval_card(&approval(None), true, true, 40);
-        assert!(text(&opened).contains(&"┃ + F".to_owned()));
+        assert!(text(&opened).contains(&"┃ + K".to_owned()));
     }
 
     #[test]

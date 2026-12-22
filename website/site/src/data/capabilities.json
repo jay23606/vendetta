@@ -524,11 +524,11 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Message marked Waiting, with Cancel"
+       "how": "Message marked Queued, with Cancel"
       },
       "web": {
        "level": "full",
-       "how": "Message marked Waiting, with Cancel"
+       "how": "Message marked Queued, with Cancel"
       },
       "tui": {
        "level": "full",
@@ -645,7 +645,7 @@
     },
     {
      "name": "Delivery status",
-     "summary": "Each message shows Waiting, Read, Cancelled, or Not delivered, with Resend.",
+     "summary": "Each message shows Queued, Read, Cancelled, or Not delivered, with Resend.",
      "clients": {
       "ios": {
        "level": "full",
@@ -709,11 +709,11 @@
      "clients": {
       "ios": {
        "level": "full",
-       "how": "Send now and Cancel beside a Waiting message (Claude, omp)"
+       "how": "Send now and Cancel beside a queued message (Claude, omp)"
       },
       "web": {
        "level": "full",
-       "how": "Send now and Cancel beside a Waiting message"
+       "how": "Send now and Cancel beside a queued message"
       },
       "tui": {
        "level": "full",

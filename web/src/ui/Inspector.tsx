@@ -3,7 +3,7 @@
 import { Eye, RotateCw } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { displayName } from "../kit/chatState";
-import { unreachableWorker } from "../kit/models";
+import { outOfReach } from "../kit/rowLook";
 import { type Inspection, type InspectorView, TERMINAL_PREFIX, store, useApp } from "../model/store";
 import { Button, Dialog, Spinner, cx } from "./common";
 import { ProgressList } from "./Progress";
@@ -73,8 +73,8 @@ export function Inspector({ topic }: { topic?: string }) {
   const info = useApp((s) => (topic ? s.view.topics[topic] : undefined));
   const name = useApp((s) => (info?.master ? "Master" : displayName(s.state, topic)));
   const inspection = useApp((s) => s.inspection);
-  // Another worker's out of reach: it is read-only, and its terminal cannot be read.
-  const away = useApp((s) => !!unreachableWorker(info, s.endpoints));
+  // Out of reach: it is read-only, and its terminal cannot be read.
+  const away = useApp((s) => outOfReach(info, s.endpoints));
   const progress = useApp((s) => (topic ? s.state.progress[topic] : undefined));
   const mine = inspection && inspection.topic === topic ? inspection : undefined;
   const chosen = useApp((s) => s.inspectorView);

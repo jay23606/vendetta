@@ -52,7 +52,9 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   expect(head.querySelector(".team-tag")).toBeNull();
   expect(head.querySelector(".chat__place")).toHaveTextContent(/^desk · vendetta$/);
   expect(head.querySelector(".chat__place .provider-icon")).not.toBeNull();
-  expect(strip()).toHaveTextContent(/^Waiting for your answer/);
+  // The question's own card asks for the answer: the strip doesn't say it again, its window does.
+  expect(document.querySelector(".chat .question")).not.toBeNull();
+  expect(strip()?.textContent ?? "").not.toMatch(/Waiting/);
   const about = await openAbout(user, "Fix the HUD resize");
   expect(about.querySelector(".about__state")).toHaveTextContent(/^Waiting for your answer/);
   expect([...about.querySelectorAll(".about__row dt")].map((el) => el.textContent)).toEqual(expect.arrayContaining(["Host", "Project", "Harness", "Model"]));

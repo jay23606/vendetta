@@ -5489,10 +5489,6 @@ public struct ChatHolds {
     public var shares: [String]
     public var declared: HeldDeclared?
     public var reloadPending: Bool
-    /**
-     * When its status was last reported, once that is too long ago.
-     */
-    public var staleMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5505,10 +5501,7 @@ public struct ChatHolds {
          */sharedBy: String?, 
         /**
          * Who this person shares it with.
-         */shares: [String], declared: HeldDeclared?, reloadPending: Bool, 
-        /**
-         * When its status was last reported, once that is too long ago.
-         */staleMs: Int64?) {
+         */shares: [String], declared: HeldDeclared?, reloadPending: Bool) {
         self.muted = muted
         self.kept = kept
         self.ephemeral = ephemeral
@@ -5517,7 +5510,6 @@ public struct ChatHolds {
         self.shares = shares
         self.declared = declared
         self.reloadPending = reloadPending
-        self.staleMs = staleMs
     }
 }
 
@@ -5552,9 +5544,6 @@ extension ChatHolds: Equatable, Hashable {
         if lhs.reloadPending != rhs.reloadPending {
             return false
         }
-        if lhs.staleMs != rhs.staleMs {
-            return false
-        }
         return true
     }
 
@@ -5567,7 +5556,6 @@ extension ChatHolds: Equatable, Hashable {
         hasher.combine(shares)
         hasher.combine(declared)
         hasher.combine(reloadPending)
-        hasher.combine(staleMs)
     }
 }
 
@@ -5587,8 +5575,7 @@ public struct FfiConverterTypeChatHolds: FfiConverterRustBuffer {
                 sharedBy: FfiConverterOptionString.read(from: &buf), 
                 shares: FfiConverterSequenceString.read(from: &buf), 
                 declared: FfiConverterOptionTypeHeldDeclared.read(from: &buf), 
-                reloadPending: FfiConverterBool.read(from: &buf), 
-                staleMs: FfiConverterOptionInt64.read(from: &buf)
+                reloadPending: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5601,7 +5588,6 @@ public struct FfiConverterTypeChatHolds: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.shares, into: &buf)
         FfiConverterOptionTypeHeldDeclared.write(value.declared, into: &buf)
         FfiConverterBool.write(value.reloadPending, into: &buf)
-        FfiConverterOptionInt64.write(value.staleMs, into: &buf)
     }
 }
 
@@ -28649,6 +28635,16 @@ public func rowWords(json: String) -> String  {
 })
 }
 /**
+ * The same while its sandbox `name` is down: why it is, the chat's strip says.
+ */
+public func sandboxDownNote(name: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_sandbox_down_note(
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+/**
  * What the page viewer's Save as app puts in the page's chat's composer, never
  * sent by itself: the agent is asked to make the page an app in the owner's
  * own marketplace (docs/dev/plans/marketplace.md).
@@ -30367,6 +30363,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_row_words() != 58099) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_sandbox_down_note() != 4680) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_save_as_app_draft() != 26834) {

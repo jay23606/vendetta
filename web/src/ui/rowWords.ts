@@ -26,7 +26,7 @@ export function useRowWords(topic: Topic | undefined, state: AgentState | undefi
   const preview = useApp((s) => {
     if (!topic || !state) return undefined;
     if (needsAttention(state)) return chat.asking(s.state, topic.id, state)?.text ?? undefined;
-    return topic.master || (unread && (state === "idle" || state === "unknown")) ? chat.rowPreview(s.state, topic.id, topic.state) : undefined;
+    return topic.master || (unread && (state === "idle" || state === "unknown" || state === "exited")) ? chat.rowPreview(s.state, topic.id, topic.state) : undefined;
   });
   const team = useApp((s) => (topic && !topic.master ? teamStates(s.state, topic.id).join(",") : ""));
   const minute = useMinute();

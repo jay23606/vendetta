@@ -167,6 +167,10 @@ export const placeLine = kept<PlaceFacts, PlacePart[]>(kit.placeLine, []);
 
 export interface StripFacts {
   state?: AgentState;
+  /** A card in the chat takes the answer it waits for (`chatState.asking` names its message). */
+  asked?: boolean;
+  /** Who shares it: an approval of its agent is theirs to give. */
+  sharer?: string;
   /** Its host's name, when it can't be reached. */
   away?: string;
   sandbox?: string;

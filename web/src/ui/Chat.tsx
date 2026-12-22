@@ -3,9 +3,10 @@ import { ArrowDown, Server, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
-import { type Message, type Pin, rowMessages, stateLabel, unreachableWorker } from "../kit/models";
+import { type Message, type Pin, rowMessages, sandboxDown, stateLabel, unreachableWorker } from "../kit/models";
 import { isResolvedMenu, showsButtons } from "../kit/question";
 import { type RowFacts, outOfReach, rowLook } from "../kit/rowLook";
+import { sandboxDownNote } from "../kit/connect";
 import { type ChatAction as ShareAction, allows, inputBlocked } from "../kit/sharing";
 import type * as Wire from "../kit/wire";
 import { type Outgoing, store, useApp, voiceModeOn } from "../model/store";
@@ -90,7 +91,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Its sandbox down or its share out of reach keeps an answer or a message from it as its host does.
   const unheard = useApp((s) => outOfReach(info, s.endpoints));
   const standing = useShown(info).state;
-  const down = info?.sandbox && info.sandbox.state !== "running" ? `This chat is read-only until ${info.sandbox.name} runs again.` : "";
+  const down = info?.sandbox && sandboxDown(info.sandbox) ? sandboxDownNote(info.sandbox.name) : "";
   const awayNote = useApp((s) => (away ? (s.endpoints?.unreachableNote(away.name) ?? "") : down));
   const historyProvider = useApp((s) => (topic && !info?.provider ? s.history?.find((e) => e.topic === topic)?.provider : undefined));
   const provider = info?.provider ?? historyProvider;
@@ -233,7 +234,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     info,
     state,
     name,
-    away: !!away,
+    away: unheard,
     voiceOn,
     chatMode,
     unreadCount,
@@ -437,7 +438,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {refreshPull.indicator}
         {voiceElsewhere && <VoicePill />}
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}
-        <MessageBox topic={topic} info={info} away={!!away} terminal={standing === "approval" && !shared && !messages.some((m) => m.approval && !m.approval.decision && showsButtons(m, shared))}>
+        <MessageBox topic={topic} info={info} away={unheard} terminal={standing === "approval" && !shared && !messages.some((m) => m.approval && !m.approval.decision && showsButtons(m, shared))}>
           {topic && info?.ended && info.state === "exited" ? (
             <div className="shared-line ended-line" role="status">
               <span>{info.ended}</span>

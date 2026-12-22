@@ -1,5 +1,5 @@
 // Design primitives and state glyphs, as iOS's Quiet.swift has them.
-import { Crown } from "lucide-react";
+import { ChevronRight, Crown } from "lucide-react";
 import { type ReactNode } from "react";
 import { type AgentState, type Topic, stateLabel, unreachableWorker } from "../../kit/models";
 import { reach, rowLook } from "../../kit/rowLook";
@@ -80,6 +80,27 @@ export function TopicGlyph({ topic, state, size = 16 }: { topic: Topic; state?: 
   const own = useShown(topic).state;
   const shown = state ?? own;
   return topic.master && shown === "idle" ? <Crown size={size} className="row__crown" aria-label="Ready" /> : <StateGlyph state={shown} size={size} />;
+}
+
+/**
+ * What is over in a chat, as one quiet line: its sign, how it ended, then about what. It opens to what it was, its arrow
+ * before it as on the agent's work between its words; without `onToggle` it says all there is.
+ */
+export function QuietLine({ mark, lead, open, onToggle, className, children }: { mark: ReactNode; lead: ReactNode; open?: boolean; onToggle?: () => void; className?: string; children?: ReactNode }) {
+  const says = (
+    <>
+      {mark}
+      <span className="quiet-line__lead">{lead}</span>
+      {children}
+    </>
+  );
+  if (!onToggle) return <p className="quiet-line">{says}</p>;
+  return (
+    <button type="button" className={cx("quiet-line", className)} aria-expanded={open} onClick={onToggle}>
+      <ChevronRight size={14} className={cx("quiet-line__chevron", open && "is-open")} aria-hidden />
+      {says}
+    </button>
+  );
 }
 
 /** A quiet section heading: room above, a small semibold label, and a menu at the end. */

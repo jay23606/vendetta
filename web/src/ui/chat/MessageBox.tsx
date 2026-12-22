@@ -153,7 +153,7 @@ function Details({ topic, info, away, progress, waiting, lost }: { topic: string
 function Strip({ topic, info, away }: { topic: string; info: Topic; away: boolean }) {
   const running = info.state === "running";
   // A new agent's start says itself on its own card.
-  const at = useStrip(topic, true);
+  const at = useStrip(topic, { doing: true, inChat: true });
   const said = info.start ? null : at;
   const progress = useApp((s) => s.state.progress[topic]);
   const queue = useApp((s) => s.state.queues[topic]);

@@ -23,7 +23,7 @@ pub struct Context {
     pub voice_mode: bool,
     /// The chat, or a manager's team at any depth, has something unread.
     pub unread: bool,
-    /// Its worker is out of reach: the chat is read-only.
+    /// Its agent is out of reach, by its worker, its sandbox or its sharer: the chat is read-only.
     pub unreachable: bool,
     /// The owner pinned its agent.
     pub pinned: bool,
@@ -132,7 +132,7 @@ const STARTING_HIDDEN: &[&str] = &[
     "stop",
     "pause",
 ];
-/// What a read-only chat keeps while its worker is out of reach: reading it,
+/// What a read-only chat keeps while its agent is out of reach: reading it,
 /// and the owner's own mute and read marker.
 const UNREACHABLE_KEPT: &[&str] = &[
     "open",
@@ -244,7 +244,7 @@ fn lifecycle(topic: &Chat) -> Vec<&'static str> {
 /// file; its stop is Pause, and Start shows while it is paused or failed. A
 /// chat another person shares keeps reading it, its mute, and, while the
 /// sharer answers, what drives it. While its agent starts it is neither
-/// interrupted, stopped, nor talked to; while its worker is out of reach it
+/// interrupted, stopped, nor talked to; while its agent is out of reach it
 /// keeps only opening it, its mute, and its read marker.
 pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     let drives = topic.shared.unwrap_or(true);

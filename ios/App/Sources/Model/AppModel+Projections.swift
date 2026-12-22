@@ -257,6 +257,8 @@ extension AppModel {
             strip.away = away?.name
             strip.sandbox = topic.sandbox?.name
             strip.sandboxDown = topic.sandbox?.stateLabel
+            strip.asked = asking?.message != nil
+            strip.sharer = topic.shared?.by
             strip.step = feed.plan?.stepStatus == .running ? feed.plan?.step : nil
             // Only a call still in flight.
             strip.call = feed.tool.flatMap { $0.call.done ? nil : $0 }.map { .init(name: $0.call.name, detail: $0.call.detail) }

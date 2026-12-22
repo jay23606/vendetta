@@ -60,7 +60,7 @@ final class ChatFeed {
 
     /// The line on its message box's top edge; nil while its agent is simply ready.
     private(set) var strip: StripLine?
-    /// The same without the step in hand, as its info sheet leads.
+    /// The same as its info sheet leads: without the step in hand, and with what a card in the chat asks.
     private(set) var headline: StripLine?
     /// What those are worded from (`AppModel.refreshWords`).
     struct Said: Equatable {
@@ -86,8 +86,8 @@ final class ChatFeed {
         if old?.strip != next.strip {
             let strip = StripLine.of(next.strip)
             if self.strip != strip { self.strip = strip }
-            let facts = next.strip.withoutStep
-            if old?.strip.withoutStep != facts {
+            let facts = next.strip.asHeadline
+            if old?.strip.asHeadline != facts {
                 let headline = facts == next.strip ? strip : StripLine.of(facts)
                 if self.headline != headline { self.headline = headline }
             }
@@ -402,11 +402,12 @@ struct StopShown: Equatable {
 }
 
 private extension StripLine.Facts {
-    /// What holds whichever step or call it is at.
-    var withoutStep: Self {
+    /// What holds whichever step or call it is at, away from the chat and its cards.
+    var asHeadline: Self {
         var facts = self
         facts.step = nil
         facts.call = nil
+        facts.asked = false
         return facts
     }
 }

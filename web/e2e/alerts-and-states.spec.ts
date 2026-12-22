@@ -13,7 +13,7 @@ test("a prompt the owner did not send shows as a card from its sender: Markdown 
   const message = manager.locator(".message").filter({ has: page.getByRole("group", { name: "Team update", exact: true }) });
   await expect(message).not.toHaveClass(/message--owner/);
   await expect(message.locator(".bubble--owner")).toHaveCount(0);
-  for (const mark of ["Sending", "Sent", "Delivered", "Accepted", "Rejected", "Waiting", "Read", "Not delivered"]) await expect(message.getByLabel(mark, { exact: true })).toHaveCount(0);
+  for (const mark of ["Sending", "Sent", "Delivered", "Accepted", "Rejected", "Queued", "Read", "Not delivered"]) await expect(message.getByLabel(mark, { exact: true })).toHaveCount(0);
   await expect(message.getByRole("button", { name: /Resend|Retry/ })).toHaveCount(0);
   // A team update shows each member in a line with its event, without the relay's preamble or keys.
   await expect(update).toContainText("Web client parity finished its turn: reply");

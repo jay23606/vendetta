@@ -51,6 +51,11 @@ export function ago(at: number, now = Date.now()): string {
   return at > 0 ? fill(spanShapes().ago, now - at) : "";
 }
 
+/** How long an agent's status has gone unreported: "Status stale for 3h". */
+export function staleFor(at: number, now = Date.now()): string {
+  return fill(spanShapes().stale_for, at > 0 ? now - at : 0);
+}
+
 function remembered<K>(ask: (key: K) => string): (key: K) => string {
   const known = new Map<K, string>();
   return (key) => {

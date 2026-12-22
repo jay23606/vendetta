@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import type { ApprovalCard as Card, DiffLine } from "../kit/approval";
 import type { Message } from "../kit/models";
 import { store } from "../model/store";
-import { Button, StateGlyph, cx } from "./common";
+import { Button, QuietLine, StateGlyph, cx } from "./common";
 import { ToolIcon } from "./Markdown";
 
 /** The first line of a card that waits for the owner's word: the approval's sign, and what is of note at its end. */
@@ -40,12 +40,9 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
           {card.tool}
         </ApprovalHead>
       ) : (
-        <button type="button" className="quiet-line approval-card__line" aria-expanded={opened} onClick={() => setOpened((o) => !o)}>
-          <Outcome outcome={card.outcome} />
-          <span className="quiet-line__lead approval-card__outcome">{card.outcome}</span>
-          <span className="quiet-line__what approval-card__summary">{opened ? card.tool : `${card.tool} · ${card.title}`}</span>
-          <ChevronDown size={14} aria-hidden className={cx("asked__chevron", opened && "is-open")} />
-        </button>
+        <QuietLine className="approval-card__line" mark={<Outcome outcome={card.outcome} />} lead={card.outcome} open={opened} onToggle={() => setOpened((o) => !o)}>
+          <span className="quiet-line__what">{opened ? card.tool : `${card.tool} · ${card.title}`}</span>
+        </QuietLine>
       )}
       {full && (
         <div className={cx("approval-card__body", !card.open && "chat-card")}>
@@ -104,11 +101,12 @@ function lineCount(text: string) {
   return text.split("\n").length;
 }
 
-function Fold({ open, lines, onToggle }: { open: boolean; lines: number; onToggle: () => void }) {
+/** Shows what a long command or edit keeps folded, saying how much that is. */
+function Fold({ open, hidden, onToggle }: { open: boolean; hidden: number; onToggle: () => void }) {
   return (
     <button type="button" className="approval-card__fold" aria-expanded={open} onClick={onToggle}>
       {open ? <ChevronUp size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}
-      {open ? "Show less" : `Show all ${lines} lines`}
+      {open ? "Show less" : `Show ${hidden} more lines`}
     </button>
   );
 }
@@ -118,7 +116,7 @@ function Code({ code, folded }: { code: string; folded: string | null }) {
   return (
     <div className="approval-card__code">
       <pre data-testid="approval-code">{open || folded === null ? code : folded}</pre>
-      {folded !== null && <Fold open={open} lines={lineCount(code)} onToggle={() => setOpen((o) => !o)} />}
+      {folded !== null && <Fold open={open} hidden={lineCount(code) - lineCount(folded)} onToggle={() => setOpen((o) => !o)} />}
     </div>
   );
 }
@@ -139,7 +137,7 @@ function Diff({ lines, folded }: { lines: DiffLine[]; folded: number }) {
           </span>
         ))}
       </pre>
-      {lines.length > folded && <Fold open={open} lines={lines.length} onToggle={() => setOpen((o) => !o)} />}
+      {lines.length > folded && <Fold open={open} hidden={lines.length - folded} onToggle={() => setOpen((o) => !o)} />}
     </div>
   );
 }

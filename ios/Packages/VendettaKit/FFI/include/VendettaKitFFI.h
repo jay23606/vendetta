@@ -2267,6 +2267,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_row_right(RustBuffer json, RustCallStatus
 RustBuffer uniffi_vendetta_kit_fn_func_row_words(RustBuffer json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SANDBOX_DOWN_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SANDBOX_DOWN_NOTE
+RustBuffer uniffi_vendetta_kit_fn_func_sandbox_down_note(RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SAVE_AS_APP_DRAFT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SAVE_AS_APP_DRAFT
 RustBuffer uniffi_vendetta_kit_fn_func_save_as_app_draft(RustBuffer title, RustBuffer page, RustCallStatus *_Nonnull out_status
@@ -4194,6 +4199,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_row_right(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ROW_WORDS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ROW_WORDS
 uint16_t uniffi_vendetta_kit_checksum_func_row_words(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SANDBOX_DOWN_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SANDBOX_DOWN_NOTE
+uint16_t uniffi_vendetta_kit_checksum_func_sandbox_down_note(void
     
 );
 #endif

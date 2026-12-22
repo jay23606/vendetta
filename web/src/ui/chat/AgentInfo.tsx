@@ -9,10 +9,11 @@ import { shortPath } from "../../kit/launch";
 import { chatNotes, permissionModeLabel } from "../../kit/rust";
 import { type Topic, sandboxDown, stateLabel } from "../../kit/models";
 import { placeOfChat, placeView } from "../../kit/places";
+import { outOfReach } from "../../kit/rowLook";
 import { groupTitle } from "../../kit/sharing";
 import { managersOf, teamOrder } from "../../kit/teams";
 import { contextLine, percentOf, providerName, recordedAgo, tokens } from "../../kit/usage";
-import { ago } from "../../kit/words";
+import { ago, staleFor } from "../../kit/words";
 import { osName } from "../../kit/workers";
 import { store, useApp } from "../../model/store";
 import { Button, ChatPicture, type Confirmation, Dialog, Menu, type MenuItem, ProviderIcon, SANDBOX_DOWN, Spinner, StateGlyph, TopicGlyph, WorkerGlyph, cx, separator, useMenu, useShown } from "../common";
@@ -312,7 +313,6 @@ function Notes({ info }: { info: Topic }) {
     shares: info.shares?.map((to) => to.name),
     declared: declared && { paused: declared.paused, idleStopped: declared.idle_stopped, failed: declared.failed },
     reloadPending: info.reloadPending,
-    staleMs: info.staleMs,
   };
   const notes = chatNotes(JSON.stringify(holds), Date.now());
   if (!notes.length) return null;
@@ -327,16 +327,18 @@ function Notes({ info }: { info: Topic }) {
   );
 }
 
-/** What it is at, in words and since when, with what it asks or the step in hand; of one ready or ended, when it last did something. */
-function State({ topic, info, away }: { topic: string; info: Topic; away: boolean }) {
+/** What it is at, in words and since when, with what it asks, the step in hand or how long it has said nothing; of one ready or ended, when it last did something. */
+function State({ topic, info }: { topic: string; info: Topic }) {
   const strip = useStrip(topic);
   const { state, dimmed } = useShown(info);
-  const doing = useStrip(topic, true);
+  const doing = useStrip(topic, { doing: true });
   const { ask } = useRowWords(info);
   const active = useApp((s) => chat.activity(s.state, info));
   useMinute();
   const words = strip?.text ?? stateLabel[state];
-  const says = away || state === "unknown" || info.start ? undefined : ask ?? (info.state === "running" ? doing?.text : undefined);
+  // Out of reach, the strip says why it is unknown; else its reports went stale.
+  const unknown = !strip && info.staleMs !== undefined ? staleFor(info.staleMs) : undefined;
+  const says = info.start ? undefined : state === "unknown" ? unknown : ask ?? (info.state === "running" ? doing?.text : undefined);
   return (
     <div className={cx("about__state", dimmed && "is-dimmed")}>
       <ChatPicture avatar={info.avatar} size={32} />
@@ -360,7 +362,7 @@ interface AboutProps {
 function About({ topic, info, provider, away, onChanges }: AboutProps) {
   return (
     <>
-      <State topic={topic} info={info} away={away} />
+      <State topic={topic} info={info} />
       <Place topic={topic} info={info} away={away} onChanges={onChanges} />
       <Runs topic={topic} info={info} provider={provider} />
       {!!info.subagents?.length && (
@@ -375,7 +377,8 @@ function About({ topic, info, provider, away, onChanges }: AboutProps) {
 }
 
 /** Every figure of its usage; its process started again, or ended. */
-function Actions({ topic, info, away, onUsage, onConfirm }: { topic: string; info: Topic; away: boolean; onUsage: () => void; onConfirm: (c: Confirmation) => void }) {
+function Actions({ topic, info, onUsage, onConfirm }: { topic: string; info: Topic; onUsage: () => void; onConfirm: (c: Confirmation) => void }) {
+  const away = useApp((s) => outOfReach(info, s.endpoints));
   const restarting = useApp((s) => s.restarting.has(topic));
   const stopping = useApp((s) => s.stopping.has(topic));
   const forcing = useApp((s) => s.forceStopping.has(topic));
@@ -394,7 +397,7 @@ function Actions({ topic, info, away, onUsage, onConfirm }: { topic: string; inf
       )}
       {stops && (
         <Button size="sm" variant={control.phase === "force_stop" ? "danger" : "secondary"} disabled={control.phase === "stopping"} busy={control.phase === "stop" ? stopping : forcing} onClick={() => onConfirm(control.phase === "force_stop" ? forceStopConfirmation(topic) : stopConfirmation(info))}>
-          {control.label}
+          {control.phase === "stop" ? stopConfirmation(info).confirm : control.label}
         </Button>
       )}
     </>
@@ -409,7 +412,7 @@ export function AgentInfoWindow({ name, under, onClose, onUsage, onConfirm, ...a
   const phone = usePhone();
   const ref = useRef<HTMLElement>(null);
   const [at, setAt] = useState<{ left: number; top: number }>();
-  const { topic, info, away } = about;
+  const { topic, info } = about;
   const place = useCallback(() => {
     const title = under.current?.getBoundingClientRect();
     const width = ref.current?.offsetWidth ?? 0;
@@ -449,7 +452,7 @@ export function AgentInfoWindow({ name, under, onClose, onUsage, onConfirm, ...a
     onClose(false);
     onUsage();
   };
-  const actions = <Actions topic={topic} info={info} away={away} onUsage={usage} onConfirm={onConfirm} />;
+  const actions = <Actions topic={topic} info={info} onUsage={usage} onConfirm={onConfirm} />;
   const body = <About {...about} />;
   if (phone)
     return (

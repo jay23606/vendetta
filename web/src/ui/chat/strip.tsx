@@ -9,10 +9,10 @@ import { SANDBOX_DOWN } from "../common";
 import { useMinute } from "../minute";
 
 /**
- * Nothing while its agent is simply ready. `doing` says a running turn's step in hand or its call in flight;
- * without it, only that it works.
+ * Nothing while its agent is simply ready. `doing` says a running turn's step in hand or its call in flight; without
+ * it, only that it works. `inChat`: it stands in the chat itself, where the card that takes an answer says what waits.
  */
-export function useStrip(topic: string | undefined, doing = false): StripLine | null {
+export function useStrip(topic: string | undefined, { doing = false, inChat = false } = {}): StripLine | null {
   const info = useApp((s) => (topic ? s.view.topics[topic] : undefined));
   // Its sharer's Vendetta, out of reach, says so as its host does.
   const away = useApp((s) => (unlinked(info) ? `${info!.shared!.by}'s Vendetta` : unreachableWorker(info, s.endpoints) ? s.workerNameOf(info?.worker) : undefined));
@@ -20,6 +20,7 @@ export function useStrip(topic: string | undefined, doing = false): StripLine | 
   const team = useApp((s) => (topic && s.state.topics[topic]?.state === "team_working" ? teamStates(s.state, topic).join(",") : ""));
   const progress = useApp((s) => (doing && topic ? s.state.progress[topic] : undefined));
   const waited = useApp((s) => (info ? chat.activity(s.state, info) : 0));
+  const asked = useApp((s) => inChat && !!info && !!chat.asking(s.state, info.id, info.state)?.message);
   const running = info?.state === "running";
   const seen = useApp((s) => (topic ? s.runningSince.get(topic) : undefined));
   const started = info?.turnStartedMs;
@@ -39,6 +40,8 @@ export function useStrip(topic: string | undefined, doing = false): StripLine | 
   const sandbox = info.sandbox && info.sandbox.state !== "running" ? info.sandbox : undefined;
   return stripLine({
     state: info.start ? "starting" : info.state,
+    asked,
+    sharer: info.shared?.by,
     away,
     sandbox: sandbox?.name,
     sandboxDown: sandbox && SANDBOX_DOWN[sandbox.state as keyof typeof SANDBOX_DOWN],

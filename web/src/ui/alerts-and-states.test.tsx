@@ -300,7 +300,7 @@ test("a prompt the owner did not send shows as a card from its sender: Markdown 
   const message = update.closest<HTMLElement>(".message")!;
   expect(message).not.toHaveClass("message--owner");
   expect(message.querySelector(".bubble--owner")).toBeNull();
-  for (const mark of ["Sending", "Sent", "Delivered", "Accepted", "Rejected", "Waiting", "Read", "Not delivered"]) expect(within(message).queryByLabelText(mark, { exact: true })).toBeNull();
+  for (const mark of ["Sending", "Sent", "Delivered", "Accepted", "Rejected", "Queued", "Read", "Not delivered"]) expect(within(message).queryByLabelText(mark, { exact: true })).toBeNull();
   expect(within(message).queryByRole("button", { name: /Resend|Retry/ })).toBeNull();
   // A team update shows each member in a line with its event, without the relay's preamble or keys.
   expect(update).toHaveTextContent("Web client parity finished its turn: reply");

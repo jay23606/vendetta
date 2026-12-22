@@ -82,18 +82,18 @@ test("sends a message, follows the turn, and reads the reply", async ({ page }) 
   await expect(row(page, "Checkout copy").locator(".badge")).toHaveCount(0);
 });
 
-test("a prompt reads Waiting, then Read; one the agent dropped reads Not delivered and resends its text while the chat takes input", async ({ page }) => {
+test("a prompt reads Queued, then Read; one the agent dropped reads Not delivered and resends its text while the chat takes input", async ({ page }) => {
   const frames = sentFrames(page, ["send"]);
   await open(page, "#/topic/t4");
   await page.getByLabel("Message", { exact: true }).fill("Shorter please");
   await page.keyboard.press("Enter");
   const mine = page.locator(".message--owner", { hasText: "Shorter please" });
   // Once Vendetta accepted it, the agent's receipt takes the place of the delivery checks.
-  // The mock reads it 900 ms after Waiting; a loaded host can draw past that, so each state
+  // The mock reads it 900 ms after Queued; a loaded host can draw past that, so each state
   // is held through the mock once its own timers ran.
   await expect(mine.locator(".receipt")).toHaveText("Read");
   await fetch(`${MOCK}/receipt?topic=t4&receipt=waiting`);
-  await expect(mine.locator(".receipt")).toHaveText("Waiting");
+  await expect(mine.locator(".receipt")).toHaveText("Queued");
   await expect(mine.locator(".receipt svg")).toHaveCount(1);
   await fetch(`${MOCK}/receipt?topic=t4&receipt=read`);
   await expect(mine.locator(".receipt")).toHaveText("Read");
@@ -140,7 +140,7 @@ test("Send now on a prompt waiting mid-turn stops the turn so it goes next", asy
   await field.fill("Actually, shorter please");
   await page.keyboard.press("Enter");
   const waiting = page.locator(".message--owner", { hasText: "Actually, shorter please" });
-  await expect(waiting.locator(".receipt")).toContainText("Waiting");
+  await expect(waiting.locator(".receipt")).toContainText("Queued");
   const cards = page.getByRole("list", { name: "Queued messages" });
   await cards.locator("li", { hasText: "Actually, shorter please" }).getByRole("button", { name: "Send now" }).click();
   await expect(page.locator(".toast")).toHaveText("Stopping the turn: your message goes next.");
@@ -425,7 +425,7 @@ test("a message sent while a question is open waits for it, beside one card, and
   await page.getByLabel("Message", { exact: true }).fill("i had to reload the page");
   await page.keyboard.press("Enter");
   const mine = page.locator(".message--owner", { hasText: "i had to reload the page" });
-  await expect(mine.locator(".receipt")).toHaveText("Waiting");
+  await expect(mine.locator(".receipt")).toHaveText("Queued");
   await expect(mine.getByText("Not delivered")).toHaveCount(0);
   await expect(mine.locator(".refused, .failed-mark")).toHaveCount(0);
   await expect(card).toHaveCount(1);
@@ -443,8 +443,7 @@ test("cancels a question: one cancelled card that holds what was asked, without 
   const card = page.getByRole("region", { name: "Question cancelled", exact: true });
   await expect(card).toHaveCount(1);
   await expect(card).toHaveClass(/is-cancelled/);
-  await expect(card.locator(".answered__label")).toHaveText("Question cancelled");
-  await expect(card.locator(".answered__asked")).toHaveText("Where should the HUD anchor?");
+  await expect(card.locator(".quiet-line")).toHaveText("Question cancelledWhere should the HUD anchor?");
   await expect(card.locator(".answered__answer")).toHaveCount(0);
   await card.getByRole("button", { name: "Show what was asked" }).click();
   await expect(card.locator(".asked__page")).toHaveCount(1);

@@ -18,8 +18,6 @@ pub struct ChatHolds {
     pub shares: Vec<String>,
     pub declared: Option<HeldDeclared>,
     pub reload_pending: bool,
-    /// When its status was last reported, once that is too long ago.
-    pub stale_ms: Option<i64>,
 }
 
 /// How a project file's agent stands.
@@ -51,7 +49,6 @@ pub fn chat_notes(chat: &ChatHolds, now_ms: i64) -> Vec<String> {
             .or_else(|| crate::names::shared_with(&shares)),
         chat.declared.as_ref().map(declared_note),
         said(chat.reload_pending, "Loads its new tools when it is idle"),
-        chat.stale_ms.map(|at| crate::words::stale_for(at, now_ms)),
     ]
     .into_iter()
     .flatten()
@@ -91,7 +88,6 @@ mod tests {
             shares: vec!["Ana".into(), "Bo".into()],
             declared: Some(HeldDeclared::default()),
             reload_pending: true,
-            stale_ms: Some(1),
             ..ChatHolds::default()
         };
         assert_eq!(
@@ -102,7 +98,6 @@ mod tests {
                 "Shared with Ana and Bo",
                 "Always runs: its project’s vendetta.toml declares it",
                 "Loads its new tools when it is idle",
-                "Status stale for 3h",
             ]
         );
     }

@@ -5,6 +5,9 @@ import type { WorkerAddress } from "./wire";
 
 export type { WorkerAddress };
 
+/** What stands in a chat's message box while its sandbox `name` is down. */
+export const sandboxDownNote = (name: string): string => kit.sandboxDownNote(name);
+
 /** Where to connect now: `fresh` when it is another endpoint than the last connection's. */
 export interface Target {
   url: string;

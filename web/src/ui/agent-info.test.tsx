@@ -16,6 +16,7 @@ test("on a phone it is a sheet, and its host's menu opens in it", async () => {
   });
   const sheet = await openAbout(user, "Checkout copy");
   expect(sheet.tagName).toBe("DIALOG");
+  expect(within(sheet).getByRole("button", { name: "Stop agent" })).toBeEnabled();
   await user.click(within(sheet).getByRole("button", { name: "vm" }));
   // Outside a modal dialog nothing can be pressed.
   expect((await screen.findByRole("menu", { name: "On vm" })).closest("dialog")).toBe(sheet);

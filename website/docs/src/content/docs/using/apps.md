@@ -141,7 +141,7 @@ one opens that chat at the reply and highlights it. A chat's address in the web 
 Once Vendetta accepts a message to a Claude, Codex, or omp agent, its mark under the
 bubble says what the agent did with it:
 
-- **Waiting**: the agent has not taken it yet, as while Claude holds it for its running
+- **Queued**: the agent has not taken it yet, as while Claude holds it for its running
   turn. While a Claude or omp agent works, **Send now** stops the turn and sends what waits
   as its next turn; if the turn took the message meanwhile, it goes on with it, and if it took an earlier one, this one goes when the turn ends. A message sent while a question is open waits for the answer. While
   it can still be kept from the agent, **Cancel** takes it back.
