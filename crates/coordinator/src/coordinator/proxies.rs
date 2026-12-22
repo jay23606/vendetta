@@ -556,6 +556,8 @@ fn read(dir: &Path) -> Result<Vec<File>> {
 pub struct Told {
     folders: BTreeMap<String, (Vec<String>, String)>,
     first: bool,
+    /// Why a target's files could not be read, said once.
+    unread: BTreeMap<String, String>,
 }
 
 impl Told {
@@ -566,25 +568,45 @@ impl Told {
         if !coordinator.proxy_targets.knows(id) {
             return None;
         }
-        let ids = coordinator.proxy_targets.ids(id);
+        let targets = coordinator.proxy_targets.ids(id).into_iter();
+        self.tell(
+            id,
+            targets.map(|target| {
+                let folder = folder(id, &target);
+                (target, folder)
+            }),
+        )
+        .map(|folders| super::Own::ProxyFolders { folders })
+    }
+
+    /// What of `targets`, each with its folder here, is new to the worker: a
+    /// file that could not be read is told at the pass that can.
+    fn tell(
+        &mut self,
+        id: &str,
+        targets: impl Iterator<Item = (String, PathBuf)>,
+    ) -> Option<Vec<Folder>> {
         let mut now = BTreeMap::new();
-        for target in ids {
-            let scanned = scan(&folder(id, &target));
-            now.insert(target, (scanned.sockets, scanned.stamp));
+        let mut dirs = BTreeMap::new();
+        for (target, dir) in targets {
+            let scanned = scan(&dir);
+            now.insert(target.clone(), (scanned.sockets, scanned.stamp));
+            dirs.insert(target, dir);
         }
         if self.first && now == self.folders {
             return None;
         }
-        self.first = true;
+        self.unread.retain(|target, _| now.contains_key(target));
         let mut budget = LINE_BYTES;
         let mut folders = Vec::new();
         let mut told = BTreeMap::new();
         for (target, (sockets, stamp)) in now {
             let before = self.folders.get(&target);
+            let dir = &dirs[&target];
             let mut files = None;
             let mut kept = stamp.clone();
             // A folder the proxies have not made yet leaves the worker's files as they are.
-            let made = folder(id, &target).is_dir();
+            let made = dir.is_dir();
             if !made {
                 kept = before.map(|(_, before)| before.clone()).unwrap_or_default();
             } else if before.is_none_or(|(_, before)| *before != stamp) {
@@ -593,13 +615,19 @@ impl Told {
                     .filter_map(|line| line.split('\0').nth(2)?.parse::<u64>().ok())
                     .sum();
                 if size <= budget {
-                    match read(&folder(id, &target)) {
+                    match read(dir) {
                         Ok(read) => {
                             budget -= size;
                             files = Some(read);
+                            self.unread.remove(&target);
                         }
                         Err(error) => {
-                            eprintln!("Coordinator proxies: {target} of worker {id}: {error:#}");
+                            kept = before.map(|(_, before)| before.clone()).unwrap_or_default();
+                            let why = format!("{error:#}");
+                            if self.unread.get(&target) != Some(&why) {
+                                eprintln!("Coordinator proxies: {target} of worker {id}: {why}");
+                                self.unread.insert(target.clone(), why);
+                            }
                         }
                     }
                 } else {
@@ -614,8 +642,13 @@ impl Told {
                 files,
             });
         }
+        // Only what could not be told yet differs: nothing to say.
+        if self.first && told == self.folders {
+            return None;
+        }
+        self.first = true;
         self.folders = told;
-        Some(super::Own::ProxyFolders { folders })
+        Some(folders)
     }
 }
 
@@ -747,5 +780,47 @@ mod tests {
         assert_eq!(scan(root).stamp, scanned.stamp);
         std::fs::write(root.join("gitconfig"), "[y]\nmore\n").unwrap();
         assert_ne!(scan(root).stamp, scanned.stamp);
+    }
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_told_and_said_no_second_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("gitconfig");
+        std::fs::write(&config, "[x]\n").unwrap();
+        let mut told = Told::default();
+        let tell =
+            |told: &mut Told| told.tell("w", [("a".to_owned(), dir.path().to_owned())].into_iter());
+        assert!(tell(&mut told).unwrap()[0].files.is_some());
+        let stamp = told.folders["a"].1.clone();
+        assert!(tell(&mut told).is_none());
+
+        // Over the limit, it always fails: unread, so not taken as told, and
+        // no line comes of it.
+        let file = std::fs::File::create(&config).unwrap();
+        file.set_len(MAX_FOLDER_BYTES + 1).unwrap();
+        assert!(tell(&mut told).is_none());
+        assert_eq!(told.folders["a"].1, stamp);
+        assert!(told.unread["a"].contains("more than"));
+        assert!(tell(&mut told).is_none());
+
+        // What else changes is told meanwhile, and the file once it can be read.
+        let _socket = std::os::unix::net::UnixListener::bind(dir.path().join("git.sock")).unwrap();
+        let line = tell(&mut told).unwrap();
+        assert_eq!((line[0].sockets.len(), &line[0].files), (1, &None));
+        assert!(tell(&mut told).is_none());
+        std::fs::write(&config, "[y]\n").unwrap();
+        assert!(tell(&mut told).unwrap()[0].files.is_some());
+        assert!(told.unread.is_empty());
+    }
+
+    #[test]
+    fn a_first_word_comes_with_a_file_that_cannot_be_read_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = std::fs::File::create(dir.path().join("gitconfig")).unwrap();
+        file.set_len(MAX_FOLDER_BYTES + 1).unwrap();
+        let mut told = Told::default();
+        let mut tell = || told.tell("w", [("a".to_owned(), dir.path().to_owned())].into_iter());
+        assert_eq!(tell().unwrap()[0].files, None);
+        assert!(tell().is_none());
+        assert!(Told::default().tell("w", std::iter::empty()).is_some());
     }
 }

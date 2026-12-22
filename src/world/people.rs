@@ -7,7 +7,7 @@ use super::*;
 use std::sync::Arc;
 
 /// The login name the admin's worker runs as: its people's links name it.
-pub(super) fn admin() -> String {
+pub(crate) fn admin() -> String {
     let id = std::process::Command::new("id")
         .arg("-un")
         .output()
@@ -16,7 +16,7 @@ pub(super) fn admin() -> String {
 }
 
 /// The admin's registry in `state`: `people`, each ready, by name and display name.
-pub(super) fn registry(state: &Path, people: &[(&str, &str)]) {
+pub(crate) fn registry(state: &Path, people: &[(&str, &str)]) {
     private(state);
     let instances: Vec<Value> = people
         .iter()
