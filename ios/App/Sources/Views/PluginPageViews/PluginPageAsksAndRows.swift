@@ -222,25 +222,30 @@ struct UiToggleRowView: View {
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(row.actions) { action in
-                    Button {
-                        if let ask = action.ask { asking = UiAsking(ask: ask, item: action.item) } else { run(action) }
-                    } label: {
-                        // Pressed, it reads as on: a filled chip with a check.
-                        Label(action.label, systemImage: action.pressed ? "checkmark" : action.symbol.map(UiSymbol.system) ?? "circle")
-                            .font(Quiet.Fonts.chip)
-                            .foregroundStyle(action.pressed ? Quiet.ink : Quiet.muted)
-                            .padding(.horizontal, 8)
-                            .frame(minHeight: 24)
-                            .background(action.pressed ? Quiet.paper3 : Color.clear, in: Capsule())
-                            .overlay(Capsule().strokeBorder(action.pressed ? Color.clear : Quiet.rule2))
-                            .tapArea(above: 10, below: 10, sides: 4)
+                // 20 pt apart, so no chip's tap area lies on the next one's.
+                if !row.actions.isEmpty {
+                    FlowLayout(spacing: 8, lineSpacing: 20) {
+                        ForEach(row.actions) { action in
+                            Button {
+                                if let ask = action.ask { asking = UiAsking(ask: ask, item: action.item) } else { run(action) }
+                            } label: {
+                                // Pressed, it reads as on: a filled chip with a check.
+                                Label(action.label, systemImage: action.pressed ? "checkmark" : action.symbol.map(UiSymbol.system) ?? "circle")
+                                    .font(Quiet.Fonts.chip)
+                                    .foregroundStyle(action.pressed ? Quiet.ink : Quiet.muted)
+                                    .padding(.horizontal, 8)
+                                    .frame(minHeight: 24)
+                                    .background(action.pressed ? Quiet.paper3 : Color.clear, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(action.pressed ? Color.clear : Quiet.rule2))
+                                    .tapArea(above: 10, below: 10, sides: 4)
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(busy)
+                            .accessibilityLabel(action.aria ?? action.label)
+                            .accessibilityAddTraits(action.pressed ? .isSelected : [])
+                            .accessibilityIdentifier("\(id)-action-\(action.item)")
+                        }
                     }
-                    .buttonStyle(.borderless)
-                    .disabled(busy)
-                    .accessibilityLabel(action.aria ?? action.label)
-                    .accessibilityAddTraits(action.pressed ? .isSelected : [])
-                    .accessibilityIdentifier("\(id)-action-\(action.item)")
                     .padding(.top, 2)
                 }
             }

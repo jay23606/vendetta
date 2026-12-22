@@ -133,11 +133,20 @@ struct PluginPageScreen: View {
     }
     private var title: String { laid(layout.header)?.node["title"].string ?? held?.data?.title ?? "" }
     /// A phone's page has its title in the bar, as every screen does, with its search and its icons; a title
-    /// the bar would cut, as a change's, leads the page whole, with the rest under it.
+    /// the bar would cut, as a change's, leads the page whole, with the rest under it. By the screen's narrower
+    /// side, so turning the phone keeps the page and its place.
     private var barred: Bool {
         guard !wide, let data = held?.data, layout.lanes == nil else { return !wide }
-        let icons = laid(layout.header).map { PhoneHeader.icons(data, $0.node).count } ?? 0
-        return PhoneHeader.fits(title, icons: icons, width: width > 0 ? width : UIScreen.main.bounds.width)
+        let icons = (laid(layout.header).map { PhoneHeader.icons(data, $0.node).count } ?? 0) + (filters ? 1 : 0)
+        let screen = UIScreen.main.bounds
+        let narrow = min(screen.width, screen.height)
+        return PhoneHeader.fits(title, icons: icons, width: width > 0 ? min(width, narrow) : narrow)
+    }
+
+    /// Whether the bar holds a Filter button: a phone's, for facets that don't stand on the page.
+    private var filters: Bool {
+        guard !wide, let bar = laid(layout.filterBar) else { return false }
+        return !UiFacet.barOnPhone((bar.node["facets"].array ?? []).map(UiFacet.init))
     }
 
     var body: some View {
@@ -217,7 +226,7 @@ struct PluginPageScreen: View {
                 }
             }
         }
-        if !wide, let bar, !UiFacet.barOnPhone((bar.node["facets"].array ?? []).map(UiFacet.init)) {
+        if filters, let bar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Haptics.select()
