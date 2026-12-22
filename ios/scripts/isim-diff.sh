@@ -1,6 +1,6 @@
 #!/bin/bash
 # The diff plugin's pages in isim, on the app's own mock (-UITestScenario paired):
-# the Changes list opens; Branch vs main, Commits, and Uncommitted each show, and
+# the Changes list opens; deleted chats' open changes are listed and closed; Branch vs main, Commits, and Uncommitted each show, and
 # the segmented control moves between them; a commit opens from Commits; a lazy
 # lockfile loads its hunks by patch; a line and a file marked and sent reach the
 # chat with their page marks; a thread shows under its line. One isim process per
@@ -15,6 +15,8 @@ scenario diff "${1:-}"
 
 has() { grep -q "id=$2\b" "$out/$1.txt"; }
 says() { grep -q "text=.*$2" "$out/$1.txt"; }
+# A label's later lines: the listing gives each its own.
+goes_on() { grep -q "^[^=]*$2" "$out/$1.txt"; }
 
 change=vendetta://page/diff/change-c7f3a
 # Nothing is touched by its place on the screen: a control by its identifier (the views'
@@ -28,6 +30,16 @@ list() {
   look list; to "shot $out/list.png; taptext Backoff for the link"
   until_has plugin-page-diff-change-c7f3a
   look list-open
+}
+deleted() {
+  open vendetta://page/diff/changes ui-button-deleted-list
+  look deleted; to "tapid ui-button-deleted-list"
+  until_has ui-button-close:2
+  look deleted-listed; to "shot $out/deleted-listed.png; tapid ui-button-close:2"
+  until_says "Close the 1 with no branch"
+  look deleted-ask; to "shot $out/deleted-ask.png; taptext Close the 1 with no branch"
+  until_has ui-button-close:1
+  look deleted-closed; to "shot $out/deleted-closed.png"
 }
 picker() {
   open $change ui-picker
@@ -79,6 +91,7 @@ marks() {
 }
 # Every case at once, each its own isim process with its own device data; then the checks.
 for name in list picker branch work lazy marks; do drive $name $name; done
+drive deleted deleted MUX_DELETED_CHATS=1
 cases_done
 
 check has list plugin-page-diff-changes
@@ -88,6 +101,20 @@ check has list-open plugin-page-diff-change-c7f3a
 # A change's row reads its title over one line of project, branch, state, counts, and age.
 check says list "link-backoff"
 check not has list ui-row-rev:3
+
+# Two open changes of deleted chats: a button lists them alone, with the one that closes them,
+# which asks first; those with no branch closed, the other is still listed and still open.
+check says deleted "2 from deleted chats"
+check has deleted ui-row-row:b21e0
+check not has deleted ui-button-close:2
+check not has deleted-listed ui-row-open-row:b21e0
+check has deleted-listed ui-row-open-row:d1
+check says deleted-ask "Branch gone: 1 change"
+check goes_on deleted-ask "can't be opened again"
+check says deleted-ask "Close all 2"
+check not has deleted-closed ui-row-open-row:d1
+check has deleted-closed ui-row-open-row:d2
+check says deleted-closed "1 from deleted chats"
 
 # The revision picker: the latest shows; its sheet lists every revision, and one picked opens in place.
 check says picker "Revision 3 · latest"

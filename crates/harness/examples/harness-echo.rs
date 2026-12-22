@@ -86,6 +86,7 @@ fn write_statuses(id: &ProviderId, agents: &[Watched]) {
             permission_mode: None,
             turn: None,
             unseen: None,
+            model_moved: None,
         }
         .write(&vendetta_protocol_rt::state_directory());
     }

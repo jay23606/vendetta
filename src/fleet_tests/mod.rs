@@ -17,6 +17,7 @@ mod hosts;
 mod leases;
 mod links;
 mod master;
+mod notes;
 mod proxies;
 mod schedules;
 mod tool_detail;

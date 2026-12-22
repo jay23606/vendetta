@@ -15,6 +15,10 @@ read it and comment on it without a push or a forge. The `diff` plugin
   GitHub pull requests link too.
 - **Kept.** Changes are never removed on their own. Agents close their own, managers
   their members'; only `vendetta diff forget ID` from your own shell removes one.
+- **Deleted chats.** Deleting a chat closes its open changes whose branch is gone. Those whose
+  work is still on a branch, here or on a remote, stay open, also when that branch was renamed
+  or another was built on it: nobody may have merged it. So do those whose repository can't be
+  read. A chat that only ended, or whose machine is out of reach, is not deleted.
 
 ## In the apps
 
@@ -26,6 +30,15 @@ On the web, **Changes** in the rail or the command palette opens the full list, 
 count of open changes and of those with open comments. Filter it by state (Open, Merged,
 Closed), project, and agent, or search it. It shows the most recent changes; `vendetta diff list`
 has the rest. On the phone, changes waiting for review sit in the chat list's Review section.
+
+While open changes belong to deleted chats, a button over the list says how many and lists them,
+and **Deleted chat** filters them by **Branch gone** and **Branch still there, or not known** (a
+fixed range, or a repository that can't be read). **Close**, beside it, closes those with no
+branch, or all of them, after asking you once. Only you can. It reads the branches again first,
+and closes nothing when the list changed or a repository doesn't answer in time. Closing deletes no
+branch, work tree, or commit. A closed change stays under Closed and can't be opened again; while
+its branch exists, `vendetta diff open` starts a new change on it, without the old revisions and
+comments.
 
 A change has four views:
 

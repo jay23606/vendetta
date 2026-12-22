@@ -19,6 +19,7 @@ mod cache;
 mod cli;
 mod commands;
 mod comments;
+mod deleted;
 mod diff;
 mod git;
 mod pages;
@@ -68,6 +69,9 @@ const SERVICE: &str = "diff";
 /// How long after a prompt an owner's transcript is read for marks: a
 /// message sent while the agent works lands in it later.
 pub(crate) const MARKS_FOR: Duration = Duration::from_secs(10 * 60);
+/// Reading the branches again before a close: well under the 10 s the worker
+/// waits for an action's answer.
+pub(crate) const LOOK: Duration = Duration::from_secs(5);
 /// A pass's share of the heartbeat's 120 s: a new base checks every open
 /// change against it, about a second each, so a repo's pass spans turns.
 pub(crate) const PASS: Duration = Duration::from_secs(20);
@@ -107,6 +111,7 @@ fn run() -> Result<()> {
     client.subscribe(&[
         Topic::Agents,
         Topic::History,
+        Topic::Deletions,
         Topic::Transcripts,
         Topic::Teams,
         Topic::UiCalls,
@@ -134,6 +139,7 @@ fn run() -> Result<()> {
         let _ = plugin.read_comments(key);
     }
     plugin.recheck();
+    plugin.chats_deleted();
     plugin.watch.watch(&plugin.watched());
     plugin.publish()?;
     plugin
@@ -148,7 +154,7 @@ fn run() -> Result<()> {
     while heartbeat.running(&plugin.client)? {
         let mut events = Vec::new();
         // Idle, nothing wakes the loop but events and moved refs.
-        let wait = if !plugin.unfinished.is_empty() {
+        let wait = if !plugin.unfinished.is_empty() || plugin.deleting {
             Duration::ZERO
         } else if !plugin.watch.works() {
             Duration::from_millis(250)
@@ -170,7 +176,7 @@ fn run() -> Result<()> {
                     }
                 }
                 Event::UiCall { call, plugin: name } if name == PLUGIN => {
-                    dirty |= plugin.answer(call)?;
+                    dirty |= plugin.answer(call);
                 }
                 Event::ServiceCall { call, service } if service == SERVICE => {
                     // From memory, so it answers inside the loop; never resent.
@@ -188,7 +194,10 @@ fn run() -> Result<()> {
                 Event::Transcript { process_key } => {
                     transcripts.insert(process_key);
                 }
-                Event::Agents | Event::History | Event::Teams | Event::Resync => {
+                Event::Agents | Event::History | Event::Teams => context_dirty = true,
+                // Read with the agents: a chat still running is not gone.
+                Event::Deletions | Event::Resync => {
+                    plugin.deletions_stale = true;
                     context_dirty = true;
                 }
                 // A prompt sent: each change's owner may hold the owner's marks.
@@ -205,6 +214,7 @@ fn run() -> Result<()> {
             read = Instant::now();
             context_dirty = false;
             plugin.read_context()?;
+            plugin.chats_deleted();
             dirty = true;
         }
         plugin
@@ -234,6 +244,9 @@ fn run() -> Result<()> {
                 Err(error) => eprintln!("vendetta-diff: {}: {error:#}", common.display()),
             }
             plugin.watch.watch(&plugin.watched());
+        }
+        if plugin.deleting && !(plugin.stopping)() {
+            dirty |= plugin.chats_deleted();
         }
         // A pass that yielded goes on, one repo a turn, between beats.
         if let Some(common) = plugin.unfinished.keys().next().cloned()

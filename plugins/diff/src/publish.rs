@@ -172,11 +172,17 @@ impl Plugin {
         Ok(())
     }
 
-    /// A call waiting for this plugin: a page's action or a command.
-    pub(crate) fn answer(&mut self, call: u64) -> Result<bool> {
+    /// A call waiting for this plugin: a page's action or a command. Whether the
+    /// pages are to be built again. One the worker gave up on by now is dropped; a
+    /// connection that ended ends the main loop itself.
+    pub(crate) fn answer(&mut self, call: u64) -> bool {
         let taken = self
             .client
-            .call_timeout("ui_take", json!({"call": call}), CALL_TIME)?;
+            .call_timeout("ui_take", json!({"call": call}), CALL_TIME);
+        self.say("reading a call", taken.as_ref().err());
+        let Ok(taken) = taken else {
+            return false;
+        };
         let action = taken["action"].as_str().unwrap_or_default().to_owned();
         let outcome = if taken["node"].is_null() && taken.get("caller").is_some() {
             let caller: Caller =
@@ -185,13 +191,15 @@ impl Plugin {
         } else {
             self.action(&action, &taken)
         };
-        let changed = outcome.is_ok();
+        // Refused, its list is not what the page shows.
+        let changed = outcome.is_ok() || action == "close_deleted";
         let reply = match outcome {
             Ok(result) => json!({"call": call, "result": result}),
             Err(error) => json!({"call": call, "error": format!("{error:#}")}),
         };
-        self.client.call_timeout("ui_reply", reply, CALL_TIME)?;
-        Ok(changed)
+        let replied = self.client.call_timeout("ui_reply", reply, CALL_TIME);
+        self.say("answering a call", replied.as_ref().err());
+        changed
     }
 
     /// A click on a node or contribution of this plugin's.
@@ -208,6 +216,7 @@ impl Plugin {
                 self.load(page, &taken["args"], action == "more")?;
                 Ok(json!({}))
             }
+            "close_deleted" => self.close_deleted(taken),
             other => bail!("Unknown action {other}"),
         }
     }

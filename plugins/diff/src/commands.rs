@@ -177,9 +177,7 @@ impl Plugin {
                     change.state != State::Merged || args["force"] == true,
                     "It is merged already"
                 );
-                change.state = State::Closed;
-                change.closed_ms = Some(now_ms());
-                change.active_ms = now_ms();
+                change.close(now_ms());
                 self.save()?;
                 Ok(self.summary(&self.store.changes[&id]))
             }
@@ -308,6 +306,11 @@ impl Plugin {
             title,
         } = change_req;
         let who = self.context.people.get(&owner).cloned().unwrap_or_default();
+        // A deleted chat run again: its old deletion says nothing of a new change.
+        let chat_deleted = self
+            .deleted
+            .as_ref()
+            .is_some_and(|deleted| deleted.contains(&owner));
         let now = now_ms();
         let id = self.store.new_id(&format!(
             "{owner}\n{}\n{title}\n{now}",
@@ -342,12 +345,15 @@ impl Plugin {
             revisions: Vec::new(),
             merged: None,
             branch_gone: false,
+            chat_deleted,
             pr: None,
             comments: Vec::new(),
             active_ms: now,
             checked: None,
+            wait: None,
+            judged: None,
         };
-        change.refresh(self.mirror(&place.common)?, now)?;
+        change.refresh(self.mirror(&place.common)?, false, now)?;
         ensure!(
             !change.revisions.is_empty(),
             "Nothing to show: {} has no commits",

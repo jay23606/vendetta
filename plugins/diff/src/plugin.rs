@@ -1,7 +1,7 @@
 //! Core `Plugin` state, repository mirror refresh, polling, and turn/change helpers.
 
 use crate::{
-    PASS, PLUGIN, cache, comments, git, pages,
+    LOOK, PASS, PLUGIN, cache, comments, git, pages,
     store::{State, Store},
     turn, watch, work,
 };
@@ -74,6 +74,9 @@ pub(crate) struct Plugin {
     /// The longest one pass over a repo's changes runs before it yields to the
     /// main loop, which beats its heartbeat and goes on with the rest next turn.
     pub(crate) pass: Duration,
+    /// The longest the changes of deleted chats are read again before the owner
+    /// closes them, the git call under way included.
+    pub(crate) look: Duration,
     /// Repos whose last pass yielded before reading every change: the change
     /// it goes on from.
     pub(crate) unfinished: BTreeMap<PathBuf, String>,
@@ -103,6 +106,16 @@ pub(crate) struct Plugin {
     pub(crate) live: HashMap<String, Live>,
     /// Ids of ended conversations, for their transcripts.
     pub(crate) archived: HashMap<String, String>,
+    /// Conversations the worker's journal says were deleted, none before it was
+    /// first read; its generation then, and whether it is to be read again.
+    pub(crate) deleted: Option<HashSet<String>>,
+    pub(crate) deletions: Option<u64>,
+    pub(crate) deletions_stale: bool,
+    /// Changes of deleted chats whose repo could not be read: tried again at
+    /// the next deletion or start, not at every turn.
+    pub(crate) unread: HashSet<String>,
+    /// Closing deleted chats' changes yielded to the main loop: it goes on next turn.
+    pub(crate) deleting: bool,
     pub(crate) texts: comments::Texts,
     pub(crate) badge: Option<usize>,
     /// The last error said of each thing, so a lasting one is said once.
@@ -129,6 +142,7 @@ impl Plugin {
             client,
             stopping: vendetta_protocol_rt::terminating,
             pass: PASS,
+            look: LOOK,
             unfinished: BTreeMap::new(),
             root,
             store,
@@ -147,6 +161,11 @@ impl Plugin {
             context: pages::Context::default(),
             live: HashMap::new(),
             archived: HashMap::new(),
+            deleted: None,
+            deletions: None,
+            deletions_stale: true,
+            unread: HashSet::new(),
+            deleting: false,
             texts: comments::Texts::default(),
             badge: None,
             said: HashMap::new(),
@@ -209,6 +228,21 @@ impl Plugin {
         self.refresh_repo_from(common, None, from.as_deref())
     }
 
+    /// Learns in one call which of a fetched repo's open changes of deleted chats are
+    /// on no branch any more. Where it cannot tell, each says why as it is read.
+    pub(crate) fn read_loose(&mut self, common: &Path) {
+        let mirror = self.mirrors.get_mut(common).expect("fetched");
+        let tips: Vec<&str> = self
+            .store
+            .changes
+            .values()
+            .filter(|c| c.repo.common == common && pages::of_deleted(c, &self.context))
+            .filter(|c| c.unnamed(mirror))
+            .filter_map(|c| c.worked().map(|work| work.tip.as_str()))
+            .collect();
+        let _ = mirror.read_loose(tips.into_iter());
+    }
+
     fn refresh_repo_from(
         &mut self,
         common: &Path,
@@ -221,6 +255,7 @@ impl Plugin {
             mirror.maintain();
         }
         self.cache.fetched();
+        self.read_loose(common);
         let now = now_ms();
         let mut ids: Vec<String> = self
             .store
@@ -244,28 +279,37 @@ impl Plugin {
                 self.unfinished.insert(common.to_path_buf(), id);
                 break;
             }
-            let mirror = self.mirrors.get_mut(common).expect("opened above");
-            let change = self.store.changes.get_mut(&id).expect("listed above");
-            let before = change.revisions.len();
-            let was = change.checked.clone();
-            let refreshed = change.refresh(mirror, now);
-            checked |= change.checked != was;
-            if let Ok(moved) = &refreshed {
-                changed |= moved;
-            }
-            self.say(&format!("change {id}"), refreshed.as_ref().err());
-            // A new revision: uncommitted comments whose line it holds move onto it.
-            if self.store.changes[&id].revisions.len() > before {
-                match self.carry(&id) {
-                    Ok(moved) => changed |= moved,
-                    Err(error) => eprintln!("vendetta-diff: carrying comments of {id}: {error:#}"),
-                }
-            }
+            let was = self.store.changes[&id].checked.clone();
+            changed |= self.read_change(&id, now).0;
+            checked |= self.store.changes[&id].checked != was;
         }
         if changed || checked {
             self.save()?;
         }
         Ok(changed)
+    }
+
+    /// Reads a change of a fetched repo again: whether anything changed, what it
+    /// read before failing included, and whether it failed.
+    pub(crate) fn read_change(&mut self, id: &str, now: i64) -> (bool, Result<()>) {
+        let change = self.store.changes.get_mut(id).expect("a change");
+        let mirror = self.mirrors.get_mut(&change.repo.common).expect("fetched");
+        let deleted = self.context.deleted.contains(&change.owner);
+        let (before, gone) = (change.revisions.len(), change.branch_gone);
+        let read = change.refresh(mirror, deleted, now);
+        let more = change.revisions.len() > before;
+        let mut changed = *read
+            .as_ref()
+            .unwrap_or(&(more || change.branch_gone != gone));
+        self.say(&format!("change {id}"), read.as_ref().err());
+        // A new revision: uncommitted comments whose line it holds move onto it.
+        if more {
+            match self.carry(id) {
+                Ok(moved) => changed |= moved,
+                Err(error) => eprintln!("vendetta-diff: carrying comments of {id}: {error:#}"),
+            }
+        }
+        (changed, read.map(|_| ()))
     }
 
     /// The repos with changes still open, which are watched.

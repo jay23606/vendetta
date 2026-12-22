@@ -552,6 +552,18 @@ fn a_status_record_counts_only_for_its_own_harness_process_and_start() {
     };
     let state = crate::agents::hooks::directory();
     fs::create_dir_all(&state).unwrap();
+    let now = chrono::Utc::now().timestamp_millis();
+    // How often a conversation's chat was told its model moved.
+    let told = |name: &str| {
+        crate::agents::annotations::notes()
+            .notes
+            .iter()
+            .filter(|note| {
+                note.conversation_key.contains(&format!("fixture-{name}"))
+                    && note.text.starts_with("Resumed on two/b")
+            })
+            .count()
+    };
     let record = |name: &str, provider: &str, pid: u32, start: &str, state_: &str, updated: i64| {
         for old in fs::read_dir(&state).unwrap() {
             let path = old.unwrap().path();
@@ -569,6 +581,7 @@ fn a_status_record_counts_only_for_its_own_harness_process_and_start() {
             "provider": provider, "pid": pid, "process_start": start,
             "session_id": format!("fixture-{name}"), "state": state_, "detail": "Working",
             "updated_ms": updated,
+            "model_moved": {"from": "one/a", "to": "two/b", "at_ms": now},
         });
         fs::write(
             state.join(format!("case-{name}.json")),
@@ -576,7 +589,6 @@ fn a_status_record_counts_only_for_its_own_harness_process_and_start() {
         )
         .unwrap();
     };
-    let now = chrono::Utc::now().timestamp_millis();
     let (pid, start) = (fixture.id(), process_start(fixture.id()));
 
     let before = find(pid);
@@ -596,6 +608,10 @@ fn a_status_record_counts_only_for_its_own_harness_process_and_start() {
     let own = find(pid);
     assert_eq!(own.state, State::Approval);
     assert_eq!(own.source, "extension");
+    // Its record says it moved to another model: its chat hears it once, and
+    // nobody's from a record that was not its own.
+    find(pid);
+    assert_eq!((told("own"), told("claimed"), told("stale")), (1, 0, 0));
     // Age alone never turns a quiet running agent idle.
     record("old", "fixture", pid, &start, "running", 1);
     assert_eq!(find(pid).state, State::Running);

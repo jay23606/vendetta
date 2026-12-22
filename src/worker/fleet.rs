@@ -167,6 +167,68 @@ pub fn notifications(local: Value) -> Value {
     numbered(local, "notifications", "notifications")
 }
 
+/// Files the other linked workers' new notes for their agents' chats among
+/// this worker's own, under their wrapped keys. The first read of a worker
+/// only takes its newest number: what it wrote before is not news, and
+/// numbers that went back, as after its restart, begin again the same way.
+/// A linked worker that did not answer is asked again soon.
+pub fn take_notes() {
+    use std::{
+        collections::BTreeMap,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+    use vendetta_agents::agents::annotations;
+    vendetta_instance::instance_local! {
+        static ASKED: AtomicU64 = AtomicU64::new(0);
+    }
+    vendetta_instance::instance_local! {
+        /// Each worker's newest note filed, and the ask that told of it.
+        static SEEN: Mutex<BTreeMap<String, (u64, u64)>> = const { Mutex::new(BTreeMap::new()) };
+    }
+    let Some(link) = link() else {
+        return;
+    };
+    // Asked with nothing held: callers never wait for each other's answers,
+    // and one that comes after a later ask's is dropped.
+    let ask = ASKED.fetch_add(1, Ordering::AcqRel) + 1;
+    let answered = match listed(&link, "agent_notes", &json!({})) {
+        Ok((answered, failed)) => {
+            if !failed.is_empty() {
+                super::coordinator::want_notes();
+            }
+            answered
+        }
+        Err(_) => {
+            super::coordinator::want_notes();
+            return;
+        }
+    };
+    let mut seen = SEEN.lock().unwrap();
+    for (id, _, result) in answered {
+        // Read one by one: a note whose key names no agent of its worker's
+        // (null, once wrapped) hides none of the others.
+        let notes = result["notes"].as_array().cloned().unwrap_or_default();
+        let number = |note: &Value| note["id"].as_u64().unwrap_or(0);
+        let newest = notes.iter().map(number).max().unwrap_or(0);
+        let last = seen.get(&id).copied();
+        if last.is_some_and(|(asked, _)| asked > ask) {
+            continue;
+        }
+        seen.insert(id.clone(), (ask, newest));
+        let Some(after) = last.map(|(_, note)| note).filter(|last| *last <= newest) else {
+            continue;
+        };
+        for note in notes.iter().filter(|note| number(note) > after) {
+            let (key, said) = (text(note, "conversation_key"), text(note, "text"));
+            if worker_identity(key).is_some_and(|(worker, _)| worker == id)
+                && annotations::one_line(said)
+            {
+                annotations::note(None, key, said);
+            }
+        }
+    }
+}
+
 fn numbered(mut local: Value, method: &str, list: &str) -> Value {
     let Some(link) = link() else {
         return local;
@@ -1328,6 +1390,7 @@ pub fn changed(hooks: &Hooks) {
         Event::History,
         Event::Sandboxes,
         Event::Projects,
+        Event::Notes,
     ] {
         (hooks.deliver)(&event);
     }

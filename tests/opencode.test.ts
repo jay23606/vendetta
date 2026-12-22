@@ -327,6 +327,28 @@ test("opencode reads an aborted turn as interrupted, never as an error", async (
   });
 });
 
+test("opencode reads a conversation too long as failed only when no compaction carries the turn on", async () => {
+  await withPlugin(async ({ emit, state }) => {
+    await emit("session.created", { info: { id: "root" } });
+    const status = (type: string) => emit("session.status", { sessionID: "root", status: { type } });
+    const reply = (id: string) => emit("message.updated", { info: { id, sessionID: "root", role: "assistant", parentID: "msg_01" } });
+    const overflow = () => emit("session.error", { sessionID: "root", error: { name: "ContextOverflowError", data: { message: "private" } } });
+    // Compacted: a newer reply follows.
+    await status("busy"); await reply("msg_02"); await overflow(); await reply("msg_02");
+    expect(state()).toMatchObject({ state: "running", activity: "working" });
+    await reply("msg_03"); await status("idle");
+    expect(state()).toMatchObject({ state: "input", activity: "completed" });
+    // Not compacted: the turn ends on it.
+    await status("busy"); await reply("msg_04"); await overflow(); await reply("msg_04"); await status("idle");
+    expect(state()).toMatchObject({ state: "input", activity: "error",
+      detail: "Agent error · the conversation is too long for the model" });
+    await emit("session.idle", { sessionID: "root" });
+    expect(state().activity).toBe("error");
+    await status("busy"); await status("idle");
+    expect(state().activity).toBe("completed");
+  });
+});
+
 test("opencode observes turn state and preserves concurrent permission/question precedence", async () => {
   await withPlugin(async ({ emit, state, history }) => {
     await emit("session.created", { info: { id: "root" } });
@@ -485,10 +507,21 @@ test("opencode bounds private history and persists only content-free process and
     await emit("session.status", { sessionID: { text: secret }, status: { type: "busy" } });
     await emit("permission.asked", { sessionID: "root", id: { text: secret } });
     expect(state()).toEqual(initial);
-    for (let i = 0; i < 140; i++) {
-      await emit("session.status", { sessionID: "root", status: { type: "busy" } });
-      await emit("session.status", { sessionID: "root", status: { type: "idle" } });
-    }
+    const turns = async (count: number) => {
+      for (let i = 0; i < count; i++) {
+        await emit("session.status", { sessionID: "root", status: { type: "busy" } });
+        await emit("session.status", { sessionID: "root", status: { type: "idle" } });
+      }
+    };
+    // Each entry asks tmux and git, so a turn's two, as written, fill the
+    // history near its bound; the turns after them pass it.
+    await turns(1);
+    const turn = history().slice(-2);
+    const [name] = readdirSync(join(dir, "vendetta", "history"));
+    writeFileSync(join(dir, "vendetta", "history", name), JSON.stringify(Array.from({ length: 125 }, () => turn).flat()));
+    await turns(2);
+    expect(history()).toHaveLength(254);
+    await turns(3);
     const entries = history();
     expect(entries).toHaveLength(256);
     expect(entries[0].state).toBe("running");

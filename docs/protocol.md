@@ -442,7 +442,9 @@ own (such as the [shared tools'](#shared-skills-and-mcp-tools) reloads, or a tur
 harness reports as failed, and why where it says), and publishes `notes`. `agent_notes {}` lists them, oldest first, as `{id, conversation_key, text,
 plugin?}`, `plugin` absent for the worker's own. The messaging plugins post each note
 written after they started, once, as a quiet notice in the conversation's chat: no sound,
-push, or unread count. A note whose conversation has no chat goes nowhere.
+push, or unread count. A note whose conversation has no chat goes nowhere. A linked worker's
+answer holds the other workers' notes too, under their agents' wrapped keys, from when it
+first read each.
 
 ## Harnesses
 

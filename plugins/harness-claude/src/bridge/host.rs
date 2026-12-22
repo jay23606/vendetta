@@ -327,6 +327,7 @@ impl Host {
             permission_mode,
             turn: turn.clone(),
             unseen: fresh.and_then(|s| s.unseen.clone()),
+            model_moved: None,
         };
         // As shown: a stale record's last state never lets an idle stop through
         // while background work runs.

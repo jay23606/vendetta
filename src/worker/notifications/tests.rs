@@ -481,6 +481,53 @@ fn observed_turns_alert_once_after_the_hold_unless_a_hook_did() {
 }
 
 #[test]
+fn a_turn_that_failed_before_a_listing_saw_it_run_is_told_once_each_time() {
+    vendetta_layers_testing::serve();
+    let start = Instant::now();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let boot = vendetta_ui_common::process::boot_id();
+    let me = std::process::id();
+    let own = vendetta_ui_common::process::process_start(me);
+    let process = vendetta_protocol::process_key(boot, "fixture", me, &own);
+    let error = "Agent error · needs attention";
+    let done = "Turn complete · ready for you";
+    let shown = |detail: &str, ago_ms: i64| {
+        let mut agents = listing(&[(&process, "input", false, detail)]);
+        agents[0]["updated_ms"] = (now_ms - ago_ms).into();
+        agents
+    };
+    let mut transitions = Transitions::default();
+    // What discovery knows failed, and how long ago; and what a listing shows.
+    let mut told = |turn: &str, ago_ms: i64, agents: &[serde_json::Value]| {
+        transitions
+            .failed_now
+            .insert(process.clone(), (turn.to_owned(), now_ms - ago_ms));
+        transitions.observe(agents, start);
+        kinds(transitions.due(start + HOLD)).len()
+    };
+    // What the first listing shows failed is no news.
+    assert_eq!(told("t1", 100_000, &shown(error, 100_000)), 0);
+    assert_eq!(told("t1", 100_000, &shown(error, 100_000)), 0);
+    // The next turn fails too, and another 5 s later: each is told, once.
+    assert_eq!(told("t2", 60_000, &shown(error, 60_000)), 1);
+    let rewritten = told("t2", 58_500, &shown(error, 58_500));
+    assert_eq!(rewritten, 0, "its record rewritten");
+    assert_eq!(told("t3", 53_500, &shown(error, 53_500)), 1);
+    // Missed by a listing, it is not told again.
+    assert_eq!(told("t3", 53_500, &[]), 0);
+    let listed = told("t3", 20_000, &shown(error, 20_000));
+    assert_eq!(listed, 0, "listed again");
+    // Discovery knows of the next before the listing that shows it comes: one
+    // read late shows the turn before, done or failed.
+    assert_eq!(told("t4", 10_000, &shown(done, 15_000)), 0);
+    assert_eq!(told("t4", 10_000, &shown(error, 20_000)), 0);
+    assert_eq!(told("t4", 10_000, &shown(error, 10_000)), 1);
+    // A record written now of a turn that failed long ago.
+    assert_eq!(told("t5", 86_400_000, &shown(done, 5_000)), 0);
+    assert_eq!(told("t5", 86_400_000, &shown(error, 86_400_000)), 0);
+}
+
+#[test]
 fn a_refused_login_seen_in_the_listing_alone_is_an_error() {
     vendetta_layers_testing::serve();
     let start = Instant::now();

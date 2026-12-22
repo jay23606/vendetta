@@ -1755,7 +1755,7 @@ tier = "deploy"
 hosted = false  # its targets are timings, which a shared runner's neighbours skew: Deploy runs it when its files change
 paths = ["plugins/diff/**", "crates/plugins/src/ui.rs", "tests/diff_bench.py"]
 before = ["release"]
-note = "The plugin's costs on this repo and a synthetic large one, against its targets; --out FILE keeps the numbers."
+note = "The plugin's costs on this repo, a synthetic large one, and 200 changes of deleted chats, against its targets; --out FILE keeps the numbers."
 exclusive = true  # timings other tests would skew
 
 [[test]]

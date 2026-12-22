@@ -67,6 +67,12 @@ extension MockSocket {
                 return true
             }
             let published = Self.diffPage(page)?.nodes[node]
+            if let choice = frame["choice"].int, let picked = published?["ask"]["choices"][choice]["on"], picked["action"] == "close_deleted" {
+                Self.closedChats.formUnion(picked["args"]["close"] == "all" ? ["gone", "there"] : ["gone"])
+                push(["type": "ui_action_result", "request": frame["request"], "ok": true])
+                refreshDiff()
+                return true
+            }
             let on = frame["item"].int.map { published?["actions"][$0]["on"] ?? .null } ?? published?["on"] ?? .null
             guard on["action"] == "load" else {
                 push(["type": "ui_action_result", "request": frame["request"], "ok": false, "message": "No such action"])
@@ -486,6 +492,58 @@ extension MockSocket {
         ["kind": "stack", "axis": "column", "chat": .string(diffTopic), "children": .array(children.map(JSON.string))]
     }
 
+    /// Two open changes of deleted chats on the Changes page (`MUX_DELETED_CHATS`), one with its
+    /// branch gone, with the buttons that list and close them as the plugin publishes them; off
+    /// otherwise.
+    static let deletedChats = ProcessInfo.processInfo.environment["MUX_DELETED_CHATS"] != nil
+    static var closedChats: Set<String> = []
+
+    private static func addDeletedChats(_ nodes: inout [String: JSON]) {
+        func set(_ key: String, _ field: String, _ value: JSON) {
+            guard case .object(var node) = nodes[key] else { return }
+            node[field] = value
+            nodes[key] = .object(node)
+        }
+        let rows = [("d1", "Old cart banner", "cart-banner", "gone"), ("d2", "Refund emails", "refund-emails", "there")]
+        for (id, title, branch, chat) in rows {
+            let open = !closedChats.contains(chat)
+            let state: JSON = open ? (chat == "gone" ? ["text": "Branch gone", "tone": "alarm"] : ["text": "Open"]) : ["text": "Closed", "tone": "muted"]
+            var spans = [state]
+            if open { spans.append(["text": "Chat deleted", "faint": true]) }
+            spans += [["text": .string(branch), "faint": true], ["time": ago(60 * 30), "style": "age"]]
+            nodes["row:\(id)"] = [
+                "kind": "row", "title": .string(title), "project": ["name": "shop"], "spans": .array(spans),
+                "facets": open ? ["state": ["open"], "project": ["shop"], "chat": [.string(chat)]] : ["state": ["closed"], "project": ["shop"]],
+            ]
+        }
+        set("list", "children", .array([.string("row:\(diffChange)"), "row:b21e0", "row:d1", "row:d2"]))
+        var facets = nodes["filters"]?["facets"].array ?? []
+        var top: [JSON] = ["head", "filters", "list"]
+        let left = rows.map(\.3).filter { !closedChats.contains($0) }
+        set("head", "subtitle", .string("\(1 + left.count) open change\(left.isEmpty ? "" : "s") · 1 with open comments"))
+        if !left.isEmpty {
+            let all = left.count
+            let only: JSON = ["chat": ["gone", "there"]]
+            nodes["deleted"] = ["kind": "stack", "axis": "row", "children": ["deleted-list", .string("close:\(all)")]]
+            nodes["deleted-list"] = ["kind": "button", "label": .string("\(all) from deleted chats"), "style": "secondary",
+                                     "on": ["filter": ["state": ["open"], "chat": ["gone", "there"], "project": [], "agent": []]]]
+            let every: JSON = ["label": .string(all == 1 ? "Close it" : "Close all \(all)"), "on": ["action": "close_deleted", "args": ["close": "all"]]]
+            let gone: JSON = ["label": "Close the 1 with no branch", "on": ["action": "close_deleted", "args": ["close": "gone"]]]
+            nodes["close:\(all)"] = [
+                "kind": "button", "label": .string(all == 1 ? "Close 1 change…" : "Close \(all) changes…"), "style": "secondary", "only": only,
+                "ask": ["title": .string("Close \(all == 1 ? "1 change" : "\(all) changes") from deleted chats?"),
+                        "text": .string((all == 2 ? "Branch gone: 1 change. " : "") + "Branch still there, or not known: 1 change, which may hold work that is not merged."),
+                        "note": "This counts every project. No branch, work tree or commit is deleted. A closed change can't be opened again; it stays listed under Closed.",
+                        "cancel": "Cancel", "choices": .array(all == 2 ? [gone, every] : [every])],
+            ]
+            facets.append(["id": "chat", "label": "Deleted chat", "style": "menu", "options": [
+                ["value": "gone", "label": "Branch gone"], ["value": "there", "label": "Branch still there, or not known"]]])
+            top.insert("deleted", at: 2)
+        }
+        nodes["filters"] = ["kind": "filter_bar", "facets": .array(facets)]
+        set("top", "children", .array(top))
+    }
+
     /// A page of the plugin by id; nil for one it does not have.
     static func diffPage(_ page: String) -> (title: String, nodes: [String: JSON])? {
         let title = "Backoff for the link"
@@ -522,6 +580,7 @@ extension MockSocket {
                 ],
             ]
             nodes["top"] = ["kind": "stack", "axis": "column", "children": ["head", "filters", "list"]]
+            if deletedChats { addDeletedChats(&nodes) }
             return ("Changes", nodes)
         case let page where page == "change-\(diffChange)" || page.hasPrefix("change-\(diffChange)-r"):
             let n = revision(page)

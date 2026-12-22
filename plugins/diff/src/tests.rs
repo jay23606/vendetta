@@ -25,6 +25,13 @@ struct Worker {
     refused: Vec<String>,
     contributions: Option<Value>,
     annotations: Vec<Value>,
+    /// The journal of deletions; none: it cannot be read.
+    deletions: Option<Vec<Value>>,
+    /// What `ui_take` answers, and the last `ui_reply`.
+    taken: Value,
+    replied: Value,
+    /// It gave up on the call before this method came, which it refuses.
+    gave_up: &'static str,
 }
 
 /// A worker stand-in on one end of a socket pair: answers each call as the
@@ -45,6 +52,23 @@ fn serve(stream: UnixStream, worker: Arc<Mutex<Worker>>) {
                 "list_agents" => Ok(json!({"agents": state.agents})),
                 "list_history" => Ok(json!({"entries": []})),
                 "teams" => Ok(json!({"managers": {}})),
+                "deletions_list" => match &state.deletions {
+                    Some(requests) if params["since"] == requests.len() => {
+                        Ok(json!({"generation": requests.len(), "unchanged": true}))
+                    }
+                    Some(requests) => {
+                        Ok(json!({"requests": requests, "generation": requests.len()}))
+                    }
+                    None => Err("The journal cannot be read".into()),
+                },
+                late if late == state.gave_up => {
+                    Err("ui_call_unknown: no such call for this plugin".into())
+                }
+                "ui_take" => Ok(state.taken.clone()),
+                "ui_reply" => {
+                    state.replied = params.clone();
+                    Ok(json!({}))
+                }
                 "read_agent_history" => Ok(json!({"messages": []})),
                 "ui_set_page" => {
                     let too_big = params["nodes"]
@@ -94,6 +118,8 @@ fn serve(stream: UnixStream, worker: Arc<Mutex<Worker>>) {
         }
     });
 }
+
+mod deleted;
 
 struct Rig {
     plugin: Plugin,
@@ -1134,7 +1160,7 @@ fn counted_range(temp: &Path) -> (PathBuf, git::Mirror, String, String) {
     git(&repo, &["commit", "-q", "--allow-empty", "-m", "Nothing"]);
     git(&repo, &["merge", "-q", "--no-ff", "-m", "Merge", "side"]);
     let common = repo.join(".git");
-    let mirror = git::Mirror::open(&temp.join("mirrors"), &common).unwrap();
+    let mut mirror = git::Mirror::open(&temp.join("mirrors"), &common).unwrap();
     mirror.fetch(&common).unwrap();
     let base = git(&repo, &["rev-parse", "main"]);
     let tip = git(&repo, &["rev-parse", "work"]);
@@ -1176,7 +1202,7 @@ fn logged_counts(repo: &Path, range: &str) -> std::collections::HashMap<String, 
 #[test]
 fn a_range_s_commit_counts_match_git_log_and_a_second_load_reads_only_new_commits() {
     let temp = tempfile::tempdir().unwrap();
-    let (repo, mirror, base, tip) = counted_range(temp.path());
+    let (repo, mut mirror, base, tip) = counted_range(temp.path());
     let range = format!("{base}..{tip}");
     let oracle = logged_counts(&repo, &range);
     let mut cache = cache::Cache::default();
