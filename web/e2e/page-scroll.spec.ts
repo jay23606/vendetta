@@ -32,8 +32,9 @@ async function scrollTest(page: Page, html = SCROLL_TEST) {
   await chatAtRest(page);
   const inside = (await (await card.locator("iframe").elementHandle())!.contentFrame())!;
   const box = page.locator(".chat__scroll");
-  const place = () => box.evaluate((el) => el.scrollTop);
-  const fromEnd = () => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  // As drawn: a jump is put back before the frame it comes in.
+  const place = () => box.evaluate((el) => new Promise<number>((done) => requestAnimationFrame(() => done(el.scrollTop))));
+  const fromEnd = () => box.evaluate((el) => new Promise<number>((done) => requestAnimationFrame(() => done(el.scrollHeight - el.scrollTop - el.clientHeight))));
   /** The frames drawn in which a jump, its word and its way back come. */
   const drawn = () => page.evaluate(() => new Promise<void>((done) => {
     let left = 8;
