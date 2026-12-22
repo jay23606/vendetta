@@ -513,35 +513,23 @@ impl Plugin {
         let revision = change.latest().context("No revision")?.clone();
         self.mirror(&change.repo.common)?;
         let mirror = &self.mirrors[&change.repo.common];
-        // Past the commits a revision keeps, its commits are read again.
-        let mut sha = None;
+        // The latest revision that has it: a rebase or an amend leaves it to the ones before.
+        let mut found = None;
         for r in change.revisions.iter().rev() {
-            let listed = if r.whole() {
-                r.commits.iter().map(|c| c.sha.clone()).collect()
-            } else {
-                let read = self.cache.commits(mirror, &r.merge_base, &r.tip)?;
-                read.iter().map(|c| c.sha.clone()).collect::<Vec<_>>()
-            };
-            sha = listed.into_iter().find(|s| s.starts_with(short));
-            if sha.is_some() {
+            // What a revision keeps answers for it; past that its commits are read.
+            if r.whole() && !r.commits.iter().any(|c| c.sha.starts_with(short)) {
+                continue;
+            }
+            let all = self.cache.commits(mirror, &r.merge_base, &r.tip)?;
+            found = all.iter().find(|c| c.sha.starts_with(short)).cloned();
+            if found.is_some() {
                 break;
             }
         }
-        let sha = sha.context("That commit is in none of the change's revisions")?;
+        let commit = found.context("That commit is in none of the change's revisions")?;
+        let (add, del) = self.cache.line_counts(mirror, slice::from_ref(&commit))?[0];
+        let sha = commit.sha;
         let parent = mirror.parent(&sha);
-        let logged = self
-            .cache
-            .commits(mirror, &revision.merge_base, &revision.tip)
-            .ok()
-            .and_then(|all| all.iter().find(|c| c.sha == sha).cloned());
-        let (add, del) = logged
-            .as_ref()
-            .and_then(|c| self.cache.line_counts(mirror, slice::from_ref(c)).ok())
-            .and_then(|counts| counts.first().copied())
-            .unwrap_or_default();
-        let (subject, author) = logged
-            .map(|c| (c.subject, c.author))
-            .unwrap_or_else(|| (sha.clone(), String::new()));
         let local = if change.repo.remote.is_some() {
             Some(self.cache.not_on_remote(mirror, &revision.tip)?)
         } else {
@@ -597,8 +585,8 @@ impl Plugin {
                 None
             }
         });
-        let mut header = json!({"kind": "header", "title": subject,
-            "subtitle": format!("{short8} · {author} · +{add} −{del}"), "trailing": []});
+        let mut header = json!({"kind": "header", "title": commit.subject,
+            "subtitle": format!("{short8} · {} · +{add} −{del}", commit.author), "trailing": []});
         let mut notices = Vec::new();
         let mut extra = Vec::new();
         notices.push((

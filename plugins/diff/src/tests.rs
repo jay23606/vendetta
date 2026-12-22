@@ -865,7 +865,8 @@ fn the_commits_page_counts_lines_only_for_the_commits_it_shows() {
         .plugin
         .command("open", &json!({"title": "Long"}), &caller(&project))
         .unwrap();
-    let id = format!("commits-{}", opened["id"].as_str().unwrap());
+    let change = opened["id"].as_str().unwrap().to_owned();
+    let reads = |rig: &Rig| rig.plugin.cache.numstat_reads;
     let rows = |page: &Value| -> Vec<Value> {
         let keys = kind(page, "list")[0].1["children"].as_array().unwrap();
         keys.iter()
@@ -873,10 +874,25 @@ fn the_commits_page_counts_lines_only_for_the_commits_it_shows() {
             .collect()
     };
 
+    // The oldest commit's page counts it alone.
+    let sha = git(
+        &project,
+        &["rev-parse", &format!("long~{}", build::COMMITS + 1)],
+    );
+    let one = rig.open(&format!("commit-{change}-{}", &sha[..12]));
+    let header = kind(&one, "header")[0].1;
+    assert_eq!(header["title"], "Step 0");
+    assert!(
+        header["subtitle"].as_str().unwrap().ends_with("+1 −1"),
+        "{header}"
+    );
+    assert_eq!(reads(&rig), 1);
+
+    let id = format!("commits-{change}");
     let page = rig.open(&id);
     let first = rows(&page);
     assert_eq!(first.len(), build::COMMITS);
-    assert_eq!(rig.plugin.cache.numstat_reads, build::COMMITS);
+    assert_eq!(reads(&rig), 1 + build::COMMITS);
     assert_eq!(page["nodes"]["more"]["label"], "Show 2 more");
     assert_eq!(first[0]["spans"][1]["text"], "+1 −0");
 
@@ -884,16 +900,48 @@ fn the_commits_page_counts_lines_only_for_the_commits_it_shows() {
     let page = rig.page(&id);
     let all = rows(&page);
     assert_eq!(all[..build::COMMITS], first[..]);
-    let oldest = &all[build::COMMITS + 1];
-    assert_eq!(oldest["spans"][1]["text"], "+1 −1");
-    assert_eq!(rig.plugin.cache.numstat_reads, build::COMMITS + 2);
+    assert_eq!(all[build::COMMITS + 1]["spans"][1]["text"], "+1 −1");
+    assert_eq!(reads(&rig), build::COMMITS + 2);
     assert!(page["nodes"].get("more").is_none(), "{page}");
+}
 
-    // One commit's page counts that commit alone, here counted already.
-    let one = rig.open(oldest["on"]["page"].as_str().unwrap());
-    let subtitle = kind(&one, "header")[0].1["subtitle"].to_string();
-    assert!(subtitle.contains("+1 −1"), "{subtitle}");
-    assert_eq!(rig.plugin.cache.numstat_reads, build::COMMITS + 2);
+#[test]
+fn a_commit_a_later_revision_replaced_opens_with_its_own_words_and_counts() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = temp.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    git(&project, &["init", "-q", "-b", "main"]);
+    commit(&project, "a.txt", "one\n", "Start");
+    git(&project, &["checkout", "-q", "-b", "work"]);
+    commit(&project, "a.txt", "two\nthree\n", "First try");
+    let mut rig = rig(temp);
+    let opened = rig
+        .plugin
+        .command("open", &json!({"title": "Work"}), &caller(&project))
+        .unwrap();
+    let id = opened["id"].as_str().unwrap().to_owned();
+    std::fs::write(project.join("a.txt"), "four\n").unwrap();
+    git(
+        &project,
+        &["commit", "-q", "-a", "--amend", "-m", "Second try"],
+    );
+    assert!(rig.plugin.refresh_repo(&project.join(".git")).unwrap());
+
+    for (revision, title, counts) in [(1, "First try", "+2 −1"), (2, "Second try", "+1 −1")] {
+        let commits = rig.open(&format!("commits-{id}-r{revision}"));
+        let key = kind(&commits, "list")[0].1["children"][0].as_str().unwrap();
+        let row = &commits["nodes"][key];
+        assert_eq!(row["title"], title);
+        assert_eq!(row["spans"][1]["text"], counts);
+        let page = rig.open(row["on"]["page"].as_str().unwrap());
+        let header = kind(&page, "header")[0].1;
+        assert_eq!(header["title"], title);
+        let subtitle = header["subtitle"].as_str().unwrap();
+        let words: Vec<&str> = subtitle.split(" · ").collect();
+        assert_eq!(words.len(), 3, "{subtitle}");
+        assert!(!words[1].is_empty(), "its author: {subtitle}");
+        assert_eq!(words[2], counts);
+    }
 }
 
 /// A change as the plugin keeps it: merged by agent `n`, its branch and base gone.
