@@ -121,10 +121,12 @@ const UNDER = ["manager"] as const;
 
 const openChat = (topic?: string) => topic && store.show({ kind: "topic", topic });
 
-/** What a card's answers go to, `state` as the card draws it: its words are of the same message (`chat.asking`). */
+/** What a card's answers go to, `state` as the card draws it: its words are of the same message (`chat.asking`). None for
+ * an approval those words don't say all of: that is allowed in its chat. */
 function askedOf(state: chat.ChatState, topic: string | undefined, at: AgentState): Message | undefined {
-  const id = topic && chat.asking(state, topic, at)?.message;
-  return id ? chat.find(state, topic, id) : undefined;
+  const asking = topic ? chat.asking(state, topic, at) : undefined;
+  const asked = asking?.message ? chat.find(state, topic, asking.message) : undefined;
+  return asked?.approval && !asking?.whole ? undefined : asked;
 }
 
 /** One answer on a card; `answer` is what the keyboard presses it by. */

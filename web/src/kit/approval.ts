@@ -20,6 +20,12 @@ export interface ApprovalCard {
   diff: DiffLine[];
   /** How many of `diff` show before the card is opened. */
   diff_folded: number;
+  /** The call's other arguments, `name: value` a line each. */
+  args: string | null;
+  /** Its first lines, as `code_folded`. */
+  args_folded: string | null;
+  /** Some of the call is not on the card: what it says of that, and what its Allow asks first. */
+  partial: { note: string; confirm: string } | null;
   reason: string | null;
   /** The owner can still answer it. */
   open: boolean;

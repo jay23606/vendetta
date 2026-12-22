@@ -21,16 +21,19 @@
 }
 .approval-card__path {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   min-width: 0;
   font: 400 var(--text-xs) / 1.4 var(--font-mono);
   color: var(--ink-2);
 }
+.approval-card__path svg {
+  flex: none;
+  margin-top: 2px;
+}
 .approval-card__path span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .approval-card__code {
   display: grid;
@@ -47,6 +50,12 @@
   color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.approval-card__arg {
+  display: block;
+  min-height: 1lh;
+  padding-left: 4ch;
+  text-indent: -4ch;
 }
 .approval-card__diff {
   padding-inline: 0;
@@ -251,4 +260,9 @@
   flex: none;
   margin-top: 3px;
   color: var(--ink-3);
+}
+/* Some of what is asked is not on the card. */
+.answerable-note.is-ask,
+.answerable-note.is-ask svg {
+  color: var(--tone-ask-ink);
 }

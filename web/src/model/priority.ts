@@ -1,6 +1,7 @@
 // Command mode's priority cards: every open question and approval the command
 // feed covers and what is said of each, as the kit gives them
 // (crates/kit/src/command.rs).
+import type { ApprovalCard } from "../kit/approval";
 import * as chat from "../kit/chatState";
 import type { Choice } from "../kit/models";
 
@@ -13,14 +14,16 @@ export interface PriorityCard {
   ts: number;
   /** The agent's title. */
   title: string;
-  /** What it asks: "Wants to run a command" over an approval's `code`, all that is known without. */
+  /** What it asks: "Wants to run a command" over an approval's `call`. */
   text: string;
   /** The same with the agent's name before it. */
   headline: string;
   tool?: string;
-  /** The command, file or other argument in one line, its line breaks marked. */
+  /** An approval's call, as its chat's card shows it. */
+  call?: ApprovalCard;
+  /** Its arguments in one line, as an answer by voice reads them back. */
   code?: string;
-  /** An approval's Allow once and Deny buttons; a question's options when one press answers it. */
+  /** An approval's Allow once and Deny buttons, Allow only where `call` shows all of it; a question's options when one press answers it. */
   allow?: Choice;
   deny?: Choice;
   options: Choice[];

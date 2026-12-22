@@ -465,7 +465,7 @@ const served = Bun.serve({
       return new Response("queued");
     }
     if (url.pathname === "/transcribe-log") return Response.json(transcribed);
-    if (url.pathname === "/command-approval") return new Response(commandApproval(url.searchParams.get("topic") ?? "t4"));
+    if (url.pathname === "/command-approval") return new Response(commandApproval(url.searchParams.get("topic") ?? "t4", url.searchParams.get("call") ?? undefined));
     if (url.pathname === "/alert") {
       // An agent's alert falls due: `age` ms after it was raised, as a live event, or with `quiet` only in the next snapshot.
       // An empty `topic` is the root chat, where `origin_kind` and `origin_name` name what sounded it.

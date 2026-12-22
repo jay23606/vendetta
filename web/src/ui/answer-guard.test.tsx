@@ -133,6 +133,15 @@ test("Chat: an approval just come takes no press at once", async () => {
   await heldThenPressed(app, () => within(screen.getByTestId("approval-card")).getByRole("button", { name: "Allow once" }));
 });
 
+test("Chat: nor does the dialog that asks again before a request that can't show whole is allowed", async () => {
+  const app = await open("#/topic/t4");
+  await mock("/command-approval?topic=t4&call=partial");
+  const card = await waitFor(() => screen.getByTestId("approval-card"));
+  settle();
+  await app.user.click(within(card).getByRole("button", { name: "Allow once" }));
+  await heldThenPressed(app, () => within(screen.getByRole("dialog")).getByRole("button", { name: "Allow once" }));
+});
+
 test("Chat: a second press on a question's first page answers nothing of its next", async () => {
   const app = await open("#/topic/t9");
   await ask("t9", "release");
