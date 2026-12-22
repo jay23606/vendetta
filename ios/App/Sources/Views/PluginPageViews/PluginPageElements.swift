@@ -506,22 +506,23 @@ struct UiRow: View {
     }
 }
 
-/// A project's colour mark and name.
-struct ProjectMark: View {
-    @Environment(AppModel.self) private var model
-    var project: String
+/// One small item: what is wrong in its tone, then what it is about, then its project.
+private struct NoticeWords: View {
+    var node: JSON
 
     var body: some View {
-        HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(model.projectColor(project).map(Quiet.project) ?? Quiet.rule2)
-                .frame(width: 8, height: 8)
-            Text(project).lineLimit(1)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(node["kicker"].string ?? "").secondFont(.semibold)
+                .foregroundStyle(UiTone.color(node["tone"].string) ?? Quiet.askInk)
+                .layoutPriority(2)
+            if let text = node["text"].string, !text.isEmpty { Text(text).secondLine().layoutPriority(1) }
+            if let project = node["project"]["name"].string { Text(project).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).fixedSize() }
         }
+        .lineLimit(1)
     }
 }
 
-/// One small item: what is wrong in its tone, then what it is about.
+/// A notice on its own line in a wide window's row of them.
 struct UiNotice: View {
     @Environment(AppModel.self) private var model
     var key: String
@@ -534,26 +535,18 @@ struct UiNotice: View {
             Haptics.select()
             if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
         } label: {
-            HStack(spacing: 5) {
-                Text(node["kicker"].string ?? "").font(Quiet.Fonts.meta.weight(.semibold))
-                    .foregroundStyle(UiTone.color(node["tone"].string) ?? Quiet.ask)
-                if let project = node["project"]["name"].string {
-                    ProjectMark(project: project).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
-                }
-                Text(node["text"].string ?? "").font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
-            }
-            .lineLimit(1)
-            .padding(.horizontal, 9)
-            .frame(maxWidth: 420, minHeight: 26)
-            .overlay(shape.strokeBorder(Quiet.rule2, lineWidth: 1))
-            .contentShape(shape)
+            NoticeWords(node: node)
+                .padding(.horizontal, 9)
+                .frame(maxWidth: 420, minHeight: 28)
+                .overlay(shape.strokeBorder(Quiet.rule2, lineWidth: 1))
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// A phone's notices, a row each so none is cut: the first ones, and the rest once asked.
+/// A phone's notices, a line each: the first two, and the rest once asked for at the second one's end.
 struct UiNoticeRows: View {
     @Environment(AppModel.self) private var model
     var keys: [String]
@@ -563,48 +556,38 @@ struct UiNoticeRows: View {
     static let first = 2
 
     var body: some View {
-        let shown = all || keys.count <= Self.first + 1 ? keys : Array(keys.prefix(Self.first))
+        let shown = all ? keys : Array(keys.prefix(Self.first))
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(shown, id: \.self) { row($0) }
-            if shown.count < keys.count {
-                Button {
-                    Haptics.select()
-                    withAnimation(.quietMotion) { all = true }
-                } label: {
-                    Text("\(keys.count - shown.count) more").secondLine(weight: .medium).frame(minHeight: 40).contentShape(Rectangle())
+            ForEach(shown, id: \.self) { key in
+                HStack(spacing: 12) {
+                    Button {
+                        Haptics.select()
+                        if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
+                    } label: {
+                        NoticeWords(node: scope.node(key))
+                            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    if key == shown.last, keys.count > Self.first {
+                        Button(all ? "Show fewer" : "\(keys.count - Self.first) more") {
+                            Haptics.select()
+                            withAnimation(.quietMotion) { all.toggle() }
+                        }
+                        .buttonStyle(.plain)
+                        .secondLine(weight: .medium)
+                        .frame(minHeight: 38)
+                        .contentShape(Rectangle())
+                        .fixedSize()
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, Quiet.Metrics.side)
         .padding(.bottom, 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ui-notices")
-    }
-
-    private func row(_ key: String) -> some View {
-        let node = scope.node(key)
-        let about = [node["project"]["name"].string, node["text"].string].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return Button {
-            Haptics.select()
-            if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
-        } label: {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(node["kicker"].string ?? "").secondLine(UiTone.color(node["tone"].string) ?? Quiet.askInk, weight: .semibold)
-                    if !about.isEmpty { Text(about).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(2) }
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 4)
-                RowChevron()
-            }
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
-            .rowRule(leading: 0)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
     }
 }
 
