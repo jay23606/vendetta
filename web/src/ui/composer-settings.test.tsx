@@ -522,6 +522,20 @@ test("voice links start voice mode with Master or a chat", async () => {
   await waitFor(() => expect(document.querySelector(".chat .voice-panel")).not.toBeNull());
 });
 
+test("a voice link the page opens with talks once the server has answered", async () => {
+  await openApp("#/voice/t4");
+  await waitFor(() => expect(document.querySelector(".chat .voice-panel")).not.toBeNull());
+  expect(location.hash).toBe("#/topic/t4");
+  expect(document.body).not.toHaveTextContent("Voice is off");
+});
+
+test("a voice link to a chat that is not here talks to nobody", async () => {
+  const { store } = await openApp("#/voice/t-nowhere");
+  await waitFor(() => expect(store.voiceAsked).toBeUndefined());
+  expect(store.voiceMode).toBeUndefined();
+  expect(document.querySelector(".voice-panel")).toBeNull();
+});
+
 test("vendetta:// links in a reply open this app's screens, as on iOS", async () => {
   const { user } = await openApp("#/topic/t4");
   await mock(`/say?topic=t4&text=${encodeURIComponent("Talk at vendetta://voice/t4 or see [your tasks](vendetta://tasks).")}`);

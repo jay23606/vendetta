@@ -220,6 +220,8 @@ export class AppStore {
   /** A voice call, where the server offers them (`features.voice_conversation`): voice mode then starts one. */
   voiceCall?: VoiceCall;
   voiceConversation = false;
+  /** What a voice link asked for: a chat, or the Master without one, and until when it may still start. */
+  voiceAsked?: { topic?: string; until: number };
   /** `features.worker_outdated`: the worker still runs a binary an install replaced, so the chats ask for a restart. */
   workerOutdated = false;
   /** The transport kinds a call offers, most preferred first; tests replace them. */

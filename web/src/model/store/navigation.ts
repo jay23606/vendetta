@@ -148,9 +148,21 @@ export class NavigationSlice {
     if (topic) this.route = { kind: "topic", topic };
     this.syncOverride();
     this.noteVisit();
-    this.startVoiceMode(topic ?? this.masterTopic);
+    this.voiceAsked = { topic, until: Date.now() + 30_000 };
+    // As the page loads it waits: the server has yet to say what it offers.
+    if (this.isOnline) this.startAskedVoice();
     this.changed();
     return true;
+  }
+
+  /** Starts what a voice link asked for, unless that took too long, or its chat is not one here or was left meanwhile. */
+  startAskedVoice(this: AppStore) {
+    const asked = this.voiceAsked;
+    this.voiceAsked = undefined;
+    if (!asked || Date.now() > asked.until) return;
+    const { topic } = asked;
+    if (topic !== undefined && !(this.route.kind === "topic" && this.route.topic === topic && this.state.topics[topic])) return;
+    this.startVoiceMode(topic ?? this.masterTopic);
   }
 
   /** Remembers that the chat or project page on screen was shown now, for the jump dialog. */

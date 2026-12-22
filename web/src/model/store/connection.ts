@@ -538,6 +538,7 @@ export class ConnectionSlice {
     this.commandLine?.update();
     // Opened by its address; not on the way out, before the address change is heard.
     if (this.route.kind === "command" && !this.command && parseRoute(location.hash).kind === "command") this.enterCommand();
+    if (this.voiceAsked && events.some((e) => e.type === "snapshot" || e.type === "welcome")) this.startAskedVoice();
     // Read here or anywhere, or answered: those notices are done.
     const clears = events.flatMap((e): webPush.Cleared[] => {
       const topic = typeof e.topic === "string" ? e.topic : null;
