@@ -90,6 +90,23 @@ test("a row has its state, its title, its bell and its age on one line, and wher
   await expect(unread.locator(".row__team")).toHaveText(/\S/);
 });
 
+test("under the pointer a row's unread count and age give their place to its button, and stay while agents are chosen", async ({ page }) => {
+  await crowded(page, 1280);
+  const unread = page.locator(".sidebar .row", { hasText: "acme-web offer import" });
+  const end = unread.locator(".row__end");
+  await unread.hover();
+  await expect(unread.locator(".row__more")).toHaveCSS("opacity", "1");
+  await expect(end).toBeHidden();
+  await page.mouse.move(900, 500);
+  await expect(end).toBeVisible();
+  await page.keyboard.press("x");
+  await expect(page.getByRole("toolbar", { name: "Selected agents" })).toBeVisible();
+  await unread.hover();
+  await expect(unread.locator(".row__more")).toHaveCount(0);
+  await expect(end).toBeVisible();
+  await expect(end).toContainText("13");
+});
+
 test("collapsed projects sit tightly together without a host, and See all opens the project page", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page);

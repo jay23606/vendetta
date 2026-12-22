@@ -83,11 +83,3 @@
   display: grid;
   place-items: center;
 }
-
-
-/* Simple: a project's name shows whole, wrapping before it is cut. */
-.project.is-simple .project__name {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  flex: 1 1 auto;
-}

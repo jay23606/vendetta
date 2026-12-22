@@ -454,10 +454,6 @@ input[type="range"] {
   --tone: var(--tone-quiet);
   --tone-ink: var(--ink-2);
 }
-.tone-accent {
-  --tone: var(--accent);
-  --tone-ink: var(--accent);
-}
 
 @keyframes pulse {
   50% {

@@ -51,9 +51,6 @@
 .entry + .entry {
   border-top: 1px solid var(--line);
 }
-.entry.is-unavailable .entry__top strong {
-  color: var(--ink-2);
-}
 .entry__text {
   display: grid;
   gap: 1px;

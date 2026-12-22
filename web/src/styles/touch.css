@@ -59,12 +59,12 @@
   }
 }
 .swipe__action--danger {
-  color: var(--ground);
-  background: var(--tone-alarm);
+  color: var(--on-tone);
+  background: var(--tone-alarm-ink);
 }
 .swipe__action--live {
-  color: var(--ground);
-  background: var(--tone-live);
+  color: var(--on-tone);
+  background: var(--tone-live-ink);
 }
 /* Swiped most of the way, the first action takes the whole row: letting go runs it. */
 .swipe__actions.is-full .swipe__action:not(.is-first) {
