@@ -1204,19 +1204,23 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(draw(), 0, "rows, headers, menus, swipes, Stop and starts come with the chats' models")
         XCTAssertEqual(draw(), 0)
         // Their clocks tick: a start is worded again every 2 s, and Stop counts each second, on a chat
-        // told only now to stop, as it counts for 10 s.
+        // told only now to stop, as it counts for 10 s; from 5 s on, so what the frame brought settles first.
         let stopping = MockSocket.stubborn
-        MockSocket.stoppingSince[stopping] = (Date().timeIntervalSince1970 * 1000).rounded()
+        MockSocket.stoppingSince[stopping] = (Date().timeIntervalSince1970 * 1000).rounded() + 5000
         let told = try XCTUnwrap(MockSocket().snapshot()["topics"].array?.first { $0["id"].string == stopping })
         model.change { $0.applying(["type": "topic", "seq": .number(Double($0.seq + 1)), "topic": told]).changes }
         let counts = await wait { model.feed(stopping).menu.stop?.phase == "stopping" }
         XCTAssertTrue(counts, "the frame reached the chat")
         try await settle(4)
-        let shown = model.feed(stopping).menu.stop?.label
+        // Three changes take 2 s at least. Awaited: a run loop run here would keep the main actor from counting.
+        var labels = Set<String?>()
         let before = KitCalls.count
-        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+        let counted = await wait {
+            labels.insert(model.feed(stopping).menu.stop?.label)
+            return labels.count > 3
+        }
         XCTAssertEqual(KitCalls.count - before, 0, "ticking asked the kit: \(KitCalls.since(before))")
-        XCTAssertNotEqual(model.feed(stopping).menu.stop?.label, shown, "Stop counted meanwhile")
+        XCTAssertTrue(counted, "Stop counted meanwhile: \(labels)")
         // A row's menu is the kit's, as its chat's model holds it, its member's sections per manager.
         let lead = try XCTUnwrap(topics.first { $0.id == "t-lead" })
         XCTAssertEqual(model.feed(lead.id).menu.sections(under: nil), ChatAction.items(for: lead, voice: model.listing.transcription, voiceMode: model.voiceModeOn, unread: model.hasUnread(chats: [lead.id]), pinned: model.pins.pinned(agent: lead.id)))
