@@ -398,6 +398,36 @@ fn plugin_control(supervised: bool) -> (tempfile::TempDir, Control) {
     (dir, Control::new(host).supervised(move || supervised))
 }
 
+/// What changes the library (rules 35, 45) is the owner's decision: a supervised
+/// plugin is refused, and one relaying the owner's decision from the app gets past
+/// the check (to the library, absent here).
+#[test]
+fn a_library_change_is_the_owners_decision() {
+    vendetta_layers_testing::serve();
+    let calls = [
+        ("skill_install", json!({"source": "/x"})),
+        ("skill_update", json!({"name": "x"})),
+        ("skill_remove", json!({"name": "x"})),
+        (
+            "mcp_add",
+            json!({"name": "x", "url": "https://x.example/mcp"}),
+        ),
+        ("mcp_remove", json!({"name": "x"})),
+        ("mcp_login_begin", json!({"name": "x"})),
+        ("mcp_login_finish", json!({"name": "x"})),
+        ("skip_set", json!({"add": ["mcp:x"]})),
+    ];
+    let (_dir, mut plugin) = plugin_control(true);
+    let (_dir, control) = plugin_control(true);
+    let mut relay = control.relays_owner(|| true);
+    for (method, params) in &calls {
+        let refused = plugin.call(method, params.clone()).unwrap_err().to_string();
+        assert!(refused.starts_with("owner_only:"), "{method}: {refused}");
+        let relayed = format!("{:#}", relay.call(method, params.clone()).unwrap_err());
+        assert!(!relayed.starts_with("owner_only:"), "{method}: {relayed}");
+    }
+}
+
 /// What the harnesses hold, and taking it into the library, are the owner's
 /// at their terminal alone: no supervised plugin, one that relays the owner's
 /// decisions neither, lists or removes, and the owner gets past the check.
