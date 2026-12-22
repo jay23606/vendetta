@@ -13,6 +13,7 @@ use std::{
 use vendetta_base::config::Config;
 use vendetta_base::files::replaced_binary;
 use vendetta_base::worker_state::{Paths, WorkerState, stop};
+use vendetta_protocol_rt::programs::RESTART_WORKER;
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
     /// Start one detached worker for this state directory.
@@ -291,8 +292,7 @@ fn status(paths: &Paths) -> Result<()> {
         if let Some(installed) = replaced_binary(state.pid) {
             println!(
                 "It runs a vendetta that an install has since replaced at {}: restart it to \
-                 run the installed one (systemctl --user restart vendetta-notify, or vendetta \
-                 notify stop, then start)",
+                 run the installed one ({RESTART_WORKER})",
                 installed.display()
             );
         }
