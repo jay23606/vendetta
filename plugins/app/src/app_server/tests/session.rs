@@ -84,6 +84,49 @@ fn paired_devices_resume_send_and_receive() {
 }
 
 #[test]
+fn a_device_holding_none_of_a_chat_asks_for_its_newest_messages() {
+    let fixture = fixture();
+    let mut app = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone());
+    let destination = app.create("✓ vendetta / tests", None).unwrap();
+    let topic = destination.thread.clone().unwrap();
+    for n in 0..25 {
+        app.send(
+            &destination,
+            &crate::Rendered {
+                payload: json!({"text": format!("reply {n}"), "format": "markdown"}),
+            },
+        )
+        .unwrap();
+    }
+    let (mut socket, _, snapshot) = pair(&fixture);
+    assert_eq!(snapshot["older"], json!([topic]));
+    write(
+        &mut socket,
+        json!({"type":"older","request":"r-1","topic":topic,"before":"","limit":3}),
+    );
+    let page = next(&mut socket);
+    assert_eq!(page["type"], "older_result", "{page}");
+    assert_eq!(
+        (&page["request"], &page["topic"], &page["before"]),
+        (&json!("r-1"), &json!(topic), &json!(""))
+    );
+    let texts: Vec<&Value> = page["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| &message["text"])
+        .collect();
+    assert_eq!(texts, ["reply 22", "reply 23", "reply 24"]);
+    assert_eq!(page["more"], true);
+    // A request with no ID of its own is still refused.
+    write(
+        &mut socket,
+        json!({"type":"older","request":"","topic":topic,"before":""}),
+    );
+    assert_eq!(next(&mut socket)["type"], "error");
+}
+
+#[test]
 fn revoked_devices_are_disconnected() {
     let fixture = fixture();
     let (mut socket, token, _) = pair(&fixture);
