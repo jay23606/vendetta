@@ -485,10 +485,6 @@ export function sourceLabel(message: Message): string | undefined {
   return origin.name ? `From ${origin.name}` : origin.kind === "process" ? "From a process" : "From a plugin";
 }
 
-export function numericId(message: Message): number {
-  return /^\d+$/.test(message.id) ? Number(message.id) : 0;
-}
-
 export function images(message: Message): Blob[] {
   return message.blobs.filter((blob) => blob.mime.startsWith("image/"));
 }
@@ -577,13 +573,6 @@ export function topicPlace(topic: Pick<Topic, "worker" | "sandbox">, worker?: Wi
   const on = topic.worker ?? worker;
   const place = agentPlace(on?.name, topic.sandbox?.name);
   return place && { ...place, worker: on?.id, sandboxName: place.sandbox ? topic.sandbox?.name : undefined };
-}
-
-/** The workers these chats run on, one per name, in name order, for a project's row. */
-export function topicWorkers(topics: readonly Topic[]): Wire.TopicWorker[] {
-  const byName = new Map<string, Wire.TopicWorker>();
-  for (const topic of topics) if (topic.worker && !byName.has(topic.worker.name)) byName.set(topic.worker.name, topic.worker);
-  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The worker a chat's agent runs on while it is out of reach, and read-only: the app is on another worker (paired with it, or

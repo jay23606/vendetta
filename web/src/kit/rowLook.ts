@@ -1,4 +1,4 @@
-// What a chat's row shows and a manager's team strip says, as the kit decides them (crates/kit/src/chat_row.rs).
+// What a chat's row shows, as the kit decides it (crates/kit/src/chat_row.rs).
 import type { AgentState } from "./models";
 import * as kit from "./rust";
 
