@@ -437,10 +437,14 @@ impl Host {
                 if let Some(question) = &snapshot.question {
                     question.validate()?;
                 }
-                if let Some(approval) = &snapshot.approval {
-                    ensure!(snapshot.state == State::Approval, "An approval outside one");
-                    approval.validate()?;
-                }
+                ensure!(
+                    snapshot.approval.is_none() || snapshot.state == State::Approval,
+                    "An approval outside one"
+                );
+                // One that can't be shown is answered in the terminal: the state still counts.
+                snapshot
+                    .approval
+                    .take_if(|approval| approval.validate().is_err());
                 if let Some(todos) = &snapshot.todos {
                     ensure!(snapshot.todos_supported, "Unsupported todos");
                     todos.validate()?;

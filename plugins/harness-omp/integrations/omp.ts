@@ -113,12 +113,12 @@ const approveHost = globalThis as typeof globalThis & { [approveKey]?: { claim?:
 
 const firstLine = (value: unknown) => typeof value === "string" ? value.split("\n").map(part => part.trim()).find(Boolean) ?? "" : "";
 const flat = (text: string, chars: number) => {
-  const all = [...text.replace(/\p{Cc}/gu, " ").trim()];
+  const all = [...text.toWellFormed().replace(/\p{Cc}/gu, " ").trim()];
   return all.length <= chars ? all.join("") : all.slice(0, chars - 1).join("").trimEnd() + "\u2026";
 };
-// What omp's own dialog leaves out of a call and changes nothing of what it does: how long a
-// command may take, whether it runs in the background, and in a terminal of its own.
-const UNSAID: Record<string, string[]> = { bash: ["timeout", "async", "pty"] };
+// What changes nothing of what a command does, and omp's own dialog leaves out as well: how long it
+// may take, and a flag that is off.
+const unsaid = (tool: string, name: string, value: unknown) => tool === "bash" && (name === "timeout" || value === false);
 // omp's names of an edit's text, by the worker's.
 const NAMES: Record<string, string> = { old_text: "old_string", new_text: "new_string" };
 
@@ -126,12 +126,12 @@ const NAMES: Record<string, string> = { old_text: "old_string", new_text: "new_s
  * first line, every argument whole, and why omp asks. */
 export function describeApproval(id: string, request: ApprovalRequest): Approval {
   const { input: call = {}, tool } = request;
-  const said = Object.entries(call).filter(([name]) => !UNSAID[tool]?.includes(name))
+  const said = Object.entries(call).filter(([name, value]) => !unsaid(tool, name, value))
     .map(([name, value]): [string, unknown] => [NAMES[name] && !(NAMES[name] in call) ? NAMES[name] : name, value]);
   const input: Array<[string, string]> = [];
   for (const [name, value] of said) {
     const line = firstLine(value);
-    if (line && input.length < 16 && name && [...name].length <= 64 && !/\p{Cc}/u.test(name)) input.push([name, flat(line, 200)]);
+    if (line && input.length < 16 && name && name.length <= 64 && name.isWellFormed() && !/\p{Cc}/u.test(name)) input.push([name, flat(line, 200)]);
   }
   const { full, whole } = approvalArguments(said);
   const reason = request.reason ? flat(firstLine(request.reason), 300) : "";

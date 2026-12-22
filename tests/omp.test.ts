@@ -1688,8 +1688,8 @@ test("omp approvals say every argument of a call, or that some of it is missing"
     return { input: approval.input, full: approval.full, whole: approval.whole };
   };
   // Where and with what a command runs is said; how long it may take is not missed.
-  expect(said("bash", { command: "ls\r\n-la\u001b", cwd: "/etc", env: { PATH: "/tmp" }, timeout: 5, async: true }))
-    .toEqual({ input: { command: "ls", cwd: "/etc" }, full: { command: "ls\n-la\\x1b", cwd: "/etc", env: '{"PATH":"/tmp"}' }, whole: true });
+  expect(said("bash", { command: "ls\r\n-la\u001b", cwd: "/etc", env: { PATH: "/tmp" }, timeout: 5, async: true, pty: false }))
+    .toEqual({ input: { command: "ls", cwd: "/etc" }, full: { command: "ls\n-la\\x1b", cwd: "/etc", env: '{"PATH":"/tmp"}', async: "true" }, whole: true });
   expect(said("edit", { path: "a.ts", old_text: "a\n", new_text: "" }))
     .toEqual({ input: { path: "a.ts", old_string: "a" }, full: { path: "a.ts", old_string: "a\n", new_string: "" }, whole: true });
   // Nothing known of the call, a name nobody can read, and a text too long.

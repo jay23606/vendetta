@@ -46,9 +46,9 @@ const PERSON_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'EnterPlanMode'
 const MAX_ARGUMENTS = 32;
 const MAX_ARGUMENT_BYTES = 16384;
 const MAX_ARGUMENT_NAME = 64;
-// What Claude's own dialog leaves out as well: how long a command may take,
-// that it runs in the background, and a flag that is off.
-const unsaid = (tool, name, value) => (tool === 'Bash' && (name === 'timeout' || name === 'run_in_background')) ||
+// What changes nothing of what Claude's own tools do, and its dialog leaves
+// out as well: how long a command may take, and a flag that is off.
+const unsaid = (tool, name, value) => (tool === 'Bash' && name === 'timeout') ||
   ((tool === 'Bash' || tool === 'Edit') && value === false);
 const steering = text => `The user sent a new message while you were working:\n${text}`;
 const MAX_COMMANDS = 512;
@@ -212,12 +212,12 @@ export function approvalText(tool, input) {
 export function shownInput(e) {
   const input = {};
   for (const [key, value] of Object.entries(e)) {
-    if (RESERVED.has(key) || key.length > 64 || Object.keys(input).length >= 16) continue;
+    if (RESERVED.has(key) || !key || key.length > 64 || !key.isWellFormed() || /\p{Cc}/u.test(key) || Object.keys(input).length >= 16) continue;
     const text = typeof value === 'string' ? value
       : Array.isArray(value) && value.length && value.every(item => typeof item === 'string') ? value.join(' ') : null;
     if (text === null) continue;
     const line = text.split('\n').map(part => part.trim()).find(Boolean) ?? '';
-    input[key] = [...line].slice(0, 200).join('');
+    input[key] = [...line.toWellFormed()].slice(0, 200).join('').replace(/\p{Cc}/gu, ' ');
   }
   return input;
 }

@@ -593,15 +593,18 @@ fn the_owner_answers_only_the_open_dialog_the_mod_named() {
     let mut host = host();
     host.hook = dir.path().join("claude-native.json");
     let id = "c".repeat(32);
-    let state = |approval: Value| {
-        serde_json::to_vec(&json!({"v":1,"seq":2,"session_id":"session","cwd":"/tmp",
+    let state = |seq: usize, approval: Value| {
+        serde_json::to_vec(&json!({"v":1,"seq":seq,"session_id":"session","cwd":"/tmp",
                 "state":"approval","can_submit":false,"question":null,"todos":null,
                 "todos_supported":false,"tools":[],"approval":approval}))
         .unwrap()
     };
     host.control(
         "/state",
-        &state(json!({"id":id,"tool":"Bash","input":{"command":"rm -f x"},"reason":null})),
+        &state(
+            2,
+            json!({"id":id,"tool":"Bash","input":{"command":"rm -f x"},"reason":null}),
+        ),
     )
     .unwrap();
     let mut inspected = host.response();
@@ -635,14 +638,22 @@ fn the_owner_answers_only_the_open_dialog_the_mod_named() {
     );
     host.healthy = None;
     assert!(approve(&host, &id).is_err(), "stale state");
-    // The Mod names only a dialog it holds, valid and while it reads as one.
+    // The Mod names only a dialog it holds, and while it reads as one. One that
+    // can't be shown is the terminal's to answer, and its state still counts.
     host.healthy = Some(Instant::now());
-    for invalid in [
+    for (seq, invalid) in [
         json!({"id":"short","tool":"Bash","input":{},"reason":null}),
         json!({"id":id,"tool":"","input":{},"reason":null}),
         json!({"id":id,"tool":"Bash","input":{"command":"a\u{7}b"},"reason":null}),
-    ] {
-        assert!(host.control("/state", &state(invalid)).is_err());
+        json!({"id":id,"tool":"Bash","input":{},"full":{"a\nb":"c"},"whole":true,"reason":null}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        host.control("/state", &state(seq + 3, invalid)).unwrap();
+        let snapshot = host.snapshot.as_ref().unwrap();
+        assert!(snapshot.state == State::Approval && snapshot.approval.is_none());
+        assert!(approve(&host, &id).is_err(), "nothing to answer");
     }
     let idle = br#"{"v":1,"seq":9,"session_id":"session","cwd":"/tmp","state":"idle","can_submit":true,"question":null,"todos":null,"todos_supported":false,"tools":[],"approval":{"id":"cccccccccccccccccccccccccccccccc","tool":"Bash","input":{},"reason":null}}"#;
     assert!(host.control("/state", idle).is_err());

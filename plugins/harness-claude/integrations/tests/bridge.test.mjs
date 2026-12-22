@@ -1173,13 +1173,17 @@ test('a call shows only the first line of its input\'s string fields', () => {
     command: '\n  git status\n  git diff', paths: ['a', 'b'], mixed: ['a', 1], timeout: 5, nested: { command: 'no' },
     empty: '  ', [`k${'y'.repeat(64)}`]: 'dropped', file_path: long }),
   { command: 'git status', paths: 'a b', empty: '', file_path: 'x'.repeat(200) });
+  // Only what the helper takes: it would refuse the whole update otherwise.
+  assert.deepEqual(shownInput({ tool: 'mcp__x__y', command: 'ls\t-la \u001b[1m\ud800', 'a\nb': 'no', '': 'no', '\udc00': 'no' }),
+    { command: 'ls -la  [1m\ufffd' });
 });
 
 test('a permission dialog says every argument of its call', () => {
   // What Claude's own dialog leaves out too is not missed; a flag that is on is said.
   assert.deepEqual(approvalText('Bash', { command: 'cd /tmp &&\r\n  ls\u0007 -la\rrm', description: 'List it',
     dangerouslyDisableSandbox: true, timeout: 5, run_in_background: true }),
-  { full: { command: 'cd /tmp &&\n  ls\\x07 -la\\x0drm', description: 'List it', dangerouslyDisableSandbox: 'true' }, whole: true });
+  { full: { command: 'cd /tmp &&\n  ls\\x07 -la\\x0drm', description: 'List it', dangerouslyDisableSandbox: 'true', run_in_background: 'true' }, whole: true });
+  assert.deepEqual(approvalText('Bash', { command: 'ls', run_in_background: false }), { full: { command: 'ls' }, whole: true });
   assert.deepEqual(approvalText('Edit', { file_path: '/a', old_string: 'a\n\tb\n', new_string: '', replace_all: false }),
     { full: { file_path: '/a', old_string: 'a\n\tb\n', new_string: '' }, whole: true });
   // Another tool's flag that is off may be what matters.
