@@ -385,11 +385,15 @@ struct CompactTabs: View {
 
     init() {
         // The tab bar's numbers in the asking tone: the system's red means something failed.
-        let item = UITabBarItem.appearance()
-        item.badgeColor = Quiet.askUI
-        for state in [UIControl.State.normal, .selected] {
-            item.setBadgeTextAttributes([.foregroundColor: Quiet.paperUI], for: state)
+        let bar = UITabBarAppearance()
+        for item in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
+            for state in [item.normal, item.selected] {
+                state.badgeBackgroundColor = Quiet.askUI
+                state.badgeTextAttributes = [.foregroundColor: Quiet.paperUI]
+            }
         }
+        UITabBar.appearance().standardAppearance = bar
+        UITabBar.appearance().scrollEdgeAppearance = bar
     }
 
     var body: some View {
