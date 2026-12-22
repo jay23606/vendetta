@@ -88,7 +88,7 @@ struct VoiceCallBar: View {
                 .scaleEffect(moving(phase) ? 1 + CGFloat(min(1, call.level * 3)) * 0.35 : 1)
                 .animation(.easeOut(duration: 0.12), value: call.level)
             Circle().fill(color(phase)).frame(width: 72, height: 72)
-            Image(systemName: Self.symbol(phase)).font(.system(size: 28, weight: .semibold)).foregroundStyle(.white)
+            Image(systemName: Self.symbol(phase)).font(.system(size: 28, weight: .semibold)).foregroundStyle(Quiet.onTone)
                 .contentTransition(.symbolEffect(.replace))
         }
         .accessibilityElement()
@@ -123,7 +123,7 @@ struct VoiceCallBar: View {
                 Haptics.select()
                 model.endVoiceCall()
             } label: {
-                Label("End", systemImage: "phone.down.fill").frame(maxWidth: .infinity)
+                Label("End", systemImage: "phone.down.fill").foregroundStyle(Quiet.onTone).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .tint(Quiet.alarm)
@@ -133,13 +133,7 @@ struct VoiceCallBar: View {
         .labelStyle(.titleAndIcon)
     }
 
-    private func color(_ phase: VoiceCall.Phase) -> Color {
-        switch phase {
-        case .listening, .hearing: Quiet.live
-        case .speaking: Quiet.ready
-        default: Quiet.muted
-        }
-    }
+    private func color(_ phase: VoiceCall.Phase) -> Color { VoiceSound(phase).tone }
 
     static func symbol(_ phase: VoiceCall.Phase) -> String {
         switch phase {
@@ -163,6 +157,40 @@ struct VoiceCallBar: View {
         case .muted: return "It doesn’t hear you. It still speaks."
         case .ended: return nil
         case .listening: return working ? "\(name) is working. Ask how it’s going." : "Talk any time."
+        }
+    }
+}
+
+/// What a conversation by voice is at, a call's phase or voice mode's, and its colour on every voice view.
+enum VoiceSound {
+    /// It waits for the owner to speak, hears them, or speaks itself; it needs them on screen; or nothing sounds.
+    case listening, hearing, speaking, needsScreen, still
+
+    init(_ phase: VoiceCall.Phase) {
+        self = switch phase {
+        case .listening: .listening
+        case .hearing: .hearing
+        case .speaking: .speaking
+        case .starting, .connecting, .thinking, .muted, .ended: .still
+        }
+    }
+
+    init(_ phase: VoiceMode.Phase, heard: Bool) {
+        self = switch phase {
+        case .listening: heard ? .hearing : .listening
+        case .speaking: .speaking
+        case .needsScreen: .needsScreen
+        case .sending, .waiting, .paused, .muted: .still
+        }
+    }
+
+    /// Blue while it is the owner's turn, green while either speaks.
+    var tone: Color {
+        switch self {
+        case .listening: Quiet.ready
+        case .hearing, .speaking: Quiet.live
+        case .needsScreen: Quiet.ask
+        case .still: Quiet.muted
         }
     }
 }
@@ -259,7 +287,7 @@ struct VoiceCallPill: View {
                 model.endVoiceCall()
             } label: {
                 Image(systemName: "phone.down.fill")
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Quiet.onTone)
                     .frame(width: 36, height: 36)
                     .background(Quiet.alarm, in: Circle())
             }
