@@ -229,7 +229,7 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
   coming.push("coming:projects");
   nodes.coming = { kind: "list", title: "Coming up", show: "narrow", children: coming };
   nodes.strip = { kind: "stack", axis: "row", style: "strip", show: "wide", title: "Coming up", children: ["strip:projects", "strip:next", "strip:today", ...hosts.strip.map(([key]) => key), "usage"] };
-  nodes["strip:projects"] = { kind: "row", kicker: "Projects", label: "Projects", spans: [{ text: projectsText, faint: totalProjects === 0 }], on: { page: "projects" } };
+  nodes["strip:projects"] = { kind: "row", kicker: "Projects", label: "Projects", spans: [{ text: projectsText, faint: totalProjects === 0, mono: true }], on: { page: "projects" } };
   for (const [key, node] of hosts.strip) nodes[key] = node;
   const more = (count: number) => (count > 1 ? [{ text: `+${count - 1}`, faint: true, mono: true }] : []);
   nodes["strip:next"] = {

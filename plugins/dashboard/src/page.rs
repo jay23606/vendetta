@@ -570,7 +570,7 @@ pub fn build_with(
     nodes.insert(
         "strip:projects".into(),
         json!({"kind": "row", "kicker": "Projects", "label": "Projects",
-            "spans": [{"text": projects_text, "faint": total_projects == 0}],
+            "spans": [{"text": projects_text, "faint": total_projects == 0, "mono": true}],
             "on": {"page": "projects"}}),
     );
 

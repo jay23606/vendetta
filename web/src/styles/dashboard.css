@@ -422,6 +422,7 @@
 /* MARK: One line along the bottom: projects, next runs, today's tasks, usage */
 
 .dash-strip {
+  container-type: inline-size;
   flex: none;
   display: flex;
   align-items: center;
@@ -464,6 +465,17 @@
 }
 .dash-strip__part:not(:has(> .dash-strip__name)) {
   flex-shrink: 0;
+}
+/* Short of room, what comes up keeps its names: Projects has a button above, and the first plan limit speaks for the rest. */
+@container (max-width: 800px) {
+  .dash-strip__part:not(.dash-usage, :has(> .dash-strip__name)) {
+    display: none;
+  }
+}
+@container (max-width: 660px) {
+  .dash-usage__limit ~ .dash-usage__limit {
+    display: none;
+  }
 }
 .dash-strip__part:hover {
   background: var(--hover);
