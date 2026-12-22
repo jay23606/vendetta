@@ -11,9 +11,11 @@ built on request, and warm), time to first hunk, each view (Branch, Commits,
 one commit, Uncommitted) where the plugin has it, a new commit's update (fetch
 and revision) and the patch it sends, bytes per page and patch, and while
 idle the plugin's CPU time and context switches. It ends with the plugin's RSS.
+With MANY changes open on a small repo, each another chat's: the Changes list, one
+chat's deletion until its change is closed, all the others', and closing them together.
 
 Usage, after cargo build --release --locked:
-    python3 tests/diff_bench.py [--out FILE.json] [--only self|synthetic] [--idle SECONDS]
+    python3 tests/diff_bench.py [--out FILE.json] [--only self|synthetic|many] [--idle SECONDS]
 Prints a table; --out keeps the numbers to compare a later run with.
 """
 import argparse
@@ -30,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
 from app_transport import wait_for  # noqa: E402
 from fixtures import git_env  # noqa: E402
+from server_bench import key  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'target/release/vendetta'
@@ -243,10 +246,85 @@ def measure(control, plugin, repo, base, name, idle):
     return numbers
 
 
+MANY = 200
+
+
+def chat(n):
+    return f'00000000-0000-4000-8000-{n:012}'
+
+
+def chat_key(n):
+    return key('conversation', 'claude', chat(n))
+
+
+def delete_chats(env, numbers):
+    """Records each chat as deleted, as the worker's journal has it once it was carried out."""
+    folder = Path(env['XDG_STATE_HOME']) / 'vendetta/notifications/lifecycle'
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder.parent.chmod(0o700)
+    boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    for n in numbers:
+        entry = {'boot': boot, 'server': '', 'pane': '', 'tmux_session': '', 'provider': 'claude', 'pid': 4_000_000 + n,
+                 'process_start': '1', 'session_id': chat(n), 'state': 'idle', 'updated_ms': 1, 'title': f'Chat {n}',
+                 'project': 'bench', 'tab': ''}
+        request = {'id': f'{4_000_000 + n}-1-0', 'entry': entry, 'conversation_key': chat_key(n),
+                   'process_key': key('process', boot, 'claude', str(4_000_000 + n), '1'), 'topics': [], 'state': 'deleted'}
+        written = folder / f'.{request["id"]}'
+        written.write_text(json.dumps(request))
+        written.chmod(0o600)
+        written.rename(folder / f'{request["id"]}.json')
+
+
+def small(path):
+    """One commit on main, and MANY branches of one commit each."""
+    path.mkdir()
+    git(path, 'init', '-q', '-b', 'main')
+    git(path, 'commit', '-q', '--allow-empty', '-m', 'Start')
+    out = []
+    for n in range(MANY):
+        text = f'chat {n}\n'.encode()
+        out.append(b'commit refs/heads/many-%d\ncommitter Bench <b@example.invalid> %d +0000\ndata 4\nMany\nfrom refs/heads/main\n'
+                   b'M 100644 inline many-%d.txt\ndata %d\n%s\n' % (n, 1_800_000_000 + n, n, len(text), text))
+    subprocess.run(['git', '-C', str(path), 'fast-import', '--quiet'], input=b''.join(out), check=True, env=git_env.clean(GIT_ENV))
+    return 'main'
+
+
+def measure_many(control, env, repo, base):
+    ids = [control.call('plugin_call', {'plugin': 'diff', 'action': 'open', 'args': {
+        'title': f'Many {n}', 'agent': chat_key(n), 'cwd': str(repo), 'base': base,
+        'branch': f'many-{n}'}}, timeout=300)['id'] for n in range(MANY)]
+    numbers = {}
+
+    def nodes():
+        return control.call('ui_page', {'plugin': 'diff', 'page': 'changes'})['nodes']
+
+    wait_for(lambda: f'c:{ids[-1]}' in nodes(), 'every change listed', timeout=60)
+    page, numbers['changes_ms'] = timed(nodes)
+    numbers['changes_bytes'] = size(page)
+    git(repo, 'branch', '-q', '-D', 'many-0')
+
+    def closed():
+        return wait_for(lambda: nodes()[f'c:{ids[0]}']['facets']['state'] == ['closed'], "the deleted chat's change closed", timeout=60)
+
+    _, numbers['delete_chat_ms'] = timed(lambda: (delete_chats(env, [0]), closed()))
+
+    def button():
+        return next(((name, node) for name, node in nodes().items() if name.startswith('close:')
+                     and node['label'] == f'Close {MANY - 1} changes…'), None)
+
+    (listed, node), numbers['delete_many_ms'] = timed(
+        lambda: (delete_chats(env, range(1, MANY)), wait_for(button, 'the button that closes the rest', timeout=60))[1])
+    _, numbers['close_many_ms'] = timed(lambda: control.call(
+        'ui_call', {'plugin': 'diff', 'page': 'changes', 'node': listed, 'choice': len(node['ask']['choices']) - 1}, timeout=60))
+    wait_for(lambda: all(nodes()[f'c:{id}']['facets']['state'] == ['closed'] for id in ids), 'all of them closed', timeout=60)
+    assert len(git(repo, 'branch', '--list', 'many-*').splitlines()) == MANY - 1, 'closing deleted a branch'
+    return numbers
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out')
-    parser.add_argument('--only', choices=['self', 'synthetic'])
+    parser.add_argument('--only', choices=['self', 'synthetic', 'many'])
     parser.add_argument('--idle', type=float, default=30)
     parser.add_argument('--check', action='store_true', help='fail when a target is missed')
     parser.add_argument('--depth', type=int, default=200, help="how far this repo's branch is past its base")
@@ -276,6 +354,8 @@ def main():
             repos.append(('self', root / 'self', self_clone))
         if args.only in (None, 'synthetic'):
             repos.append(('synthetic', root / 'synthetic', synthetic))
+        if args.only in (None, 'many'):
+            repos.append(('many', root / 'many', small))
         made = {}
         for name, path, make in repos:
             start = time.perf_counter()
@@ -290,7 +370,8 @@ def main():
             control = owned_worker.Control(env, 'diff-bench')
             plugin = Plugin(env)
             for name, path, _ in repos:
-                results[name] = measure(control, plugin, path, made[name], name, args.idle)
+                results[name] = (measure_many(control, env, path, made[name]) if name == 'many'
+                                 else measure(control, plugin, path, made[name], name, args.idle))
             control.close()
         except BaseException:
             log.flush()
@@ -323,6 +404,10 @@ def main():
         Path(args.out).write_text(json.dumps(results, indent=2))
     if args.check:
         missed = []
+        many = results.pop('many', {})
+        for key, most in [('changes_ms', 150), ('delete_chat_ms', 3_000), ('delete_many_ms', 5_000), ('close_many_ms', 500)]:
+            if many and many[key] > most:
+                missed.append(f'many {key}: {many[key]} (target {most})')
         for name, numbers in results.items():
             # A cold first screen: 300 ms past what git alone takes for the range.
             cold = 300 + numbers.get('git_floor_ms', 0)
