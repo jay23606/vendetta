@@ -1,5 +1,5 @@
-import { NativeBridge, ComposerReadiness, heldBand, describeConfirmation, describeElicitation, brokenLinks, linksNotice, writtenProjectFile, projectFileError, projectFileNotice, Workflows, limitHit, authFailed } from './bridge.js';
-import { Continuation, isContinuation } from './continuation.js';
+import { NativeBridge, ComposerReadiness, heldBand, describeConfirmation, describeElicitation, brokenLinks, linksNotice, writtenProjectFile, projectFileError, projectFileNotice, Workflows, limitHit, authFailed, watchStop } from './bridge.js';
+import { Continuation, continues, isContinuation } from './continuation.js';
 
 // The native compiler follows $ only into same-file top-level functions.
 // Keep every SDK call literal here; the imported state machine receives only
@@ -79,7 +79,7 @@ const OWNER_NOTE = 'The owner may follow and answer this session away from this 
 export const register = on => {
   const bridge = new NativeBridge();
   const readiness = new ComposerReadiness();
-  const continuation = new Continuation();
+  const continuation = new Continuation({ sending: () => bridge.approvalsContinued(), none: () => bridge.approvalsLeftOver() });
   let turn = null;
   const bind = async api => {
     // Unread, the session is bound by the heartbeat: an idle one may see no
@@ -136,7 +136,7 @@ export const register = on => {
   on('prompt.submit', async ($, e, next) => {
     const api = nativeApi($);
     const before = { state: bridge.state, epoch: bridge.epoch, waiting: readiness.waiting };
-    if (!isContinuation(e.origin)) continuation.reset();
+    if (!isContinuation(e.origin)) { continuation.reset(); bridge.approvalsLeftOver(); }
     readiness.activity();
     const generation = readiness.generation;
     bridge.activePrompts++;
@@ -169,6 +169,7 @@ export const register = on => {
       return result;
     }
     const api = nativeApi($);
+    bridge.approvalsTurnStarted(continues(e.text));
     readiness.activity();
     bridge.activity++;
     bridge.limit = null;
@@ -197,6 +198,7 @@ export const register = on => {
     readiness.activity();
     bridge.activity++;
     bridge.turnOver = e.turnId;
+    bridge.approvalsTurnEnded(e.reason);
     await bind(api);
     const epoch = bridge.epoch;
     const generation = readiness.generation;
@@ -309,6 +311,16 @@ export const register = on => {
     return next(e);
   });
 
+  // Observed: the row of the prompt a main-loop turn starts with, before it does.
+  // Claude's reminder of a rename Vendetta made carries the same origin and
+  // starts no turn: it changes nothing.
+  on('session.append', { door: 'prompt' }, ($, e, next) => {
+    const own = isContinuation(e.origin);
+    const continuation = own && continues(e.message.content[0]?.text);
+    if (e.agentId === undefined && (continuation || !own)) bridge.approvalsRow(continuation);
+    return next(e);
+  });
+
   on('session.append', { door: 'tool-result' }, ($, e, next) => bridge.deliverHeld(nativeApi($), e, next));
 
   // Claude listed the main loop's skills itself (with a typed prompt): the
@@ -322,8 +334,12 @@ export const register = on => {
   // An interrupted turn ends at its next step, with no request sent.
   on('turn.step', async function* ($, e, next) {
     if (bridge.interruptsStep(e)) return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: null, usage: null };
-    const result = yield* next(e);
-    void bridge.responded(nativeApi($));
+    const api = nativeApi($);
+    const approvals = e.agentId === undefined && bridge.stepStarted();
+    let stopReason = null;
+    const result = yield* (approvals ? watchStop(next(e), reason => { stopReason = reason; }) : next(e));
+    if (approvals) await bridge.stepAnswered(api, stopReason);
+    void bridge.responded(api);
     return result;
   });
 

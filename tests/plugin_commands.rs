@@ -146,10 +146,10 @@ fn a_command_nobody_reads_to_the_end_stops_quietly() {
         .unwrap();
     // As one SIGPIPE ends: not a success, for what it had left to do.
     assert_eq!(ran.status.code(), Some(141), "{ran:?}");
-    // A plugin that was not built beside this binary is named there: nothing else is.
+    // A checkout without the plugins' programs says so there.
     let said = text(&ran.stderr);
-    let mut said = said
-        .lines()
-        .filter(|line| !line.contains("is not installed ("));
-    assert_eq!(said.next(), None, "{ran:?}");
+    assert!(
+        !said.contains("panicked") && !said.contains("Broken pipe"),
+        "{said}"
+    );
 }

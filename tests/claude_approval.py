@@ -8,7 +8,8 @@ for the app's server, reads the dialog and answers it:
 
 - Declined, the call is refused, the dialog closes, and the command never runs.
 - Approved, the call ends unrun and the model, told so, makes it again, which runs
-  once without another dialog.
+  once without another dialog. Two calls of one step, approved one after the other,
+  are made again together and each runs once.
 
 A client the worker does not supervise, as an agent's `vendetta agent`, is refused.
 """
@@ -39,6 +40,8 @@ DIALOG = 'Do you want to proceed?'
 DECLINE_CALL = {'command': 'touch owned-declined.txt', 'description': 'Owned fixture file'}
 APPROVE_CALL = {'command': 'touch owned-approved.txt && echo run >> owned-runs.txt',
                 'description': 'Owned fixture file'}
+BESIDE_CALL = {'command': 'touch owned-beside.txt && echo beside >> owned-runs.txt',
+               'description': 'Owned fixture file beside it'}
 
 # Stands in for the app's server: a plugin the worker supervises answers the
 # dialog when the test asks, through the same control method.
@@ -87,12 +90,16 @@ def reply(text, request):
     elif 'toolu_owned_again' in text:
         answer = APPROVED_DONE
     elif 'toolu_owned_approve' in text and 'approved this call from Vendetta' in text:
-        # As told: the same call again, unchanged.
-        tool = ('toolu_owned_again', 'Bash', APPROVE_CALL)
+        if text.count('approved this call from Vendetta') < 2:
+            return 'SYNTHETIC BESIDE NOT TOLD'
+        # As told: the same calls again, unchanged.
+        return [anthropic_model.tool('toolu_owned_again', 'Bash', APPROVE_CALL),
+                anthropic_model.tool('toolu_owned_beside_again', 'Bash', BESIDE_CALL)]
     elif 'toolu_owned_approve' in text:
         answer = 'SYNTHETIC APPROVE NOT TOLD'
     elif APPROVE_PROMPT in text:
-        tool = ('toolu_owned_approve', 'Bash', APPROVE_CALL)
+        return [anthropic_model.tool('toolu_owned_approve', 'Bash', APPROVE_CALL),
+                anthropic_model.tool('toolu_owned_beside', 'Bash', BESIDE_CALL)]
     elif 'toolu_owned_decline' in text:
         answer = DECLINED_DONE
     elif DECLINE_PROMPT in text:
@@ -189,13 +196,19 @@ def main():
         assert rpc.call('send_message', {'id': agent['id'], 'text': APPROVE_PROMPT}).get('submitted') is True
         wait(lambda: DIALOG in screen(), lambda: f'No permission dialog to approve:\n{screen()}', timeout=60)
         wait(lambda: state('approval'), lambda: f'The dialog did not read as an approval: {claude()}')
-        response = answered(True)
-        assert response['answer']['result']['answered'] is True, response
+        for call in (APPROVE_CALL, BESIDE_CALL):
+            def asks():
+                agent = state('approval')
+                open = agent and rpc.call('read_agent_approval', {'id': agent['id']})['approval']
+                return open and open['input']['command'] == call['command']
+            wait(asks, lambda: f'No approval for {call["command"]}: {claude()}\n{screen()}', timeout=60)
+            response = answered(True)
+            assert response['answer']['result']['answered'] is True, response
         wait(lambda: APPROVED_DONE in screen(), lambda: f'The approved call did not run:\n{screen()}', timeout=60)
         runs = (project / 'owned-runs.txt').read_text().splitlines()
-        assert (project / 'owned-approved.txt').exists() and runs == ['run'], runs
+        assert (project / 'owned-approved.txt').exists() and sorted(runs) == ['beside', 'run'], runs
         assert DIALOG not in screen()
-        print('PASS an approved dialog closes from Vendetta; the same call, made again, runs once with no dialog')
+        print('PASS two approved dialogs close from Vendetta; the same calls, made again, run once each with no dialog')
     finally:
         if rpc is not None:
             rpc.close()
