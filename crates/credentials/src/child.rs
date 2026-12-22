@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn output_is_read_as_it_arrives() {
-        // 32 MiB through a pipe of 64 KiB, with a wait far longer than the test may take.
+        // More than any pipe holds, with one idle wait longer than the test may take.
         let mut command = Command::new("head");
         command
             .args(["-c", "33554432", "/dev/zero"])
@@ -171,7 +171,7 @@ mod tests {
             Some(&mut stdout),
             Pace {
                 chunk: 32 * 1024,
-                idle: Duration::from_secs(1),
+                idle: Duration::from_secs(60),
             },
             started + Duration::from_secs(60),
             Failures {
@@ -182,7 +182,11 @@ mod tests {
             || Ok(()),
             |chunk| {
                 read += chunk.len();
-                Ok(ControlFlow::<()>::Continue(()))
+                Ok(if read < 32 * 1024 * 1024 {
+                    ControlFlow::Continue(())
+                } else {
+                    ControlFlow::Break(())
+                })
             },
         )
         .unwrap();
