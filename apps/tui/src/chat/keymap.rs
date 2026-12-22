@@ -31,7 +31,8 @@ pub(crate) enum ChatAction {
     TalkToMaster,
     NextChat,
     PreviousChat,
-    /// The next chat needing the owner: a question or approval, then unread.
+    /// The next chat needing the owner: a question, an approval or a usage
+    /// limit, then unread.
     NextWaiting,
     PreviousWaiting,
     /// A list page's letter: the digit after it opens a row past the ninth.

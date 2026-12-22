@@ -68,7 +68,7 @@ A plugin's screen takes the letter its plugin asks for when it is free (Resource
 | :kbd[Shift+R] | Mark all as read (press twice) |
 | :kbd[Shift+U] | Switch the list between By state and By project |
 | :kbd[Alt+↓] / :kbd[Alt+↑] | Next chat / previous chat |
-| :kbd[Alt+Shift+↓] / :kbd[Alt+Shift+↑] | Next / previous chat needing you: a question or approval, then unread replies |
+| :kbd[Alt+Shift+↓] / :kbd[Alt+Shift+↑] | Next / previous chat needing you: a question, an approval or a usage limit, then unread replies |
 | :kbd[Alt+R] | Mark the chat as read |
 | :kbd[Alt+.] | The chat's actions, as its ⋯ menu; arrows move, <kbd>Enter</kbd> picks |
 | :kbd[Shift+Enter] | Send the message, from anywhere but a text box |

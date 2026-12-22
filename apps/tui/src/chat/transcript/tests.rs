@@ -171,7 +171,7 @@ fn waiting_cancelled_and_refused_receipts() {
         .iter()
         .filter(|line| line.contains("You · "))
         .collect();
-    assert!(meta[0].ends_with("· ◷ Waiting"));
+    assert!(meta[0].ends_with("· ◷ Queued"));
     assert!(meta[1].ends_with("· Cancelled"));
     assert!(meta[2].ends_with("· ✗ Not taken"), "{meta:?}");
     // The reason sits on its own line under the mark.
