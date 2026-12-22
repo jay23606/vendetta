@@ -435,27 +435,29 @@ test("the owner scrolls the chat past a page that keeps asking to move it", asyn
   await drawn();
   expect(Math.abs((await place()) - there)).toBeLessThan(120);
 
-  // By key, by Tab to what is out of sight, by the scrollbar, and by the app's own button.
+  // By key, by Tab to what is out of sight, and by the app's own button.
+  // sleep-ok: right after the owner scrolls nothing is put back, so each step waits that out and stands on its own
+  const lapse = () => page.waitForTimeout(400);
   const at = async (top: number) => {
-    await page.waitForTimeout(400);
+    await lapse();
     await box.evaluate((el, to) => el.scrollTo({ top: to, behavior: "instant" }), top);
     await box.focus();
-    await page.waitForTimeout(400);
+    await lapse();
   };
   await at(stood);
   await box.press("Home");
   await expect.poll(place, "Home").toBeLessThan(2);
-  await page.waitForTimeout(400);
+  await lapse();
   await box.press("End");
   await expect.poll(fromEnd, "End").toBeLessThan(2);
-  await page.waitForTimeout(400);
+  await lapse();
   await box.press("PageUp");
   await expect.poll(fromEnd, "Page Up").toBeGreaterThan(300);
-  await page.waitForTimeout(400);
+  await lapse();
   await page.getByRole("button", { name: "Jump to latest" }).click();
   await expect.poll(fromEnd, "Jump to latest").toBeLessThan(2);
   // From a control far above, Tab brings the next one there into sight.
-  await page.waitForTimeout(400);
+  await lapse();
   await box.evaluate((el) => el.querySelector<HTMLElement>("a, button")!.focus({ preventScroll: true }));
   await page.keyboard.press("Tab");
   const inSight = () =>
