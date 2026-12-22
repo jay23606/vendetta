@@ -483,10 +483,12 @@ open transcript (`watch`), whole set each time and again after a restart, and th
 writes the agent's status from the transcript's tail at once, then as it grows. A harness
 whose terminals share a background server that runs their conversations declares it as
 `detect.shared_server`, with the variable that names a tool's conversation: it is never
-listed as an agent. The worker asks `clients` which conversation each terminal shows, and
-a hook under the server asks `conversation_client` for its terminal; a terminal not known
-for certain is answered with none, and shown with none. `interrupt_step` then answers what
-Ctrl+C opens instead of ending the turn. A harness that declares `completes` gives `complete_command`: the command that answers one prompt
+listed as an agent. The worker asks `clients` what each of a server's terminals shows,
+giving their titles: when a title or the folder named in `watch` changed, and again right
+before it types. One not known for certain is answered with none, shown with none, and
+typed nothing. A hook under the server records the conversation as the server's
+(`HookRecord::shared`), for whichever terminals show it. `end_turn` ends a turn there, and
+with `all` everything the conversation runs, as when its terminal is stopped. A harness that declares `completes` gives `complete_command`: the command that answers one prompt
 headless and prints the answer as plain text as it is written; narration runs it. One
 that declares `talks` gives `talk_command`: a voice call's model process, warm for the
 call, that reads turns and writes text and ends as JSON lines (`wire::TalkCommand`); the

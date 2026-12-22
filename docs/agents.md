@@ -19,9 +19,15 @@ apps, and the Master all use the same launcher, unless you ask for a
   saved where the pane has none; elsewhere, such as a plain terminal tab, the saved one.
   Until it has one, it shows its folder's name; a name you give it always wins.
 - Codex terminals can share one background server that runs their conversations. A
-  terminal reads unknown, with no conversation, while which one it shows is not certain:
-  up to a minute after `/new`, and while it follows a conversation open in another
-  terminal.
+  terminal then shows the conversation its title names. While that is not certain it reads
+  unknown, with no conversation, and takes no message from the apps:
+  - in a side chat (`/side`) or a sub-agent's view;
+  - while another open conversation has the same name, as after `/fork` until the new one
+    has its own;
+  - while several are open and `/title` leaves out the conversation's name, or Vendetta
+    cannot read the terminal's title: outside tmux and Kitty, or renamed in Kitty.
+- Stopping such an agent ends its turn in the server too, unless another terminal has the
+  conversation open; the reply says when work goes on.
 - Background launches never take your focus. A missing project session is created.
 - Closing the Agents tab or its session ends its agents. The tab closes itself when its
   last agent exits.

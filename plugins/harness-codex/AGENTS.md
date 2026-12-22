@@ -8,8 +8,9 @@ The owner's rules: change them only when asked; add new ones here.
 
 - A hook records no prompt, answer, tool name, or tool argument, and never reports another
   thread's event. Sub-agents are read from their rollouts in memory, never written anywhere.
-- Which conversation a terminal of the shared `codex app-server` shows comes from that server
-  alone; unsure is none. Never start, stop, or configure it.
+- Which conversation a terminal of the shared `codex app-server` shows is what its title names
+  among those the server lists; its port says only which nameless one it opened. Unsure is
+  none, and gets nothing typed. Never start, stop, or configure the server.
 - Installing hooks keeps every hook it did not write and replaces Vendetta's earlier ones.
 - install.sh points the hooks at this binary before it replaces `vendetta`: a hook must never
   fail, since a PreToolUse hook that exits 2 blocks the call.
