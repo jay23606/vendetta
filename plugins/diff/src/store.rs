@@ -200,9 +200,19 @@ pub struct Change {
     /// Reading it failed: when it is tried again.
     #[serde(skip)]
     pub wait: Option<Wait>,
-    /// What it was judged by as a deleted chat's change ([`Change::grounds`]).
+    /// How it was last judged; none since the plugin started.
     #[serde(skip)]
-    pub judged: Option<String>,
+    pub judged: Option<Judged>,
+}
+
+/// The rule a change's state and `branch_gone` come from: they say nothing by another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Judged {
+    /// As a deleted chat's, not a live one's ([`Change::fate`]).
+    deleted: bool,
+    /// What a deleted chat's was judged by ([`Change::grounds`]); none when that is
+    /// not known, or it is to be judged again.
+    grounds: Option<String>,
 }
 
 /// A change put off after reading it failed; a restart tries it at once.
@@ -308,7 +318,9 @@ impl Change {
             if self.checked != pair {
                 // Checked against one of these bases before, it has not landed there.
                 let known: Vec<&str> = match &self.checked {
-                    Some((tip, bases)) if *tip == work.tip && self.state == State::Open => {
+                    Some((tip, bases))
+                        if deleted && *tip == work.tip && self.state == State::Open =>
+                    {
                         bases.split(' ').collect()
                     }
                     _ => Vec::new(),
@@ -426,13 +438,35 @@ impl Change {
 
     /// Whether, by the mirror's last fetch, a deleted chat's change is still as it was judged.
     pub fn stands(&self, mirror: &mut Mirror) -> bool {
-        self.judged.is_some() && self.grounds(mirror).ok() == self.judged
+        self.judged
+            .as_ref()
+            .filter(|judged| judged.deleted)
+            .and_then(|judged| judged.grounds.as_ref())
+            .is_some_and(|grounds| self.grounds(mirror).is_ok_and(|now| now == *grounds))
+    }
+
+    /// Its chat is deleted, or there again: whether what it says was judged by the other
+    /// rule, and is to be read again. Said once; a deleted chat's branch is then not
+    /// known gone until it is. One not judged since the start counts as a live one's.
+    pub fn now_deleted(&mut self, deleted: bool) -> bool {
+        if self.judged.as_ref().is_some_and(|judged| judged.deleted) == deleted {
+            return false;
+        }
+        if deleted {
+            self.unknown();
+        } else {
+            self.judged = None;
+        }
+        true
     }
 
     /// It cannot be told whether a deleted chat's branch is gone, so it is not said to be.
     pub fn unknown(&mut self) {
         self.branch_gone = false;
-        self.judged = None;
+        self.judged = Some(Judged {
+            deleted: true,
+            grounds: None,
+        });
     }
 
     /// Reading it failed, and it is not to be tried again yet.
@@ -464,11 +498,11 @@ impl Change {
     /// ([`Self::fate`]). Whether anything changed.
     pub fn refresh(&mut self, mirror: &mut Mirror, deleted: bool, now: i64) -> Result<bool> {
         let read = self.read(mirror, deleted, now);
-        if deleted {
-            match &read {
-                Ok(_) => self.judged = self.grounds(mirror).ok(),
-                Err(_) => self.unknown(),
-            }
+        if deleted && read.is_err() {
+            self.unknown();
+        } else {
+            let grounds = deleted.then(|| self.grounds(mirror).ok()).flatten();
+            self.judged = Some(Judged { deleted, grounds });
         }
         read
     }
@@ -508,6 +542,8 @@ impl Change {
             (None, None) => None,
         };
         let named = tip.is_some();
+        // A live chat's shows this whatever the merged check below comes to.
+        self.branch_gone = !named;
         if let Some(tip) = tip
             && self.latest().is_none_or(|latest| latest.tip != tip)
         {
@@ -921,6 +957,22 @@ mod tests {
         let until = f.change.wait.as_ref().unwrap().until_ms;
         assert!(f.change.refresh(&mut f.mirror, false, until).unwrap());
         assert_eq!((f.change.state, &f.change.wait), (State::Merged, &None));
+    }
+
+    #[test]
+    fn a_live_chat_s_branch_shows_as_gone_though_its_check_fails() {
+        let mut f = fixture();
+        f.read();
+        git(&f.repo, &["checkout", "-q", "main"]);
+        commit(&f.repo, "c.txt", "sea\n", "elsewhere");
+        f.mirror.fetch(&f.change.repo.common).unwrap();
+        f.change.revisions.last_mut().unwrap().merge_base = "0".repeat(40);
+        assert!(f.change.refresh(&mut f.mirror, false, 2).is_err());
+        assert!(!f.change.branch_gone);
+        git(&f.repo, &["branch", "-q", "-D", "feature"]);
+        f.mirror.fetch(&f.change.repo.common).unwrap();
+        assert!(f.change.refresh(&mut f.mirror, false, 3).is_err());
+        assert!(f.change.branch_gone);
     }
 
     #[test]

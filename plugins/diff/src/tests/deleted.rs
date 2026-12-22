@@ -234,6 +234,53 @@ fn every_choice_reads_the_branches_again_before_it_closes() {
 }
 
 #[test]
+fn a_verdict_of_a_live_chat_says_nothing_of_a_deleted_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["work"]);
+    let common = repo.join(".git");
+    let mut rig = Rig::followed(temp);
+    let id = rig.change(&repo, KEY, "work");
+    git(&repo, &["branch", "-q", "-m", "work", "renamed"]);
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+    let held = |rig: &mut Rig, when: &str| {
+        let (_, button) = rig.close_button().unwrap();
+        let text = button["ask"]["text"].as_str().unwrap();
+        assert!(text.starts_with("Branch still there"), "{when}: {text}");
+        assert!(!rig.plugin.store.changes[&id].branch_gone, "{when}");
+    };
+    held(&mut rig, "deleted");
+
+    // It runs again: its repo is read again, and its branch shows as the repo has it.
+    rig.set_agent(agent(0, "idle"));
+    rig.plugin.read_context().unwrap();
+    rig.plugin.resume_repo(&common).unwrap();
+    assert!(rig.plugin.store.changes[&id].branch_gone);
+    // It ends: no ref moved since, and yet that is not what is said of it now.
+    rig.worker.lock().unwrap().agents.clear();
+    rig.deletions();
+    held(&mut rig, "ended again");
+    rig.plugin.resume_repo(&common).unwrap();
+    rig.plugin.publish().unwrap();
+    held(&mut rig, "read again");
+    // Read once for each time it changed, not at every turn.
+    rig.deletions();
+    assert!(rig.plugin.unfinished.is_empty());
+
+    // A start whose journal cannot be read shows it as a live chat's, until it can.
+    let mut rig = rig.restarted(None);
+    assert!(rig.plugin.store.changes[&id].branch_gone);
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+    held(&mut rig, "the journal read late");
+    assert!(rig.plugin.unfinished.contains_key(&common));
+    rig.plugin.resume_repo(&common).unwrap();
+    rig.plugin.publish().unwrap();
+    held(&mut rig, "and its repo again");
+    assert_eq!(rig.state(&id), "open");
+}
+
+#[test]
 fn a_repo_that_does_not_answer_closes_nothing_and_says_so_in_time() {
     use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
     let temp = tempfile::tempdir().unwrap();
@@ -536,6 +583,9 @@ fn the_owner_closes_the_open_changes_of_deleted_chats_together() {
     rig.plugin.store.deletions_read = false;
     rig.journal(&[receipt(KEY, "deleted")]);
     rig.deletions();
+    // Each is judged as a deleted chat's before the page is built.
+    rig.plugin.resume_repo(&repo.join(".git")).unwrap();
+    rig.plugin.publish().unwrap();
     let page = rig.page("changes");
     // A button lists them: the filter picks their rows, and the
     // button that closes them.

@@ -114,7 +114,9 @@ absence from a listing, which an ended chat or a worker out of reach has too.
   merged when the base has it, the repo's own or `origin`'s; held while a branch of its name
   is left, here or on a remote, or any other branch holds it (a renamed one, one built on
   it); else gone. One `git rev-list` a repo tells which are on no branch. A chat that is
-  there shows its latest revision against the base it is read from.
+  there shows its latest revision against the base it is read from. `judged` keeps which of
+  the two rules a verdict came from: when a chat is deleted, or runs again, the other
+  rule's says nothing, and the repo is read again once; until then its branch is not known.
 - The journal is read at start and on `deletions` and `resync`, by generation. Each
   change is acted on once: its repo fetched (once for all of them), closed when open with
   its branch gone. A repo that cannot be read is tried at the next deletion or start; while
@@ -124,7 +126,9 @@ absence from a listing, which an ended chat or a worker out of reach has too.
 - The owner closes the rest on the `changes` page: `close_deleted {set, close}`, `set`
   naming exactly the changes shown, refused to any caller but the owner. The repos whose
   refs moved are read again first, all within 5 s, as the worker waits 10 s for an answer;
-  past that nothing closes. A fixed range counts as "branch still there, or not known", as
+  past that nothing closes. A git call cut off as it moves refs can leave its locks: they
+  are removed from the mirror once no call that writes its refs runs (each holds
+  `vendetta-writing`). A fixed range counts as "branch still there, or not known", as
   does a repo that can't be read.
 - No journal here tells of a deletion made by an agent inside a sandbox, or of another
   worker's chat with no chat bound here: their changes stay open.

@@ -54,6 +54,15 @@ impl Plugin {
             .filter(|owner| deleted.contains(*owner) && !self.live.contains_key(*owner))
             .cloned()
             .collect();
+        // Judged by the rule for the other kind of chat, one is read again from the main
+        // loop: what a live chat's branch reads as must not close a deleted one's.
+        for change in self.store.changes.values_mut() {
+            let deleted = self.context.deleted.contains(&change.owner);
+            if change.state == State::Open && change.now_deleted(deleted) {
+                let common = change.repo.common.clone();
+                self.unfinished.insert(common, String::new());
+            }
+        }
     }
 
     /// Closes the open changes whose chat was deleted since last looked and
@@ -68,11 +77,6 @@ impl Plugin {
         if !self.store.deletions_read {
             for change in self.store.changes.values_mut() {
                 change.chat_deleted = deleted.contains(&change.owner);
-                // Read before its chat was known to be deleted: again, from the main loop.
-                if change.judged.is_none() && pages::of_deleted(change, &self.context) {
-                    let common = change.repo.common.clone();
-                    self.unfinished.insert(common, String::new());
-                }
             }
             self.store.deletions_read = true;
             self.save_said();
