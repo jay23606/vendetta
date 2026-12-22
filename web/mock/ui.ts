@@ -20,7 +20,13 @@ import { appsAction, appsContributions, appsPageOf, resetApps } from "./apps";
 import { resetResources, resourcesContributions, resourcesHooks, resourcesOverview, resourcesPage, resourcesRoute } from "./resources";
 import { resetUsage, usageAction, usageContributions, usageHooks, usagePage, usageRoute } from "./usage";
 
-const PROBLEM: Record<string, string> = { failed: "Last run failed", uncertain: "Last run uncertain", recovery: "Needs recovery" };
+/** A schedule's notice: what it says ahead of the name, the name with what to do, and its tone. */
+const problemOf = (s: J): { kicker: string; text: string; tone: string } => {
+  const name = s.name ?? s.id;
+  if (s.problem === "recovery") return { kicker: "Paused", text: `${name}: check the last run`, tone: "ask" };
+  if (s.problem === "uncertain") return { kicker: "Last run: outcome unknown", text: name, tone: "ask" };
+  return { kicker: "Last run failed", text: name, tone: "alarm" };
+};
 const LANES = [
   { key: "lane:needs", id: "needs", list: "attention", title: "Needs you", state: "question", tone: "ask", empty: "Nothing waiting" },
   { key: "lane:working", id: "working", list: "running", title: "Working", state: "running", empty: "Nothing working" },
@@ -176,7 +182,7 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
   }
   for (const s of o.schedules.problems) {
     const key = `notice:schedule:${s.id}`;
-    nodes[key] = { kind: "notice", kicker: PROBLEM[s.problem ?? "failed"], text: s.prompt || s.name || s.id, tone: "alarm", ...(s.project ? { project: { name: s.project } } : {}), on: { navigate: { schedule: { id: s.id } } } };
+    nodes[key] = { kind: "notice", ...problemOf(s), on: { navigate: { schedule: { id: s.id } } } };
     notices.push(key);
   }
   for (const f of o.project_files ?? []) {
@@ -189,8 +195,8 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
     kind: "filter_bar",
     facets: [
       { id: "muted", label: "Hide muted", style: "toggle", options: [{ value: "show", label: "Show muted" }] },
-      { id: "project", label: "Project", style: "chips", options: projects.filter((p) => p.name).map((p) => ({ value: p.name, label: p.name, project: { name: p.name } })) },
-      { id: "provider", label: "Provider", style: "menu", options: providers.map((p) => ({ value: p, label: p, provider: p })) },
+      { id: "project", label: "Project", style: "menu", options: projects.filter((p) => p.name).map((p) => ({ value: p.name, label: p.name, project: { name: p.name } })) },
+      { id: "provider", label: "Harness", style: "menu", options: providers.map((p) => ({ value: p, label: p, provider: p })) },
       { id: "team", label: "Team", style: "menu", icon: { symbol: "team" }, options: managers.map((m) => ({ value: m.key, label: m.title })) },
     ],
   };
@@ -201,12 +207,12 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
   }
 
   const zone = o.tasks.timezone || undefined;
-  const next = o.schedules.available ? o.schedules.next.slice(0, 3) : [];
+  const next = o.schedules.available ? o.schedules.next : [];
   const tasks = o.tasks.available ? o.tasks.items : [];
   const coming: string[] = [];
-  for (const s of next) {
+  for (const s of next.slice(0, 3)) {
     const key = `run:${s.id}`;
-    nodes[key] = { kind: "row", title: s.name ?? s.id, spans: s.next_ms !== undefined ? [{ time: s.next_ms, style: "run", zone }] : [], ...(s.project ? { project: { name: s.project } } : {}), on: { navigate: { schedule: { id: s.id } } } };
+    nodes[key] = { kind: "row", title: s.name ?? s.id, spans: s.next_ms !== undefined ? [{ time: s.next_ms, style: "run" }] : [], ...(s.project ? { project: { name: s.project } } : {}), on: { navigate: { schedule: { id: s.id } } } };
     coming.push(key);
   }
   for (const t of tasks) {
@@ -225,11 +231,12 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
   nodes.strip = { kind: "stack", axis: "row", style: "strip", show: "wide", title: "Coming up", children: ["strip:projects", "strip:next", "strip:today", ...hosts.strip.map(([key]) => key), "usage"] };
   nodes["strip:projects"] = { kind: "row", kicker: "Projects", label: "Projects", spans: [{ text: projectsText, faint: totalProjects === 0 }], on: { page: "projects" } };
   for (const [key, node] of hosts.strip) nodes[key] = node;
+  const more = (count: number) => (count > 1 ? [{ text: `+${count - 1}`, faint: true, mono: true }] : []);
   nodes["strip:next"] = {
     kind: "row",
     kicker: "Next",
     label: "Next runs",
-    spans: next.length ? next.flatMap((s: J) => [...(s.next_ms !== undefined ? [{ time: s.next_ms, style: "run", zone }] : []), { text: s.name ?? s.id }]) : [{ text: "Nothing scheduled", faint: true }],
+    spans: next.length ? [...(next[0].next_ms !== undefined ? [{ time: next[0].next_ms, style: "run" }] : []), { text: next[0].name ?? next[0].id }, ...more(next.length)] : [{ text: "Nothing scheduled", faint: true }],
     on: { navigate: { schedules: {} } },
   };
   const overdue = tasks.filter((t: J) => t.overdue).length;
@@ -238,7 +245,7 @@ export function dashboardPage(overview: J): { title: string; root: string; nodes
     kicker: "Today",
     label: "Today's tasks",
     spans: tasks.length
-      ? [{ text: String(tasks.length), mono: true }, ...(overdue ? [{ text: `${overdue} overdue`, tone: "alarm" }] : []), { text: tasks.map((t: J) => t.title).join(", ") }]
+      ? [...(overdue ? [{ text: `${overdue} overdue`, tone: "alarm" }] : []), { text: (tasks.find((t: J) => t.overdue) ?? tasks[0]).title }, ...more(tasks.length)]
       : [{ text: o.tasks.available ? "Nothing due" : "Tasks are off", faint: true }],
     on: { navigate: { tasks: {} } },
   };

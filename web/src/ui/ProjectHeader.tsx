@@ -8,7 +8,7 @@ import { Menu, SandboxMark, StateGlyph, cx, projectColorItem, useColorTarget, us
 import { ProjectName, useSharedStart } from "./Sharing";
 
 /**
- * A project's chat count, faint, and the one state mark that matters most (what needs the
+ * How many live agents a project has, faint, and the one state mark that matters most (what needs the
  * owner first), whether it is open or folded. The label and tooltip say every count.
  */
 function StateCounts({ summary, className, collapsed = false }: { summary?: ProjectSummary; className?: string; collapsed?: boolean }) {
@@ -18,7 +18,7 @@ function StateCounts({ summary, className, collapsed = false }: { summary?: Proj
   const figure = collapsed && running > 0;
   const urgent = COUNTED_STATES.find((state) => summary.counts[state]);
   const sign = figure && (urgent === "running" || urgent === "team_working") ? undefined : urgent;
-  const total = COUNTED_STATES.reduce((sum, state) => sum + (summary.counts[state] ?? 0), 0) + summary.exited;
+  const total = COUNTED_STATES.reduce((sum, state) => sum + (summary.counts[state] ?? 0), 0);
   return (
     <span className={cx("state-counts", className)} role="img" aria-label={summary.spoken} title={summary.spoken}>
       {total > 0 && (

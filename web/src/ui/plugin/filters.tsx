@@ -88,8 +88,8 @@ const MOST_CHIPS = 8;
 function Chips({ facet, chosen, onChange }: { facet: Facet; chosen: string[]; onChange: (values: string[]) => void }) {
   return (
     <span className="dash-facet" role="group" aria-label={facet.label}>
-      <button type="button" className={cx("dash-chip", !chosen.length && "is-on")} aria-pressed={!chosen.length} onClick={() => onChange([])}>
-        All {facet.label.toLowerCase()}s
+      <button type="button" className={cx("dash-chip", !chosen.length && "is-on")} aria-pressed={!chosen.length} aria-label={`All ${facet.label.toLowerCase()}s`} onClick={() => onChange([])}>
+        All
       </button>
       {facet.options.map((o) => {
         const on = chosen.includes(o.value);
@@ -107,7 +107,7 @@ function Chips({ facet, chosen, onChange }: { facet: Facet; chosen: string[]; on
 function FacetMenu({ facet, chosen, onChange }: { facet: Facet; chosen: string[]; onChange: (values: string[]) => void }) {
   const menu = useMenu();
   const button = useRef<HTMLButtonElement>(null);
-  const any = facet.style === "chips" ? `All ${facet.label.toLowerCase()}s` : `Any ${facet.label.toLowerCase()}`;
+  const any = `Any ${facet.label.toLowerCase()}`;
   const name = (v: string) => facet.options.find((o) => o.value === v)?.label ?? v;
   const items: MenuItem[] = [{ label: any, selected: !chosen.length, onSelect: () => onChange([]) }, ...facet.options.map((o) => ({ label: o.label, icon: optionIcon(o, 13) ?? (facet.icon ? <UiIcon icon={facet.icon} size={13} /> : undefined), selected: chosen.includes(o.value), onSelect: () => onChange(toggle(chosen, o.value)) }))];
   return (
@@ -225,8 +225,11 @@ function useTight(bar: React.RefObject<HTMLDivElement | null>, choices: string):
   return width <= tight;
 }
 
-/** The bar on a wide page: the chips' facets and the menus in one line, menus side by side as one group, then what narrows it. */
-export function FilterBar({ facets, filter, onChange }: { facets: Facet[]; filter: UiFilter; onChange: (f: UiFilter) => void }) {
+/** Whether a phone draws the bar on the page too: one whose choices stand side by side. One of menus alone waits behind the header's Filter button. */
+export const barOnPhone = (facets: readonly Facet[]): boolean => facets.some((f) => f.style === "chips");
+
+/** The bar: the chips' facets and the menus in one line, menus side by side as one group, then what narrows it. On a phone (`line`) the line scrolls sideways. */
+export function FilterBar({ facets, filter, onChange, line = false }: { facets: Facet[]; filter: UiFilter; onChange: (f: UiFilter) => void; line?: boolean }) {
   const bar = useRef<HTMLDivElement>(null);
   const tight = useTight(bar, facets.map((f) => f.options.map((o) => o.label).join("\n")).join("\n\n"));
   const asMenu = (f: Facet) => f.style === "menu" || (f.style === "chips" && (tight || f.options.length > MOST_CHIPS));
@@ -238,7 +241,7 @@ export function FilterBar({ facets, filter, onChange }: { facets: Facet[]; filte
   }, []);
   return (
     <>
-      <div ref={bar} className="dash-filters" role="toolbar" aria-label="Filters">
+      <div ref={bar} className={cx("dash-filters", line && "is-line")} role="toolbar" aria-label="Filters">
         {groups.map((group) => {
           const controls = group.map((f) => <FacetControl key={f.id} facet={f} filter={filter} onChange={onChange} menu={tight} />);
           return asMenu(group[0]) ? (

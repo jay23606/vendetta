@@ -163,6 +163,13 @@
   font-size: var(--text-xs);
   font-weight: 500;
 }
+/* Nothing added or nothing removed takes no room, but in a tree, whose counts are columns. */
+.ui-stats > :empty {
+  display: none;
+}
+.ui-tree .ui-stats > :empty {
+  display: inline;
+}
 .ui-stats .is-add,
 .ui-status.is-add {
   color: var(--add);

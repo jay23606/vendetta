@@ -27,9 +27,12 @@ function TimeSpan({ span }: { span: Record<string, unknown> }) {
   return <span className={cx("num", toneClass(span.tone))}>{words}</span>;
 }
 
+/** The strip's plain words are a name, which may end in an ellipsis; a time, a count, or what is said in a tone stays whole. */
+const isName = (span: Record<string, unknown>) => !span.tone && span.faint !== true && span.mono !== true;
+
 export function Span({ span, strip }: { span: Record<string, unknown>; strip: boolean }) {
   if (span.time !== undefined) return <TimeSpan span={span} />;
-  return <span className={cx(span.faint === true && (strip ? "dash-strip__faint" : "ui-faint"), span.mono === true && "num", toneClass(span.tone))}>{text(span.text)}</span>;
+  return <span className={cx(span.faint === true && (strip ? "dash-strip__faint" : "ui-faint"), strip && isName(span) && "dash-strip__name", span.mono === true && "num", toneClass(span.tone))}>{text(span.text)}</span>;
 }
 
 export const spansOf = (node: UiNode): Record<string, unknown>[] => (Array.isArray(node.spans) ? node.spans.filter((s): s is Record<string, unknown> => !!s && typeof s === "object") : []);

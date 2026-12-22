@@ -1,6 +1,7 @@
 // An exited or live conversation in History, and the History list.
 import { Bookmark, BookmarkOff, MessageSquareText, MoreHorizontal, Play, Flame, Infinity as Lasting, Trash2 } from "lucide-react";
 import { useEffect } from "react";
+import { activity } from "../kit/chatState";
 import { stateLabel } from "../kit/models";
 import { type HistoryEntry, historyMatches, historySections, shownEntry } from "../kit/support";
 import { memberTags } from "../kit/teams";
@@ -17,6 +18,8 @@ const MANAGER_APART = ["manager"] as const;
 export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: HistoryEntry; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void; query: string }) {
   const topicObj = useApp((s) => (entry.topic ? s.state.topics[entry.topic] : undefined));
   const live = !!topicObj;
+  // Its age is its chat's, as the list counts it; without a chat, the one history gives.
+  const active = useApp((s) => (topicObj && activity(s.state, topicObj)) || entry.updatedMs);
   const at = usePlace(topicObj, MANAGER_APART);
   const place = topicObj ? at : entryPlace(entry);
   const manager = useApp((s) => (topicObj && !topicObj.master ? s.managerNameOf(topicObj.id) : undefined));
@@ -90,7 +93,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
             {entry.ephemeral && <EphemeralMark />}
             {keeping && <Spinner size={13} label={entry.kept ? "No longer keeping" : "Keeping"} className="row__busy" />}
             <span className="row__end">
-              {entry.state === "starting" ? <span className="row__state">{stateLabel.starting}</span> : entry.updatedMs > 0 && <span className="row__time num">{ago(entry.updatedMs)}</span>}
+              {entry.state === "starting" ? <span className="row__state">{stateLabel.starting}</span> : active > 0 && <span className="row__time num">{ago(active)}</span>}
             </span>
           </span>
           <span className="row__bottom">

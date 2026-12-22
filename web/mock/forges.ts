@@ -134,10 +134,10 @@ function listPage(): { title: string; root: string; nodes: Record<string, J> } {
   nodes.filters = {
     kind: "filter_bar",
     facets: [
-      { id: "project", label: "Project", style: "chips", options: projects.map((p) => ({ value: p, label: p, project: { name: p } })) },
-      { id: "kind", label: "Kind", style: "chips", options: [{ value: "issue", label: "Issues" }, { value: "pull", label: "Pull requests" }] },
       { id: "state", label: "State", style: "chips", options: [{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }, { value: "merged", label: "Merged" }] },
-      { id: "mine", label: "Role", style: "chips", options: [{ value: "assigned", label: "Assigned to me" }, { value: "authored", label: "Opened by me" }] },
+      { id: "project", label: "Project", style: "menu", options: projects.map((p) => ({ value: p, label: p, project: { name: p } })) },
+      { id: "kind", label: "Kind", style: "menu", options: [{ value: "issue", label: "Issues" }, { value: "pull", label: "Pull requests" }] },
+      { id: "mine", label: "Role", style: "menu", options: [{ value: "assigned", label: "Assigned to me" }, { value: "authored", label: "Opened by me" }] },
     ],
   };
   const notices: string[] = [];

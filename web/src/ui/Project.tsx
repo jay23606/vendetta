@@ -176,8 +176,8 @@ export function Project({ project }: { project: string }) {
             </section>
           )}
           {resumable.length > 0 && (
-            <section className="project-group" aria-label="Resume">
-              <SectionLabel title={<>Resume <span className="num">{resumable.length}</span></>} />
+            <section className="project-group" aria-label="Ended">
+              <SectionLabel title={<>Ended <span className="num">{resumable.length}</span></>} />
               <div className="list">
                 {resumable.map((e) => (
                   <HistoryRow key={e.id} entry={e} onResume={(entry) => setConfirm(resumeConfirmation(entry))} onConfirm={setConfirm} query={query} />
@@ -186,8 +186,8 @@ export function Project({ project }: { project: string }) {
             </section>
           )}
           {loadingHistory && (
-            <section className="project-group" aria-label="Resume">
-              <SectionLabel title="Resume" />
+            <section className="project-group" aria-label="Ended">
+              <SectionLabel title="Ended" />
               <SkeletonRows count={2} label="Loading earlier conversations" />
             </section>
           )}

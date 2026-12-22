@@ -7,7 +7,7 @@ import { pageKey, uiBusyKey } from "../../../model/slices/ui";
 import { store, useApp } from "../../../model/store";
 import { Button, ProviderIcon, cx } from "../../common";
 import { AskDialog } from "../Ask";
-import { SearchField, narrowsMore } from "../filters";
+import { SearchField, barOnPhone, narrowsMore } from "../filters";
 import { UiIcon } from "../icons";
 import { type PageContext, Place, cameFrom, shownChildren, text, toneClass, usePage } from "./context";
 import { Children, Node } from "./Node";
@@ -122,7 +122,7 @@ export function HeaderNode({ node }: { node: UiNode }) {
     >
       {node.search === true && <SearchField query={c.filter.query} onChange={(query) => c.setFilter({ ...c.filter, query })} field={c.search} label={text(node.search_label) || "Search"} />}
       <Children node={node} field="trailing" />
-      {c.narrow && c.facets.length > 0 && <Button size="sm" variant="ghost" icon={<ListFilter size={16} />} label="Filter" pressed={picked} onClick={c.openFilters} />}
+      {c.narrow && c.facets.length > 0 && !barOnPhone(c.facets) && <Button size="sm" variant="ghost" icon={<ListFilter size={16} />} label="Filter" pressed={picked} onClick={c.openFilters} />}
     </PageHead>
   );
 }
