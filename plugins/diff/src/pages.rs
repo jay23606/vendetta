@@ -107,13 +107,18 @@ fn row(change: &Change, context: &Context) -> Value {
     let latest = change.latest();
     let title = context.title(change);
     let branch = change.branch.as_deref().unwrap_or("fixed range");
-    let mut spans = vec![json!({"text": branch, "faint": true}), state_span(change)];
-    if let Some(latest) = latest {
-        spans.push(json!({"text": format!("+{} −{}", latest.add, latest.del), "mono": true}));
-    }
+    // What matters most first: a narrow row cuts its end.
+    let mut spans = vec![state_span(change)];
     let open = change.open_comments();
     if open > 0 {
         spans.push(json!({"text": plural(open, "comment", "comments"), "tone": "ask"}));
+    }
+    if !title.is_empty() && title != change.title {
+        spans.push(json!({"text": title, "faint": true}));
+    }
+    spans.push(json!({"text": branch, "faint": true}));
+    if let Some(latest) = latest {
+        spans.push(json!({"text": format!("+{} −{}", latest.add, latest.del), "mono": true}));
     }
     spans.push(json!({"time": change.active_ms.max(change.created_ms), "style": "age"}));
     json!({

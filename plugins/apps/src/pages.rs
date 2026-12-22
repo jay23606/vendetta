@@ -345,7 +345,7 @@ pub fn app(
                 .unwrap_or_else(|| "An agent whose chat ended".into()),
             None => "You".into(),
         };
-        let mut row = json!({"kind": "row", "kicker": "Added by", "title": title,
+        let mut row = json!({"kind": "row", "title": format!("Added by {title}"),
             "spans": [{"time": local.added_ms, "style": "age"}]});
         if let Some(key) = chat {
             // Messaging gives it the chat's topic while that chat exists.
@@ -589,7 +589,7 @@ mod tests {
         let added = &page["nodes"]["added"];
         assert_eq!(
             (added["title"].as_str(), added["chat_key"].as_str()),
-            (Some("Coach"), Some("chat-a"))
+            (Some("Added by Coach"), Some("chat-a"))
         );
         assert_eq!(added["on"], json!({"navigate": {"chat": {}}}));
         assert_eq!(page["nodes"]["remove"]["on"]["action"], "local_remove");
