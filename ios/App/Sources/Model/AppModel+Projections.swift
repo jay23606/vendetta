@@ -63,14 +63,13 @@ extension AppModel {
     func show(_ next: Listing) {
         if next.differsOnlyInActivity(from: listing) {
             lateListing = next
-            guard !homeCovered else { return }
             let wait = listingShown.addingTimeInterval(Self.activityEvery).timeIntervalSinceNow
             if wait <= 0 { return showLateListing() }
             guard lateListingTask == nil else { return }
             lateListingTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
                 self?.lateListingTask = nil
-                if self?.homeCovered == false { self?.showLateListing() }
+                self?.showLateListing()
             }
             return
         }
@@ -457,7 +456,7 @@ extension AppModel {
     /// Renders the newest messages of the chats most likely opened next in the
     /// background, so opening one finds them ready.
     func prerenderRecent(chats: Int = 8) {
-        let recent = state.topics.values.sorted { listing.lastActive($0) > listing.lastActive($1) }.prefix(chats)
+        let recent = state.topics.values.sorted { state.activity($0) > state.activity($1) }.prefix(chats)
         var messages = chat.rows(nil, Prerender.options).shown
         for topic in recent { messages += chat.rows(topic.id, Prerender.options).shown }
         Prerender.soon(messages)

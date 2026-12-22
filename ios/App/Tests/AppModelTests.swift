@@ -442,14 +442,14 @@ final class AppModelTests: XCTestCase {
             ])
         }
         model.homeCovered = true
-        let list = Redraws { _ = model.listing.tree() }
+        let list = Redraws { _ = model.homeListing.tree() }
         // A row and the home screen's Mark All Read, as they read their chats' feeds.
         let rows = Redraws {
             _ = model.feed("t-coach").homeUnread
             _ = model.hasUnread(chats: ["t-docs"])
             _ = model.unreadChats
         }
-        let before = model.listing
+        let before = model.homeListing
         for n in 0..<6 {
             arrive(n % 2 == 0 ? "t-docs" : "t-coach", n)
             try? await Task.sleep(nanoseconds: 300_000_000)
@@ -460,11 +460,12 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(list.count, 0, "covered, the list never redraws for new messages")
         XCTAssertEqual(rows.count, 0, "covered, its rows never redraw for new messages")
         XCTAssertGreaterThan(model.feed("t-coach").unread, model.feed("t-coach").homeUnread)
-        XCTAssertEqual(model.listing, before)
+        XCTAssertEqual(model.homeListing, before)
+        XCTAssertEqual(model.listing, Listing(model.state), "the screens over it say when a chat was last active as it is")
         model.homeCovered = false
         let redrawn = await wait(5) { list.count == 1 }
         XCTAssertTrue(redrawn)
-        XCTAssertEqual(model.listing, Listing(model.state), "shown again, it holds every new message")
+        XCTAssertEqual(model.homeListing, Listing(model.state), "shown again, it holds every new message")
         XCTAssertEqual(model.feed("t-coach").homeUnread, model.feed("t-coach").unread)
         XCTAssertTrue(model.hasUnread(chats: ["t-docs"]))
         XCTAssertGreaterThan(rows.count, 0)
@@ -480,6 +481,41 @@ final class AppModelTests: XCTestCase {
         XCTAssertLessThanOrEqual(list.count - shown, 2)
         XCTAssertGreaterThanOrEqual(list.count - shown, 1)
         XCTAssertEqual(model.listing, Listing(model.state))
+    }
+
+    /// A manager's routine team updates leave when it was last active, on every screen that says it.
+    func testEveryScreenSaysAManagerWasLastActiveBeforeItsRoutineUpdates() async throws {
+        setenv("MUX_ROUTINE", "1", 1)
+        addTeardownBlock { unsetenv("MUX_ROUTINE") }
+        let model = model()
+        model.start()
+        let synced = await wait { model.isOnline && model.synced && model.listing.topics["t-boss"] != nil }
+        XCTAssertTrue(synced)
+        let messages = try XCTUnwrap(model.state.messages["t-boss"])
+        let spoke = try XCTUnwrap(messages.first { $0.text.hasPrefix("The Video manager") }).ts
+        XCTAssertTrue(messages.contains { $0.routine && $0.ts > spoke }, "routine replies came after it")
+        let boss = try XCTUnwrap(model.listing.topics["t-boss"])
+        XCTAssertEqual(model.listing.lastActive(boss), spoke, "the search, the info window, the Overview and History")
+        XCTAssertEqual(model.state.activity(boss), spoke)
+        XCTAssertEqual(model.feed("t-boss").lines.sinceMs, spoke, "its row")
+        if let entry = model.history.first(where: { $0.topic == "t-boss" }) {
+            XCTAssertEqual(model.active(entry), Date(timeIntervalSince1970: Double(spoke) / 1000))
+        }
+    }
+
+    /// The rows' times move while any screen listing chats shows: a project's opens before the list under it goes.
+    func testTheRowsTimesMoveWhileAnyScreenListsChats() {
+        let clock = MinuteClock()
+        var worded = 0
+        clock.tick = { worded += 1 }
+        let (home, project) = (UUID(), UUID())
+        clock.show(home, true)
+        clock.show(project, true)
+        clock.show(home, false)
+        XCTAssertEqual(worded, 2, "each screen words them as it shows")
+        XCTAssertTrue(clock.running)
+        clock.show(project, false)
+        XCTAssertFalse(clock.running)
     }
 
     /// A working agent's turn redraws its own chat and row, not the chat

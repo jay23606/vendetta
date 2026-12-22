@@ -83,16 +83,13 @@ struct TopicListView: View {
 
     var body: some View {
         framed
-        // Covered by a chat, as on a phone, it waits for when chats were last active.
+        .minuteTimes()
+        // Covered by a chat, as on a phone, it stays as it is.
         .onAppear {
             model.homeCovered = false
-            model.minute.tick = { [weak model] in model?.refreshRights() }
-            model.refreshRights()
-            model.minute.run(true)
         }
         .onDisappear {
             model.homeCovered = true
-            model.minute.run(false)
         }
         .task {
             try? await Task.sleep(for: .milliseconds(400))

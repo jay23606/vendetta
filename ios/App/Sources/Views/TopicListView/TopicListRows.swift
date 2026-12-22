@@ -356,7 +356,25 @@ struct RouteLink<Label: View>: View {
     }
 }
 
+/// Words the rows' times as this screen shows, then each minute while it does.
+private struct MinuteTimes: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                model.minute.tick = { [weak model] in model?.refreshRights() }
+                model.minute.show(id, true)
+            }
+            .onDisappear { model.minute.show(id, false) }
+    }
+}
+
 extension View {
+    /// Keeps the times of the chat rows this screen draws right while it shows.
+    func minuteTimes() -> some View { modifier(MinuteTimes()) }
+
     /// Rows on the page: no separators and no row fill.
     func quietListRows() -> some View {
         listRowSeparator(.hidden)

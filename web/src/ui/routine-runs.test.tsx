@@ -77,6 +77,10 @@ test("every screen says a manager was last active before its routine updates", a
   await waitFor(() => expect(within(screen.getByRole("main", { name: "Overview" })).getByRole("group", { name: "Docs lead" })).toHaveTextContent("15h"));
   await showHistory(user);
   await waitFor(() => expect(time([...document.querySelectorAll(".row--history")].find((el) => el.textContent?.includes("Docs lead")))).toBe("15h"));
+  // The search.
+  await user.keyboard("{Control>}k{/Control}");
+  const hit = [...(await screen.findByRole("dialog", { name: "Search" })).querySelectorAll('[role="option"]')].find((el) => el.querySelector(".switcher__title")?.textContent === "Docs lead");
+  expect(hit).toHaveTextContent(/15h/);
 });
 
 test("a search hit inside a folded run opens the run and shows the hit", async () => {
