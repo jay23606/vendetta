@@ -220,8 +220,8 @@ export class AppStore {
   /** A voice call, where the server offers them (`features.voice_conversation`): voice mode then starts one. */
   voiceCall?: VoiceCall;
   voiceConversation = false;
-  /** What a voice link asked for: a chat, or the Master without one, and until when it may still start. */
-  voiceAsked?: { topic?: string; until: number };
+  /** What a voice link asked for, until it can start or its time is up: a chat, or the Master without one. */
+  voiceAsked?: { topic?: string; until: number; expiry: ReturnType<typeof setTimeout> };
   /** `features.worker_outdated`: the worker still runs a binary an install replaced, so the chats ask for a restart. */
   workerOutdated = false;
   /** The transport kinds a call offers, most preferred first; tests replace them. */
@@ -489,6 +489,7 @@ export class AppStore {
         this.session.reconnect();
       }
       else this.reconnectNow();
+      this.startAsked();
     });
     window.addEventListener("focus", updatePresence);
     window.addEventListener("blur", updatePresence);

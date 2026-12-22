@@ -442,7 +442,9 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {voiceElsewhere && <VoicePill />}
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}
         <MessageBox topic={topic} info={info} away={unheard} terminal={standing === "approval" && !shared && !messages.some((m) => m.approval && !m.approval.decision && showsButtons(m, shared))}>
-          {topic && info?.ended && info.state === "exited" ? (
+          {voiceHere ? (
+            <VoicePanel />
+          ) : topic && info?.ended && info.state === "exited" ? (
             <div className="shared-line ended-line" role="status">
               <span>{info.ended}</span>
               <Button size="sm" variant="danger" icon={<Trash2 size={14} />} onClick={() => setConfirm(deleteConfirmation([chatTarget(topic)]))}>
@@ -456,8 +458,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             </div>
           ) : shared && blocked ? (
             <SharedInputLine shared={shared} />
-          ) : voiceHere ? (
-            <VoicePanel />
           ) : (
             <Composer
               topic={topic}

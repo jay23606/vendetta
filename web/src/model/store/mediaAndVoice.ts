@@ -2,6 +2,7 @@
 import * as chat from "../../kit/chatState";
 import { type MentionRef } from "../../kit/mentions";
 import { type Ref } from "../../kit/references";
+import { outOfReach } from "../../kit/rowLook";
 import * as kit from "../../kit/rust";
 import type * as Wire from "../../kit/wire";
 import { commandFrame, earcon } from "../command";
@@ -187,7 +188,19 @@ export class MediaAndVoiceSlice {
     return typeof text === "string" ? text : undefined;
   }
 
+  /**
+   * Why the microphone stays off: the agent's conversation can't go on, or its host, sandbox or share is out of reach.
+   * The root chat always hears: talking there starts the Master.
+   */
+  unheard(this: AppStore, topic?: string): string | undefined {
+    const info = topic === undefined ? undefined : this.state.topics[topic];
+    return info && (info.ended || outOfReach(info, this.endpoints)) ? `${chat.displayName(this.state, topic)} can't hear you now` : undefined;
+  }
+
   startVoiceMode(this: AppStore, topic?: string, options?: VoiceOptions) {
+    this.forgetAskedVoice();
+    const unheard = this.unheard(topic);
+    if (unheard) return this.showToast(unheard, true);
     if (this.voiceConversation && !options) return this.startVoiceCall(topic);
     // Without transcription nothing said reaches an agent.
     if (!this.state.transcription) return this.showToast("Voice is off: Vendetta has no transcription set up.", true);
@@ -214,6 +227,7 @@ export class MediaAndVoiceSlice {
   }
 
   endVoiceMode(this: AppStore) {
+    this.forgetAskedVoice();
     this.voiceMode?.end();
     this.voiceMode = undefined;
     this.voiceCall?.stop();
@@ -257,12 +271,17 @@ export class MediaAndVoiceSlice {
   enterCommand(this: AppStore) {
     if (this.route.kind !== "command") return this.show({ kind: "command" });
     if (this.command) return;
-    // Opened by its address: once the chats are known.
-    if (!this.state.epoch) return;
+    // Opened by its address: once the chats are known and the page is in sight (`startAsked`).
+    if (!this.state.epoch || document.visibilityState !== "visible") return;
     const master = this.masterTopic;
-    if (!master || !this.state.transcription) {
-      this.showToast(master ? "Command mode needs voice: Vendetta has no transcription set up." : "Command mode needs the Master running.", true);
-      return this.show(master ? { kind: "topic", topic: master } : { kind: "home" }, true);
+    if (!master) {
+      this.showToast("Command mode needs the Master running.", true);
+      return this.show({ kind: "home" }, true);
+    }
+    const refused = this.state.transcription ? this.unheard(master) : "Command mode needs voice: Vendetta has no transcription set up.";
+    if (refused) {
+      this.showToast(refused, true);
+      return this.show({ kind: "topic", topic: master }, true);
     }
     this.command = { since: Date.now() };
     this.sendFrame(commandFrame(true));
@@ -301,6 +320,7 @@ export class MediaAndVoiceSlice {
   /** Ends the line, and goes from the Command screen back to where the owner was, or to `to`. */
   leaveCommand(this: AppStore, to?: Route) {
     if (!this.command) return;
+    this.forgetAskedVoice();
     this.command = undefined;
     this.commandLine?.close();
     this.commandLine = undefined;

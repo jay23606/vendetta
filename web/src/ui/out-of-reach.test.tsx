@@ -21,8 +21,20 @@ test("a voice link to a chat whose sandbox is down talks to nobody", async () =>
   await mock("/sandbox?name=groceries&state=stopped");
   await waitFor(() => expect(within(row("Pantry sync")).getByRole("img", { name: "Unknown" })).toBeInTheDocument());
   go("#/voice/t9");
-  await waitFor(() => expect(location.hash).toBe("#/topic/t9"));
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Pantry sync can't hear you now$/));
+  expect(location.hash).toBe("#/topic/t9");
   expect(store.voiceMode).toBeUndefined();
+});
+
+test("a chat that goes out of reach while voice mode is on keeps its End in sight", async () => {
+  const { user, store } = await openApp("#/voice/t9");
+  const panel = () => document.querySelector<HTMLElement>(".chat .voice-panel");
+  await waitFor(() => expect(panel()).not.toBeNull());
+  await mock("/sandbox?name=groceries&state=stopped");
+  await waitFor(() => expect(strip()).toHaveTextContent("groceries is stopped"));
+  await user.click(within(panel()!).getByRole("button", { name: "End voice mode" }));
+  expect(store.voiceMode).toBeUndefined();
+  expect(screen.getByText("This chat is read-only until groceries runs again.")).toBeInTheDocument();
 });
 
 test("Home: a question answered in words or over several pages has Open", async () => {

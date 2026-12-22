@@ -1,7 +1,7 @@
 // The web client against the mock endpoint: mentions, slash commands, settings, and links.
 // Scrolling, Connections' scroll into view, a photo's decoding, and a page's own script:
 // e2e/composer-settings.spec.ts.
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { conversationHash } from "../kit/rust";
 import { type Opened, agentsSent, all, go, mock, openApp, openProject, openRow, poll, projectGroup, reloadApp, screen, sentFrames, waitFor, within } from "../test/app";
@@ -527,6 +527,66 @@ test("a voice link the page opens with talks once the server has answered", asyn
   await waitFor(() => expect(document.querySelector(".chat .voice-panel")).not.toBeNull());
   expect(location.hash).toBe("#/topic/t4");
   expect(document.body).not.toHaveTextContent("Voice is off");
+});
+
+/** Runs `during` with the page hidden, as a tab opened behind others or a locked phone is; it is in sight again after. */
+async function behindOthers(during: () => Promise<void>) {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+  document.dispatchEvent(new Event("visibilitychange"));
+  try {
+    await during();
+  } finally {
+    Reflect.deleteProperty(document, "visibilityState");
+  }
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+test("a voice link or command mode in a tab opened behind others listens once it is in sight", async () => {
+  let app!: Awaited<ReturnType<typeof openApp>>;
+  await behindOthers(async () => {
+    app = await openApp("#/voice/t4");
+    await waitFor(() => expect(app.store.isOnline && !!app.store.state.topics.t4).toBe(true));
+    expect(app.store.voiceMode).toBeUndefined();
+  });
+  await waitFor(() => expect(document.querySelector(".chat .voice-panel")).not.toBeNull());
+  act(() => app.store.endVoiceMode());
+  await behindOthers(async () => {
+    go("#/command");
+    await waitFor(() => expect(app.store.route.kind).toBe("command"));
+    expect(app.store.command).toBeUndefined();
+  });
+  await waitFor(() => expect(app.store.command).toBeDefined());
+  expect(app.store.voiceMode).toBeDefined();
+});
+
+test("a voice link says when Vendetta can't be reached, and waits no more once the owner starts or ends something", async () => {
+  const { store } = await openApp("#/tasks");
+  const page = globalThis as { VENDETTA_TEST?: Record<string, unknown> };
+  const wait = (ms: number) => (page.VENDETTA_TEST = { ...page.VENDETTA_TEST, VOICE_WAIT_MS: ms });
+  /** A voice link opened as the link goes down, before it is back. */
+  const asked = async () => {
+    await waitFor(() => expect(store.isOnline).toBe(true));
+    act(() => store.session!.down());
+    history.replaceState(null, "", "#/voice");
+    act(() => void store.voiceLink());
+  };
+  wait(50);
+  await asked();
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent("Couldn't reach Vendetta to start listening"));
+  expect(store.voiceAsked).toBeUndefined();
+  wait(30_000);
+  for (const own of [() => store.startVoiceMode("t4"), () => store.endVoiceMode()]) {
+    await asked();
+    expect(store.voiceAsked).toBeDefined();
+    act(own);
+    expect(store.voiceAsked).toBeUndefined();
+  }
+  // Its time was up while the tab was suspended, its timer with it.
+  await asked();
+  store.voiceAsked!.until = Date.now() - 1;
+  await waitFor(() => expect(store.voiceAsked).toBeUndefined());
+  expect(store.isOnline).toBe(true);
+  expect(store.voiceMode).toBeUndefined();
 });
 
 test("a voice link to a chat that is not here talks to nobody", async () => {

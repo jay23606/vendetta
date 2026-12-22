@@ -2,7 +2,6 @@
 import * as chat from "../../kit/chatState";
 import { type CarryTopic } from "../../kit/connect";
 import { type Ref, type Reference, parseReference, withoutReferenceLink } from "../../kit/references";
-import { outOfReach } from "../../kit/rowLook";
 import { chatVisit, projectVisit, withVisit } from "../../kit/switcher";
 import { above, managersOf } from "../../kit/teams";
 import type { LinkedChat } from "../../kit/wire";
@@ -149,21 +148,41 @@ export class NavigationSlice {
     if (topic) this.route = { kind: "topic", topic };
     this.syncOverride();
     this.noteVisit();
-    this.voiceAsked = { topic, until: Date.now() + 30_000 };
-    // As the page loads it waits: the server has yet to say what it offers.
-    if (this.isOnline) this.startAskedVoice();
+    this.forgetAskedVoice();
+    const wait = testMs("VOICE_WAIT", 30_000);
+    const expiry = setTimeout(() => {
+      this.voiceAsked = undefined;
+      if (document.visibilityState === "visible") this.showToast("Couldn't reach Vendetta to start listening", true);
+    }, wait);
+    this.voiceAsked = { topic, until: Date.now() + wait, expiry };
+    this.startAsked();
     this.changed();
     return true;
   }
 
-  /** Starts what a voice link asked for, unless that took too long, or its chat is not here, was left meanwhile, or takes no messages now. */
-  startAskedVoice(this: AppStore) {
-    const asked = this.voiceAsked;
-    this.voiceAsked = undefined;
-    if (!asked || Date.now() > asked.until) return;
-    const { topic } = asked;
-    if (topic !== undefined && !(this.route.kind === "topic" && this.route.topic === topic && this.state.topics[topic] && !outOfReach(this.state.topics[topic], this.endpoints))) return;
+  /**
+   * Starts what the page's address asked for, command mode or a voice link's talk, once the server has said what it
+   * offers and the page is in sight: a page loading, or a tab opened behind others, listens to nothing.
+   */
+  startAsked(this: AppStore) {
+    if (document.visibilityState !== "visible") return;
+    // A tab behind others, or suspended, has its timers late.
+    if (this.voiceAsked && Date.now() > this.voiceAsked.until) this.forgetAskedVoice();
+    if (!this.isOnline) return;
+    // Not on the way out, before the address change is heard.
+    if (this.route.kind === "command" && !this.command && parseRoute(location.hash).kind === "command") this.enterCommand();
+    if (!this.voiceAsked) return;
+    const { topic } = this.voiceAsked;
+    this.forgetAskedVoice();
+    // Its chat is not here, or was left meanwhile.
+    if (topic !== undefined && !(this.route.kind === "topic" && this.route.topic === topic && this.state.topics[topic])) return;
     this.startVoiceMode(topic ?? this.masterTopic);
+  }
+
+  /** What a voice link asked for starts no more: it did, or the owner started or ended something themselves. */
+  forgetAskedVoice(this: AppStore) {
+    clearTimeout(this.voiceAsked?.expiry);
+    this.voiceAsked = undefined;
   }
 
   /** Remembers that the chat or project page on screen was shown now, for the jump dialog. */
