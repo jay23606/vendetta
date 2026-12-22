@@ -1,7 +1,7 @@
 ---
 title: "Native app protocol"
 description: "The app messaging transport serves one WebSocket endpoint, /v1, on a loopback address."
-lastUpdated: 2026-12-22
+lastUpdated: 2026-12-23
 lead: false
 ---
 
@@ -586,7 +586,7 @@ Once a switched-to endpoint's snapshot is in, a client moves its open
 chat and its drafts to the topics with the same `fleet_key` through the kit's
 `carry` (`crates/kit/src/carry.rs`, cases in `fixtures/kit/carry.json`). A just-started
 endpoint may name a conversation only after its snapshot, in a later `topic`: the open chat
-and its draft wait for that up to 30 s, then a chat with no counterpart closes, never
+and its draft wait for that up to 60 s, then a chat with no counterpart closes, never
 swapped for another. The kit holds such a chat's messages by `fleet_key` until a `topic` or
 snapshot names that key, since the hello's `known` kept them out of the snapshot. The coordinator's app keeps one
 topic per conversation as the worker it is relayed through changes.
