@@ -80,7 +80,7 @@ struct CommandLink: View {
             Text(title)
                 .secondFont(weight)
                 .foregroundStyle(Quiet.ink)
-                .frame(minHeight: 32)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -127,7 +127,7 @@ struct CommandCallView: View {
             Spacer(minLength: 0)
             if let reply {
                 Text(reply.text.isEmpty ? "The Master named these agents." : reply.text)
-                    .font(.system(size: 26, weight: .semibold))
+                    .largeWords(26)
                     .foregroundStyle(Quiet.ink)
                     .lineLimit(8)
                     .minimumScaleFactor(0.6)
@@ -137,7 +137,7 @@ struct CommandCallView: View {
                     .foregroundStyle(Quiet.muted)
             } else {
                 Text("Say what you need. The Master answers aloud and tells you what your agents do.")
-                    .font(.system(size: 22, weight: .semibold))
+                    .largeWords(22)
                     .foregroundStyle(Quiet.ink2)
                     .accessibilityIdentifier("command-empty")
             }
@@ -254,7 +254,7 @@ struct CommandCardView: View {
             }
             Spacer(minLength: 0)
             Text(card.headline)
-                .font(.system(size: 26, weight: .semibold))
+                .largeWords(26)
                 .foregroundStyle(Quiet.ink)
                 .lineLimit(6)
                 .minimumScaleFactor(0.6)

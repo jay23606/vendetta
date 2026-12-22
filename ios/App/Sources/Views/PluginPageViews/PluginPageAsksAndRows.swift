@@ -11,10 +11,8 @@ struct UiAsking: Identifiable {
 }
 
 extension View {
-    /// Shows an `ask` as a dialog: its text and note, each choice, and Cancel;
-    /// `choose` runs a choice that has an `on`, with what was typed in its
-    /// fields as the call's `context`. An ask with fields is an alert with a
-    /// text field each; one without, a confirmation dialog.
+    /// Shows an `ask`: its text and note, each choice, and Cancel. One with fields is a sheet, one without a
+    /// confirmation dialog. `choose` runs a choice that has an `on`, with its fields as the call's `context`.
     func uiAsk(_ asking: Binding<UiAsking?>, choose: @escaping (UiAsk.Choice, Int?, [String: JSON]?) -> Void) -> some View {
         modifier(UiAskDialog(asking: asking, choose: choose))
     }
@@ -236,6 +234,7 @@ struct UiToggleRowView: View {
                             .frame(minHeight: 24)
                             .background(action.pressed ? Quiet.paper3 : Color.clear, in: Capsule())
                             .overlay(Capsule().strokeBorder(action.pressed ? Color.clear : Quiet.rule2))
+                            .tapArea(above: 10, below: 10, sides: 4)
                     }
                     .buttonStyle(.borderless)
                     .disabled(busy)

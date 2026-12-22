@@ -272,6 +272,7 @@ struct LiveAskRow: View {
         LiveLink(url: ask.link) {
             HStack(alignment: .top, spacing: 8) {
                 LiveStateIcon(state: ask.approval ? .approval : .question, size: LiveStyle.rowIcon, island: island)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(ask.approval ? "Approval" : "Question")
                     .frame(width: LiveStyle.icon, height: 20)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -313,6 +314,7 @@ struct LiveAskLine: View {
             LiveLink(url: ask.link) {
                 HStack(spacing: 8) {
                     LiveStateIcon(state: ask.approval ? .approval : .question, size: LiveStyle.rowIcon, island: island)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(ask.approval ? "Approval" : "Question")
                         .frame(width: LiveStyle.icon)
                     LiveLine(ask.agent).font(.subheadline.weight(.semibold))
                         .foregroundStyle(LiveTone.text(island: island))
@@ -424,7 +426,7 @@ struct LiveUsageRows: View {
         .font(.subheadline)
     }
 
-    /// "14:20", or past a day away "Wed 16:00"; nothing once it has passed.
+    /// "14:20", or more than 20 hours away "Wed 16:00"; nothing where it had passed as this was drawn.
     private func reset(_ plan: LiveContent.Usage) -> Text {
         let now = Date()
         guard let at = plan.resets.map({ Date(timeIntervalSince1970: Double($0) / 1000) }), at > now else { return Text("") }
@@ -791,7 +793,9 @@ public struct LiveCompactLeading: View {
         if let critical = presentation.critical {
             LiveCriticalIcon(usage: critical, size: 19)
         } else if let fleet = presentation.fleet {
+            // The count beside it says the headline; alone, the state does.
             LiveStateIcon(state: fleet.state, size: 19, island: true)
+                .accessibilityElement(children: .ignore).accessibilityLabel(fleet.headline).accessibilityHidden(fleet.count != nil)
         } else {
             Image(systemName: presentation.symbol)
                 .font(.callout.weight(.semibold))
@@ -812,7 +816,7 @@ public struct LiveCompactTrailing: View {
             if let critical = presentation.critical {
                 Text("\(critical.used)%").foregroundStyle(LiveTone.color(LiveCriticalIcon.tone(critical), island: true))
             } else if let fleet = presentation.fleet {
-                if let count = fleet.count { Text("\(count)") }
+                if let count = fleet.count { Text("\(count)").accessibilityLabel(fleet.headline) }
             } else {
                 switch presentation.focus {
                 case .timer(let timer, _): LiveClock(timer, alignment: .trailing)
@@ -844,6 +848,8 @@ public struct LiveMinimal: View {
                         .foregroundStyle(LiveTone.color(presentation.tone, island: true))
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(fleet.headline)
         } else {
             Image(systemName: presentation.symbol).font(.footnote.weight(.semibold))
                 .foregroundStyle(LiveTone.color(presentation.tone, island: true))

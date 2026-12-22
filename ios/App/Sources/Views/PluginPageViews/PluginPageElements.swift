@@ -110,8 +110,8 @@ struct UiButton: View {
                 // A quiet one with an icon is its icon alone.
                 Button(action: press) {
                     Image(systemName: UiSymbol.system(symbol))
-                        .font(.system(size: 15, weight: .medium)).foregroundStyle(Quiet.ink2)
-                        .frame(width: 44, height: 36).tapArea(above: 4, below: 4)
+                        .symbolSize(15, .medium).foregroundStyle(Quiet.ink2)
+                        .frame(minWidth: 44, minHeight: 36).tapArea(above: 4, below: 4)
                 }
                 .buttonStyle(.plain)
             } else {
@@ -125,7 +125,7 @@ struct UiButton: View {
                     .secondFont(style == "primary" ? .semibold : .medium)
                     .foregroundStyle(style == "primary" ? Quiet.paper : Quiet.ink)
                     .padding(.horizontal, 12)
-                    .frame(height: 36)
+                    .frame(minHeight: 36)
                     .background(style == "primary" ? Quiet.ink : Color.clear, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
@@ -195,12 +195,15 @@ struct UiSpanLine: View {
     var now: Date
     /// Runs over as many lines as it takes, as on a narrow card.
     var wraps = false
+    /// Its time stands at the end of its title's line instead.
+    var timed = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(node: JSON, now: Date, wraps: Bool = false) {
+    init(node: JSON, now: Date, wraps: Bool = false, timed: Bool = false) {
         self.node = node
         self.now = now
         self.wraps = wraps
+        self.timed = timed
     }
 
     /// Parts alone, as a picker's options have.
@@ -208,8 +211,13 @@ struct UiSpanLine: View {
         self.init(node: ["spans": .array(spans)], now: now)
     }
 
-    static func draws(_ node: JSON) -> Bool {
-        node["spans"].array?.isEmpty == false || named(node) != nil || (node["title"].string != nil && node["kicker"].string?.isEmpty == false)
+    /// A titled row that ends with a time.
+    static func timed(_ node: JSON) -> Bool {
+        node["title"].string?.isEmpty == false && node["spans"].array?.last?["time"].number != nil
+    }
+
+    var draws: Bool {
+        (node["spans"].array?.count ?? 0) > (timed ? 1 : 0) || Self.named(node) != nil || (node["title"].string != nil && node["kicker"].string?.isEmpty == false)
     }
 
     private static func named(_ node: JSON) -> String? {
@@ -225,7 +233,7 @@ struct UiSpanLine: View {
     }
 
     var body: some View {
-        let spans = node["spans"].array ?? []
+        let spans = (node["spans"].array ?? []).dropLast(timed ? 1 : 0)
         let ends = spans.last?["time"].number != nil
         let stats = spans.first { Self.stats($0) != nil }.flatMap(Self.stats)
         let facts: [Text] =
@@ -343,6 +351,8 @@ struct UiRow: View {
     var when: CGFloat? = nil
     /// A row action's ask being shown.
     @State private var asking: UiAsking?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
         if !inline, card, let media = UiPagePreview.media(of: node, in: scope.page) {
@@ -373,7 +383,7 @@ struct UiRow: View {
                     // A phone's card is narrow: a smaller title, and no icon, its preview standing for the app.
                     if !narrowCards, let icon = node["icon"]["symbol"].string {
                         HStack(spacing: 8) {
-                            Image(systemName: UiSymbol.system(icon)).font(.system(size: 15, weight: .medium)).foregroundStyle(tone ?? Quiet.ink2)
+                            Image(systemName: UiSymbol.system(icon)).symbolSize(15, .medium).foregroundStyle(tone ?? Quiet.ink2)
                                 .accessibilityHidden(true)
                             words
                         }
@@ -381,7 +391,8 @@ struct UiRow: View {
                         words
                     }
                 }
-                if UiSpanLine.draws(node) { UiSpanLine(node: node, now: scope.now, wraps: true) }
+                let line = UiSpanLine(node: node, now: scope.now, wraps: true)
+                if line.draws { line }
                 if let text = node["text"].string, !text.isEmpty {
                     Text(text).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(2)
                 }
@@ -485,13 +496,15 @@ struct UiRow: View {
             whenLine(when, spans: spans)
         } else {
             let icon = node["icon"]["symbol"].string
+            // Its time ends the title's line, as a chat's does; large text leaves it the line beneath.
+            let timed = UiSpanLine.timed(node) && !typeSize.isAccessibilitySize
             HStack(alignment: .top, spacing: Quiet.Metrics.iconGap) {
                 // An icon leads the row, in the column a chat's state has.
                 if let icon {
                     Image(systemName: UiSymbol.system(icon))
-                        .font(.system(size: 16))
+                        .symbolSize(16)
                         .foregroundStyle(tone ?? Quiet.ink2)
-                        .frame(width: Quiet.Metrics.icon, height: 21)
+                        .frame(width: Quiet.Metrics.icon * min(scale, 2), height: 21 * min(scale, 2))
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
@@ -502,10 +515,16 @@ struct UiRow: View {
                             Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if timed, let time = spans.last {
+                                Spacer(minLength: 4)
+                                Text(UiTime.words(time, now: scope.now, short: false)).font(Quiet.Fonts.time)
+                                    .foregroundStyle(UiTone.color(time["tone"].string) ?? Quiet.muted).lineLimit(1).fixedSize()
+                            }
                         }
                     }
-                    if UiSpanLine.draws(node) { UiSpanLine(node: node, now: scope.now) }
-                    if !UiSpanLine.draws(node), let text = node["text"].string, !text.isEmpty {
+                    let line = UiSpanLine(node: node, now: scope.now, timed: timed)
+                    if line.draws { line }
+                    if !line.draws, let text = node["text"].string, !text.isEmpty {
                         // A line under the title, two at most.
                         Text(text).secondLine()
                             .lineLimit(2)

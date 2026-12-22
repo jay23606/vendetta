@@ -440,15 +440,15 @@ struct SearchField: View {
                 .textInputAutocapitalization(.never)
                 .accessibilityIdentifier("ui-search")
             if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Quiet.faint) }
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Quiet.faint).tapArea(above: 12, below: 12, sides: 12) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
             }
         }
         .font(Quiet.Fonts.rowTitle.weight(.regular))
         .padding(.horizontal, 10)
-        .frame(width: fill ? nil : 240, height: fill ? 40 : 32)
-        .frame(maxWidth: fill ? .infinity : nil)
+        .frame(width: fill ? nil : 240)
+        .frame(maxWidth: fill ? .infinity : nil, minHeight: fill ? 40 : 32)
         .background(fill ? Quiet.paper2 : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous).strokeBorder(fill ? .clear : Quiet.rule2))
     }

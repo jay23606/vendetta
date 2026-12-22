@@ -1,9 +1,8 @@
 import VendettaKit
 import SwiftUI
 
-/// The pages pinned to a chat, under its header: one opens at a tap; several show their count and the newest,
-/// and a tap lists them all. Its height never changes with what it shows, so
-/// the messages below stay where they are.
+/// The pages pinned to a chat, under its header: one opens at a tap; several show their count and the newest, and a
+/// tap lists them all over the messages, which stay where they are.
 struct PinnedPagesBar: View {
     let pins: [PagePin]
     var expanded: Bool

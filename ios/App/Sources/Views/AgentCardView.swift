@@ -315,10 +315,13 @@ struct CardBody: View, Equatable {
     }
 
     private func toggle(_ closed: String, _ open: String) -> some View {
-        Button(replyExpanded ? open : closed, action: onToggleReply)
-            .font(Quiet.Fonts.meta)
-            .foregroundStyle(Quiet.muted)
-            .buttonStyle(.plain)
+        Button(action: onToggleReply) {
+            Text(replyExpanded ? open : closed)
+                .font(Quiet.Fonts.meta)
+                .foregroundStyle(Quiet.muted)
+                .tapArea(above: 14, below: 14, sides: 8)
+        }
+        .buttonStyle(.plain)
     }
 
     /// The whole reply, drawn as its chat draws it.
