@@ -649,9 +649,11 @@ impl Connection {
             let kind = frame["type"].as_str().unwrap_or_default().to_owned();
             if kind == "error"
                 && let Some(code) = frame["code"].as_str()
-                && ["unauthorized", "pairing", "busy"].contains(&code)
+                && (["unauthorized", "pairing"].contains(&code)
+                    || (code == "busy" && frame["id"].is_null()))
             {
-                // A busy server is temporary; a refused device is not.
+                // A busy server is temporary; a refused device is not. One
+                // request refused as busy, by its id, ends that request alone.
                 if code == "busy" {
                     return Ended::Dropped;
                 }
