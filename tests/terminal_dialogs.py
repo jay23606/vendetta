@@ -12,7 +12,10 @@ as Codex does, and logs each prompt and pick it is given:
 - The model picker opened over its composer: the same, but the owner answers its
   card, and nobody else may; their pick types its digit.
 - Its terminal cannot be read: the message is refused `screen_unread`, nothing typed,
-  and goes once it can.
+  and so says the readiness check; whether a dialog is open is said to be unknown, an
+  answer is refused, and the message goes once it can.
+- An answer that leaves its dialog open, in a terminal that then cannot be read, is
+  never told as given.
 
 By default the terminal is a stand-in served by this test over the terminal protocol
 (docs/terminal-protocol.md). With `--kitty` it is an owned hidden Kitty, where a
@@ -55,6 +58,8 @@ VIEWS = {
               "› 1. Yes, continue", "  2. No, quit", "", "  Press enter to continue"],
     "picker": ["  Select Model and Effort", "", "› 1. alpha-model (default)  The first model.",
                "  2. beta-model  The second model.", "", "  Press enter to confirm or esc to go back"],
+    # One that only highlights a digit's row.
+    "stuck": ["  Choose a Row", "", "› 1. first", "  2. second", "", "  Press enter to confirm"],
 }
 view, typed = "trust", ""
 
@@ -87,6 +92,10 @@ while True:
                 subprocess.run([HOOK, "hook"], input=json.dumps({"session_id": "dialogs-session",
                                "hook_event_name": "SessionStart"}), text=True, timeout=30)
                 view = "composer"
+            elif view == "stuck" and key.isdigit():
+                log(highlighted=key)
+            elif view == "stuck" and key == "\r":
+                view = "composer"
             elif view == "picker" and (key == "\r" or key.isdigit()):
                 log(picked=key)
                 view = "composer"
@@ -95,8 +104,8 @@ while True:
             else:
                 log(stray=key, view=view)
         elif key in "\r\n":
-            if typed == "/model":
-                view = "picker"
+            if typed in ("/model", "/stuck"):
+                view = {"/model": "picker", "/stuck": "stuck"}[typed]
             elif typed:
                 log(prompt=typed)
             typed = ""
@@ -257,9 +266,9 @@ def check(terminal, env, log):
         receipt = send(text)
         assert receipt.get('rejected') is True and receipt.get('reason') == reason, \
             (receipt, logged(), terminal.text())
-        checked = control.call('read_agent', {'id': agent()['id'], 'lines': 1, 'check_input': True}) \
-            if reason == 'terminal_prompt' else {'input_ready': False, 'input_blocked_reason': reason}
+        checked = control.call('read_agent', {'id': agent()['id'], 'lines': 1, 'check_input': True})
         assert checked['input_ready'] is False and checked['input_blocked_reason'] == reason, checked
+        assert checked.get('unread', False) is (reason == 'screen_unread'), checked
         assert logged() == before, logged()
 
     def reached(text):
@@ -297,11 +306,11 @@ def check(terminal, env, log):
     reached('THE FIRST MESSAGE')
     print('PASS the first message waits for the trust question, whose card shows its options')
 
-    def open_picker():
-        terminal.type('/model')
-        wait(lambda: '/model' in terminal.text(), lambda: f'/model was not typed:\n{terminal.text()}', every=.05)
+    def open_picker(command='/model', title='Select Model'):
+        terminal.type(command)
+        wait(lambda: command in terminal.text(), lambda: f'{command} was not typed:\n{terminal.text()}', every=.05)
         terminal.type('\r')
-        wait(lambda: 'Select Model' in terminal.text(), lambda: f'No picker:\n{terminal.text()}', every=.05)
+        wait(lambda: title in terminal.text(), lambda: f'No picker:\n{terminal.text()}', every=.05)
 
     open_picker()
     refused('AFTER THE PICK', 'terminal_prompt')
@@ -320,14 +329,41 @@ def check(terminal, env, log):
         print('PASS a dialog holds messages while its window is scrolled back')
 
     open_picker()
+    shown, picked = mirrored(models, 'Select Model and Effort'), len(logged())
     terminal.readable(False)
     try:
         refused('UNSEEN', 'screen_unread')
+        read = control.call('read_agent_dialog', {'id': agent()['id']})
+        assert read['dialog'] is None and read['unread'] is True, read
+        receipt = control.call('answer_agent_dialog', pick(shown, 'beta-model'))
+        assert receipt.get('rejected') is True and receipt.get('reason') == 'screen_unread', receipt
+        assert len(logged()) == picked, logged()
     finally:
         terminal.readable(True)
     answered(models, 'beta-model', 'Select Model and Effort', {'picked': '2'})
     reached('UNSEEN')
     print('PASS a terminal that cannot be read is not typed into, and is again once it can')
+
+    open_picker('/stuck', 'Choose a Row')
+    shown = mirrored(['first', 'second', 'Cancel (Esc)', 'Leave it'], 'Choose a Row')
+    # Answered on a connection of its own, which lists the agent for itself.
+    other, given = owned_worker.Control(env, 'terminal-dialogs-answer'), []
+    listed, = other.call('list_agents')['agents']
+    answer = {**pick(shown, 'second'), 'id': listed['id']}
+    answering = threading.Thread(target=lambda: given.append(other.call('answer_agent_dialog', answer)))
+    answering.start()
+    wait(lambda: {'highlighted': '2'} in logged(), lambda: f'The pick was not typed: {given}, {logged()}', every=.02)
+    terminal.readable(False)
+    try:
+        answering.join(30)
+    finally:
+        terminal.readable(True)
+    assert given and given[0]['answered'] is False and given[0]['reason'] == 'not_closed', given
+    assert 'Choose a Row' in terminal.text(), terminal.text()
+    terminal.type('\r')
+    reached('AFTER THE ROW')
+    other.close()
+    print('PASS an answer is not told as given while its dialog may still be open')
     assert not any('stray' in entry for entry in logged()), logged()
     control.close()
 
@@ -337,7 +373,8 @@ def main():
     parser.add_argument('--kitty', action='store_true', help='in an owned hidden Kitty (needs a display)')
     options = parser.parse_args()
     assert BINARY.is_file(), 'Build the test binaries first'
-    env = {**os.environ, 'TERM': 'xterm-256color', 'VENDETTA_TEST_AGENT_SCAN_MS': '200'}
+    env = {**os.environ, 'TERM': 'xterm-256color', 'VENDETTA_TEST_AGENT_SCAN_MS': '200',
+           'VENDETTA_TEST_DIALOG_CLOSE_MS': '2000'}
     for key in ('TMUX', 'TMUX_PANE', 'NO_COLOR', 'CODEX_HOME', 'CODEX_THREAD_ID',
                 'KITTY_WINDOW_ID', 'KITTY_PID', 'KITTY_LISTEN_ON', 'KITTY_CONFIG_DIRECTORY'):
         env.pop(key, None)
