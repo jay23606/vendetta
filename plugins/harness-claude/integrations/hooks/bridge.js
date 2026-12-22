@@ -701,10 +701,11 @@ export class NativeBridge {
     for (const approved of this.approved) if (approved.told) approved.until ??= now + APPROVAL_MS;
   }
   // What the owner approved is for its turn, and for the one Vendetta itself
-  // continues it with after an API error (Continuation), with no other prompt
-  // or turn between. `approvalsLeft` tells that wait: 'error' until Vendetta
-  // sends that prompt, which its own prompt.submit hook never hears, then
-  // 'continued' until its turn starts.
+  // continues it with after an API error (Continuation), with no other prompt,
+  // command or turn between. `approvalsLeft` tells that wait: 'error' until
+  // Vendetta sends that prompt, 'continued' until its row joins, 'entered'
+  // until its turn starts. Claude alone names a row's origin, so no message
+  // passes for it, whatever it says.
   approvalsTurnEnded(reason) {
     if (reason !== 'error') this.approved = [];
     this.approvalsLeft = this.approved.length ? 'error' : null;
@@ -712,11 +713,16 @@ export class NativeBridge {
   approvalsContinued() {
     if (this.approvalsLeft === 'error') this.approvalsLeft = 'continued';
   }
+  approvalsRow(continuation) {
+    if (continuation && this.approvalsLeft === 'continued') this.approvalsLeft = 'entered';
+    else this.approvalsLeftOver();
+  }
   approvalsTurnStarted(continuation) {
-    if (this.approvalsLeft !== 'continued' || !continuation) this.approved = [];
+    if (this.approvalsLeft !== 'entered' || !continuation) this.approved = [];
     this.approvalsLeft = null;
   }
-  // Nothing continues the turn they were left by.
+  // Nothing continues the turn they were left by, or something else came. What
+  // the Mod itself submits never reaches its prompt.submit hook: each says so.
   approvalsLeftOver() {
     if (this.approvalsLeft === null) return;
     this.approved = [];
@@ -1281,6 +1287,7 @@ export class NativeBridge {
     let status = 'uncertain';
     let submitted = null;
     try {
+      this.approvalsLeftOver();
       const result = await api.prompt.submit({ text: command.text, asUser: true });
       status = typeof result?.drop === 'string' ? 'rejected' : typeof result?.text === 'string' ? 'accepted' : 'uncertain';
       // Past the helper's deadline its settlement is lost and Claude's own queue
@@ -1447,6 +1454,7 @@ export class NativeBridge {
   //   its dialog closed, still runs              held                nothing
   //   over, or its conversation is               goes after the held nothing
   startCommand(api, id, name, args) {
+    this.approvalsLeftOver();
     const command = { id, name, model: name === 'model' ? args.trim().toLowerCase() : null, asks: false, looks: 0, dialog: dialogId() };
     this.command = command;
     command.told = new Promise(resolve => { command.tell = () => resolve('terminal'); });
@@ -1691,6 +1699,7 @@ export class NativeBridge {
   flushPrompts(api, prompts, behind) {
     const flushing = behind ? { read: false } : null;
     this.flushing = flushing;
+    this.approvalsLeftOver();
     void api.prompt.submit({ text: prompts.map(({ text }) => text).join('\n\n'), asUser: true }).then(
       result => typeof result?.text === 'string' ? 'read' : typeof result?.drop === 'string' ? 'dropped' : null, () => null)
       .then(async state => {

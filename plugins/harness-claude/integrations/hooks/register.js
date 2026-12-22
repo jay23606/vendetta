@@ -1,5 +1,5 @@
 import { NativeBridge, ComposerReadiness, heldBand, describeConfirmation, describeElicitation, brokenLinks, linksNotice, writtenProjectFile, projectFileError, projectFileNotice, Workflows, limitHit, authFailed, watchStop } from './bridge.js';
-import { CONTINUE, Continuation, isContinuation } from './continuation.js';
+import { Continuation, continues, isContinuation } from './continuation.js';
 
 // The native compiler follows $ only into same-file top-level functions.
 // Keep every SDK call literal here; the imported state machine receives only
@@ -169,7 +169,7 @@ export const register = on => {
       return result;
     }
     const api = nativeApi($);
-    bridge.approvalsTurnStarted(e.text.includes(CONTINUE));
+    bridge.approvalsTurnStarted(continues(e.text));
     readiness.activity();
     bridge.activity++;
     bridge.limit = null;
@@ -308,6 +308,12 @@ export const register = on => {
       bridge.authFailed = authFailed(e);
       if (bridge.limit || bridge.authFailed) void bridge.publish(nativeApi($));
     }
+    return next(e);
+  });
+
+  // Observed: the row of the prompt a main-loop turn starts with, before it does.
+  on('session.append', { door: 'prompt' }, ($, e, next) => {
+    if (e.agentId === undefined) bridge.approvalsRow(isContinuation(e.origin) && continues(e.message.content[0]?.text));
     return next(e);
   });
 

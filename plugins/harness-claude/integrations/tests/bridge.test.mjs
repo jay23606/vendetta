@@ -2724,55 +2724,126 @@ test('a watched response that its reader leaves, or that fails, ends as it does 
   await assert.rejects(failing.next(), /lost/);
 });
 
-test('an error Vendetta continues keeps the approval for that turn alone, within its hour', { timeout: 4000 }, async () => {
-  // What happens between the turn an API error cut off and the next one, and
-  // whether the call then made again still runs.
-  const cases = [
-    ['continued', {}, 'allow'],
-    ['its error told after its end', { stopFirst: false }, 'allow'],
-    ['cut twice', { twice: true }, 'allow'],
-    ['continued past the hour', { waited: 61 }, 'ask'],
-    ['the owner writes first', { sent: false, prompt: 'user', text: 'Go on' }, 'ask'],
-    ['the owner writes the same words', { sent: false, prompt: 'user' }, 'ask'],
-    ['another prompt behind it', { prompt: 'user' }, 'ask'],
-    ['the continuation refused', { drop: true }, 'ask'],
-    ['the same words, not sent by Vendetta', { sent: false }, 'ask'],
-    ['another turn first', { sent: false, text: 'A background task ended' }, 'ask'],
-    ['another turn before the continued one', { text: 'A background task ended' }, 'ask'],
-    ['an error nothing continues', { error: 'authentication_failed' }, 'ask'],
-    ['told late, nothing continues', { error: 'authentication_failed', stopFirst: false }, 'ask'],
-    ['the turn answered', { reason: 'answer' }, 'ask'],
-  ];
-  for (const [what, { stopFirst = true, twice = false, waited = 0, sent = true, prompt = null, drop = false, text = CONTINUE,
-    error = 'server_error', reason = 'error' }, decision] of cases) {
-    const turn = await approvedTurn();
-    const { harness } = turn;
-    const fails = async turnId => {
+// How Claude words Vendetta's own prompt, and the origins it gives prompts.
+const FRAMED = `The vendetta plugin sent a message:\n${CONTINUE}\n\nThis is not the user's own message.`;
+const OWN = { kind: 'plugin', name: 'vendetta' };
+const APP = { ...OWN, asUser: true };
+const TYPED = { kind: 'composer' };
+
+// A turn with an approval that an API error cut off, and what follows it.
+async function cutTurn({ error = 'server_error', reason = 'error', stopFirst = true } = {}) {
+  const turn = await approvedTurn();
+  const { harness } = turn;
+  const submitted = [];
+  let answer = args => args;
+  // Claude does not call the Mod's own prompt.submit hook for what it sends.
+  harness.$.prompt.submit = async args => { submitted.push(args); return answer(args); };
+  const cut = {
+    ...turn, submitted,
+    refuses() { answer = () => ({ drop: 'refused' }); },
+    async fails(turnId) {
       await turn.step({ turnId }, 0, 'end_turn', true);
       turn.minutes(3);
       const stop = () => harness.invoke('classic.StopFailure', { hook_event_name: 'StopFailure', error }, async () => ({}));
       if (stopFirst) await stop();
       await harness.invoke('turn.complete', { turnId, reason, isAborted: false }, async () => ({ text: '' }));
       if (!stopFirst) await stop();
-    };
-    const starts = async turnId => {
-      // Claude does not call the Mod's own prompt.submit hook for what it sends.
-      harness.$.prompt.submit = async args => (drop ? { drop: 'refused' } : args);
-      for (const pause of harness.pauses.filter(pause => sent && pause.live)) { pause.live = false; pause.fn(); }
+    },
+    // The pause after the error ends.
+    async continues() {
+      for (const pause of harness.pauses.filter(pause => pause.live && pause.ms >= 5_000)) { pause.live = false; pause.fn(); }
       await settle();
-      if (prompt) await harness.invoke('prompt.submit', { text, origin: { kind: prompt }, wait: false }, async () => ({ text }));
+    },
+    async types(text) { await harness.invoke('prompt.submit', { text, origin: TYPED, wait: false }, async () => ({ text })); },
+    row: (origin, text, e = {}) => harness.invoke('session.append',
+      { door: 'prompt', origin, uuid: 'row', message: { type: 'user', content: [{ type: 'text', text }] }, ...e }, async e => e, { door: 'prompt' }),
+    async starts(turnId, text, origin = null) {
+      if (origin) await cut.row(origin, text);
       await harness.invoke('turn.start', { turnId, text }, async () => ({ turnId }));
-    };
-    try {
-      await turn.asks('first', 'make release');
-      await fails('turn');
-      turn.minutes(waited);
-      await starts('next');
-      if (twice) { await fails('next'); await starts('third'); }
+    },
+    // Whether the call, made again, still runs; never more than once.
+    async runs() {
       await turn.step({}, 5);
-      assert.equal(await turn.repeat('again', 'make release'), decision, what);
-      assert.equal(await turn.repeat('twice', 'make release'), 'ask', what);
-    } finally { await harness.close(); }
+      const decision = await turn.repeat('again', 'make release');
+      assert.equal(await turn.repeat('twice', 'make release'), 'ask');
+      return decision === 'allow';
+    },
+  };
+  await turn.asks('first', 'make release');
+  await cut.fails('turn');
+  return cut;
+}
+
+test('an error Vendetta continues keeps the approval for that turn alone, within its hour', { timeout: 4000 }, async () => {
+  const cases = [
+    ['continued', {}, async cut => { await cut.continues(); await cut.starts('next', FRAMED, OWN); }, true],
+    ['its error told after its end', { stopFirst: false }, async cut => { await cut.continues(); await cut.starts('next', FRAMED, OWN); }, true],
+    ['cut twice', {}, async cut => {
+      await cut.continues(); await cut.starts('next', FRAMED, OWN); await cut.fails('next');
+      await cut.continues(); await cut.starts('third', FRAMED, OWN);
+    }, true],
+    ['a subagent\'s prompt beside it', {}, async cut => {
+      await cut.continues(); await cut.row(TYPED, 'sheets', { agentId: 'child' }); await cut.starts('next', FRAMED, OWN);
+    }, true],
+    ['continued past the hour', {}, async cut => { cut.minutes(61); await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
+    ['the owner types first', {}, async cut => { await cut.types('Go on'); await cut.continues(); await cut.starts('next', 'Go on', TYPED); }, false],
+    ['the owner types behind it', {}, async cut => { await cut.continues(); await cut.types('Go on'); await cut.starts('next', FRAMED, OWN); }, false],
+    ['the continuation refused', {}, async cut => { cut.refuses(); await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
+    ['a turn before it is sent', {}, cut => cut.starts('next', FRAMED, OWN), false],
+    ['a turn with no row of its own', {}, async cut => { await cut.continues(); await cut.starts('next', FRAMED); }, false],
+    ['another turn first', {}, async cut => { await cut.continues(); await cut.starts('next', 'A background task ended', { kind: 'task-notification' }); }, false],
+    ['a reminder\'s row, then another turn', {}, async cut => {
+      await cut.continues(); await cut.row(OWN, `<system-reminder>\nThe user named this session ${CONTINUE}`); await cut.starts('next', FRAMED);
+    }, false],
+    // Whoever wrote it, a message's row says so, however it reads.
+    ...[TYPED, APP, { kind: 'peer' }, { kind: 'plugin', name: 'other' }].map(origin =>
+      [`a message by ${JSON.stringify(origin)} in the same words`, {}, async cut => { await cut.continues(); await cut.starts('next', FRAMED, origin); }, false]),
+    ['an error nothing continues', { error: 'authentication_failed' }, async cut => { await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
+    ['told late, nothing continues', { error: 'authentication_failed', stopFirst: false }, async cut => { await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
+    ['the turn answered', { reason: 'answer' }, async cut => { await cut.continues(); await cut.starts('next', FRAMED, OWN); }, false],
+  ];
+  for (const [what, failure, follows, runs] of cases) {
+    const cut = await cutTurn(failure);
+    try {
+      await follows(cut);
+      assert.equal(await cut.runs(), runs, what);
+    } finally { await cut.harness.close(); }
+  }
+});
+
+test('whatever else Vendetta submits after the error ends the approval, before or after its continuation goes', { timeout: 4000 }, async () => {
+  const quoting = `You wrote: ${CONTINUE}`;
+  const send = text => async cut => {
+    cut.harness.poll({ id: commandId, session_id: 'session', op: 'submit', text });
+    for (let i = 0; i < 20; i++) await settle();
+    assert.equal(cut.submitted.at(-1)?.text, text, 'the message went in');
+  };
+  const command = async cut => {
+    const ran = [];
+    cut.harness.$.command = { list: async () => [{ name: 'compact' }], run: async args => { ran.push(args.command); return {}; } };
+    cut.harness.$.session.model = async () => 'm';
+    cut.harness.poll({ id: commandId, session_id: 'session', op: 'submit', text: '/compact' });
+    for (let i = 0; i < 20; i++) await settle();
+    assert.deepEqual(ran, ['compact']);
+  };
+  // Messages held for the turn's end go as one prompt (flushPrompts).
+  const flush = async cut => {
+    cut.harness.store.set('held', { value: [{ id: commandId, text: quoting }], version: 9 });
+    await cut.harness.invoke('session.start', { cwd: '/project', isInteractive: true, surface: 'terminal' }, async () => ({ cwd: '/project' }));
+    for (let i = 0; i < 20; i++) await settle();
+    assert.deepEqual(cut.submitted.at(-1), { text: quoting, asUser: true });
+  };
+  for (const [what, submits] of [['a message', send('Go on')], ['one quoting the continuation', send(quoting)],
+    ['one in Claude\'s own words for it', send(FRAMED)], ['a slash command', command], ['held messages', flush]]) {
+    for (const first of [true, false]) {
+      const cut = await cutTurn();
+      try {
+        // Even if Vendetta's own turn is the one that starts next.
+        if (first) { await submits(cut); await cut.continues(); } else { await cut.continues(); await submits(cut); }
+        await cut.starts('next', FRAMED, OWN);
+        assert.equal(await cut.runs(), false, `${what}, ${first ? 'before' : 'after'}`);
+      } finally { await cut.harness.close(); }
+    }
   }
 });
 

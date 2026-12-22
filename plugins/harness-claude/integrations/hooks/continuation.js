@@ -71,6 +71,10 @@ export class Continuation {
   }
 }
 
+// How Claude's text for that prompt starts, in its row and at its turn's start.
+const FRAMED = `The vendetta plugin sent a message:\n${CONTINUE}`;
+export const continues = text => typeof text === 'string' && text.startsWith(FRAMED);
+
 // Vendetta's own continuation enters as a framed plugin prompt; the bridge
 // submits the owner's prompts as their own words.
 export const isContinuation = origin =>
