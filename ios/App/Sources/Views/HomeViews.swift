@@ -308,19 +308,12 @@ struct NewAgentSheet: View {
             }
             .onChange(of: model.newAgentKnown, initial: true) { _, known in form.know(known) }
             .onChange(of: kind, initial: true) { form.manager = kind == .manager }
-            .alert(typingTeam ? "Other team model" : "Other model", isPresented: $typingModel) {
-                TextField("Model", text: $typedModel.text)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                Button("Use") {
-                    guard let typed = typedModel.model else { return }
-                    if typingTeam { form.teamPick.model = typed } else { form.agentPick.model = typed }
-                }
-                .disabled(typedModel.model == nil)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Any model \(model.harnessName(form.shown.runs)) takes: one word, as its --model flag names it.")
-            }
+            .modifier(TypesModel(
+                title: typingTeam ? "Other team model" : "Other model", harness: model.harnessName(form.shown.runs),
+                typed: $typedModel, isPresented: $typingModel
+            ) { typed in
+                if typingTeam { form.teamPick.model = typed } else { form.agentPick.model = typed }
+            })
             .task {
                 // A manager starts where the first of its team runs, unless a project was named.
                 if let kept = model.forms.take(Draft.form, as: Draft.self), restore(kept) {
@@ -731,6 +724,32 @@ struct LaunchChoice<Items: View>: View {
     }
 }
 
+/// Asks for a model the provider does not suggest, starting from what `typed` holds.
+struct TypesModel: ViewModifier {
+    let title: String
+    let harness: String
+    /// The agent it is for, when it is one's own model.
+    var topic = ""
+    @Binding var typed: TypedModel
+    @Binding var isPresented: Bool
+    let use: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.modifier(AsksWords(
+            title: title, form: "\(title) \(harness) \(topic)", start: typed.text, text: $typed.text, isPresented: $isPresented
+        ) {
+            TextField("Model", text: $typed.text)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            Button("Use") { if let typed = typed.model { use(typed) } }
+                .disabled(typed.model == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Any model \(harness) takes: one word, as its --model flag names it.")
+        })
+    }
+}
+
 /// A model menu: Default, named after `fallback` when there is one, the
 /// provider's suggested models, one typed before, and Other… to type one.
 struct ModelChoice: View {
@@ -832,20 +851,11 @@ struct TeamChoicesSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .alert("Other team model", isPresented: $typingModel) {
-                TextField("Model", text: $typedModel.text)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                Button("Use") {
-                    if let typed = typedModel.model {
-                        change(typingFor, LaunchPick(model: typed, effort: editor.shown(typingFor).effort))
-                    }
-                }
-                .disabled(typedModel.model == nil)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Any model \(model.harnessName(typingFor)) takes: one word, as its --model flag names it.")
-            }
+            .modifier(TypesModel(
+                title: "Other team model", harness: model.harnessName(typingFor), typed: $typedModel, isPresented: $typingModel
+            ) { typed in
+                change(typingFor, LaunchPick(model: typed, effort: editor.shown(typingFor).effort))
+            })
             .task { await load() }
         }
     }

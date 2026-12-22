@@ -567,14 +567,24 @@ struct TaskEditor: View {
     @FocusState private var titleFocused: Bool
 
     /// What the form holds, kept as a link closes it.
-    private struct Draft {
+    private struct Draft: Equatable {
         var title, notes, project: String
         var priority: PersonalTask.Priority
         var status: PersonalTask.Status
         var start, deadline: DateChoice
     }
 
-    private var draftName: String { "task \(target.id)" }
+    private var draft: Draft {
+        Draft(title: title, notes: notes, project: project, priority: priority, status: status, start: start, deadline: deadline)
+    }
+
+    /// What it opened with: anything else was typed or picked here.
+    @State private var opened: Draft?
+
+    private var draftName: String {
+        if case .new(let project) = target { return "new task \(project ?? "")" }
+        return "task \(target.id)"
+    }
 
     /// An optional day, with or without a time.
     struct DateChoice: Equatable {
@@ -671,10 +681,7 @@ struct TaskEditor: View {
             }
             .interactiveDismissDisabled(saving)
             .onAppear(perform: load)
-            .keepsDraft(draftName) {
-                canSave || !trimmed.isEmpty && target.task == nil || !trimmedNotes.isEmpty && target.task == nil
-                    ? Draft(title: title, notes: notes, project: project, priority: priority, status: status, start: start, deadline: deadline) : nil
-            }
+            .keepsDraft(draftName) { opened.flatMap { $0 == draft ? nil : draft } }
         }
     }
 
@@ -724,11 +731,15 @@ struct TaskEditor: View {
 
     private func load() {
         Task { if model.projects.isEmpty { await model.refreshProjects() } }
-        if let kept = model.forms.take(draftName, as: Draft.self) {
-            (title, notes, project) = (kept.title, kept.notes, kept.project)
-            (priority, status, start, deadline) = (kept.priority, kept.status, kept.start, kept.deadline)
-            return
-        }
+        guard opened == nil else { return }
+        fill()
+        opened = draft
+        guard let kept = model.forms.take(draftName, as: Draft.self) else { return }
+        (title, notes, project) = (kept.title, kept.notes, kept.project)
+        (priority, status, start, deadline) = (kept.priority, kept.status, kept.start, kept.deadline)
+    }
+
+    private func fill() {
         guard let task = target.task else {
             if case .new(let filed?) = target { project = filed }
             titleFocused = true

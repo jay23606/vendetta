@@ -88,6 +88,7 @@ struct NewChatScreen: View {
                 start()
             },
             voiceWaits: voiceWaits,
+            keptVoice: { model.forms.keep($0, for: Draft.spoken) },
             beside: { canSend in AnyView(toMasterButton((canSend || note != nil) && !both)) },
             actionsStay: true
         ) {
@@ -182,19 +183,12 @@ struct NewChatScreen: View {
         // What a start was refused for may be past once it starts elsewhere, or what refuses it changes.
         .onChange(of: form.create) { failure = nil }
         .onChange(of: refusal) { failure = nil }
-        .alert(typingTeam ? "Other team model" : "Other model", isPresented: $typingModel) {
-            TextField("Model", text: $typedModel.text)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-            Button("Use") {
-                guard let typed = typedModel.model else { return }
-                if typingTeam { form.teamPick.model = typed } else { form.agentPick.model = typed }
-            }
-                .disabled(typedModel.model == nil)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Any model \(model.harnessName(form.shown.runs)) takes: one word, as its --model flag names it.")
-        }
+        .modifier(TypesModel(
+            title: typingTeam ? "Other team model" : "Other model", harness: model.harnessName(form.shown.runs),
+            typed: $typedModel, isPresented: $typingModel
+        ) { typed in
+            if typingTeam { form.teamPick.model = typed } else { form.agentPick.model = typed }
+        })
         .sheet(isPresented: $pickingProject) {
             ProjectPickerSheet(form: form) { form.pick(project: $0) }.presentationDetents([.medium, .large])
         }
@@ -203,7 +197,8 @@ struct NewChatScreen: View {
         }
         .onAppear(perform: load)
         .keepsDraft(Draft.form) {
-            typed || note != nil
+            // What a page wrote is not the owner's until they change it.
+            note != nil || !attachments.isEmpty || typed && text != draft
                 ? Draft(text: text, attachments: attachments, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened) : nil
         }
         // Files shared from another app join the first message.
@@ -235,6 +230,8 @@ struct NewChatScreen: View {
     /// What the form held as a link closed it.
     private struct Draft {
         static let form = "new agent"
+        /// The voice note being recorded then.
+        static let spoken = "new agent voice"
         var text: String
         var attachments: [OutgoingAttachment]
         var note: OutgoingAttachment?
@@ -245,18 +242,26 @@ struct NewChatScreen: View {
     }
 
     private func load() {
-        guard text.isEmpty, attachments.isEmpty else { return }
-        if let draft {
-            text = draft
-            return
-        }
-        guard let kept = model.forms.take(Draft.form, as: Draft.self) else { return }
-        (text, attachments, note) = (kept.text, kept.attachments, kept.note)
-        (ephemeral, kind) = (kept.ephemeral, kept.kind)
-        // Opened from elsewhere, it starts there.
+        guard text.isEmpty, attachments.isEmpty, note == nil else { return }
+        note = model.forms.take(Draft.spoken)
+        let kept = model.forms.take(Draft.form, as: Draft.self)
+        text = Self.opening(draft, kept: kept?.text ?? "")
+        guard let kept else { return }
+        attachments = kept.attachments
+        note = note ?? kept.note
+        // Opened with a page's words, or from elsewhere, it starts as that says.
+        if draft == nil { (ephemeral, kind) = (kept.ephemeral, kept.kind) }
         if kept.opened == opened { form = kept.form }
         form.manager = managing
         form.know(model.newAgentKnown)
+    }
+
+    /// The first message a page's `draft` opens it with: the draft, then what was typed before,
+    /// unless that starts with it already.
+    static func opening(_ draft: String?, kept: String) -> String {
+        guard let draft else { return kept }
+        if kept.hasPrefix(String(draft.reversed().drop(while: \.isWhitespace).reversed())) { return kept }
+        return kept.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? draft : draft + kept
     }
 
     // MARK: Top bar

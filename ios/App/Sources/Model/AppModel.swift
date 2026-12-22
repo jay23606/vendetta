@@ -308,12 +308,29 @@ final class AppModel {
 
     /// Where a push was tapped: the screens open then, and what stood over them.
     struct PushFrom {
+        private struct Cover {
+            weak var shown: UIViewController?
+        }
+
         var place: Place
-        weak var cover: UIViewController?
+        private let covers: [Cover]
+
+        /// Nothing stands over the screens now but what did then.
+        @MainActor var uncovered: Bool {
+            guard let top = UIApplication.shared.covers.last else { return true }
+            return covers.contains { $0.shown === top }
+        }
+
+        @MainActor init(place: Place) {
+            self.place = place
+            covers = UIApplication.shared.covers.map { Cover(shown: $0) }
+        }
     }
 
     /// What was typed in forms a link closed.
     @ObservationIgnored let forms = FormDrafts()
+    /// How often what stands over the chats was closed (`closeCovers`).
+    @ObservationIgnored var coverings = 0
 
     /// The search over the chats is open: from the list's search field, or Cmd+K.
     var searchOpen = false
@@ -432,7 +449,7 @@ final class AppModel {
     var deletingAgents: Set<String> = [] { didSet { busyChanged(oldValue, deletingAgents) } }
     /// The chat Create answered with, opened once it is listed: the server
     /// sends it before its answer, so this is only for a frame that lags.
-    @ObservationIgnored var opening: String?
+    @ObservationIgnored var opening: (topic: String, from: PushFrom)?
     /// Chats whose failed start is being retried, until the server answers.
     var retryingStarts: Set<String> = []
     /// Chats being renamed, until the server answers.

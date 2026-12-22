@@ -709,13 +709,17 @@ struct ScheduleEditor: View {
         }
     }
 
-    /// Something was typed that Save has not taken.
+    /// What it opened with: anything else was typed or picked here.
+    @State private var opened: Fields?
+
+    /// Something was typed or picked, other than the folder the form fills in.
     private var typed: Bool {
-        if let original { return draft.config != original.config }
-        return ![id, prompt].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard var opened else { return false }
+        if filled { opened.cwd = cwd }
+        return opened != fields
     }
 
-    private var draftName: String { "schedule \(original?.id ?? "")" }
+    private var draftName: String { original.map { "schedule \($0.id)" } ?? "new schedule \(project ?? "")" }
 
     /// While recovery is needed, only timing and prompt may change.
     private var pinned: Bool { original?.recoveryNeeded == true }
@@ -762,7 +766,9 @@ struct ScheduleEditor: View {
             }
             .interactiveDismissDisabled(saving)
             .onAppear {
+                guard opened == nil else { return }
                 load()
+                opened = fields
                 if let kept = model.forms.take(draftName, as: Fields.self) { fields = kept }
             }
             .keepsDraft(draftName) { typed ? fields : nil }

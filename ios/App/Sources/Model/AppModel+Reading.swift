@@ -365,7 +365,7 @@ extension AppModel {
             show(.topic(topic))
             return
         }
-        let from = PushFrom(place: place, cover: UIApplication.shared.topCover)
+        let from = PushFrom(place: place)
         let expiry = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.pushWaitLimit)
             guard !Task.isCancelled, let self, self.pendingPush?.target == target else { return }
@@ -386,7 +386,7 @@ extension AppModel {
 
     /// A voice link: talks to an agent in its chat, to the Master from wherever you are.
     func openVoice(topic: String?) {
-        if let topic { openLink(.topic(topic)) }
+        if let topic { openLink(.topic(topic)) } else { closeCovers() }
         whenReady { [weak self] in
             // Its chat did not open, or the owner left it meanwhile.
             guard let self, topic.map({ (self.wide || self.tab == .inbox) && self.current == .topic($0) }) ?? true else { return }
@@ -397,12 +397,13 @@ extension AppModel {
     /// Command mode, asked for from outside the app.
     func openCommand(input: (any VoiceInput)? = nil) {
         guard command == nil else { return }
+        closeCovers()
         whenReady { [weak self] in self?.enterCommand(input: input) }
     }
 
     /// Starts what a link or Siri asked for. What listens now ends at once: what is said next is meant for another.
     /// The new one starts once the server has said what it offers and the app's own screen is in sight: not at launch
-    /// or while reconnecting, nor beneath a sheet or a picture, where nobody would see the microphone start. Within as
+    /// or while reconnecting, nor beneath a sheet or a picture opened since, where nobody would see the microphone start. Within as
     /// long as a tapped push waits, or not at all.
     private func whenReady(_ run: @escaping () -> Void) {
         leaveCommand()
@@ -453,18 +454,15 @@ extension AppModel {
     }
 
     /// The owner opened no other screen, sheet or dialog since a push was tapped.
-    func stayed(_ from: PushFrom) -> Bool {
-        guard place == from.place else { return false }
-        let cover = UIApplication.shared.topCover
-        return cover == nil || cover === from.cover
-    }
+    func stayed(_ from: PushFrom) -> Bool { place == from.place && from.uncovered }
 
     /// Moves what is open for the app's own reasons, as another layout or another endpoint's names for the same chats:
-    /// the owner went nowhere, and a push that waits still opens its chat.
+    /// the owner went nowhere, and a push or a new agent that waits still opens its chat.
     func movingScreens(_ move: () -> Void) {
-        let stayed = pendingPush?.from.place == place
+        let (push, created) = (pendingPush?.from.place == place, opening?.from.place == place)
         move()
-        if stayed { pendingPush?.from.place = place }
+        if push { pendingPush?.from.place = place }
+        if created { opening?.from.place = place }
     }
 
     /// Opens a route in whichever layout is active, closing what stands over it; unknown topics are ignored.

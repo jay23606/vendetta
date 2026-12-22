@@ -192,6 +192,8 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     var voice: ((OutgoingAttachment) -> Void)?
     /// Why a voice note can't be sent now, whatever is written; nil when it can.
     var voiceWaits: String? = nil
+    /// Takes the voice note still being recorded as a link closes it; nil drops it.
+    var keptVoice: ((OutgoingAttachment) -> Void)? = nil
     /// Shown before voice or the actions whether or not there is anything to
     /// send, as a new agent's To Master.
     var beside: ((_ canSend: Bool) -> AnyView)? = nil
@@ -306,6 +308,7 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
         .onChange(of: waits) { askedVoice = false }
         .animation(.quietMotion, value: recorder.active)
         .animation(.quietMotion, value: attachments.count)
+        .asLinkCloses { if let keptVoice, let note = recorder.finish() { keptVoice(note) } }
         .onDisappear { _ = recorder.finish(cancel: true) }
         .editsPhotos($attachments, editing: $editing)
     }

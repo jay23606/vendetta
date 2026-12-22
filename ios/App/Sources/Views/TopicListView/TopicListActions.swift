@@ -613,21 +613,15 @@ struct RenameAlert: ViewModifier {
     var title: String
     @Binding var isPresented: Bool
     @State private var name = ""
-    private var draftName: String { "rename \(topic)" }
 
     func body(content: Content) -> some View {
-        content
-            .alert("Rename agent", isPresented: $isPresented) {
-                TextField("Name", text: $name)
-                    .accessibilityIdentifier("rename-field")
-                Button("Save") { Task { await model.rename(topic: topic, to: name) } }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Every app shows this name. Leave it empty for the agent's own title.")
-            }
-            .onChange(of: isPresented) { _, shown in
-                if shown { name = model.forms.take(draftName) ?? title }
-            }
-            .keepsDraft(draftName) { isPresented && name != title ? name : nil }
+        content.modifier(AsksWords(title: "Rename agent", form: "rename \(topic)", start: title, text: $name, isPresented: $isPresented) {
+            TextField("Name", text: $name)
+                .accessibilityIdentifier("rename-field")
+            Button("Save") { Task { await model.rename(topic: topic, to: name) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every app shows this name. Leave it empty for the agent's own title.")
+        })
     }
 }

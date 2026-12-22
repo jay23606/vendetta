@@ -223,6 +223,7 @@ extension AppModel {
             case "plugin_page":
                 if let other = fields["plugin"], let page = fields["page"] { open(.plugin(plugin: other, page: page)) }
             case "home":
+                closeCovers()
                 if wide { selection = nil } else { path = [] }
             default: return false
             }
@@ -342,15 +343,16 @@ extension AppModel {
         let wire = PageMarks.wire(plugin: plugin, page: pageID, drafts.marks)
         let client = postPageMarks(wire, shown: PageMarks.shown(page, wire), text: drafts.text, topic: topic)
         uiMarksSending.insert(key)
+        let from = PushFrom(place: place)
         Task {
             let outcome = await outcome(of: client)
             uiMarksSending.remove(key)
-            // Refused, the page stays with its drafts to send again; otherwise the chat opens.
+            // Refused, the page stays with its drafts to send again; otherwise the chat opens, where the owner still is.
             if case .failed(let message) = outcome {
                 toast = Toast(text: message, isError: true)
                 return
             }
-            push(.topic(topic))
+            if stayed(from) { push(.topic(topic)) }
             guard case .accepted = outcome else { return }
             // What went goes; anything drafted meanwhile stays.
             var now = pageMarks(plugin, pageID)

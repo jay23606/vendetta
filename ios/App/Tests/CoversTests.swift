@@ -48,18 +48,27 @@ final class CoversTests: XCTestCase {
 
     private var cover: UIViewController? { window?.rootViewController?.presentedViewController }
 
-    /// The first field of what stands over the screen that takes text.
+    /// The first field of what stands over the screen that takes text, other than a search.
     private var field: (any UIView & UITextInput)? {
         func find(_ view: UIView) -> (any UIView & UITextInput)? {
-            if let field = view as? UITextField { return field }
+            if let field = view as? UITextField, !(field is UISearchTextField) { return field }
             if let field = view as? UITextView, field.isEditable { return field }
             return view.subviews.lazy.compactMap(find).first
         }
-        return UIApplication.shared.topCover.flatMap { find($0.view) }
+        return UIApplication.shared.covers.last.flatMap { find($0.view) }
     }
 
     private var words: String? {
         (field as? UITextField)?.text ?? (field as? UITextView)?.text
+    }
+
+    private static let track = Subtitle(id: "v-sub", fileName: "v.srt", role: .narration, label: "Narration", cues: 3)
+
+    private static func question() throws -> UiAsking {
+        let ask = JSON.object([
+            "title": "Answer", "fields": .array([.object(["id": "why", "label": "Why", "max": 200])]),
+        ])
+        return UiAsking(ask: try XCTUnwrap(UiAsk(kit: ask)), item: nil)
     }
 
     private func type(_ text: String, after: String = "") async throws {
@@ -202,6 +211,137 @@ final class CoversTests: XCTestCase {
         model.pendingPush = nil
     }
 
+    /// Closing one of two sheets that stood as a push was tapped is not going elsewhere: its chat still opens.
+    func testAPushStillOpensAfterTheOwnerClosedASheetThatStoodThen() async throws {
+        let model = await synced()
+        try show(Text("Screen"), model)
+        let screen = try XCTUnwrap(window?.rootViewController)
+        let (lower, upper) = (UIViewController(), UIViewController())
+        screen.present(lower, animated: false, completion: nil)
+        lower.present(upper, animated: false, completion: nil)
+        let up = await wait { lower.presentedViewController === upper }
+        XCTAssertTrue(up)
+        model.openPush(["topic": "t-later", "message": "1"])
+        lower.dismiss(animated: false, completion: nil)
+        let one = await wait { lower.presentedViewController == nil }
+        XCTAssertTrue(one)
+        XCTAssertTrue(model.stayed(try XCTUnwrap(model.pendingPush?.from)))
+        model.pendingPush = (PushTarget(topic: "t-coach", fleetKey: nil), try XCTUnwrap(model.pendingPush?.from), Task {})
+        model.openPendingPush()
+        XCTAssertEqual(model.path, [.topic("t-coach")])
+        let closed = await wait { self.cover == nil }
+        XCTAssertTrue(closed)
+    }
+
+    /// A new agent's chat, listed only later, opens unless the owner went elsewhere or opened a sheet meanwhile.
+    func testANewAgentsChatLeavesTheOwnerWhoWentElsewhere() async throws {
+        let model = await synced()
+        try show(Text("Screen"), model)
+        let screen = try XCTUnwrap(window?.rootViewController)
+        for leaves in ["stays", "screen", "sheet"] {
+            model.path = []
+            model.opening = ("t-coach", AppModel.PushFrom(place: model.place))
+            if leaves == "screen" { model.path = [.settings] }
+            if leaves == "sheet" { screen.present(UIViewController(), animated: false, completion: nil) }
+            model.openCreated()
+            XCTAssertNil(model.opening, leaves)
+            XCTAssertEqual(model.path, leaves == "stays" ? [.topic("t-coach")] : leaves == "screen" ? [.settings] : [], leaves)
+            XCTAssertEqual(cover != nil, leaves == "sheet", leaves)
+            screen.dismiss(animated: false, completion: nil)
+        }
+    }
+
+    /// Command mode, talking to the Master and a page's way home close what stands there; so do alerts and pictures close.
+    func testWhateverALinkOpensClosesWhatStandsThere() async throws {
+        let model = await synced()
+        try show(Text("Screen"), model)
+        let screen = try XCTUnwrap(window?.rootViewController)
+        let picture = UIViewController()
+        picture.modalPresentationStyle = .fullScreen
+        let covers = [
+            UIAlertController(title: "Alert", message: nil, preferredStyle: .alert),
+            UIAlertController(title: "Dialog", message: nil, preferredStyle: .actionSheet), picture, UIViewController(),
+        ]
+        covers[1].popoverPresentationController?.sourceView = screen.view
+        let links: [() -> Void] = [
+            { model.show(.topic("t-coach")) }, { model.openCommand() }, { model.openVoice(topic: nil) },
+            { model.follow(.navigate("home", [:]), plugin: "dashboard") },
+        ]
+        // Nothing listens: only what closes is looked at.
+        model.offersKnown = false
+        for (index, open) in links.enumerated() {
+            screen.present(covers[index], animated: false, completion: nil)
+            let up = await wait { self.cover != nil }
+            XCTAssertTrue(up, "\(index)")
+            open()
+            let closed = await wait { self.cover == nil }
+            XCTAssertTrue(closed, "\(index)")
+        }
+        model.forgetAsked()
+    }
+
+    /// Of two links opened one after the other, the later one's screen shows.
+    func testOnlyTheLaterOfTwoLinksOpens() async throws {
+        let model = await synced()
+        try show(Text("Screen"), model)
+        let screen = try XCTUnwrap(window?.rootViewController)
+        var opened: [String] = []
+        screen.present(UIViewController(), animated: true, completion: nil)
+        model.closeCovers { opened.append("first") }
+        model.closeCovers { opened.append("second") }
+        let done = await wait { !opened.isEmpty }
+        XCTAssertTrue(done)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(opened, ["second"])
+    }
+
+    /// A form the owner sent or cancelled keeps nothing as a link comes while it goes.
+    func testACancelledFormKeepsNothing() async throws {
+        let model = await synced()
+        let nest = Nest()
+        nest.form = AnyView(TaskEditor(target: .new(nil), zone: "UTC").environment(model))
+        try show(NestView(nest: nest), model)
+        nest.first = true
+        try await type("x1")
+        nest.first = false
+        let going = await wait { self.cover?.isBeingDismissed == true }
+        XCTAssertTrue(going)
+        model.show(.topic("t-coach"))
+        let closed = await wait { self.cover == nil }
+        XCTAssertTrue(closed)
+        nest.first = true
+        let again = await wait { self.field?.window != nil }
+        XCTAssertTrue(again)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(words ?? "", "")
+    }
+
+    /// A page's words come before what was typed, and are no draft themselves.
+    func testAPagesWordsJoinAKeptDraft() async throws {
+        XCTAssertEqual(NewChatScreen.opening(nil, kept: "left"), "left")
+        XCTAssertEqual(NewChatScreen.opening("Page: ", kept: " "), "Page: ")
+        XCTAssertEqual(NewChatScreen.opening("Page: ", kept: "left"), "Page: left")
+        XCTAssertEqual(NewChatScreen.opening("Page: ", kept: "Page: left"), "Page: left")
+        let model = await synced()
+        let nest = Nest()
+        nest.form = AnyView(NewChatScreen(draft: "Page: ").environment(model))
+        try show(NestView(nest: nest), model)
+        try await needsStateReset(nest)
+        for typed in ["", "x1"] {
+            nest.first = true
+            let up = await wait { self.words == "Page: " }
+            XCTAssertTrue(up, typed)
+            if !typed.isEmpty { try await type(typed, after: "Page: ") }
+            model.show(.topic("t-coach"))
+            let closed = await wait { self.cover == nil && !nest.first }
+            XCTAssertTrue(closed, typed)
+        }
+        nest.form = AnyView(NewChatScreen().environment(model))
+        nest.first = true
+        let back = await wait { self.words == "Page: x1" }
+        XCTAssertTrue(back)
+    }
+
     /// Every form that takes words has them again when opened after a link closed it, and not after Cancel.
     func testAFormALinkClosedKeepsWhatWasTyped() async throws {
         let model = await synced()
@@ -214,6 +354,14 @@ final class CoversTests: XCTestCase {
             ("agent", AnyView(NewChatScreen())),
             ("schedule", AnyView(ScheduleEditor(original: nil))),
             ("task", AnyView(TaskEditor(target: .new(nil), zone: "UTC"))),
+            ("project's task", AnyView(TaskEditor(target: .new("vendetta"), zone: "UTC"))),
+            ("project's schedule", AnyView(ScheduleEditor(original: nil, project: "vendetta"))),
+            ("cue", AnyView(CueEditSheet(editing: CueEditing(video: "v", kind: .add, track: Self.track), cues: [], done: { _ in }, cancel: {}))),
+            ("rename", AnyView(Asks { RenameAlert(topic: "t-coach", title: "Coach", isPresented: $0) })),
+            ("queued", AnyView(AsksQueued(card: QueuedCard(id: "q1", text: "Then deploy", waits: .queue, actions: [.edit])))),
+            ("model", AnyView(AsksModel())),
+            ("page's question", AnyView(UiAskSheet(node: ["p", "n"], shown: try Self.question(), close: {}, choose: { _, _, _ in }))),
+            ("manager", AnyView(NewAgentSheet(manager: true))),
             ("project", AnyView(ProjectSettingsSheet(project: project))),
         ]
         for (name, form) in forms {
@@ -259,6 +407,17 @@ final class CoversTests: XCTestCase {
         forms.keep()
         forms.drop("a")
         XCTAssertNil(forms.take("a", as: String.self))
+        // Sent, it goes from the screen and keeps nothing more, though it is drawn again meanwhile.
+        forms.opened(a, "a") { "one" }
+        forms.keep()
+        XCTAssertNil(forms.take("a", as: String.self))
+        var closing = false
+        forms.opened(b, "b", closing: { closing }) { "two" }
+        forms.keep()
+        XCTAssertEqual(forms.take("b"), "two")
+        closing = true
+        forms.keep()
+        XCTAssertNil(forms.take("b", as: String.self))
         forms.closed(a)
         forms.keep()
         XCTAssertNil(forms.take("a", as: String.self))
@@ -279,5 +438,30 @@ private struct NestView: View {
         Text("Screen").sheet(isPresented: $nest.first) {
             nest.form.sheet(isPresented: $nest.second) { Text("Second") }
         }
+    }
+}
+
+/// A sheet whose question an alert asks at once.
+private struct Asks<Ask: ViewModifier>: View {
+    let ask: (Binding<Bool>) -> Ask
+    @State private var shown = false
+
+    var body: some View { Text("Asks").modifier(ask($shown)).onAppear { shown = true } }
+}
+
+private struct AsksModel: View {
+    @State private var typed = TypedModel()
+
+    var body: some View {
+        Asks { TypesModel(title: "Other model", harness: "Claude", typed: $typed, isPresented: $0) { _ in } }
+    }
+}
+
+private struct AsksQueued: View {
+    let card: QueuedCard
+    @State private var editing: QueuedCard?
+
+    var body: some View {
+        Text("Asks").modifier(EditsQueued(topic: "t-coach", editing: $editing)).onAppear { editing = card }
     }
 }

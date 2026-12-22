@@ -101,7 +101,7 @@ struct DashboardCardView: View {
         .onTapGesture { open(chat: chat) }
         .contextMenu { menu(chat: chat, canExpand: replyInfo.fromMessagesOrPeek || replyInfo.text.count > 80 || replyInfo.text.contains("\n"), deletion: deletion) }
         .modifier(CardChatActions(chat: chat, title: agent.title, stop: actions.stop, request: $request))
-        .keepsDraft(replyName) { replying && !replyDraft.isEmpty ? replyDraft : nil }
+        .keepsDraft(replyName, stands: replying) { replyDraft.isEmpty ? nil : replyDraft }
         .alert("Reply to \(agent.title)", isPresented: $replying) {
             TextField("Message", text: $replyDraft)
             Button("Send") {
