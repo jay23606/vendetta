@@ -1754,9 +1754,9 @@ chat's send would: photos natively where the provider takes images (OMP, OpenCod
 as private local files the prompt names (Codex, Claude); each document and video as a
 private local file the prompt names with its quoted metadata; a voice note as its
 transcript, its first `features.voice_max_seconds` heard.
-With `manager: true` only one voice note is taken: its transcript is the `task`. Refused with other
-attachments for a manager, a terminal
-placement, and documents or videos for a [sandbox](/running/sandboxes/) agent, as `send` refuses
+With `manager: true` the caption is the `task`, a voice note's transcript is the `task`, and photos go
+as private local files it names, as documents do. Refused with a terminal placement, and with
+documents or videos (a manager's photos too) for a [sandbox](/running/sandboxes/) agent, as `send` refuses
 them; nothing starts then.
 
 `mute {topic, muted}` (`mute_agents`) mutes or unmutes the agent behind a chat

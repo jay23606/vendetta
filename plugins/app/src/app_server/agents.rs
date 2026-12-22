@@ -354,7 +354,9 @@ pub(super) fn create_with_attachments(
         "A new agent's first message has no marks"
     );
     ensure!(attachments.len() <= 10, "At most ten attachments");
-    let text = args["prompt"]
+    let manager = args["manager"] == true;
+    // A manager's first message is its request.
+    let text = args[if manager { "task" } else { "prompt" }]
         .as_str()
         .filter(|text| !text.trim().is_empty())
         .map(str::to_owned);
@@ -364,10 +366,6 @@ pub(super) fn create_with_attachments(
     ensure!(
         !voice || (attachments.len() == 1 && text.is_none()),
         "A voice note must be sent on its own"
-    );
-    ensure!(
-        args["manager"] != true || voice,
-        "A manager's first message is its request: text or one voice note"
     );
     ensure!(
         attachments
@@ -380,7 +378,8 @@ pub(super) fn create_with_attachments(
     );
     let images: Vec<Value> = attachments
         .iter()
-        .filter(|attachment| attachment.kind == AttachmentKind::Photo)
+        // A manager's go as files its request names (`save_documents`).
+        .filter(|attachment| attachment.kind == AttachmentKind::Photo && !manager)
         .map(|attachment| {
             json!({"mime_type": attachment.mime, "data": STANDARD.encode(&attachment.bytes)})
         })

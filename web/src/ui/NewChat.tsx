@@ -92,17 +92,14 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   const rowOf = useProjectRows(projects, provider, form.provider);
   const after = idleWords(options?.ephemeral_after_ms ?? 30 * 60_000);
   const filled = !!text.trim() || attachments.length > 0;
-  // Photos and files go with a new agent's first message, never a manager's request; voice goes with both.
   const uploading = useApp((s) => s.creatingUpload);
-  const takesFiles = !managing;
-  const filesRefused = attachments.length > 0 && !takesFiles;
 
   /** Why nothing starts there as picked, typed or spoken. */
   const refused = form.refused ?? undefined;
   /** The place or project itself is why, said under the choices. */
   const blocked = !!refused && refused === form.note;
   const both = !!note && filled;
-  const canStart = (filled || !!note) && !both && !refused && busy === null && !filesRefused;
+  const canStart = (filled || !!note) && !both && !refused && busy === null;
   // What a start was refused for may be past once it starts elsewhere, or what refuses it changes.
   const where = JSON.stringify(form.create);
   useEffect(() => setError(null), [where, form.refused]);
@@ -121,10 +118,8 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
     const typed = text.trim();
     // Sent: the draft goes, and comes back only if the start is refused.
     writeLocal(DRAFT, "");
-    const launch = { ...form.create, ...(ephemeral ? { ephemeral: true } : {}), ...(inTeam ? { inTeam } : {}), voice };
-    const outcome = managing
-      ? await store.createAgent({ ...launch, manager: true, members: [], task: typed })
-      : await store.createAgent({ ...launch, prompt: typed || undefined, attachments: attachments.length ? attachments : undefined });
+    const launch = { ...form.create, ...(ephemeral ? { ephemeral: true } : {}), ...(inTeam ? { inTeam } : {}), voice, attachments: attachments.length ? attachments : undefined };
+    const outcome = await store.createAgent({ ...launch, ...(managing ? { manager: true, members: [], task: typed } : { prompt: typed || undefined }) });
     setBusy(null);
     if (outcome.kind === "failed") {
       writeLocal(DRAFT, text);
@@ -301,7 +296,6 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
           {busy === "start" && uploading !== undefined && <p role="status">Uploading {Math.floor(uploading * 100)}%</p>}
           {busy === "start" && uploading === undefined && text.trim() && !managing && <p>It gets your message once it is ready.</p>}
           {both && <p className="new-chat__refused">A voice note goes alone: clear the message, or remove the note.</p>}
-          {filesRefused && <p className="new-chat__refused">A manager's request is text or a voice note: remove the attachments, or start an Agent.</p>}
           {error && error !== form.note && (
             <p className="new-chat__error" role="alert">
               {error}
@@ -309,8 +303,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
           )}
         </div>
         <footer className="new-chat__foot">
-          {/* A manager's request is text or a voice note, as on iOS. */}
-          {takesFiles && <Button variant="ghost" label="Attach" icon={<Plus size={18} />} onClick={attachMenu.fromButton} disabled={recording} />}
+          <Button variant="ghost" label="Attach" icon={<Plus size={18} />} onClick={attachMenu.fromButton} disabled={recording} />
           <FormatBar field={field} className="new-chat__format" />
           <span className="new-chat__spacer" />
           {/* Always there for an agent, waiting for something to send. */}

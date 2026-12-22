@@ -671,6 +671,94 @@ fn a_managers_voice_note_is_transcribed_into_its_brief_and_read_once_briefed() {
     );
 }
 
+/// A manager's request names its photos and documents, each saved as a private
+/// file, and goes again whole with Retry.
+#[test]
+fn a_managers_request_carries_its_files_and_goes_again_on_retry() {
+    const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let launches = Arc::new(AtomicUsize::new(0));
+    let counted = launches.clone();
+    let calls = fake_control(socket_path.clone(), move |method, params| match method {
+        "create_agent" if params["check_only"] == true => Some(Ok(json!({"checked":true}))),
+        "create_agent" if counted.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) => {
+            Some(Err("Its tmux server is gone".into()))
+        }
+        "create_agent" => Some(Ok(
+            json!({"process_key":"proc-m","provider":"omp","briefed":true}),
+        )),
+        _ => None,
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    seed_harnesses(&fixture);
+    let (mut socket, _, _) = pair(&fixture);
+    let files = json!([
+        {"kind":"photo","mime":"image/png","data":PNG},
+        {"kind":"document","mime":"text/plain","file_name":"notes.txt","data":STANDARD.encode(b"file body")},
+    ]);
+    for attachments in [files, json!([])] {
+        let with_files = attachments != json!([]);
+        calls.lock().unwrap().clear();
+        write(
+            &mut socket,
+            json!({"type":"agents","request":format!("m{with_files}"),"action":"create","args":{"cwd":"/tmp",
+                "project":"p","provider":"omp","manager":true,"task":"Tidy up",
+                "attachments":attachments}}),
+        );
+        let reply = next_of(&mut socket, "agents_result");
+        assert_eq!(reply["ok"], true, "{reply}");
+        let topic = reply["value"]["topic"].as_str().unwrap().to_owned();
+        wait_until("the start's failure", || {
+            start(&fixture, &topic).is_some_and(|start| start["phase"] == "failed")
+                && !fixture
+                    .hub
+                    .lock()
+                    .run(&topic)
+                    .is_some_and(|run| run.running)
+        });
+        write(
+            &mut socket,
+            json!({"type":"agents","request":format!("r{with_files}"),"action":"retry","args":{"topic":topic}}),
+        );
+        assert_eq!(next_of(&mut socket, "agents_result")["ok"], true);
+        wait_until("the start's end", || start(&fixture, &topic).is_none());
+        let tasks: Vec<Value> = calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(method, _)| method == "create_agent")
+            .map(|(_, params)| {
+                assert_eq!(params["files"] == true, with_files, "{params}");
+                assert!(params["images"].is_null(), "{params}");
+                params["task"].clone()
+            })
+            .collect();
+        assert_eq!(tasks.len(), 3, "a check and two launches: {tasks:?}");
+        assert!(tasks.iter().all(|task| *task == tasks[0]), "{tasks:?}");
+        let task = tasks[0].as_str().unwrap();
+        if !with_files {
+            assert_eq!(task, "Tidy up");
+            continue;
+        }
+        assert!(task.ends_with("Current message:\nTidy up"), "{task}");
+        assert!(task.contains("Current photo:"), "{task}");
+        assert!(task.contains("Original filename (quoted): \"notes.txt\""));
+        let saved: Vec<Vec<u8>> = task
+            .lines()
+            .filter_map(|line| line.strip_prefix("Private local path (quoted): "))
+            .map(|path| std::fs::read(serde_json::from_str::<String>(path).unwrap()).unwrap())
+            .collect();
+        assert_eq!(
+            saved,
+            [STANDARD.decode(PNG).unwrap(), b"file body".to_vec()]
+        );
+        let shown = first(&fixture, &topic);
+        assert_eq!(shown.text, "Tidy up");
+        assert_eq!(shown.receipt, Some(wire::Receipt::Read));
+    }
+}
+
 /// Neither project nor folder: a new chat, opened in Chats; the worker gets
 /// neither and makes its folder. A folder without its project is refused.
 #[test]
@@ -1110,7 +1198,6 @@ fn a_create_with_a_photo_and_a_document_launches_with_both_and_its_chat_shows_th
             "bad",
             json!({"attachments":[{"kind":"photo","mime":"image/png","data":"bm90"}]}),
         ),
-        ("manager", json!({"manager":true,"attachments":[photo]})),
         ("voice", json!({"prompt":"and words","attachments":[voice]})),
         ("eleven", json!({"attachments":vec![photo.clone(); 11]})),
     ] {
