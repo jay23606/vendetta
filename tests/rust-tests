@@ -57,7 +57,7 @@ if cargo nextest --version >/dev/null 2>&1; then
   code=0
   cargo nextest run $scope --locked --no-fail-fast "$@" || code=$?
   if [ -n "$gate" ]; then
-    python3 "$budget" --since "$since" --code "$code" || code=$?
+    python3 "$budget" --since "$since" --code "$code" "$@" || code=$?
   fi
   exit $code
 else

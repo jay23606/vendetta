@@ -73,11 +73,6 @@ def term(binary, test):
     return f'(binary_id(={binary}) & test(={test}))'
 
 
-def package(binary):
-    """The package a nextest binary id belongs to: `vendetta::bin/vendetta` is vendetta's."""
-    return binary.split('::', 1)[0]
-
-
 def runner(folder):
     """The environment that has nextest run each test under own_time.py, leaving its times in `folder`."""
     done = subprocess.run(['rustc', '-vV'], cwd=ROOT, capture_output=True, text=True, check=True)
@@ -92,14 +87,14 @@ def own_times(folder):
     return {(one['binary'], one['test']): one['seconds'] for one in found}
 
 
-def rerun(tests):
-    """Runs `tests` again: {(binary id, test): own seconds}. Where own time cannot be measured they
+def rerun(tests, packages=()):
+    """Runs `tests` again: {(binary id, test): own seconds}, built with the gate's own `packages` (none:
+    the workspace): another set unifies other features, and would compile them all again. Where own time cannot be measured they
     run one at a time, and their wall time from the `budget` profile's JUnit report stands.
     Raises RerunFailed when nextest did not run them (a build error, a bad filter)."""
-    packages = sorted({package(binary) for binary, _ in tests})
     expression = ' | '.join(term(binary, test) for binary, test in sorted(tests))
     argv = ['cargo', 'nextest', 'run', '--locked', '--no-fail-fast', '--profile', 'budget',
-            *[flag for name in packages for flag in ('-p', name)], '-E', expression]
+            *([flag for name in packages for flag in ('-p', name)] or ['--workspace']), '-E', expression]
     report = junit('budget')
     report.unlink(missing_ok=True)  # an earlier gate's would read as this one's
     started = time.time()
@@ -151,7 +146,7 @@ def message(over, budget=BUDGET, margin=MARGIN):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--budget', type=float, default=BUDGET)
     parser.add_argument('--report', help='the gate run\'s JUnit report (default: the gate profile\'s)')
     parser.add_argument('--since', type=float, default=0, help='when the gate run started: an older report is not its')
@@ -159,7 +154,8 @@ def main():
     parser.add_argument('--forget', metavar='PROFILE', help='remove PROFILE\'s last report, before a new run')
     parser.add_argument('--failed', metavar='PROFILE',
                         help='print the filter of the tests that failed in PROFILE\'s last report; exit 1 if none')
-    args = parser.parse_args()
+    parser.add_argument('-p', '--package', action='append', default=[], help='a package the gate ran; none: the workspace')
+    args, _ = parser.parse_known_args()  # the rest of the gate's own arguments
     if args.forget:
         junit(args.forget).unlink(missing_ok=True)
         return 0
@@ -183,7 +179,7 @@ def main():
               '.config/nextest.toml needs its [profile.gate.junit] section.', file=sys.stderr)
         return 1
     try:
-        over = confirm(first, args.budget)
+        over = confirm(first, args.budget, lambda tests: rerun(tests, args.package))
     except RerunFailed as error:
         print(f'Gate budget: the budget rerun did not run: {error}', file=sys.stderr)
         return 1

@@ -140,7 +140,6 @@ def budget_cases():
     check('a test near the budget (under 1.5x) passes', near == {}, near)
     check('a test under budget runs once', gate_budget.confirm({c: 1.9}, 2.0, lambda tests: reruns.append(tests) or {}) == {}
           and len(reruns) == 2)
-    check('the package of a bin target', gate_budget.package('vendetta::bin/vendetta') == 'vendetta')
     message = gate_budget.message({a: 2.4})
     check('the failure names the line that marks it slow',
           '(binary_id(=bin-a) & test(=slow)) |' in message and 'gate_slow_tests.py --add' in message and 'TIME_SCALE' in message, message)
@@ -172,8 +171,11 @@ def budget_cases():
         gate_budget.runner, gate_budget.own_time.available = lambda folder: {'STAND_IN_RUNNER': folder}, lambda: True
         gate_budget.junit = lambda profile: Path(folder) / profile / 'junit.xml'
 
+        asked = []
+
         def nextest(code, writes=None, stderr='', own=None):
             def run(argv, **kwargs):
+                asked.append(argv)
                 if own is not None:
                     (Path(kwargs['env']['STAND_IN_RUNNER']) / 'x.json').write_text(json.dumps(
                         {'binary': a[0], 'test': a[1], 'seconds': own, 'wall': writes}))
@@ -202,6 +204,8 @@ def budget_cases():
             check('a rerun whose tests failed still gives its times', rerun_error() == {a: 3.5})
             nextest(0, writes=9, own=1.2)
             check('its own time counts, not the wall time of a loaded machine', rerun_error() == {a: 1.2}, rerun_error())
+            gate_budget.rerun({a}, ['x', 'y'])
+            check('the rerun builds the packages the gate built', '-p x -p y -E' in ' '.join(asked[-1]), asked[-1])
             report = Path(folder) / 'gate' / 'junit.xml'
             report.parent.mkdir()
             report.write_text(fresh.format(4.0))
@@ -209,13 +213,15 @@ def budget_cases():
             import contextlib
             import io
             argv = sys.argv
-            sys.argv = ['gate_budget.py', '--code', '0']
+            sys.argv = ['gate_budget.py', '--code', '0', '-p', 'x', '--package=y', '-E', 'test(z)']
             with contextlib.redirect_stderr(io.StringIO()) as printed:
                 code = gate_budget.main()
             sys.argv = argv
             check('the gate says the budget rerun did not run, and why',
                   code == 1 and 'the budget rerun did not run' in printed.getvalue()
                   and 'no matching package' in printed.getvalue(), printed.getvalue())
+            check('and takes the packages from the gate\'s arguments', '-p x -p y -E' in ' '.join(asked[-1])
+                  and 'test(z)' not in asked[-1], asked[-1])
         finally:
             (gate_budget.junit, gate_budget.subprocess.run, gate_budget.runner, gate_budget.own_time.available) = saved
 
