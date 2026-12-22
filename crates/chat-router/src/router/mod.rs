@@ -280,8 +280,8 @@ pub struct Router {
     /// Conversations whose terminal held a message with a dialog only its
     /// screen shows (Codex): looked at each tick until it closes.
     screen_held: HashSet<String>,
-    /// Conversations with messages waiting on a terminal that cannot be read:
-    /// since when, `None` once the chat was told.
+    /// Conversations with messages waiting on a terminal's dialog that cannot
+    /// be checked: since when, `None` once the chat was told of that card.
     unread_held: HashMap<String, Option<std::time::Instant>>,
     /// How long that lasts before the chat is told.
     pub(crate) unread_wait: std::time::Duration,

@@ -345,8 +345,8 @@ impl Router {
         self.dialogs.contains_key(key) || self.screen_held.contains(key)
     }
 
-    /// Says once, for messages that wait on a terminal which stays unread,
-    /// what waits, why, and how to drop it.
+    /// Says, once for a card, what waits on a terminal's dialog that cannot be
+    /// checked for a while, and how to drop it.
     fn say_unread(&mut self, index: usize, agent: &Agent) -> Result<()> {
         let key = &agent.conversation_key;
         let Some(held) = self.held_prompts.get(key).map(|held| held.len()) else {
@@ -369,16 +369,27 @@ impl Router {
         let waits = if held == 1 {
             "Your message waits".to_owned()
         } else {
-            format!("Your {held} messages wait")
+            format!("Your {held} messages wait in order")
         };
-        let drop = if self.transport.capabilities().owner_chat {
-            "/stop ends the agent and drops what waits"
+        let first = self.held_prompts[key].first();
+        let cancels = match first {
+            Some(message) => self
+                .effect()?
+                .input_cancellable(&destination, &message)
+                .unwrap_or(false),
+            None => false,
+        };
+        let drop = if cancels {
+            "Cancel on a message drops it; /stop drops all that waits and ends the agent"
+        } else if self.transport.capabilities().owner_chat {
+            "/stop drops what waits and ends the agent"
         } else {
-            "/stop drops what waits"
+            "/stop, once the agent is idle, drops what waits"
         };
+        // Said of the moment, so it stays true once the dialog can be checked.
         self.notice(
             &destination,
-            &format!("Vendetta cannot read {name}'s terminal, so it cannot tell whether the dialog there has closed. {waits} until it can, in order. {drop}."),
+            &format!("{waits} until Vendetta sees the dialog in {name}'s terminal closed. It could not be checked just now. {drop}."),
         )
     }
 
@@ -514,7 +525,11 @@ impl Router {
             if state.question.is_some() {
                 return Ok(true);
             }
-        } else {
+        } else if !self.terminal_holds(key)
+            || !self.held_prompts.contains_key(key)
+            || self.unread_held.get(key).is_some_and(Option::is_some)
+        {
+            // Told already, it is not told again for the same card.
             self.unread_held.remove(key);
         }
         let pending = state.question.is_some()

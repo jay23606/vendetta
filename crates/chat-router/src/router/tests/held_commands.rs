@@ -218,7 +218,7 @@ fn a_reading_that_fails_says_what_waits_and_lets_it_be_dropped() {
 }
 
 /// What the chat says of a dialog that cannot be checked.
-const UNREAD: &str = "cannot read ";
+const UNREAD: &str = "It could not be checked just now.";
 
 fn destination_of(router: &Router) -> Destination {
     router.state.topics[0].destination.clone().unwrap()
@@ -386,15 +386,26 @@ fn a_terminal_that_stays_unread_says_what_waits_and_lets_it_be_dropped() {
     harness.lock().unread_terminals = vec!["live-a".into()];
     say(&harness, 2, &destination, "sent after it");
     ticks(&mut router, 3);
-    let unread = "cannot read OMP's terminal";
-    assert_eq!(said(&harness, unread), 0, "not at once");
+    assert_eq!(said(&harness, UNREAD), 0, "not at once");
     router.unread_wait = std::time::Duration::ZERO;
     ticks(&mut router, 3);
-    assert_eq!(said(&harness, unread), 1);
+    assert_eq!(said(&harness, UNREAD), 1);
     assert_eq!(
-        said(&harness, "Your 2 messages wait until it can, in order."),
+        said(
+            &harness,
+            "Your 2 messages wait in order until Vendetta sees the dialog in OMP's terminal closed."
+        ),
         1
     );
+    assert_eq!(said(&harness, "Cancel on a message drops it"), 1);
+    // Checked again, still open, and not: said once for the card.
+    for _ in 0..2 {
+        harness.lock().unread_terminals.clear();
+        ticks(&mut router, 2);
+        harness.lock().unread_terminals = vec!["live-a".into()];
+        ticks(&mut router, 2);
+    }
+    assert_eq!(said(&harness, UNREAD), 1);
     cancel(&harness, 3, &destination, 1);
     ticks(&mut router, 3);
     assert_eq!(texts(&harness), ["/compact", "sent after it"]);
@@ -408,7 +419,10 @@ fn a_terminal_that_stays_unread_says_what_waits_and_lets_it_be_dropped() {
     harness.lock().unread_terminals = vec!["live-a".into()];
     router.unread_wait = std::time::Duration::ZERO;
     ticks(&mut router, 2);
-    assert_eq!(said(&harness, "/stop drops what waits."), 1);
+    assert_eq!(
+        said(&harness, "/stop, once the agent is idle, drops what waits."),
+        1
+    );
     say(&harness, 2, &destination, "/stop");
     router.tick().unwrap();
     assert_eq!(

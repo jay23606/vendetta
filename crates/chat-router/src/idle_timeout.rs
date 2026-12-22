@@ -47,6 +47,11 @@ impl HeldPrompt {
     pub(super) fn len(&self) -> usize {
         self.updates.len()
     }
+
+    /// The owner's message that goes first, by its ID.
+    pub(super) fn first(&self) -> Option<String> {
+        self.updates.front()?.message_id.clone()
+    }
 }
 
 #[derive(Deserialize, Serialize)]
