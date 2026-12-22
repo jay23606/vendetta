@@ -2161,6 +2161,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_project_summaries(RustBuffer sections, Ru
 int8_t uniffi_vendetta_kit_fn_func_push_cleared(RustBuffer topic, RustBuffer message, RustBuffer clear_topic, RustBuffer upto, RustBuffer clear_message, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_QUEUE_SUMMARY
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_QUEUE_SUMMARY
+RustBuffer uniffi_vendetta_kit_fn_func_queue_summary(uint32_t items, int8_t paused, uint32_t dropped, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_RANK_HITS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_RANK_HITS
 RustBuffer uniffi_vendetta_kit_fn_func_rank_hits(RustBuffer times, RustBuffer muted, uint32_t limit, RustCallStatus *_Nonnull out_status
@@ -2487,6 +2492,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_team_member_names(RustBuffer names, int8_
 RustBuffer uniffi_vendetta_kit_fn_func_team_member_spoken(RustBuffer names, int8_t also, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TEAM_ORDER
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TEAM_ORDER
+RustBuffer uniffi_vendetta_kit_fn_func_team_order(RustBuffer states, RustBuffer names, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TEAM_SHORTENED
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TEAM_SHORTENED
 RustBuffer uniffi_vendetta_kit_fn_func_team_shortened(RustBuffer name, uint32_t limit, RustCallStatus *_Nonnull out_status
@@ -2672,6 +2682,12 @@ RustBuffer uniffi_vendetta_kit_fn_func_upload_limits(RustCallStatus *_Nonnull ou
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UPLOAD_VIDEO_MIME
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UPLOAD_VIDEO_MIME
 RustBuffer uniffi_vendetta_kit_fn_func_upload_video_mime(RustBuffer name, RustBuffer mime, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_USAGE_BANDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_USAGE_BANDS
+RustBuffer uniffi_vendetta_kit_fn_func_usage_bands(RustCallStatus *_Nonnull out_status
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VIDEO_FRAME_ATTEMPTS
@@ -4041,6 +4057,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_push_cleared(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_QUEUE_SUMMARY
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_QUEUE_SUMMARY
+uint16_t uniffi_vendetta_kit_checksum_func_queue_summary(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_RANK_HITS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_RANK_HITS
 uint16_t uniffi_vendetta_kit_checksum_func_rank_hits(void
@@ -4431,6 +4453,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_team_member_spoken(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TEAM_ORDER
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TEAM_ORDER
+uint16_t uniffi_vendetta_kit_checksum_func_team_order(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TEAM_SHORTENED
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TEAM_SHORTENED
 uint16_t uniffi_vendetta_kit_checksum_func_team_shortened(void
@@ -4650,6 +4678,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_upload_limits(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UPLOAD_VIDEO_MIME
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UPLOAD_VIDEO_MIME
 uint16_t uniffi_vendetta_kit_checksum_func_upload_video_mime(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_USAGE_BANDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_USAGE_BANDS
+uint16_t uniffi_vendetta_kit_checksum_func_usage_bands(void
     
 );
 #endif

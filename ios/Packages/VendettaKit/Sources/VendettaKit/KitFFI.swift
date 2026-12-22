@@ -675,7 +675,7 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
     func markRead(topic: String?, upto: UInt64)  -> KitReport
     
     /**
-     * The chats Mark as Read would mark: of `among`, or every chat.
+     * The chats Mark as read would mark: of `among`, or every chat.
      */
     func markable(among: [String]?)  -> [String]
     
@@ -1044,7 +1044,7 @@ open func markRead(topic: String?, upto: UInt64) -> KitReport  {
 }
     
     /**
-     * The chats Mark as Read would mark: of `among`, or every chat.
+     * The chats Mark as read would mark: of `among`, or every chat.
      */
 open func markable(among: [String]?) -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
@@ -5590,7 +5590,7 @@ public func FfiConverterTypeCodeToken_lower(_ value: CodeToken) -> RustBuffer {
  */
 public struct DeletionWords {
     /**
-     * "Delete Release?", "Delete 3 Chats?".
+     * "Delete Release?", "Delete 3 chats?".
      */
     public var question: String
     /**
@@ -5602,7 +5602,7 @@ public struct DeletionWords {
     // declare one manually.
     public init(
         /**
-         * "Delete Release?", "Delete 3 Chats?".
+         * "Delete Release?", "Delete 3 chats?".
          */question: String, 
         /**
          * What goes, and what stays.
@@ -13390,7 +13390,7 @@ public struct KitRowMenuAsk {
      */
     public var unread: Bool
     /**
-     * Mark as Read has something to mark, its team's chats included.
+     * Mark as read has something to mark, its team's chats included.
      */
     public var marked: Bool
     public var away: Bool
@@ -13413,7 +13413,7 @@ public struct KitRowMenuAsk {
          * The home list counts it unread: the Read swipe.
          */unread: Bool, 
         /**
-         * Mark as Read has something to mark, its team's chats included.
+         * Mark as read has something to mark, its team's chats included.
          */marked: Bool, away: Bool, pinned: Bool, voice: Bool, voiceMode: Bool, 
         /**
          * Its managers' titles, by chat.
@@ -17869,9 +17869,13 @@ public struct PriorityCard {
      */
     public var title: String
     /**
-     * What it asks; for an approval, the call's title.
+     * What it asks: "Wants to run a command" over an approval's `code`, the call's title without.
      */
     public var text: String
+    /**
+     * The same with the agent's name before it.
+     */
+    public var headline: String
     public var tool: String?
     /**
      * The command or other argument, one line.
@@ -17904,8 +17908,11 @@ public struct PriorityCard {
          * The agent's title.
          */title: String, 
         /**
-         * What it asks; for an approval, the call's title.
-         */text: String, tool: String?, 
+         * What it asks: "Wants to run a command" over an approval's `code`, the call's title without.
+         */text: String, 
+        /**
+         * The same with the agent's name before it.
+         */headline: String, tool: String?, 
         /**
          * The command or other argument, one line.
          */code: String?, 
@@ -17924,6 +17931,7 @@ public struct PriorityCard {
         self.ts = ts
         self.title = title
         self.text = text
+        self.headline = headline
         self.tool = tool
         self.code = code
         self.allow = allow
@@ -17958,6 +17966,9 @@ extension PriorityCard: Equatable, Hashable {
         if lhs.text != rhs.text {
             return false
         }
+        if lhs.headline != rhs.headline {
+            return false
+        }
         if lhs.tool != rhs.tool {
             return false
         }
@@ -17986,6 +17997,7 @@ extension PriorityCard: Equatable, Hashable {
         hasher.combine(ts)
         hasher.combine(title)
         hasher.combine(text)
+        hasher.combine(headline)
         hasher.combine(tool)
         hasher.combine(code)
         hasher.combine(allow)
@@ -18010,6 +18022,7 @@ public struct FfiConverterTypePriorityCard: FfiConverterRustBuffer {
                 ts: FfiConverterInt64.read(from: &buf), 
                 title: FfiConverterString.read(from: &buf), 
                 text: FfiConverterString.read(from: &buf), 
+                headline: FfiConverterString.read(from: &buf), 
                 tool: FfiConverterOptionString.read(from: &buf), 
                 code: FfiConverterOptionString.read(from: &buf), 
                 allow: FfiConverterOptionTypeCardButton.read(from: &buf), 
@@ -18026,6 +18039,7 @@ public struct FfiConverterTypePriorityCard: FfiConverterRustBuffer {
         FfiConverterInt64.write(value.ts, into: &buf)
         FfiConverterString.write(value.title, into: &buf)
         FfiConverterString.write(value.text, into: &buf)
+        FfiConverterString.write(value.headline, into: &buf)
         FfiConverterOptionString.write(value.tool, into: &buf)
         FfiConverterOptionString.write(value.code, into: &buf)
         FfiConverterOptionTypeCardButton.write(value.allow, into: &buf)
@@ -26752,7 +26766,7 @@ public func chatActionTitle(action: String) -> String  {
 })
 }
 /**
- * The manager whose team Remove from Manager leaves a chat with `managers`,
+ * The manager whose team Remove from manager leaves a chat with `managers`,
  * drawn beneath `under` ([`chat_menu::leaving`]); none for every team.
  */
 public func chatLeaving(managers: [String], under: String?) -> String?  {
@@ -27293,7 +27307,7 @@ public func listReadAll(list: KitChatList, everyone: [String]) -> [String]  {
 })
 }
 /**
- * What Mark as Read covers of `chats` and the sections `projects` names by ID.
+ * What Mark as read covers of `chats` and the sections `projects` names by ID.
  */
 public func listReadCovers(list: KitChatList, chats: [String], projects: [String]) -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
@@ -28182,6 +28196,19 @@ public func pushCleared(topic: String?, message: String?, clearTopic: String?, u
 })
 }
 /**
+ * What waits to be sent, in words (`queued::summary`): `items` in the queue, `dropped` that a
+ * restart lost.
+ */
+public func queueSummary(items: UInt32, paused: Bool, dropped: UInt32) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_queue_summary(
+        FfiConverterUInt32.lower(items),
+        FfiConverterBool.lower(paused),
+        FfiConverterUInt32.lower(dropped),$0
+    )
+})
+}
+/**
  * Hits by their indexes as searches list them (`switcher::rank_hits`):
  * unmuted chats' first, each newest first, at most `limit`.
  */
@@ -28835,6 +28862,18 @@ public func teamMemberSpoken(names: [String], also: Bool) -> String  {
 })
 }
 /**
+ * A team as its manager's window lists it (`team::order`): the places of its members, given
+ * their states and names.
+ */
+public func teamOrder(states: [String], names: [String]) -> [UInt32]  {
+    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_team_order(
+        FfiConverterSequenceString.lower(states),
+        FfiConverterSequenceString.lower(names),$0
+    )
+})
+}
+/**
  * A name shortened as a team tag shortens it.
  */
 public func teamShortened(name: String, limit: UInt32) -> String  {
@@ -29233,6 +29272,15 @@ public func uploadVideoMime(name: String, mime: String) -> String?  {
     )
 })
 }
+/**
+ * Percent used from which a limit or a context window is drawn amber, then red.
+ */
+public func usageBands() -> [UInt32]  {
+    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_usage_bands($0
+    )
+})
+}
 public func videoFrameAttempts(time: Double, fps: Double, tries: UInt32) -> [Double]  {
     return try!  FfiConverterSequenceDouble.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_video_frame_attempts(
@@ -29550,7 +29598,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_chat_action_title() != 30523) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_chat_leaving() != 18633) {
+    if (uniffi_vendetta_kit_checksum_func_chat_leaving() != 46130) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_chat_menu() != 10399) {
@@ -29724,7 +29772,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_list_read_all() != 40754) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_list_read_covers() != 4141) {
+    if (uniffi_vendetta_kit_checksum_func_list_read_covers() != 29468) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_list_sections() != 14250) {
@@ -29982,6 +30030,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_push_cleared() != 33519) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_queue_summary() != 34715) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_rank_hits() != 63746) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -30177,6 +30228,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_team_member_spoken() != 2475) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_team_order() != 34884) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_team_shortened() != 39976) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -30286,6 +30340,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_upload_video_mime() != 32880) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_usage_bands() != 10806) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_video_frame_attempts() != 54450) {
@@ -30417,7 +30474,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_chatengine_mark_read() != 36439) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_method_chatengine_markable() != 52950) {
+    if (uniffi_vendetta_kit_checksum_method_chatengine_markable() != 44121) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_narration_text() != 17294) {
