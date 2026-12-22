@@ -1,6 +1,6 @@
 // Agent cards with team trees, lanes, columns, and phone lane pager for PluginPage.
 import { ChevronDown } from "lucide-react";
-import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import type { OverviewAgent } from "../../../kit/overview";
 import { type UiAsk, type UiNode, nodeActions, teamOf, treePath, treeWords } from "../../../kit/ui";
 import { cx } from "../../common";
@@ -130,7 +130,7 @@ function Pager({ lanes, open }: { lanes: string[]; open: string }) {
   };
   useLayoutEffect(follow);
   const go = (index: number) => pager.current?.scrollTo({ left: index * pager.current.clientWidth, behavior: "smooth" });
-  const columns = lanes.length === 4 ? undefined : { gridTemplateColumns: `repeat(${lanes.length}, minmax(0, 1fr))` };
+  const columns = lanes.length === 4 ? undefined : ({ gridTemplateColumns: `repeat(${lanes.length}, minmax(0, 1fr))`, "--tabs": lanes.length } as CSSProperties);
   return (
     <>
       <div className="dash-tabs" role="tablist" aria-label="Lanes" style={columns}>
@@ -143,7 +143,7 @@ function Pager({ lanes, open }: { lanes: string[]; open: string }) {
             </button>
           );
         })}
-        <span ref={line} className="dash-tabs__line" aria-hidden style={lanes.length && lanes.length !== 4 ? { width: `${100 / lanes.length}%` } : undefined} />
+        <span ref={line} className="dash-tabs__line" aria-hidden />
       </div>
       <div ref={pager} className="dash-pager" onScroll={follow}>
         {lanes.map((key) => {

@@ -166,6 +166,7 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(status.schedules.map(\.id), ["daily", "launch"])
         let daily = status.schedules[0]
         XCTAssertTrue(daily.recoveryNeeded)
+        XCTAssertFalse(daily.isOn, "paused until its last run is checked, so not counted as on")
         XCTAssertEqual(daily.lastOutcome?.status, .uncertain)
         XCTAssertTrue(daily.lastOutcome!.status.troubled)
         XCTAssertNil(daily.nextRun, "blocked until acknowledged")

@@ -83,8 +83,8 @@ agent's chat.
 A failed run, or one with an unknown outcome, pauses that schedule. Nothing runs
 again until you say so:
 
-- In the apps the schedule moves to **Needs attention** and opens with **Paused for
-  your check**. Look at the agent, then choose **I checked. Acknowledge** and confirm.
+- In the apps the schedule moves to **Paused** and opens with **Paused: check the last
+  run**. Look at the agent, then choose **I checked it** and **Start again**.
 - In the chooser's schedules screen it sits under **Needs your check**;
   <kbd>a</kbd> acknowledges and enables it.
 - From a shell:

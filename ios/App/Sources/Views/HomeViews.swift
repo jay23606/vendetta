@@ -214,10 +214,11 @@ struct HistoryRow: View {
                     .accessibilityLabel(RowLook.words.keeping(kept: entry.kept))
             }
             if entry.muted { MutedMark() }
-            // An agent still starting has no activity yet.
-            if entry.updated.timeIntervalSince1970 > 0 {
+            // Its chat's activity, as the list counts it; without a chat, what history gives. One still starting has none yet.
+            let active = topic.map { Date(timeIntervalSince1970: Double(model.listing.lastActive($0)) / 1000) } ?? entry.updated
+            if active.timeIntervalSince1970 > 0 {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
-                    Text(Spans.ago(entry.updated, now: context.date))
+                    Text(Spans.ago(active, now: context.date))
                         .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).fixedSize()
                 }
             }

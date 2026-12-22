@@ -44,8 +44,11 @@ struct UiFacet: Identifiable {
         }
     }
 
-    /// "All projects" for chips, "Any provider" for a menu.
-    var all: String { menu ? "Any \(label.lowercased())" : "All \(label.lowercased())s" }
+    /// The choice of none in particular: "All" beside the others, "Any harness" for a menu.
+    var all: String { menu ? "Any \(label.lowercased())" : "All" }
+
+    /// Whether a phone draws the bar on the page: one whose choices stand side by side. One of menus alone waits in the Filter sheet.
+    static func barOnPhone(_ facets: [UiFacet]) -> Bool { facets.contains { !$0.menu && !$0.toggle } }
 
     func option(_ value: String) -> Option { options.first { $0.value == value } ?? Option(value: value, label: value) }
 }
@@ -91,7 +94,7 @@ struct UiFilterBar: View {
 
     var body: some View {
         let all = (node["facets"].array ?? []).map(UiFacet.init)
-        // In a wide window switches lead, then chips and menus; a phone has them all in its filter sheet.
+        // Switches lead in a wide window, then chips and menus in one line that scrolls sideways; menus alone wait in a phone's filter sheet.
         let toggles = all.filter { $0.toggle && $0.options.count == 1 }
         let facets = all.filter { !($0.toggle && $0.options.count == 1) }
         VStack(alignment: .leading, spacing: 0) {
@@ -103,7 +106,7 @@ struct UiFilterBar: View {
                 .padding(.horizontal, Quiet.Metrics.side)
                 .padding(.top, 8)
             }
-            if scope.wide {
+            if scope.wide || UiFacet.barOnPhone(all) {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
                         ForEach(Array(facets.enumerated()), id: \.element.id) { index, facet in

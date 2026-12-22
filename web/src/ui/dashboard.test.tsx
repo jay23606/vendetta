@@ -116,25 +116,27 @@ describe("desktop", () => {
     await waitFor(() => expect(lane("Needs you").queryByRole("group", { name: "Release notes" })).toBeNull());
   });
 
-  test("filters by project and provider, and searches", async () => {
+  test("filters by project and harness, and searches", async () => {
     const { user } = await openDash();
     const filters = () => within(dash().getByRole("toolbar", { name: "Filters" }));
-    await waitFor(() => expect(filters().getByRole("button", { name: "All projects" })).toHaveAttribute("aria-pressed", "true"));
-    await user.click(await waitFor(() => filters().getByRole("button", { name: "acme-art.shop" })));
-    await waitFor(() => expect(filters().getByRole("button", { name: "All projects" })).toHaveAttribute("aria-pressed", "false"));
+    // The project is a menu however few there are, beside the others.
+    await user.click(await waitFor(() => filters().getByRole("button", { name: "Any project" })));
+    await user.click(await screen.findByRole("menuitemradio", { name: "acme-art.shop" }));
+    await waitFor(() => expect(filters().getByRole("button", { name: "acme-art.shop" })).toHaveClass("is-on"));
     await waitFor(() => expect(card("Checkout copy")).not.toBeNull());
     await waitFor(() => expect(card("Web client parity")).toBeNull());
     expect(count("Needs you")).toHaveTextContent(/^0$/);
     expect(laneEl("Needs you")).toHaveTextContent("Nothing waiting");
-    await user.click(filters().getByRole("button", { name: "All projects" }));
+    await user.click(filters().getByRole("button", { name: "acme-art.shop" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Any project" }));
     await waitFor(() => expect(card("Web client parity")).not.toBeNull());
 
-    await user.click(filters().getByRole("button", { name: "Any provider" }));
+    await user.click(filters().getByRole("button", { name: "Any harness" }));
     await user.click(await screen.findByRole("menuitemradio", { name: /OpenCode/ }));
     await waitFor(() => expect(card("Product photos")).not.toBeNull());
     await waitFor(() => expect(card("Checkout copy")).toBeNull());
     await user.click(filters().getByRole("button", { name: "OpenCode" }));
-    await user.click(await screen.findByRole("menuitemradio", { name: /Any provider/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: /Any harness/ }));
     await waitFor(() => expect(card("Checkout copy")).not.toBeNull());
 
     // `/` searches; Esc clears it.
@@ -208,14 +210,14 @@ describe("desktop", () => {
   test("schedule problems and project files waiting show as notices", async () => {
     await openDash();
     const notices = () => dash().getByRole("list", { name: "Notices" });
-    await waitFor(() => expect(notices()).toHaveTextContent("Needs recovery"));
+    await waitFor(() => expect(notices()).toHaveTextContent(/Paused\s*tesla-news: check the last run/));
     await waitFor(() => expect(notices()).toHaveTextContent("vendetta.toml waits for you to trust its folder"));
   });
 
   test("a worker an install left on its old build asks for a restart, first among the notices", async () => {
     await openDash();
     const notices = () => dash().getByRole("list", { name: "Notices" });
-    await waitFor(() => expect(notices()).toHaveTextContent("Needs recovery"));
+    await waitFor(() => expect(notices()).toHaveTextContent(/Paused\s*tesla-news: check the last run/));
     // It comes after the page was drawn, as the dashboard publishes it again.
     await mock("/ui?replaced=1");
     await waitFor(() => expect(within(notices()).getAllByRole("listitem")[0]).toHaveTextContent("Restart the worker"));
@@ -236,7 +238,8 @@ describe("desktop", () => {
     for (const title of ["Docs lead", "Changelog sweep", "API reference lead", "Endpoint examples", "Error codes table"]) expect(card(title)).not.toBeNull();
     expect(card("Web client parity")).toBeNull();
     // With a project: only the team's agents in it.
-    await user.click(filters().getByRole("button", { name: "docs-site" }));
+    await user.click(filters().getByRole("button", { name: "Any project" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "docs-site" }));
     await waitFor(() => expect(card("Changelog sweep")).toBeNull());
     expect(card("Endpoint examples")).not.toBeNull();
     expect(within(active()!).getByText("Team: Docs lead")).toBeInTheDocument();
@@ -449,7 +452,8 @@ describe("phone", () => {
 
     // The filter sheet narrows to a project.
     await user.click(dash().getByRole("button", { name: "Filter" }));
-    await user.click(await waitFor(() => within(screen.getByRole("dialog", { name: "Filter" })).getByRole("button", { name: "acme-art.shop" })));
+    await user.click(await waitFor(() => within(screen.getByRole("dialog", { name: "Filter" })).getByRole("button", { name: "Any project" })));
+    await user.click(await screen.findByRole("menuitemradio", { name: "acme-art.shop" }));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(card("Web client parity")).toBeNull());
     expect(card("Checkout copy")).not.toBeNull();
@@ -470,7 +474,8 @@ describe("phone", () => {
     await user.click(await waitFor(() => sheet().getByRole("radio", { name: "Show muted" })));
     await user.click(await waitFor(() => sheet().getByRole("button", { name: "Any team" })));
     await user.click(await screen.findByRole("menuitemradio", { name: "Docs lead" }));
-    await user.click(await waitFor(() => sheet().getByRole("button", { name: "docs-site" })));
+    await user.click(await waitFor(() => sheet().getByRole("button", { name: "Any project" })));
+    await user.click(await screen.findByRole("menuitemradio", { name: "docs-site" }));
     await waitFor(() => expect(within(sheet().getByRole("group", { name: "Active filters" })).getByText("Team: Docs lead")).toBeInTheDocument());
     await user.keyboard("{Escape}");
     await waitFor(() => expect(dash().getByRole("button", { name: "Filter" })).toHaveAttribute("aria-pressed", "true"));

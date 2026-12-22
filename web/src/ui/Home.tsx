@@ -40,7 +40,8 @@ function Part({ title, count, children }: { title: string; count?: number; child
 function Notices() {
   const files = useApp((s) => s.projectFiles);
   const view = useApp((s) => s.view);
-  const schedules = useApp((s) => s.schedules?.schedules.filter((x) => x.recoveryNeeded).length ?? 0);
+  const schedules = useApp((s) => s.schedules?.schedules);
+  const paused = schedules?.filter((x) => x.recoveryNeeded) ?? [];
   const waiting = useMemo(() => {
     const projects = homeTree(view).sections.map((section) => section.title);
     return projects.flatMap((project) => {
@@ -48,7 +49,7 @@ function Notices() {
       return need ? [{ project, need }] : [];
     });
   }, [view, files]);
-  if (!waiting.length && !schedules) return null;
+  if (!waiting.length && !paused.length) return null;
   const link = (project: string) => (
     <a key={project} href={`#/${routePath({ kind: "project", project })}`}>
       {project}
@@ -72,11 +73,17 @@ function Notices() {
           </span>
         </li>
       )}
-      {schedules > 0 && (
+      {paused.length > 0 && (
         <li className="dash-notice">
-          <span className="dash-notice__kicker tone-ask-text">Schedules</span>
+          <span className="dash-notice__kicker tone-ask-text">Paused</span>
           <span className="dash-notice__text">
-            <a href={`#/${routePath({ kind: "schedules" })}`}>{schedules === 1 ? "1 is paused until you check its last run" : `${schedules} are paused until you check their last runs`}</a>
+            {paused.map((x, i) => [
+              i > 0 && ", ",
+              <a key={x.id} href={`#/${routePath({ kind: "schedule", id: x.id })}`}>
+                {scheduleName(x)}
+              </a>,
+            ])}
+            : check {paused.length === 1 ? "the last run" : "their last runs"}
           </span>
         </li>
       )}

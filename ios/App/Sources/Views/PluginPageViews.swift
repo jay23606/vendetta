@@ -220,13 +220,13 @@ struct PluginPageScreen: View {
                 }
             }
         }
-        if !wide, bar != nil {
+        if !wide, let bar, !UiFacet.barOnPhone((bar.node["facets"].array ?? []).map(UiFacet.init)) {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Haptics.select()
                     filtering = true
                 } label: {
-                    let toggles = (bar?.node["facets"].array ?? []).map(UiFacet.init).filter(\.toggle)
+                    let toggles = (bar.node["facets"].array ?? []).map(UiFacet.init).filter(\.toggle)
                     Image(
                         systemName: filter.wrappedValue.without(toggles).picks
                             ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")

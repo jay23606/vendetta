@@ -24,8 +24,8 @@ const takes: Take[] = [
   },
   {
     slug: "schedule-history-web", world: "dev", route: "#/schedule/staging-smoke",
-    alt: "A schedule on a phone: the smoke test failed this morning and stays paused until it is acknowledged, above its timing and the agent it prompts",
-    arrange: async (page) => { await page.getByText("Paused for your check").waitFor(); },
+    alt: "A schedule on a phone: the smoke test failed this morning and stays paused until the owner checks it, above its timing and the agent it prompts",
+    arrange: async (page) => { await page.getByText("Paused: check the last run").waitFor(); },
   },
   {
     slug: "search-web", world: "dev", route: "#/",

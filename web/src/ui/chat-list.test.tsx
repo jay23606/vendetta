@@ -324,7 +324,9 @@ test("reads a Claude agent's model, context, session, and limits from its chat m
   expect(within(limits[0]).getByRole("meter")).toHaveAttribute("aria-valuetext", "5% used");
   expect(limits[0].title).toContain("resets in 2h 14m");
   expect(limits[0].querySelector(".limits__reset")).toHaveTextContent(/^2h 14m$/);
-  expect(limits[0]).toHaveTextContent("as of 5 min ago");
+  // One age for both limits, said once beside the plan's name.
+  expect(limits[0]).not.toHaveTextContent("as of");
+  expect(dialog().getByRole("region", { name: "Limits" }).querySelector(".limits__age")).toHaveTextContent("as of 5 min ago");
   expect(limits[1]).toHaveTextContent("Weekly · Opus");
   expect(limits[1].querySelector(".limits__used")).toHaveTextContent(/^61%$/);
   expect(limits[1].querySelector(".limits__reset")).toHaveTextContent(/^3d 4h$/);

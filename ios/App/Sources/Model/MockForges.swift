@@ -144,11 +144,11 @@ extension MockSocket {
         nodes["filters"] = [
             "kind": "filter_bar",
             "facets": [
-                ["id": "project", "label": "Project", "style": "chips",
-                 "options": .array(["shop", "vendetta"].map { ["value": .string($0), "label": .string($0), "project": ["name": .string($0)]] })],
-                ["id": "kind", "label": "Kind", "style": "chips", "options": chips([("issue", "Issues"), ("pull", "Pull requests")])],
                 ["id": "state", "label": "State", "style": "chips", "options": chips([("open", "Open"), ("closed", "Closed"), ("merged", "Merged")])],
-                ["id": "mine", "label": "Role", "style": "chips", "options": chips([("assigned", "Assigned to me"), ("authored", "Opened by me")])],
+                ["id": "project", "label": "Project", "style": "menu",
+                 "options": .array(["shop", "vendetta"].map { ["value": .string($0), "label": .string($0), "project": ["name": .string($0)]] })],
+                ["id": "kind", "label": "Kind", "style": "menu", "options": chips([("issue", "Issues"), ("pull", "Pull requests")])],
+                ["id": "mine", "label": "Role", "style": "menu", "options": chips([("assigned", "Assigned to me"), ("authored", "Opened by me")])],
             ],
         ]
         nodes["notices"] = ["kind": "list", "style": "notices", "children": []]
