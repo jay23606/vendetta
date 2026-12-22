@@ -168,14 +168,9 @@ enum UiTime {
                 overdue: span["tone"] == "alarm")
             return Overview.due(task, zone: zone, now: now)
         default:
-            if short {
-                let format = DateFormatter()
-                format.locale = Locale(identifier: "en_GB")
-                format.timeZone = zone
-                format.dateFormat = "HH:mm"
-                return format.string(from: Date(timeIntervalSince1970: TimeInterval(ms) / 1000))
-            }
-            return Overview.when(ms, now: now, zone: zone)
+            let words = Overview.when(ms, now: now, zone: zone)
+            // "tomorrow 06:43 · in 20h" without how long until then.
+            return short ? words.components(separatedBy: " · ")[0] : words
         }
     }
 }
@@ -266,6 +261,20 @@ struct UiSpanLine: View {
     }
 }
 
+/// The times of what comes up, which lead its rows in a column as wide as the widest.
+enum UiWhen {
+    static func time(_ node: JSON) -> JSON? {
+        node["spans"].array?.first.flatMap { $0["time"].number == nil ? nil : $0 }
+    }
+
+    static func column(_ nodes: [JSON], now: Date) -> CGFloat {
+        let size = UIFont.preferredFont(forTextStyle: .footnote).pointSize
+        let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
+        let widths = nodes.compactMap(time).map { (UiTime.words($0, now: now, short: true) as NSString).size(withAttributes: [.font: font]).width }
+        return (widths.max() ?? 0).rounded(.up)
+    }
+}
+
 struct UiSpans: View {
     var spans: [JSON]
     var now: Date
@@ -301,6 +310,8 @@ struct UiRow: View {
     var scope: UiScope
     /// A kicker and its parts on one line, as a strip draws them.
     var inline: Bool
+    /// One line of what comes up: how wide its times' column is.
+    var when: CGFloat? = nil
     /// A row action's ask being shown.
     @State private var asking: UiAsking?
 
@@ -440,6 +451,8 @@ struct UiRow: View {
                 UiSpans(spans: spans, now: scope.now, strip: true)
             }
             .contentShape(Rectangle())
+        } else if let when {
+            whenLine(when, spans: spans)
         } else {
             let icon = node["icon"]["symbol"].string
             HStack(alignment: .top, spacing: Quiet.Metrics.iconGap) {
@@ -479,6 +492,30 @@ struct UiRow: View {
             // page's identifier, and a row with actions shows it only its menu's.
             .accessibilityIdentifier("ui-row-open-\(key)")
         }
+    }
+
+    /// When, what, and where it belongs; a row without a time starts with what it is and ends with its parts.
+    private func whenLine(_ column: CGFloat, spans: [JSON]) -> some View {
+        let time = UiWhen.time(node)
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if let time {
+                Text(UiTime.words(time, now: scope.now, short: true))
+                    .font(Quiet.Fonts.time)
+                    .foregroundStyle(UiTone.color(node["tone"].string) ?? Quiet.ink2)
+                    .frame(width: column, alignment: .leading)
+            }
+            Text(node["title"].string ?? "").font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
+            Spacer(minLength: 0)
+            if time == nil {
+                UiSpans(spans: spans, now: scope.now, strip: false).fixedSize()
+            } else if let project = node["project"]["name"].string {
+                AtMost(width: 130) { Text(project).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted) }
+            }
+        }
+        .lineLimit(1)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityIdentifier("ui-row-open-\(key)")
     }
 
     @ViewBuilder private func items(_ actions: [UiNodeAction]) -> some View {

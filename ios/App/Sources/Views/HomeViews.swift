@@ -206,7 +206,7 @@ struct HistoryRow: View {
         let entry = model.shown(entry)
         let topic = entry.topic.flatMap { model.listing.topics[$0] }
         AgentRow(
-            topic: topic, title: entry.title, state: state, picture: entry.picture, place: Self.place(entry), provider: entry.provider
+            topic: topic, title: entry.title, state: state, picture: entry.picture, place: PlacePart.of(sandbox: entry.sandbox, project: entry.project), provider: entry.provider
         ) {
             KeptMark(kept: entry.kept, ephemeral: entry.ephemeral)
             if model.keeping.contains(model.keepKey(entry)) {
@@ -242,12 +242,6 @@ struct HistoryRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityValue(state.label)
         .accessibilityHint(exited ? "Resumes this conversation" : "Opens its chat")
-    }
-
-    /// Where a conversation with no chat here ran: its sandbox and its project.
-    private static func place(_ entry: HistoryEntry) -> [PlacePart] {
-        let sandbox = entry.sandbox.map { PlacePart(kind: .sandbox, text: $0.name, down: $0.dimmed) }
-        return [sandbox, PlacePart(kind: .project, text: entry.project)].compactMap { $0 }
     }
 }
 

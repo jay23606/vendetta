@@ -258,7 +258,7 @@ extension MockSocket {
                 "available": true, "worker_running": true, "paused": 0,
                 "next": [["id": "daily-health", "provider": "claude", "project": "dot", "prompt": "Daily cluster health check",
                           "reminder": false, "next_ms": .number(now + 3 * 3_600_000)],
-                         ["id": "file-5a1c0ffee123-nightly-review", "provider": "claude", "project": "shop",
+                         ["id": "file-5a1c0ffee123-nightly-review", "name": "nightly-review", "provider": "claude", "project": "shop",
                           "prompt": "Review yesterday's merges.", "reminder": false, "file": true,
                           "next_ms": .number(now + 9 * 3_600_000)]],
                 "problems": [["id": "weekly-report", "provider": "pi", "project": "vendetta",

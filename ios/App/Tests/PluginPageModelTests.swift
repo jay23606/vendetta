@@ -77,7 +77,7 @@ extension AppModelTests {
         // What a card shows comes with its agent.
         let running = try XCTUnwrap(page.agents["agent:conv-t-running"])
         XCTAssertEqual(running.todo, WireTodoProgress(done: 1, total: 3))
-        XCTAssertTrue(running.cardLineIsCall)
+        XCTAssertEqual(model.feed("t-running").strip?.state, .running, "its line is what it is doing")
         XCTAssertNotNil(model.projectColor("vendetta"), "colours come with the overview")
 
         // Filters and search narrow every lane, through the kit.
@@ -131,12 +131,13 @@ extension AppModelTests {
         XCTAssertTrue(moved, "the peek follows the coach's reply")
     }
 
-    func testTeamBadgesComeFromTheChatsAndShowTeamNarrowsToTheWholeTeam() async throws {
+    func testACardSaysItsChatsTeamAndShowTeamNarrowsToTheWholeTeam() async throws {
         let model = try await pageModel()
-        XCTAssertEqual(TeamBadge.of("t-x2", in: model.listing.topics), .manages(3))
+        let words = try XCTUnwrap(model.feed("t-x2").words.team?.text)
+        XCTAssertTrue(words.contains("of 3"), words)
         let manager = try XCTUnwrap(model.listing.topics["t-x2"]?.title)
-        XCTAssertEqual(TeamBadge.of("t-x4", in: model.listing.topics)?.text, "↳ \(manager)")
-        XCTAssertNil(TeamBadge.of("t-coach", in: model.listing.topics))
+        XCTAssertEqual(model.feed("t-x4").place.last, PlacePart(kind: .manager, text: "under \(manager)"))
+        XCTAssertNil(model.feed("t-coach").words.team)
         // The manager's card carries the plugin's Show team, a filter on the team facet.
         let page = try page(model)
         let action = try XCTUnwrap(page.nodes["agent:conv-t-x2"]?["actions"][0])

@@ -229,7 +229,7 @@ struct UiLaneColumn: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 8)
                     }
-                    ForEach(scope.shown(node, "footer"), id: \.self) { UiNodeView(key: $0, scope: scope) }
+                    ForEach(scope.shown(node, "footer"), id: \.self) { UiNodeView(key: $0, scope: scope) }.environment(\.uiLane, true)
                 }
                 .padding(.bottom, 16)
             }
@@ -313,7 +313,7 @@ struct UiLanePage: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 24)
                 }
-                ForEach(scope.shown(node, "footer"), id: \.self) { UiNodeView(key: $0, scope: scope) }
+                ForEach(scope.shown(node, "footer"), id: \.self) { UiNodeView(key: $0, scope: scope) }.environment(\.uiLane, true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -327,11 +327,15 @@ struct UiLanePage: View {
 // MARK: Lists, grids, sections, tabs
 
 struct UiList: View {
+    @Environment(\.uiLane) private var lane
+    @Environment(\.dynamicTypeSize) private var typeSize
     var node: JSON
     var scope: UiScope
 
     var body: some View {
         let keys = scope.shown(node)
+        // The largest text has no room for a column of times.
+        let when = lane && !typeSize.isAccessibilitySize ? UiWhen.column(keys.map(scope.node), now: scope.now) : nil
         if node["style"] == "notices" {
             // Small items, only when there are any: in one line, or on a phone a row each.
             if !keys.isEmpty, !scope.wide {
@@ -357,8 +361,13 @@ struct UiList: View {
                     Text(empty).secondLine().padding(.vertical, 10)
                 }
                 ForEach(Array(keys.enumerated()), id: \.element) { index, key in
-                    if index > 0, scope.node(key)["kind"] == "row" { Hairline().padding(.trailing, scope.wide ? 0 : -Quiet.Metrics.side) }
-                    UiNodeView(key: key, scope: scope)
+                    let row = scope.node(key)
+                    if index > 0, row["kind"] == "row" { Hairline().padding(.trailing, scope.wide ? 0 : -Quiet.Metrics.side) }
+                    if let when, row["kind"] == "row" {
+                        UiRow(key: key, node: row, scope: scope, inline: false, when: when)
+                    } else {
+                        UiNodeView(key: key, scope: scope)
+                    }
                 }
             }
             .accessibilityElement(children: .contain)

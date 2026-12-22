@@ -7,7 +7,7 @@ import { cx } from "../../common";
 import { AgentCard, type CardAction } from "../AgentCard";
 import { AskDialog } from "../Ask";
 import { Count } from "../motion";
-import { Place, shown, shownChildren, text, usePage } from "./context";
+import { Place, shown, shownChildren, text, toneClass, usePage } from "./context";
 import { Children, Node } from "./Node";
 
 /**
@@ -139,7 +139,7 @@ function Pager({ lanes, open }: { lanes: string[]; open: string }) {
           return (
             <button key={key} type="button" role="tab" aria-selected={page === index} className={cx("dash-tab", page === index && "is-on")} onClick={() => go(index)}>
               {text(lane.tab_title) || text(lane.title)}
-              {lane.count !== "none" && lane.tab_count !== false && <Count value={laneCount(c, lane)} />}
+              {lane.count !== "none" && (lane.tab_count !== false || laneCount(c, lane) > 0) && <Count value={laneCount(c, lane)} className={cx(laneCount(c, lane) > 0 && toneClass(lane.tone))} />}
             </button>
           );
         })}

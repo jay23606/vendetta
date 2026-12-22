@@ -89,11 +89,24 @@ const RowView = memo(function RowView({ k, node, media, rows, tile, plugin, foll
     );
   }
   if (place.rows === "list") {
-    // The first part leads in its own column, the row's tone on it; the title follows, and its project ends the line.
-    const [lead, ...rest] = spans;
-    const inner = (
+    // A time leads in its own column, the row's tone on it; the title follows, and its project ends the line.
+    // A row without one starts with its title and ends with its parts.
+    const timed = spans[0]?.time !== undefined;
+    const [lead, ...rest] = timed ? spans : [];
+    const inner = !timed ? (
       <>
-        <span className={cx("when-line__at num", toneClass(node.tone))}>{lead && <Span span={lead} strip={false} />}</span>
+        <span className="item__title when-line__what">{text(node.title)}</span>
+        <span className="item__end">
+          {spans.map((s, i) => (
+            <Span key={i} span={s} strip={false} />
+          ))}
+        </span>
+      </>
+    ) : (
+      <>
+        <span className={cx("when-line__at num", toneClass(node.tone))}>
+          <Span span={lead} strip={false} />
+        </span>
         <span className="item__title">
           {text(node.title)}
           {rest.map((s, i) => (

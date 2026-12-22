@@ -145,7 +145,7 @@ struct TopicRow: View, Equatable {
                 } else if let subagents = feed.words.subagents {
                     Text(subagents).foregroundStyle(Quiet.ink2).fixedSize()
                 } else if !inProject, let manager = feed.place.first(where: { $0.kind == .manager }) {
-                    Text(manager.text).foregroundStyle(Quiet.ink2).frame(maxWidth: 120, alignment: .trailing)
+                    AtMost(width: 120) { Text(manager.text).foregroundStyle(Quiet.ink2) }
                 }
                 if let git = feed.right.git { Text(git).foregroundStyle(Quiet.muted).fixedSize() }
             }

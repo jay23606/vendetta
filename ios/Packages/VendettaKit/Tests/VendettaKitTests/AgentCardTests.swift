@@ -2,7 +2,7 @@ import XCTest
 
 @testable import VendettaKit
 
-/// The app's agent card: what it shows, its team, and what it answers in place.
+/// The app's agent card: what it shows and what it answers in place.
 final class AgentCardTests: XCTestCase {
     func testColoursChangeOneProjectEach() {
         let quiet = WireProjectColors(colors: [])
@@ -18,7 +18,7 @@ final class AgentCardTests: XCTestCase {
             todo: nil, schedule: nil, muted: nil, last_reply_ms: nil)
     }
 
-    func testACardsLineIsTheLastReplyWhenReadyAndMonoForACall() {
+    func testACardsLineIsTheLastReplyWhenReady() {
         let peek = [
             WireOverviewMessage(owner: true, response: false, text: "Go", ts_ms: 1),
             WireOverviewMessage(owner: false, response: false, text: "Done: 3 files", ts_ms: 2),
@@ -27,29 +27,6 @@ final class AgentCardTests: XCTestCase {
         XCTAssertEqual(agent(.idle, detail: "waiting", peek: peek).cardLine, "Done: 3 files")
         XCTAssertEqual(agent(.idle, detail: "waiting").cardLine, "waiting")
         XCTAssertEqual(agent(.running, detail: "Thinking", peek: peek).cardLine, "Thinking")
-        XCTAssertTrue(agent(.running, detail: "Bash(cargo test -p kit)").cardLineIsCall)
-        XCTAssertTrue(agent(.running, detail: "⏺ Edit(src/a.rs)").cardLineIsCall)
-        XCTAssertTrue(agent(.running, detail: "mcp__gateway__search(query)").cardLineIsCall)
-        XCTAssertFalse(agent(.running, detail: "Reading the cache (slowly)").cardLineIsCall)
-        XCTAssertFalse(agent(.question, detail: "Bash(x)").cardLineIsCall)
-    }
-
-    func testTeamBadges() {
-        let topics: [String: Topic] = [
-            "lead": Topic(id: "lead", title: "Release lead", manager: true),
-            "a": Topic(id: "a", title: "A", managers: ["lead", "boss"]),
-            "b": Topic(id: "b", title: "B", managers: ["lead"]),
-            "boss": Topic(id: "boss", title: "Boss", manager: true),
-            "solo": Topic(id: "solo", title: "Solo"),
-        ]
-        XCTAssertEqual(TeamBadge.of("lead", in: topics), .manages(2))
-        XCTAssertEqual(TeamBadge.of("lead", in: topics)?.text, "Manages 2")
-        XCTAssertEqual(TeamBadge.of("a", in: topics), .member(of: "Release lead"))
-        XCTAssertEqual(TeamBadge.of("a", in: topics)?.text, "↳ Release lead")
-        XCTAssertEqual(TeamBadge.of("boss", in: topics), .manages(1))
-        XCTAssertNil(TeamBadge.of("solo", in: topics))
-        XCTAssertNil(TeamBadge.of(nil, in: topics))
-        XCTAssertNil(TeamBadge.of("gone", in: topics))
     }
 
     func message(_ json: JSON) -> Message { Message(json: json)! }

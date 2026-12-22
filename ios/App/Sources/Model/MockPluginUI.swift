@@ -379,7 +379,7 @@ extension MockSocket {
         for schedule in next {
             let id = schedule["id"].string ?? ""
             var row: [String: JSON] = [
-                "kind": "row", "title": .string(id), "spans": [["time": schedule["next_ms"], "style": "run", "zone": zone]],
+                "kind": "row", "title": .string(schedule["name"].string ?? id), "spans": [["time": schedule["next_ms"], "style": "run", "zone": zone]],
                 "on": ["navigate": ["schedule": ["id": .string(id)]]],
             ]
             if let project = schedule["project"].string, !project.isEmpty { row["project"] = ["name": .string(project)] }
@@ -410,7 +410,7 @@ extension MockSocket {
         var nextSpans: [JSON] = []
         for schedule in next {
             nextSpans.append(["time": schedule["next_ms"], "style": "run", "zone": zone])
-            nextSpans.append(["text": schedule["id"]])
+            nextSpans.append(["text": schedule["name"].string == nil ? schedule["id"] : schedule["name"]])
             if let project = schedule["project"].string, !project.isEmpty { nextSpans.append(["text": .string(" · \(project)"), "faint": true]) }
         }
         if next.isEmpty { nextSpans.append(["text": "Nothing scheduled", "faint": true]) }

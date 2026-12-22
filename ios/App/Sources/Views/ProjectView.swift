@@ -114,14 +114,12 @@ struct ProjectView: View {
         .task(id: model.link == .online) { await model.readColors(for: [project]) }
         .searchable(text: $query, prompt: "Search \(project)")
         .toolbar {
-            // The title, with a folder in the colour the owner gave the project.
+            // The title, with the project's square in the colour the owner gave it.
             ToolbarItem(placement: .principal) {
                 let color = model.projectColor(project, group: group?.id)
                 HStack(spacing: 6) {
                     if let color {
-                        Image(systemName: "folder.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Quiet.project(color))
+                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Quiet.project(color)).frame(width: 9, height: 9)
                             .accessibilityHidden(true)
                     }
                     Text(project).font(.headline).foregroundStyle(Quiet.ink).lineLimit(1)

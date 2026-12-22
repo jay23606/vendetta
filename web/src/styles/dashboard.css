@@ -74,6 +74,9 @@
   vertical-align: middle;
   line-height: 1.3;
 }
+.dash-count.tone-ask-text {
+  color: var(--tone-ask-ink);
+}
 .dash-count__out {
   position: absolute;
   inset: 0;
