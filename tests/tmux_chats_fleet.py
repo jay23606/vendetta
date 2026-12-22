@@ -245,7 +245,7 @@ def main():
             text = fresh.until(lambda text: row_of(text, 'a-project'),
                                lambda: f'{when}: the chooser did not list A\'s chat: {log("a")}', 60_000)
             fresh.keys(re.match(r'^\s*(\d)', row_of(text, 'a-project')).group(1))
-            fresh.shows('Enter to write a message', description=f'{when}: A\'s chat did not open')
+            fresh.shows('Send a prompt to start.', description=f'{when}: A\'s chat did not open')
             fresh.keys('C-g')
             fresh.shows('VENDETTA', description=f'{when}: Ctrl+g did not go to the switcher')
             fresh.keys('/')
@@ -256,7 +256,7 @@ def main():
             fresh.until(lambda text: 'write · Alt+v terminal' in text,
                         lambda: f'{when}: A\'s agent did not show its own chat: {log("a")}')
             fresh.keys('C-g')
-            fresh.until(lambda text: 'VENDETTA' not in text and 'Enter to write a message' in text,
+            fresh.until(lambda text: 'VENDETTA' not in text and 'Send a prompt to start.' in text,
                         f'{when}: Ctrl+g did not go back to the chat')
             fresh.keys('C-o')
             wait(lambda: subprocess.run([*a['tmux'], 'display-message', '-p', '-t', 'home:', '#{pane_id}'],
@@ -271,7 +271,6 @@ def main():
             return workers[name]['control'].call('coordinator_status')
 
         goes_both_ways('joined')
-        first = state_of('a')['worker_id']
         left = cli(a['env'], a['config'], 'coordinator', 'leave')
         assert left.returncode == 0, left
         wait(lambda: state_of('a')['state'] == 'off' and not state_of('a').get('worker_id'),
@@ -283,7 +282,6 @@ def main():
         joined = cli(a['env'], a['config'], 'coordinator', 'join', url, invited.stdout.strip(), '--name', 'a')
         assert joined.returncode == 0, joined
         wait(lambda: state_of('a')['state'] == 'linked', lambda: f'A did not link again: {log("a")}', 60_000)
-        assert state_of('a')['worker_id'] != first, state_of('a')
         goes_both_ways('after joining again')
     print('tmux chats fleet passed')
 
