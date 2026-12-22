@@ -3,7 +3,7 @@
 // (MOCK_DEMO=1) and replaces what that leaves from the test fixtures.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type J, type Mock, connections, hour, minute, tools, usage } from "./lib";
+import { type J, type Mock, connections, hour, minute, swapWords, tools, usage } from "./lib";
 
 export default function dev(m: Mock) {
   const w = m.world;
@@ -265,6 +265,28 @@ export default function dev(m: Mock) {
           },
         }
       : undefined;
+  // The flaky-test agent asks for the token that opens its pull request.
+  m.custom.beats.secret = async () => {
+    const card = (await m.load("secrets")).addSecretCard("read", "t1", undefined, true);
+    card.text = "Fix flaky auth tests asks for GitHub PAT (password, Agents, Proton Pass)";
+    Object.assign(card.secret, { requester: { name: "Fix flaky auth tests", provider: "claude", project: "atlas-api" }, reason: "Open the pull request for the fix", command: "gh pr create --fill" });
+    m.engine.emit({ type: "message", message: card });
+    return "ok";
+  };
+  const issues = {
+    "me/vendetta": "atlas/web", "me/peak-coach": "atlas/api", "me/homelab": "atlas/infra", "me/notes": "atlas/runbooks",
+    vendetta: "atlas-web", "peak-coach": "atlas-api", homelab: "infra", notes: "hub",
+    ana: "ines", bo: "theo", cy: "noor",
+    "Rest timer keeps running after the training ends": "Rate limiter counts a retry twice",
+    "Move backups to the new NAS": "Move backups to the new region",
+    "Dark mode colours in the sidebar": "Dark mode colours in the account menu",
+    "Index the kernel notes by subsystem": "Index the runbooks by service",
+    "Log sets with a single tap": "Send Retry-After with every 429",
+    "Faster startup when many chats are kept": "Faster first load of the dashboard",
+    "Same on the iPhone app.": "Same on my phone.",
+  };
+  m.custom.pageFilter = (plugin: string, _page: string, built: J) => (plugin === "forges" ? swapWords(built, issues) : built);
+
   m.custom.beats.plugin = () => {
     deploys = true;
     m.engine.emit({ type: "topic", topic: w.topics.master });

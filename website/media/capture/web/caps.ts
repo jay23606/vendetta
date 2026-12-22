@@ -153,7 +153,7 @@ const takes: Take[] = [
   { slug: "appearance-focus", world: "showcase", route: "#/settings", view: MAIN, alt: "Settings, Appearance: system, light, or dark, the app colour, and matching project colours",
     arrange: async (page) => { await settingsTo(page, "Appearance"); } },
   { slug: "notifications-focus", world: "showcase", route: "#/settings", view: MAIN, alt: "Settings, Notifications and Alerts: desktop and push notifications, alert sounds to try, and alerts in the background",
-    arrange: async (page) => { await page.context().grantPermissions(["notifications"]); await page.reload(); await sleep(1500); await settingsTo(page, "Notifications"); } },
+    arrange: async (page) => { await settingsTo(page, "Notifications"); } },
   { slug: "pair-focus", world: "showcase", route: "#/", view: SMALL, alt: "Pairing a browser: the server's address and the code from the worker",
     arrange: async (page) => { await page.evaluate(() => localStorage.clear()); await page.reload(); await sleep(1500); } },
 
@@ -213,8 +213,8 @@ const takes: Take[] = [
     arrange: async (page) => { await page.getByText("refund-flow-follow-up").first().click(); await sleep(800); } },
   { slug: "schedule-target-focus", world: "showcase", route: "#/schedules", view: DIALOG, alt: "A new schedule's agent: a new one each time, the same agent each time, or resuming one conversation by its session",
     arrange: async (page) => { await page.getByRole("button", { name: /New schedule/ }).click(); await sleep(800); await page.getByRole("radio", { name: "Resume one" }).click().catch(() => page.getByText("Resume one", { exact: true }).click()); await sleep(500); } },
-  { slug: "restart-notice-focus", world: "showcase", route: "#/p/dashboard/overview", view: LANES, alt: "The overview's notices: a host low on memory and disk, Restart the worker because it still runs the old build, and a project file change",
-    arrange: async (page) => { await hook("/ui?replaced=1"); await sleep(1200); } },
+  { slug: "restart-notice-focus", world: "showcase", route: "#/p/dashboard/overview", view: LANES, alt: "The overview's notices opened: a host low on memory and disk, Restart the worker because it still runs the old build, and a project file change",
+    arrange: async (page) => { await hook("/ui?replaced=1"); await sleep(1200); await page.getByText(/^\d+ more$/).first().click(); await sleep(500); } },
 
   // Machines and listening.
   { slug: "resources-focus", world: "showcase", route: "#/p/resources/resources", view: MAIN, alt: "Resources: each host's CPU, memory, and disk, the warnings first, and a host that is unreachable" },

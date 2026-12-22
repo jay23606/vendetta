@@ -1,7 +1,7 @@
 // Secrets, forges, and switching a running agent's model: each as a focused desktop still and
 // as a still of the web client at phone size. bun media/capture/web/latest.ts [slug-part]
 // DRAFT=DIR shoots each once at 1x into DIR and publishes nothing.
-import { PANEL, PHONE, main, type Meta, type OpenOptions, type Page, checkLeaks, down, hook, launch, still, up } from "./lib";
+import { PANEL, PHONE, main, type Meta, type OpenOptions, type Page, beat, checkLeaks, down, launch, still, up } from "./lib";
 const only = process.argv[2];
 const web = { surface: "web", frame: "browser" } as const;
 const phone = { surface: "web-phone", frame: "phone" } as const;
@@ -11,14 +11,15 @@ type Take = { slug: string; route: string; view: OpenOptions; meta: Meta; arrang
 // One card: the second theme's page finds the one the first asked for.
 const card = async (page: Page) => {
   const answer = page.getByRole("button", { name: "This session" });
-  if (!(await answer.count())) await hook("/secret?topic=t1");
+  if (!(await answer.count())) await beat("secret");
   await answer.last().waitFor();
 };
 const item = async (page: Page) => { await page.getByText("Composer loses the draft when the link drops mid-send").first().click(); await page.getByRole("button", { name: /Send to agent/ }).first().waitFor(); };
+const usageTab = async (page: Page) => { await page.getByRole("tab", { name: /^Usage/ }).click(); await page.getByRole("combobox", { name: "Switch model" }).waitFor(); };
 const usage = async (page: Page) => {
   await page.getByRole("button", { name: "More", exact: true }).last().click();
   await page.getByText("Usage & context").first().click();
-  await page.getByText("Switch model").first().waitFor();
+  await page.getByRole("combobox", { name: "Switch model" }).waitFor();
 };
 
 const takes: Take[] = [
@@ -28,8 +29,8 @@ const takes: Take[] = [
   { slug: "forges-issues-web", route: "#/p/forges/forges", view: PHONE, meta: { ...phone, alt: "The Issues page on a phone: open issues and pull requests from several repositories, with filters above the list" } },
   { slug: "forges-item", route: "#/p/forges/forges", view: TALL, arrange: item, meta: { ...web, alt: "One issue's page: New agent, Send to agent, Copy link, and Open above its description and latest comments" } },
   { slug: "forges-item-web", route: "#/p/forges/forges", view: PHONE, arrange: item, meta: { ...phone, alt: "One issue's page on a phone: New agent, Send to agent, Copy link, and Open above its description" } },
-  { slug: "model-effort", route: "#/topic/t1", view: PANEL, meta: { ...web, alt: "A running agent's chat with Usage & context beside it: the model it is on, and Switch model and Switch effort under it" } },
-  { slug: "model-effort-web", route: "#/topic/t1", view: PHONE, arrange: usage, meta: { ...phone, alt: "Usage & context on a phone: a running agent's model, with Switch model and Switch effort under it" } },
+  { slug: "model-effort", route: "#/topic/t1", view: PANEL, arrange: usageTab, meta: { ...web, alt: "A running agent's chat with its Usage tab beside it: its model and its effort, each a menu that switches it, over its context and the plan's limits" } },
+  { slug: "model-effort-web", route: "#/topic/t1", view: PHONE, arrange: usage, meta: { ...phone, alt: "Usage & context on a phone: a running agent's model and effort, each a menu that switches it" } },
 ];
 
 const browser = await launch();

@@ -156,7 +156,7 @@ export async function open(browser: any, o: OpenOptions = {}): Promise<Page> {
     hasTouch: o.phone ?? false,
     locale: "en-GB",
     timezoneId: "Europe/Berlin",
-    permissions: ["microphone", "clipboard-read", "clipboard-write"],
+    permissions: ["microphone", "notifications", "clipboard-read", "clipboard-write"],
   });
   const page = await ctx.newPage();
   if (cold) {
