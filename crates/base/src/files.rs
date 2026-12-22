@@ -33,15 +33,17 @@ pub fn write_replacing(path: &Path, text: &str, mode: u32) -> Result<()> {
 /// another file there (or removed it): the process still runs the old one.
 pub fn replaced_binary(pid: u32) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
-    let exe = PathBuf::from(format!("/proc/{pid}/exe"));
-    let link = std::fs::read_link(&exe).ok()?;
-    let path = link
+    let named = vendetta_protocol_rt::process::executable(pid)?;
+    let path = named
         .to_str()
         .and_then(|text| text.strip_suffix(" (deleted)"))
-        .map_or_else(|| link.clone(), PathBuf::from);
-    let running = std::fs::metadata(&exe).ok()?;
-    let same = std::fs::metadata(&path).is_ok_and(|installed| {
-        (installed.dev(), installed.ino()) == (running.dev(), running.ino())
+        .map_or_else(|| named.clone(), PathBuf::from);
+    // macOS has no handle on a replaced program: none there is another file.
+    let running = vendetta_protocol_rt::process::program(pid);
+    let same = running.is_some_and(|running| {
+        std::fs::metadata(&path).is_ok_and(|installed| {
+            (installed.dev(), installed.ino()) == (running.dev(), running.ino())
+        })
     });
     (!same).then_some(path)
 }
