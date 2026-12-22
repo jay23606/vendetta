@@ -123,8 +123,9 @@ check says picker-open "Revision 1"
 check has picker-r2 plugin-page-diff-change-c7f3a-r2
 check says picker-r2 "r3 is newer"
 
-# This turn, Uncommitted, Branch, Commits.
-for view in 0 1 2 3; do check has branch ui-segment-$view; done
+# This turn, Uncommitted, Branch, Commits; isim names the first of them for the page.
+check says branch "This turn 1"
+for view in 1 2 3; do check has branch ui-segment-$view; done
 check has branch diff-file-f:0
 check has branch diff-line-h:0:0-0
 # The headerless part goes on from the hunk before it: its first line is old 52, new 55 (the

@@ -139,7 +139,7 @@ struct OptionRow: View {
                         Text(option.label).font(.callout.weight(.medium)).foregroundStyle(Quiet.ink)
                             .multilineTextAlignment(.leading)
                         if option.recommended {
-                            Text("Recommended").font(.footnote).foregroundStyle(Quiet.liveInk).fixedSize()
+                            Text("Recommended").font(.footnote).foregroundStyle(Quiet.ink2).fixedSize()
                         }
                     }
                     if let detail = option.detail {
