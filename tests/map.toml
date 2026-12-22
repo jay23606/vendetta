@@ -2511,13 +2511,13 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/central_coordinator.py",
   "python3 tests/sandbox_logic.py",
 ]
-"plugins/tools/src/gateway/{fleet.rs,mod.rs,names.rs,session.rs,upstream.rs}" = [
+"plugins/tools/src/gateway/*.rs" = [
   "python3 tests/central_mcp.py",
   "python3 tests/skills_library.py",
   "python3 tests/central_coordinator.py",
   "python3 tests/sandbox_logic.py",
 ]
-"plugins/tools/src/share/{added.rs,bridge.rs,deliver.rs,inventory.rs,mod.rs,oauth.rs,reload.rs,scan.rs}" = [
+"plugins/tools/src/share/*.rs" = [
   "python3 tests/central_mcp.py",
   "python3 tests/skills_library.py",
   "python3 tests/central_coordinator.py",
