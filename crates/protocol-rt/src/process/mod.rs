@@ -367,6 +367,23 @@ mod tests {
     use std::os::unix::net::UnixListener;
 
     #[test]
+    fn a_pinned_process_stays_ended_however_often_it_is_asked() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pinned = Pinned::pin(child.id()).unwrap();
+        assert!(!pinned.wait(std::time::Duration::ZERO).unwrap());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        for _ in 0..3 {
+            assert!(pinned.wait(std::time::Duration::from_secs(5)).unwrap());
+        }
+        let refused = pinned.terminate().unwrap_err();
+        assert_eq!(refused.raw_os_error(), Some(libc::ESRCH));
+    }
+
+    #[test]
     fn a_running_start_is_the_start_until_it_ends_unreaped() {
         // On macOS `ps` is root's by setuid, so it is read as another user's is.
         let mut other = std::process::Command::new("ps")
