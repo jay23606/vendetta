@@ -152,15 +152,15 @@ combined_active_check() {
     python3 -c '
 import json, shlex, sys
 hosts = json.loads(sys.argv[1])["hosts"]
-script = sys.argv[2]
+script, ssh_options = sys.argv[2:]
 checks = []
 for h in hosts.values():
     if h.get("role") == "ssh":
-        checks.append("ssh " + shlex.quote(h["ssh"]) + " bash -s < " + shlex.quote(script))
+        checks.append("ssh " + ssh_options + " " + shlex.quote(h["ssh"]) + " bash -s < " + shlex.quote(script))
 # Each host prints "ACTIVE OPEN"; quiet ("0 ...") only when every host is quiet.
 if checks:
     print("{ " + " && ".join(checks) + "; } | awk '\''{a += $1; o += $2} END {if (NR == 0) exit 1; print a, o}'\''")
-' "$cfg_json" "$SCRIPT_DIR/remote_active.sh"
+' "$cfg_json" "$SCRIPT_DIR/remote_active.sh" "${ssh_options[*]}"
 }
 
 step_rollback() {
@@ -181,7 +181,7 @@ step_rollback() {
         mapfile -t hosts < <(ssh_hosts_lines)
         for host in "${hosts[@]}"; do
             read -r dest rbin rstage unit bins <<<"$host"
-            ssh "$dest" bash -s -- "$rtag" "$rbin" "$unit" \
+            ssh "${ssh_options[@]}" "$dest" bash -s -- "$rtag" "$rbin" "$unit" \
                 < "$SCRIPT_DIR/remote_restore.sh" > "$log-${#pids[@]}.log" 2>&1 &
             pids+=($!) dests+=("$dest")
         done
@@ -322,7 +322,7 @@ step_stage_rollback() {
     mapfile -t hosts < <(ssh_hosts_lines)
     for host in "${hosts[@]}"; do
         read -r dest rbin rstage unit bins <<<"$host"
-        ssh "$dest" "r=~/.cache/vendetta-deploy/rollback-$tag; rm -rf \$r && mkdir -p \$r && for b in ${bins//,/ }; do [ ! -f $rbin/\$b ] || cp -p $rbin/\$b \$r/ || exit 1; done; [ ! -f ~/.config/systemd/user/$unit ] || cp -p ~/.config/systemd/user/$unit \$r/ || exit 1; ls \$r | wc -l" \
+        ssh "${ssh_options[@]}" "$dest" "r=~/.cache/vendetta-deploy/rollback-$tag; rm -rf \$r && mkdir -p \$r && for b in ${bins//,/ }; do [ ! -f $rbin/\$b ] || cp -p $rbin/\$b \$r/ || exit 1; done; [ ! -f ~/.config/systemd/user/$unit ] || cp -p ~/.config/systemd/user/$unit \$r/ || exit 1; ls \$r | wc -l" \
             | sed "s|^|rollback staged on $dest: |" || { echo "FAIL [rollback]: cannot stage on $dest" >&2; exit 1; }
     done
 }
@@ -350,9 +350,9 @@ step_stage() {
         unit=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("unit",""))' "$hjson")
         unit_file=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("unit_file",""))' "$hjson")
         if [ -n "$unit" ] && [ -n "$unit_file" ] && [ -f "$WORKTREE/$unit_file" ]; then
-            if ! ssh "$ssh_dest" "cat .config/systemd/user/$unit" 2>/dev/null | cmp -s - "$WORKTREE/$unit_file"; then
-                scp -q "$WORKTREE/$unit_file" "$ssh_dest:.config/systemd/user/$unit"
-                ssh "$ssh_dest" 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user daemon-reload'
+            if ! ssh "${ssh_options[@]}" "$ssh_dest" "cat .config/systemd/user/$unit" 2>/dev/null | cmp -s - "$WORKTREE/$unit_file"; then
+                scp -q "${ssh_options[@]}" "$WORKTREE/$unit_file" "$ssh_dest:.config/systemd/user/$unit"
+                ssh "${ssh_options[@]}" "$ssh_dest" 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user daemon-reload'
                 echo "updated remote unit $unit on $ssh_dest"
             fi
         fi
@@ -377,7 +377,7 @@ step_switch() {
         ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
         rbin=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("bin_dir","~/.local/bin"))' "$hjson")
         unit=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("unit","vendetta-coordinator.service"))' "$hjson")
-        swap_cmds+=("ssh $(printf '%q' "$ssh_dest") bash -s -- $(printf '%q' "$unit") $(printf '%q' "$rbin") < $(printf '%q' "$SCRIPT_DIR/remote_swap.sh")")
+        swap_cmds+=("ssh ${ssh_options[*]} $(printf '%q' "$ssh_dest") bash -s -- $(printf '%q' "$unit") $(printf '%q' "$rbin") < $(printf '%q' "$SCRIPT_DIR/remote_swap.sh")")
     done
 
     # Claude requests through [deploy.probes] sockets, from the quiet window until after the
@@ -532,7 +532,8 @@ step_verify() {
         packages="${packages//-plugin,/,}"
         packages="${packages%-plugin}"
         # shellcheck disable=SC2086 # one word per binary
-        out=$(ssh "$ssh_dest" bash -s -- "$rstage" "$rbin" "$COMMIT" ${packages//,/ } < "$SCRIPT_DIR/remote_verify.sh" 2>&1) || true
+        out=$(ssh "${ssh_options[@]}" "$ssh_dest" bash -s -- "$rstage" "$rbin" "$COMMIT" ${packages//,/ } \
+            < "$SCRIPT_DIR/remote_verify.sh" 2>&1) || true
         [ "$(tail -1 <<<"$out")" = verified ] || { echo "FAIL [verify]: $ssh_dest: ${out:-no answer}" >&2; exit 1; }
         echo "verify $ssh_dest: binaries match, none stale"
     done

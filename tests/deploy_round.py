@@ -490,6 +490,9 @@ def the_round_reaches_every_host(r: Remote) -> None:
     # What any loop runs could read the list the loop reads.
     text = (SCRIPTS / "round.sh").read_text()
     assert not re.search(r"^[^#\n]*\bwhile\b.*\bread\b", text, re.M)
+    # A connection that drops is noticed only with the shared options.
+    calls = [c for c in text.splitlines() if re.search(r'''(^|[\s("])(ssh|scp) +["$-]''', c)]
+    assert calls and all("ssh_options" in c for c in calls), [c for c in calls if "ssh_options" not in c]
 
 
 def the_round_verifies_every_host(r: Remote) -> None:
