@@ -338,13 +338,15 @@ struct LiveSingle: View {
         if island {
             title.frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                LiveAskIcon(ask: ask, size: LiveStyle.icon, island: false).padding(.trailing, 8)
-                // The name shortens; the host and the time never do.
-                title.layoutPriority(1)
-                if let host = ask.host { LiveHost(host: host, island: false).padding(.leading, 7) }
-                Spacer(minLength: 10)
-                if let since = ask.since { LiveWait(since: since, island: false) }
+            HStack(spacing: 8) {
+                LiveAskIcon(ask: ask, size: LiveStyle.icon, island: false)
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    // The name shortens; the host and the time never do.
+                    title.layoutPriority(1)
+                    if let host = ask.host { LiveHost(host: host, island: false).padding(.leading, 7) }
+                    Spacer(minLength: 10)
+                    if let since = ask.since { LiveWait(since: since, island: false) }
+                }
             }
             .frame(height: 22)
         }
@@ -608,8 +610,8 @@ struct LiveUsageStrip: View {
         ViewThatFits(in: .horizontal) {
             if let aside {
                 HStack(spacing: 0) {
-                    line(usage, bars: true)
-                    Spacer(minLength: 14)
+                    line(usage, bars: true, tight: true)
+                    Spacer(minLength: 12)
                     Text(aside).monospacedDigit().foregroundStyle(LiveTone.faint(island: island)).fixedSize()
                 }
             }
@@ -628,12 +630,12 @@ struct LiveUsageStrip: View {
         return first.sorted().map { usage[$0] }
     }
 
-    private func line(_ plans: [LiveContent.Usage], bars: Bool) -> some View {
-        HStack(spacing: 14) {
+    private func line(_ plans: [LiveContent.Usage], bars: Bool, tight: Bool = false) -> some View {
+        HStack(spacing: tight ? 12 : 14) {
             ForEach(Array(plans.enumerated()), id: \.offset) { _, plan in
                 HStack(spacing: 6) {
                     Text("\(plan.name) \(plan.window)").foregroundStyle(LiveTone.faint(island: island)).fixedSize()
-                    if bars { LiveMeter(usage: plan, island: island).frame(width: 34) }
+                    if bars { LiveMeter(usage: plan, island: island).frame(width: tight ? 26 : 34) }
                     LivePercent(usage: plan, island: island)
                 }
                 .accessibilityElement(children: .combine)

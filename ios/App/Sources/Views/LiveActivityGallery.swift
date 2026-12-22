@@ -82,7 +82,7 @@ struct LiveActivityGallery: View {
             needs: 1, approvals: 1, working: 2,
             asks: [approval("Wants to run git push origin checkout && ↵ gh release create v2.4.0", agent: "Rewrite the onboarding emails for new workspaces")],
             usage: claude),
-        "approvals": Self.status(needs: 2, approvals: 2, working: 2, asks: [approval(), approval("Wants to run rm -r dist", agent: "Site intro")], usage: claude),
+        "approvals": Self.status(needs: 2, approvals: 2, working: 2, asks: [approval(), approval("Wants to run make", agent: "Site intro")], usage: claude),
         "private": Self.status(
             needs: 2, approvals: 1, working: 3, asks: [question("Add rate limiting", nil, options: []), approval(nil, options: [])]),
         "private-one": Self.status(needs: 1, approvals: 1, working: 3, asks: [approval(nil, options: [])], usage: claude),
