@@ -330,6 +330,13 @@ impl Plugin for Omp {
             .then_some(HiddenInput::Interrupt)
     }
 
+    fn is_error(&self, value: &Value) -> bool {
+        let message = &value["message"];
+        value["type"] == "message"
+            && message["role"] == "assistant"
+            && message["stopReason"] == "error"
+    }
+
     fn is_user_input(&self, value: &Value) -> bool {
         records::user(value)
     }

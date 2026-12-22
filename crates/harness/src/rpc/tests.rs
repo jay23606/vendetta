@@ -38,6 +38,8 @@ fn entry(text: &str) -> HistoryEntry {
         anchor: Some("a".into()),
         hidden: false,
         interrupted: false,
+        error: true,
+        record: Some("r".into()),
     }
 }
 
@@ -69,6 +71,7 @@ impl Harness for Echo {
                 image_refs: vec!["ref".into()],
                 final_reference: None,
                 schedule_run: Some("run".into()),
+                error: true,
             }],
             has_more: true,
             reset: false,

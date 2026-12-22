@@ -364,6 +364,10 @@ impl Plugin for Codex {
             .then_some(HiddenInput::Interrupt)
     }
 
+    fn is_error(&self, value: &Value) -> bool {
+        value["type"] == "event_msg" && value["payload"]["type"] == "error"
+    }
+
     /// It logs each prompt twice; the event is the one without injected context.
     fn is_logged_prompt(&self, value: &Value) -> bool {
         value["type"] == "event_msg"
@@ -597,6 +601,7 @@ fn parse_final(value: &Value, line_start: u64, line_hash: u64) -> Option<Message
         image_refs: Vec::new(),
         final_reference: None,
         schedule_run: None,
+        error: false,
     })
 }
 

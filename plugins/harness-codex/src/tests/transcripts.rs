@@ -991,7 +991,7 @@ both! {
 }
 
 both! {
-    fn an_interrupted_turn_is_marked_where_hidden_input_is_asked_for() {
+    fn an_interrupted_or_failed_turn_is_marked_where_hidden_input_is_asked_for() {
         let dir = tempdir();
         let mut codex = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
         write!(codex, "{}", codex_header("codex-stopped", dir.path())).unwrap();
@@ -1002,22 +1002,33 @@ both! {
         ] {
             writeln!(codex, "{}", json!({"type":"event_msg","payload":payload})).unwrap();
         }
+        let path = codex.path().to_owned();
         let shown = |hidden| {
             let content = HistoryContent {
                 responses: false,
                 reasoning: false,
                 hidden,
             };
-            let entries = history_of("codex", "codex-stopped", Some(codex.path()), 10, content);
+            let entries = history_of("codex", "codex-stopped", Some(&path), 10, content);
             entries
                 .unwrap()
                 .unwrap()
                 .iter()
-                .map(|entry| (entry.text.clone(), entry.interrupted))
+                .map(|entry| (entry.text.clone(), entry.interrupted, entry.error))
                 .collect::<Vec<_>>()
         };
-        let prompt = ("Fix it".to_owned(), false);
-        assert_eq!(shown(false), std::slice::from_ref(&prompt));
-        assert_eq!(shown(true), [prompt, (String::new(), true)]);
+        let prompt = |text: &str| (text.to_owned(), false, false);
+        assert_eq!(shown(false), [prompt("Fix it")]);
+        let stopped = (String::new(), true, false);
+        assert_eq!(shown(true), [prompt("Fix it"), stopped.clone()]);
+        for payload in [
+            json!({"type":"user_message","message":"Go on"}),
+            json!({"type":"error","message":"PRIVATE_LIMIT","codex_error_info":"usage_limit_exceeded"}),
+        ] {
+            writeln!(codex, "{}", json!({"type":"event_msg","payload":payload})).unwrap();
+        }
+        assert_eq!(shown(false), [prompt("Fix it"), prompt("Go on")]);
+        let failed = (String::new(), false, true);
+        assert_eq!(shown(true), [prompt("Fix it"), stopped, prompt("Go on"), failed]);
     }
 }

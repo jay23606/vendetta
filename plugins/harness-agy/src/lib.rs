@@ -543,6 +543,7 @@ impl Plugin for Agy {
             image_refs: Vec::new(),
             final_reference: None,
             schedule_run: None,
+            error: false,
         }))
     }
 }

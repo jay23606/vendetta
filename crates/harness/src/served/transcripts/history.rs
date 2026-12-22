@@ -10,10 +10,10 @@ use std::{
 
 use super::super::Kit;
 use super::progress::agent_text;
-use super::scan::{continued, links_continued, sent_back_maybe};
+use super::scan::{attach_images, continued, links_continued, sent_back_maybe};
 use super::{complete_end, stamp};
 use crate::wire::{HistoryContent, HistoryEntry};
-use crate::{HiddenInput, ParseContext, ProgressItem, hash_bytes};
+use crate::{HiddenInput, NotYet, ParseContext, ProgressItem, hash_bytes};
 
 const HISTORY_SCAN_BYTES: [u64; 2] = [4 * 1024 * 1024, 32 * 1024 * 1024];
 pub(crate) const MAX_HISTORY_ENTRIES: usize = 60;
@@ -66,12 +66,18 @@ fn history_within(
         header.0 == session_id,
         "Transcript header does not match this conversation"
     );
+    let blob_root = provider.blob_root(&path, &header.1);
     let len = file.metadata()?.len();
     let end = complete_end(&mut file, len)?;
     let mut entries = Vec::new();
     for &window in windows {
         let start = end.saturating_sub(window);
-        entries = scan_history(&mut file, provider, session_id, start, end, limit, content)?;
+        let window = Window {
+            start,
+            end,
+            blob_root: blob_root.as_deref(),
+        };
+        entries = scan_history(&mut file, provider, session_id, window, limit, content)?;
         if entries.len() >= limit || start == 0 {
             break;
         }
@@ -135,15 +141,26 @@ pub(crate) fn peek(
     }))
 }
 
+/// The part of a transcript one scan reads, and where its images are.
+struct Window<'a> {
+    start: u64,
+    end: u64,
+    blob_root: Option<&'a Path>,
+}
+
 fn scan_history(
     file: &mut File,
     provider: &Kit,
     session_id: &str,
-    mut start: u64,
-    end: u64,
+    window: Window<'_>,
     limit: usize,
     content: HistoryContent,
 ) -> Result<Vec<HistoryEntry>> {
+    let Window {
+        mut start,
+        end,
+        blob_root,
+    } = window;
     file.seek(SeekFrom::Start(start))?;
     let mut reader = BufReader::new(file.take(end - start));
     if start > 0 {
@@ -152,8 +169,8 @@ fn scan_history(
         start += reader.read_until(b'\n', &mut partial)? as u64;
     }
     let mut entries: Vec<HistoryEntry> = Vec::new();
-    // Entries before this are already bounded.
-    let mut kept = 0;
+    // Where the agent was stopped, or failed: shown once what follows it isn't more of its work.
+    let mut ended: Option<HistoryEntry> = None;
     // Tool calls made since the last prompt shown: a follow-up of one continues its turn.
     let mut calls_since_prompt = std::collections::HashSet::new();
     let mut line = Vec::new();
@@ -176,18 +193,17 @@ fn scan_history(
             .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
             .map_or(0, |stamp| stamp.timestamp_millis());
         let key = hash_bytes(&line);
-        // One tool call can be stopped and the turn go on: that is no interrupt.
-        if entries.last().is_some_and(|entry| entry.interrupted) && works_on(provider, &value) {
-            let end = entries.iter().rposition(|entry| !entry.interrupted);
-            entries.truncate(end.map_or(0, |at| at + 1));
-            kept = kept.min(entries.len());
+        // One tool call can be stopped, or one request fail, and the turn go on.
+        if works_on(provider, &value) {
+            ended = None;
         }
+        let mut shown: Vec<HistoryEntry> = Vec::new();
         if content.reasoning {
             // A record's thinking precedes its text, and its keys sort before it.
             let thinking = history_thinking(provider, &value);
             let count = thinking.len() as u64;
             for (index, text) in thinking.into_iter().enumerate() {
-                entries.push(HistoryEntry {
+                shown.push(HistoryEntry {
                     owner: false,
                     text,
                     ts_ms,
@@ -200,7 +216,7 @@ fn scan_history(
         }
         // Prompts delivered mid-turn, inside a tool result, as typed ones are.
         for (index, text) in provider.steered_prompts(&value).into_iter().enumerate() {
-            entries.push(HistoryEntry {
+            shown.push(HistoryEntry {
                 owner: true,
                 text,
                 ts_ms,
@@ -211,16 +227,25 @@ fn scan_history(
         let entry = if content.hidden
             && let Some(input) = provider.hidden_input(&value)
         {
+            let entry = HistoryEntry {
+                owner: true,
+                ts_ms,
+                key,
+                hidden: true,
+                interrupted: input == HiddenInput::Interrupt,
+                ..Default::default()
+            };
             match input {
-                HiddenInput::FollowUp(Some(call)) if calls_since_prompt.contains(&call) => None,
-                _ => Some(HistoryEntry {
-                    owner: true,
-                    ts_ms,
-                    key,
-                    hidden: true,
-                    interrupted: input == HiddenInput::Interrupt,
-                    ..Default::default()
-                }),
+                HiddenInput::Interrupt => {
+                    ended = Some(entry);
+                    None
+                }
+                HiddenInput::FollowUp(Some(call))
+                    if ended.is_none() && calls_since_prompt.contains(&call) =>
+                {
+                    None
+                }
+                _ => Some(entry),
             }
         } else if let Some(text) = history_prompt(provider, &value) {
             Some(HistoryEntry {
@@ -240,21 +265,40 @@ fn scan_history(
             let context = ParseContext {
                 line_start,
                 line_hash: key,
-                blob_root: None,
+                blob_root,
                 text_end: usize::MAX,
             };
-            provider
-                .parse_final(&value, &context)?
-                .map(|message| message.text)
-                .filter(|text| !text.trim().is_empty())
-                .map(|text| HistoryEntry {
+            let message = match provider.parse_final(&value, &context) {
+                Err(error) if error.downcast_ref::<NotYet>().is_some() => None,
+                parsed => parsed?,
+            };
+            message
+                .map(|mut message| {
+                    // Its text is its live copy's, what is left out of it said.
+                    attach_images(&mut message.text);
+                    message
+                })
+                .filter(|message| content.hidden || !message.text.trim().is_empty())
+                .map(|message| HistoryEntry {
                     owner: false,
-                    anchor: Some(vendetta_protocol::reference::reply_anchor(&text)),
-                    text,
+                    anchor: (!message.text.trim().is_empty())
+                        .then(|| vendetta_protocol::reference::reply_anchor(&message.text)),
+                    text: message.text,
                     ts_ms,
                     key,
+                    error: provider.is_error(&value),
+                    record: Some(message.id),
                     ..Default::default()
                 })
+        } else if content.hidden && provider.is_error(&value) {
+            ended = Some(HistoryEntry {
+                ts_ms,
+                key,
+                hidden: true,
+                error: true,
+                ..Default::default()
+            });
+            None
         } else if content.responses {
             history_response(provider, &value).map(|text| HistoryEntry {
                 owner: false,
@@ -267,11 +311,11 @@ fn scan_history(
         } else {
             None
         };
-        entries.extend(entry);
-        if entries[kept..]
-            .iter()
-            .any(|entry| entry.owner && !entry.response)
-        {
+        shown.extend(entry);
+        if !shown.is_empty() {
+            shown.splice(0..0, ended.take());
+        }
+        if shown.iter().any(|entry| entry.owner && !entry.response) {
             calls_since_prompt.clear();
         }
         calls_since_prompt.extend(
@@ -280,19 +324,23 @@ fn scan_history(
                 .into_iter()
                 .filter_map(|(id, _, _)| id.map(str::to_owned)),
         );
-        for entry in &mut entries[kept..] {
+        for entry in &mut shown {
             truncate_history(&mut entry.text);
         }
+        entries.extend(shown);
         let excess = entries.len().saturating_sub(limit);
         entries.drain(..excess);
-        kept = entries.len();
     }
+    entries.extend(ended);
+    let excess = entries.len().saturating_sub(limit);
+    entries.drain(..excess);
     Ok(entries)
 }
 
-/// Whether a record is the agent's own work, not the stopping of it.
+/// Whether a record is the agent's own work, not the stopping or failing of it.
 fn works_on(provider: &Kit, value: &Value) -> bool {
     provider.hidden_input(value) != Some(HiddenInput::Interrupt)
+        && !provider.is_error(value)
         && (provider.is_final_record(value)
             || !provider.calls(value).is_empty()
             || !provider.progress_items(value).is_empty())

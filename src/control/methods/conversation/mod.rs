@@ -142,6 +142,7 @@ fn read_agent_messages(control: &mut Control, _name: &str, arguments: Value) -> 
             image_refs: message.image_refs.clone(),
             final_reference: message.final_reference.clone(),
             images_error: None,
+            error: message.error,
         })
         .collect();
     let local_root = result.local_root.clone();
@@ -178,6 +179,7 @@ fn read_agent_messages(control: &mut Control, _name: &str, arguments: Value) -> 
         reset: result.reset,
         untrusted: true,
         local_root,
+        held_until_ms: result.held_until_ms,
     })?)
 }
 

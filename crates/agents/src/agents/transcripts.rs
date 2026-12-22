@@ -75,6 +75,12 @@ pub struct HistoryEntry {
     /// Hidden input that stopped the agent's turn.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(super) interrupted: bool,
+    /// The turn ended on an error here: no reply, whatever its text.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) error: bool,
+    /// A final reply's record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) record: Option<String>,
 }
 
 impl HistoryEntry {
@@ -91,6 +97,8 @@ impl HistoryEntry {
             origin: self.origin,
             hidden: self.hidden,
             interrupted: self.interrupted,
+            error: self.error,
+            record: self.record,
         }
     }
 }
@@ -111,6 +119,8 @@ impl From<wire::HistoryEntry> for HistoryEntry {
             origin,
             hidden: entry.hidden,
             interrupted: entry.interrupted,
+            error: entry.error,
+            record: entry.record,
         }
     }
 }

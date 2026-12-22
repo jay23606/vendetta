@@ -474,8 +474,8 @@ fn planner_responses_carry_thinking_and_interim_commentary_in_history_and_peek()
     // Where the owner stopped it, not where one tool step was.
     let hidden = read(false, true);
     let marks: Vec<bool> = hidden.iter().map(|entry| entry.interrupted).collect();
-    assert_eq!(marks, [false, false, false, true, true]);
-    assert!(hidden[3..].iter().all(|entry| entry.text.is_empty()));
+    assert_eq!(marks, [false, false, false, true]);
+    assert!(hidden[3].text.is_empty());
     assert!(with[1].key < with[2].key);
     assert!(with[4].key < with[5].key);
 
@@ -771,4 +771,58 @@ fn a_tests_own_home_holds_agys_tools_plugin_and_not_its_hooks() {
         crate::install::plugin_dir().unwrap(),
         crate::install::tools_plugin_dir().unwrap()
     );
+}
+
+#[test]
+fn history_gives_as_many_entries_as_asked_for_past_stopped_steps() {
+    const CONV: &str = "4a1d8b7e-2c3f-4a9b-8e12-5f6a7b8c9d77";
+    let path = transcript(&index::data_dir(None).unwrap(), CONV);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let state = vendetta_protocol_rt::state_directory();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join(format!("7-{CONV}.json")), r#"{"cwd": "/w/app"}"#).unwrap();
+    let record = |source: &str, kind: &str, status: &str, content: &str| {
+        json!({"source": source, "type": kind, "status": status,
+            "created_at": "2026-12-14T14:00:00Z", "content": content})
+    };
+    let prompt = |text: &str| {
+        let text = format!("<USER_REQUEST>\n{text}\n</USER_REQUEST>");
+        record("USER_EXPLICIT", "USER_INPUT", "DONE", &text)
+    };
+    let reply = |text: &str| record("MODEL", "PLANNER_RESPONSE", "DONE", text);
+    let mut records = Vec::new();
+    for n in 0..10 {
+        records.extend([prompt(&format!("p{n}")), reply(&format!("r{n}"))]);
+    }
+    records.push(prompt("last"));
+    records.extend(std::iter::repeat_n(
+        record("MODEL", "GENERIC", "CANCELED", ""),
+        3,
+    ));
+    records.push(reply("answer"));
+    let text: String = records
+        .iter_mut()
+        .enumerate()
+        .map(|(step, record)| {
+            record["step_index"] = json!(step);
+            format!("{record}\n")
+        })
+        .collect();
+    std::fs::write(&path, text).unwrap();
+    let harness = vendetta_harness::testing::harness(&Agy);
+    for hidden in [false, true] {
+        let content = vendetta_harness::wire::HistoryContent {
+            responses: false,
+            reasoning: false,
+            hidden,
+        };
+        let entries = vendetta_harness::testing::history_of(harness, CONV, Some(&path), 8, content)
+            .unwrap()
+            .unwrap();
+        let texts: Vec<_> = entries.iter().map(|entry| entry.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["p7", "r7", "p8", "r8", "p9", "r9", "last", "answer"]
+        );
+    }
 }

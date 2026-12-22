@@ -1153,10 +1153,15 @@ fn deleted_conversations_are_known_by_provider_and_session() {
     let deleted = |provider: &str, session: &str| {
         conversation_deleted_in(dir.path(), provider, session).unwrap()
     };
+    let mut process = exited.agent_key();
     assert!(!deleted(&exited.provider, &exited.session_id));
+    assert!(!process_deleted_in(dir.path(), &process).unwrap());
     let archived = refresh_from(dir.path(), &[], &[], 10, exited.updated_ms);
     delete_from(dir.path(), &archived[0]).unwrap();
     assert!(deleted(&exited.provider, &exited.session_id));
+    assert!(process_deleted_in(dir.path(), &process).unwrap());
+    process.3.push('1');
+    assert!(!process_deleted_in(dir.path(), &process).unwrap());
     assert!(!deleted("other-provider", &exited.session_id));
     assert!(!deleted(&exited.provider, "another-session"));
     assert!(!deleted(&exited.provider, ""));

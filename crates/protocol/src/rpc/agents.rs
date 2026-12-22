@@ -236,6 +236,9 @@ pub struct Gone {
     pub gone: bool,
     /// Its sandbox's project was removed.
     pub project_removed: bool,
+    /// Its conversation was deleted here, once it exited.
+    #[serde(default, skip_serializing_if = "off")]
+    pub deleted: bool,
 }
 
 /// Whether `previous` exited and `current` replaced it.

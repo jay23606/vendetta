@@ -576,9 +576,9 @@ pub trait Plugin: Send + Sync {
         None
     }
 
-    /// Input in a record history shows no prompt for, an interrupted turn's end too. Shown as
-    /// an entry with no text when history asks, in place of any prompt the record shows, except a follow-up of a call made since the last prompt shown: that
-    /// continues the same turn.
+    /// Input in a record history shows no prompt for, an interrupted turn's end too. Shown as an
+    /// entry with no text when history asks, in place of any prompt the record shows, except a
+    /// follow-up of a call made since the last prompt shown: that continues the same turn.
     fn hidden_input(&self, _value: &Value) -> Option<HiddenInput> {
         None
     }
@@ -598,7 +598,13 @@ pub trait Plugin: Send + Sync {
         false
     }
 
-    /// An API error the agent's turn may be continued past.
+    /// A record that ends a turn on an error of the harness or its provider, a
+    /// usage limit too: never the agent's reply, though it may read as one.
+    fn is_error(&self, _value: &Value) -> bool {
+        false
+    }
+
+    /// An [error](Self::is_error) the agent's turn may be continued past.
     fn is_transient_error(&self, _value: &Value) -> bool {
         false
     }

@@ -1433,3 +1433,48 @@ both! {
         );
     }
 }
+
+both! {
+    fn claudes_own_words_for_a_failed_request_are_marked_as_an_error() {
+        let dir = tempdir();
+        let (path, mut file) = claude_file(dir.path());
+        let base = read("claude", CLAUDE_SESSION, "conversation", Some(&path), None).unwrap();
+        let errors = ["rate_limit", "authentication_failed", "invalid_request", "server_error"];
+        for name in errors.into_iter().chain(["answer"]) {
+            let text = json!([{"type": "text", "text": name}]);
+            let mut record = claude_record(dir.path(), name, "assistant", "stop_sequence", text);
+            if name != "answer" {
+                record["isApiErrorMessage"] = json!(true);
+                record["error"] = json!(name);
+            }
+            record["timestamp"] = json!("2026-12-14T14:00:00Z");
+            writeln!(file, "{record}").unwrap();
+        }
+        let got = read("claude", CLAUDE_SESSION, "conversation", Some(&path), Some(&base.cursor));
+        let messages = got.unwrap().messages;
+        let expected: Vec<_> = errors
+            .iter()
+            .map(|name| ((*name).to_owned(), true))
+            .chain([("answer".to_owned(), false)])
+            .collect();
+        let marked: Vec<_> = messages.iter().map(|m| (m.text.clone(), m.error)).collect();
+        assert_eq!(marked, expected);
+        let content = HistoryContent {
+            responses: false,
+            reasoning: false,
+            hidden: false,
+        };
+        let entries = history_of("claude", CLAUDE_SESSION, Some(&path), 5, content)
+            .unwrap()
+            .unwrap();
+        let shown: Vec<_> = entries.iter().map(|e| (e.text.clone(), e.error)).collect();
+        assert_eq!(shown, expected);
+        // A reply is found in the history by the record its reference names.
+        let record = |m: &vendetta_harness::wire::Message| {
+            m.final_reference.as_ref().map(|reference| reference.record_id.clone())
+        };
+        let records: Vec<_> = messages.iter().map(record).collect();
+        assert!(records.iter().all(Option::is_some));
+        assert_eq!(entries.iter().map(|e| e.record.clone()).collect::<Vec<_>>(), records);
+    }
+}

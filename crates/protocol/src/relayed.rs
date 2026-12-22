@@ -22,6 +22,9 @@ pub struct Message {
     pub final_reference: Option<FinalReference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule_run: Option<String>,
+    /// Its harness's own words for why the turn ended without a reply.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub error: bool,
 }
 
 /// One user prompt or assistant reply from a transcript. Who sent a prompt
@@ -49,6 +52,12 @@ pub struct HistoryEntry {
     /// Hidden input that stopped the agent's turn: what it worked on has no answer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interrupted: bool,
+    /// The turn ended on an error here: no reply, whatever its text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub error: bool,
+    /// A final reply's record, as its `final_reference` names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<String>,
 }
 
 pub use vendetta_app_wire::{

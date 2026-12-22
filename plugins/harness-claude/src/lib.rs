@@ -429,6 +429,9 @@ impl Plugin for Claude {
         user(value)
     }
 
+    fn is_error(&self, value: &Value) -> bool {
+        api_error(value)
+    }
     fn is_transient_error(&self, value: &Value) -> bool {
         transient_error(value)
     }
@@ -722,12 +725,14 @@ fn user(value: &Value) -> bool {
                 }))
 }
 
+/// Claude's own line for a request its provider refused or failed, written as a reply.
+fn api_error(value: &Value) -> bool {
+    root(value) && value["type"] == "assistant" && value["isApiErrorMessage"] == true
+}
+
 /// An API error that ended the turn but may clear on its own; the mod may continue the turn.
 fn transient_error(value: &Value) -> bool {
-    root(value)
-        && value["type"] == "assistant"
-        && value["isApiErrorMessage"] == true
-        && matches!(value["error"].as_str(), Some("server_error" | "overloaded"))
+    api_error(value) && matches!(value["error"].as_str(), Some("server_error" | "overloaded"))
 }
 
 /// The mod's own prompt that continues such a turn; not the user's input.
@@ -875,6 +880,7 @@ fn parse_content<'a>(
         image_refs: Vec::new(),
         final_reference: None,
         schedule_run: None,
+        error: false,
     }))
 }
 

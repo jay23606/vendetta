@@ -435,6 +435,10 @@ pub struct AgentMessages {
     pub untrusted: bool,
     /// Where `image_refs` are read against.
     pub local_root: Option<std::path::PathBuf>,
+    /// The next message is held back, as the agent may go on past it: a read
+    /// from then on (Unix ms) gives it, and a `transcript` event says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_until_ms: Option<i64>,
 }
 
 /// One completed reply.
@@ -454,6 +458,9 @@ pub struct AgentMessage {
     /// Inside a sandbox: why its named images were not loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub images_error: Option<String>,
+    /// Its harness's own words for why the turn ended without a reply.
+    #[serde(default, skip_serializing_if = "off")]
+    pub error: bool,
 }
 
 /// An agent's progress since a cursor.
@@ -669,6 +676,14 @@ pub struct HistoryMessage {
     /// Hidden input that stopped the agent's turn: what it worked on has no answer.
     #[serde(default, skip_serializing_if = "off")]
     pub interrupted: bool,
+    /// The turn ended on an error here: no reply, whatever its text. One the
+    /// harness has no reply for shows only with `hidden`.
+    #[serde(default, skip_serializing_if = "off")]
+    pub error: bool,
+    /// A final reply's record, as its `final_reference` names it. One of
+    /// images alone, without text, shows only with `hidden`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<String>,
 }
 
 #[cfg(test)]

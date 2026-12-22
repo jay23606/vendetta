@@ -472,6 +472,7 @@ pub(super) fn scan(
                 image_refs: message.image_refs,
                 final_reference,
                 schedule_run: result.schedule_run.clone(),
+                error: value.as_ref().is_some_and(|value| provider.is_error(value)),
             });
             if end < message_len {
                 result.text_offset = end;
@@ -618,6 +619,7 @@ fn unreadable_record(offset: u64, what: &str, schedule_run: Option<String>) -> M
         image_refs: Vec::new(),
         final_reference: None,
         schedule_run,
+        error: false,
     }
 }
 

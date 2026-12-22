@@ -484,6 +484,12 @@ pub fn conversation_deleted(provider: &str, session_id: &str) -> Result<bool> {
     conversation_deleted_in(&directory(), provider, session_id)
 }
 
+/// Whether the conversation this exact process ran was deleted in the last week.
+pub fn process_deleted(boot: &str, provider: &str, pid: u32, start: &str) -> Result<bool> {
+    let agent = (boot.to_owned(), provider.to_owned(), pid, start.to_owned());
+    process_deleted_in(&directory(), &agent)
+}
+
 /// The transcript the history last recorded for this conversation, if any.
 pub fn session_file_of(provider: &str, session_id: &str) -> Option<String> {
     session_file_in(&directory(), provider, session_id)
@@ -510,6 +516,10 @@ fn conversation_deleted_in(dir: &Path, provider: &str, session_id: &str) -> Resu
                 && removed.agent.1 == provider
                 && removed.session_id == session_id
         }))
+}
+
+fn process_deleted_in(dir: &Path, agent: &(String, String, u32, String)) -> Result<bool> {
+    Ok(deleted(dir)?.iter().any(|removed| removed.agent == *agent))
 }
 
 fn deleted(dir: &Path) -> Result<Vec<Deleted>> {
