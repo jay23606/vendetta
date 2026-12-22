@@ -976,11 +976,16 @@ final class ChatScrollTests: XCTestCase {
         view.frame = window.bounds
         host.view.addSubview(view)
         let started = Int64(Date().timeIntervalSince1970 * 1000) - 65_000
+        // Its strip counts the turn, which began a minute ago.
+        var running = ChatState()
+        running.apply(["type": "topic", "seq": 1, "topic": [
+            "id": "t-strip", "title": "Strip", "state": "running", "turn_started_ms": .number(Double(started)),
+        ]])
+        model.replace(running)
+        XCTAssertNotNil(model.feed("t-strip").strip)
         let bar = UIHostingController(rootView: VStack(spacing: 0) {
-            WorkingBar(width: 390, started: started) { EmptyView() }
-            // Background work its ended turn left: the line ticks too.
-            WorkingBar(width: 390, background: WireTopicBackground(jobs: 2, since_ms: started)) { EmptyView() }
-        })
+            ChatStrip(topic: "t-strip")
+        }.environment(model)
         bar.view.frame = CGRect(x: 0, y: 724, width: 390, height: 120)
         host.view.addSubview(bar.view)
         let insets = EdgeInsets(top: 100, leading: 0, bottom: 90, trailing: 0)

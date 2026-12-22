@@ -80,7 +80,8 @@ struct UiDocumentView: View {
                                         var filter = scope.filter
                                         filter.query = query
                                         scope.setFilter(filter)
-                                    })
+                                    }),
+                                edge: gutter
                             )
                             .padding(.bottom, 12)
                         case .node(let key):
@@ -171,8 +172,8 @@ private struct DocNode: View {
         Group {
             switch node["kind"].string {
             case "segmented": UiSegmented(key: key, node: node, scope: scope).padding(.top, 12)
-            case "picker": UiPicker(key: key, node: node, scope: scope).padding(.horizontal, gutter).padding(.top, 12)
-            case "file_tree": UiFileTree(key: key, node: node, doc: doc, go: go).padding(.top, 12)
+            case "picker": UiPicker(key: key, node: node, scope: scope).padding(.horizontal, gutter).padding(.top, 16)
+            case "file_tree": UiFileTree(key: key, node: node, doc: doc, go: go).padding(.top, 16)
             case "notice": DocNotice(key: key, node: node, scope: scope, gutter: gutter).padding(.top, 12)
             case "thread": UiThread(key: key, node: node).padding(.top, 8)
             case "list" where node["style"] == "notices": DocNotices(node: node, scope: scope, gutter: gutter)
@@ -302,7 +303,7 @@ struct UiPicker: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .frame(minHeight: 52)
-                .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .chatCard()
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -367,7 +368,7 @@ private struct PickerSheet: View {
 
 // MARK: The views' control
 
-/// A `segmented` node: the system's segmented control; picking another view opens its page in this one's place.
+/// A `segmented` node: its views in one row; picking another opens its page in this one's place.
 struct UiSegmented: View {
     @Environment(AppModel.self) private var model
     var key: String
@@ -376,33 +377,13 @@ struct UiSegmented: View {
 
     var body: some View {
         let options = scope.read(key).segments
-        let selected = options.first(where: \.selected)?.item ?? -1
-        Picker(
-            node["label"].string ?? "Views",
-            selection: Binding(
-                get: { selected },
-                set: { item in
-                    guard let option = options.first(where: { $0.item == item }), let on = option.on else { return }
-                    Haptics.select()
-                    model.replace(on, plugin: scope.plugin)
-                })
-        ) {
-            ForEach(options) { option in
-                Text(option.title(narrow: !scope.wide)).tag(option.item)
-            }
+        UnderlinedTabs(
+            tabs: options.map { .init(id: "ui-segment-\($0.item)", label: $0.title(narrow: !scope.wide), selected: $0.selected) }
+        ) { id in
+            guard let on = options.first(where: { id == "ui-segment-\($0.item)" })?.on else { return }
+            model.replace(on, plugin: scope.plugin)
         }
-        .pickerStyle(.segmented)
-        // Each segment's place, named for tests to touch: the system's segments carry no identifiers.
-        .overlay {
-            HStack(spacing: 0) {
-                ForEach(options) { option in
-                    Color.white.opacity(0.001).accessibilityIdentifier("ui-segment-\(option.item)")
-                }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 16)
+        .accessibilityLabel(node["label"].string ?? "Views")
         .accessibilityIdentifier("diff-views")
     }
 }

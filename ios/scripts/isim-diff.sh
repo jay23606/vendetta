@@ -56,7 +56,7 @@ work() {
   look work; to "shot $out/work.png"
 }
 lazy() {
-  open $change diff-reason-f:3
+  open $change diff-file-f:3
   to "tapid diff-file-f:0; wait 1; tapid diff-file-f:1; wait 1; tapid diff-file-f:2; wait 1"
   look lazy-closed; to "tapid diff-file-f:3"
   until_has diff-line-h:3:0-0
@@ -119,7 +119,7 @@ check says work "Not committed yet"
 check has work diff-file-f:0
 
 # The lockfile starts closed and lazy: opened, it loads, and its hunks arrive by patch.
-check has lazy-closed diff-reason-f:3
+check says lazy-closed "lockfile"
 check not has lazy-closed diff-line-h:3:0-0
 check has lazy diff-line-h:3:0-0
 check not has lazy diff-loading-f:3

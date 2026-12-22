@@ -3285,10 +3285,10 @@ extension AppModelTests {
         XCTAssertEqual(feed.topic?.subagents, [])
         XCTAssertEqual(model.listing.topics["t-thinking"]?.subagents, [])
         XCTAssertEqual(model.feed("t-running").subagents, [])
-        // The strip draws its header and three rows; a chat with none draws nothing. A phone's
-        // hosting view adds the window's safe area to both (54 points above).
-        let none = Self.drawn(SubagentsBar(feed: model.feed("t-running")).environment(model)).height
-        XCTAssertGreaterThan(Self.drawn(SubagentsBar(feed: feed).environment(model)).height, none + 100)
+        // The strip says how many; a chat with none, no plan and nothing queued draws no strip.
+        XCTAssertEqual(feed.words.subagents, "3 subagents")
+        let none = Self.drawn(ChatStrip(topic: "t-docs-none").environment(model)).height
+        XCTAssertGreaterThan(Self.drawn(ChatStrip(topic: "t-thinking").environment(model)).height, none + 40)
     }
 }
 
@@ -3616,8 +3616,8 @@ extension AppModelTests {
         let listed = await wait { model.feed("t-running").queue?.items.last?.text == "after this" }
         XCTAssertTrue(listed)
         XCTAssertEqual(model.feed("t-running").queue?.items.count, 3)
-        XCTAssertEqual(QueueCount.summary(model.feed("t-running").queue, dropped: 0), "3 queued")
-        XCTAssertEqual(QueueCount.summary(nil, dropped: 0), "Sending the last queued message")
+        XCTAssertEqual(queueSummary(model.feed("t-running").queue, dropped: 0), "3 queued")
+        XCTAssertEqual(queueSummary(nil, dropped: 0), "Sending the last queued message")
     }
 
     /// Deploy (shop) is on Release lead's team (vendetta): shop's list has it at its top
@@ -3646,7 +3646,7 @@ extension AppModelTests {
         XCTAssertEqual(model.shownState(try XCTUnwrap(model.state.topics["t-store"])), .teamWorking)
         let tax = try XCTUnwrap(model.state.topics["t-tax"])
         XCTAssertEqual(tax.state, .limited)
-        XCTAssertTrue(limitedLine(tax.limitResetsMs).hasPrefix("Usage limit · Resets in 2h"), limitedLine(tax.limitResetsMs))
+        XCTAssertEqual(limitResets(tax.limitResetsMs)?.hasPrefix("Resets in 2h"), true)
     }
 
     /// A running chat whose turn ended with background jobs says so in place of a turn's timer;
@@ -3663,7 +3663,7 @@ extension AppModelTests {
         _ = await wait { model.isOnline && model.synced }
         let running = try XCTUnwrap(model.state.topics["t-running"])
         let work = try XCTUnwrap(running.background)
-        XCTAssertEqual(backgroundLine(work), "Background · 2 jobs · 12m")
+        XCTAssertEqual(Spans.background(work), "Background · 2 jobs · 12m")
         XCTAssertNil(running.turnStartedMs)
         let thinking = try XCTUnwrap(model.state.topics["t-thinking"])
         let started = try XCTUnwrap(thinking.turnStartedMs)

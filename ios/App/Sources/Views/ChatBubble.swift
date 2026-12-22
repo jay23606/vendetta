@@ -494,7 +494,10 @@ enum ChatBubble {
             let gone = change.kind == .removed || change.kind == .abandoned
             var attributes: [NSAttributedString.Key: Any] = [.font: subheadline, .foregroundColor: gone ? Quiet.mutedUI : Quiet.ink2UI]
             if gone { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            return (symbol(name, caption, color, width: 14, dark: dark), NSAttributedString(string: change.item.text, attributes: attributes))
+            // As tall as the words beside it, so both stand on one line.
+            let mark = NSMutableAttributedString(attributedString: symbol(name, caption, color, dark: dark))
+            mark.append(NSAttributedString(string: "\u{200B}", attributes: [.font: subheadline]))
+            return (mark, NSAttributedString(string: change.item.text, attributes: attributes))
         }
         return [heading(update.done, update.total), .changes(lines)]
     }

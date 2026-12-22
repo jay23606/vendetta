@@ -524,11 +524,9 @@ struct ChatView: View {
         } else if kind == "loading history" {
             ProgressView("Loading history")
                 .padding(.top, 120)
-        } else if kind == "starting" {
+        } else if kind.hasPrefix("starting") {
+            // The message box's strip says it starts.
             Color.clear.frame(height: 120)
-        } else if kind == "starting state" {
-            ProgressView(AgentState.starting.label)
-                .padding(.top, 120)
         } else if kind == "loading" {
             ProgressView("Loading messages")
                 .padding(.top, 120)

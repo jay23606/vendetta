@@ -102,7 +102,6 @@ struct ChatTitle: View {
                             Image(systemName: "bell.slash").font(.system(size: 11, weight: .medium)).foregroundStyle(Quiet.muted)
                                 .accessibilityLabel("Muted")
                         }
-                        ReloadMark(topic: info)
                     }
                     if let busy = feed.busy {
                         Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)

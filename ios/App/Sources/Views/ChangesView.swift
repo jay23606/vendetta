@@ -52,26 +52,13 @@ struct ChangesScreen: View {
                     }
                 } else if let page = pages[source] ?? pages[.branch] {
                     if pages.count > 1 {
-                        HStack(spacing: 20) {
-                            ForEach(ChangesSource.allCases.filter { pages[$0] != nil }) { choice in
-                                Button { source = choice } label: {
-                                    Text(choice.label)
-                                        .font(.subheadline.weight(source == choice ? .semibold : .regular))
-                                        .foregroundStyle(source == choice ? Quiet.ink : Quiet.ink2)
-                                        .frame(minHeight: 44)
-                                        .overlay(alignment: .bottom) {
-                                            if source == choice { Rectangle().fill(Quiet.ink).frame(height: 2) }
-                                        }
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(source == choice ? .isSelected : [])
-                                .accessibilityIdentifier("changes-source-\(choice.rawValue)")
+                        UnderlinedTabs(
+                            tabs: ChangesSource.allCases.filter { pages[$0] != nil }.map {
+                                .init(id: "changes-source-\($0.rawValue)", label: $0.label, selected: $0 == source)
                             }
-                            Spacer(minLength: 0)
+                        ) { id in
+                            source = ChangesSource.allCases.first { id == "changes-source-\($0.rawValue)" } ?? source
                         }
-                        .padding(.horizontal, Quiet.Metrics.chatEdge)
-                        .overlay(alignment: .bottom) { Hairline() }
                         .accessibilityIdentifier("changes-source")
                     }
                     ChangesPager(topic: topic, pageID: page, change: Array(pages.values), file: file, dismiss: { dismiss() })
@@ -147,6 +134,13 @@ struct ChangesScreen: View {
             await open(holding)
         } else {
             choices = found
+            #if DEBUG
+            // `MUX_OPEN_CHANGES` with `MUX_FIRST_CHANGE=1` opens the first of several.
+            if ProcessInfo.processInfo.environment["MUX_FIRST_CHANGE"] != nil {
+                chosen = true
+                await open(found[0].page)
+            }
+            #endif
         }
     }
 
@@ -262,6 +256,50 @@ struct ChangesScreen: View {
     }
 }
 
+/// Views of the same thing in one row, the one shown underlined; more than fit scroll sideways.
+struct UnderlinedTabs: View {
+    struct Tab: Identifiable {
+        var id: String
+        var label: String
+        var selected: Bool
+    }
+
+    let tabs: [Tab]
+    let pick: (String) -> Void
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 20) {
+                    ForEach(tabs) { tab in
+                        Button {
+                            guard !tab.selected else { return }
+                            Haptics.select()
+                            pick(tab.id)
+                        } label: {
+                            Text(tab.label)
+                                .font(.subheadline.weight(tab.selected ? .semibold : .regular))
+                                .foregroundStyle(tab.selected ? Quiet.ink : Quiet.ink2)
+                                .frame(minHeight: 44)
+                                .overlay(alignment: .bottom) {
+                                    if tab.selected { Rectangle().fill(Quiet.ink).frame(height: 2) }
+                                }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(tab.selected ? .isSelected : [])
+                        .accessibilityIdentifier(tab.id)
+                    }
+                }
+                .padding(.horizontal, Quiet.Metrics.chatEdge)
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onAppear { if let shown = tabs.first(where: \.selected) { proxy.scrollTo(shown.id) } }
+        }
+        .overlay(alignment: .bottom) { Hairline() }
+    }
+}
+
 /// One change of a chat, as the list before it opens shows it.
 private struct ChangeChoice: Identifiable, Equatable {
     var page: String
@@ -276,6 +314,14 @@ private struct ChangeChoices: View {
     let choices: [ChangeChoice]
     let pick: (ChangeChoice) -> Void
 
+    /// `+34 −12` with what was added in green and what was removed in red.
+    private static func coloured(_ stat: String) -> Text {
+        stat.split(separator: " ").enumerated().reduce(Text("")) { line, part in
+            let tone = part.element.hasPrefix("+") ? Quiet.add : part.element.hasPrefix("−") ? Quiet.remove : Quiet.ink2
+            return line + Text((part.offset > 0 ? " " : "") + part.element).foregroundColor(tone)
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -285,7 +331,7 @@ private struct ChangeChoices: View {
                             Text(choice.title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if let stat = choice.stat {
-                                Text(stat).font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.ink2).fixedSize()
+                                Self.coloured(stat).font(.footnote).monospacedDigit().fixedSize()
                             }
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Quiet.faint)
                         }

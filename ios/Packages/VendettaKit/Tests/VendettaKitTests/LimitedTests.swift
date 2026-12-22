@@ -60,10 +60,9 @@ final class LimitedTests: XCTestCase {
     func testItsRowSaysWhenItResets() {
         let now = Date(timeIntervalSince1970: 1_000_000)
         let nowMs: Int64 = 1_000_000_000
-        XCTAssertEqual(limitedLine(nowMs + 2 * hour + 10 * 60_000, now: now), "Usage limit · Resets in 2h 10m")
-        XCTAssertEqual(limitedLine(nowMs + 30 * 60_000, now: now), "Usage limit · Resets in 30m")
-        XCTAssertEqual(limitedLine(nowMs - 60_000, now: now), "Usage limit · Resets soon")
-        XCTAssertEqual(limitedLine(nil, now: now), "Usage limit")
+        XCTAssertEqual(limitResets(nowMs + 2 * hour + 10 * 60_000, now: now), "Resets in 2h 10m")
+        XCTAssertEqual(limitResets(nowMs + 30 * 60_000, now: now), "Resets in 30m")
+        XCTAssertEqual(limitResets(nowMs - 60_000, now: now), "Resets soon")
         XCTAssertNil(limitResets(nil, now: now))
     }
 }
