@@ -48,16 +48,27 @@ for arg in "$@"; do
   case $arg in -p|--package|-p*|--package=*) scope= ;; esac
 done
 if cargo nextest --version >/dev/null 2>&1; then
-  if [ -n "$failed" ] && filter=$(python3 "$budget" --failed "$profile"); then
-    exec cargo nextest run $scope --locked --no-fail-fast --profile default -E "$filter" "$@"
+  filter=()
+  if [ -n "$failed" ] && names=$(python3 "$budget" --failed "$profile"); then
+    filter=(-E "$names")
+    # The gate's under the profile of its budget's reruns, which has a report, for their times.
+    NEXTEST_PROFILE=default
+    [ -z "$gate" ] || NEXTEST_PROFILE=budget profile=budget
   fi
-  # A run that ends before its report (a build error) leaves none, not an earlier run's.
-  python3 "$budget" --forget "$profile"
+  # A run that ends before its report (a build error), or is stopped with part of its tests, leaves none:
+  # neither an earlier run's nor its own is the list of what failed.
+  stopped=
+  trap 'stopped=1' TERM INT HUP
+  [ "$NEXTEST_PROFILE" = default ] || python3 "$budget" --forget "$profile"
   since=$(date +%s)
   code=0
-  cargo nextest run $scope --locked --no-fail-fast "$@" || code=$?
+  cargo nextest run $scope --locked --no-fail-fast ${filter[@]+"${filter[@]}"} "$@" || code=$?
+  if [ -n "$stopped" ]; then
+    python3 "$budget" --forget "$profile"
+    exit 143
+  fi
   if [ -n "$gate" ]; then
-    python3 "$budget" --since "$since" --code "$code" "$@" || code=$?
+    python3 "$budget" --profile "$profile" --since "$since" --code "$code" "$@" || code=$?
   fi
   exit $code
 else

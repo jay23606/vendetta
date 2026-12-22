@@ -58,7 +58,7 @@ are over their time budget not at all, as it measured them again itself): one th
 (add it to `[quarantine]` with its issue), one that fails again fails the run.
 
 The gate's budgets (docs/dev/gate.md): a light check over 20 s, or its entry's `budget`, runs again
-alone and fails the run if its own time, without its waits for a busy CPU or disk, is over there too
+alone and fails the run if its own time, without its waits for a CPU or the disk, is over there too
 (tests/fixtures/own_time.py; one that fails there is a flake); tests/rust-tests
 --gate fails on a Rust test of 2 s or more likewise. Each run is kept for the trend (tests/fixtures/trend.py),
 with its checks' times in the run, not in reruns; a Deploy round (a whole `--tier deploy` run, or
@@ -442,7 +442,7 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
     """Runs `command` in a slot; returns its timing (`code`, `seconds`) and records it. The time
     counts from when the slot let it start, so waiting behind other checkouts is apart, as does
     `timeout`, past which what it runs is stopped and it fails. With `own`, its timing has its own
-    seconds too, less its waits for a busy CPU or disk (tests/fixtures/own_time.py), where they can be measured."""
+    seconds too, less its waits for a CPU or the disk (tests/fixtures/own_time.py), where they can be measured."""
     handle, name = tempfile.mkstemp(prefix='vendetta-run-')
     os.close(handle)
     started = Path(name)
@@ -867,14 +867,15 @@ def gate(before):
     # failed on its tests' time: the budget has measured those again already.
     flakes = []
     entries = {entry['run']: entry for entry, _ in selected}
-    timed = {timing['command'] for timing in timings if timing['code'] == gate_budget.OVER and '--gate' in timing['command']}
+    codes = {timing['command']: timing['code'] for timing in timings}
+    timed = {command for command, code in codes.items() if code == gate_budget.OVER and command.startswith(RUST_GATE)}
     retry = [command for command in failed if command in entries and not skipped_build(entries[command], done)
              and command not in timed]
     if retry:
         print(f'\nRunning the {len(retry)} failed check{"s" * (len(retry) > 1)} again, alone:', flush=True)
     for command in retry:
         entry = entries[command]
-        again = run(rerun(entry), not builds_rust_tests(entry),
+        again = run(rerun(entry, codes.get(command)), not builds_rust_tests(entry),
                     timings, exclusive=entry.get('exclusive') or True,
                     real_dirs=entry.get('dirs') == 'real', light=light(entry), timeout=time_limit(entry, usual))
         again['rerun'] = True
@@ -895,6 +896,8 @@ def gate(before):
         elif (seconds := again.get('own', again['seconds'])) > budget(entry):
             failed.append(command)
             over.append((command, seconds, budget(entry)))
+        elif again['seconds'] > budget(entry):
+            print(gate_budget.not_judged(command, again['seconds'], seconds))
     summary(timings)
     sweep()
     ran = [entry for entry, _ in selected if entry['run'] not in skipped_now]
@@ -1012,10 +1015,13 @@ def print_trend():
     return 0
 
 
-def rerun(entry):
-    """What runs a failed check again: its entry's `rerun` with its flags (--gate, -p PACKAGE), which
-    runs a whole run's failures alone, else all of it."""
+def rerun(entry, code=None):
+    """What runs a check that failed with `code` again: its entry's `rerun` with its flags (--gate,
+    -p PACKAGE), which runs a whole run's failures alone; all of it without one, or when the run was
+    stopped at its time limit, with tests it had not reached."""
     whole = entry['run']
+    if code == TIMED_OUT:
+        return whole
     return whole.replace(RUST_GATE, f'{RUST_GATE} --failed', 1) if whole.startswith(RUST_GATE) else entry.get('rerun', whole)
 
 
@@ -1025,7 +1031,7 @@ def budget(entry):
 
 
 def over_budget_message(over):
-    lines = ['Over the gate\'s budget, in the gate and again alone, by its own time (waits for a busy CPU or disk left out):']
+    lines = ['Over the gate\'s budget, in the gate and again alone, by its own time (waits for a CPU or the disk left out):']
     lines += [f'  {seconds:.1f} s of {limit:g} s: {command}' for command, seconds, limit in over]
     lines += ['Every member\'s gate runs these. Make each faster: wait on events instead of fixed sleeps, shorten',
               'the timers it waits out (VENDETTA_TEST_<NAME>_MS), start less. Or move it to nightly: tier = "nightly"',

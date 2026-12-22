@@ -1,7 +1,7 @@
 # The gate
 
 What `python3 tests/run.py --changed main --run` runs. Owner's rule: a member's check before
-merging takes about a minute and stays light; Deploy runs a smoke, nightly ([nightly.md](nightly.md)) the heavy work. Setting up a
+merging takes at most about a minute and stays light; Deploy runs a smoke, nightly ([nightly.md](nightly.md)) the heavy work. Setting up a
 machine to run it: [machine-setup.md](machine-setup.md); build costs: [build-speed.md](build-speed.md).
 
 ## What it runs
@@ -26,13 +26,13 @@ VMs. They are `tier = "nightly"`, or `"deploy"` for the smoke.
 The gate fails on a new slow test:
 
 - A Rust test the gate runs taking 2 s or more. It reruns, at most twice, and fails only if it takes
-  3 s or more of its own time each time. A gate whose nextest wrote no report for this run, or whose
-  rerun did not run, fails.
+  3 s or more of its own time each time. No report of this run, or no rerun, fails too.
 - A light check over 20 s, or its map entry's `budget = SECONDS`. It reruns alone first and fails only
   if its own time is over it there; one that fails only there is reported as a flake.
 
-Own time (`tests/fixtures/own_time.py`) is wall time less the waits for a busy CPU or disk; sleeps count
-whole. Load never fails it, so a failure is the test's. Without cgroups (macOS, a container) wall time counts.
+Own time (`tests/fixtures/own_time.py`) is wall time less waits for a CPU or the disk, so load never
+fails it, but can hide a slow wait: `not judged` names the test. Without cgroups (macOS, a container:
+GitHub's gate) wall time counts. A gate reruns only its failed tests, and none that were over budget.
 
 Make it faster: wait on the event, not a fixed sleep; shorten the timer it waits out
 (`VENDETTA_TEST_<NAME>_MS`); in the World, let `TIME_SCALE` pace it. Or mark it slow, moving it to
@@ -41,8 +41,8 @@ test, `tier = "nightly"` for a check.
 
 `tests/sleeps.py` fails on a fixed sleep a change adds to test code. A sleep in a loop that checks a
 condition each step (a `while`, or one that breaks or returns) is polling, and fine. A wait the test
-needs, such as a window in which nothing may happen, carries `sleep-ok: WHY` on its line or the
-line above. It does not see a sleep behind a helper of another name.
+needs, such as a window where nothing may happen, carries `sleep-ok: WHY` on its line or the
+line above. A sleep in a helper of another name is missed.
 
 `run.py --trend` prints Deploy's `slower:` lines (20% over the last five rounds' median); runs are
 kept in `~/.local/state/vendetta-tests/runs.jsonl`.
@@ -59,7 +59,7 @@ third slot.
 
 - Test builds carry no debug info (`.cargo/config.toml`); a user's `~/.cargo/config.toml` profile
   overrides Cargo.toml's. Dependencies come from sccache; our crates build incrementally.
-- Feature unification differs with the `-p` set; dependencies a different set needs come from sccache.
+- Feature unification differs with the `-p` set; sccache has a different set's dependencies.
 - `tests/worktree NAME [BASE]` makes a worktree in `vendetta-wt/` with a reflink copy of the
   closest warm `target/debug`; `tests/slot` seeds a checkout with no `target/debug` the same way.
 - `tests/slot` sets `tests/fixtures/rustc-wrapper` as `RUSTC_WRAPPER`: rustc runs with the checkout

@@ -8,7 +8,7 @@
 # is how to run it; `within = "RUN"` skips it when the entry RUN, which checks all it does, is
 # selected too; `exclusive = true` runs it alone, `exclusive = "NAME"` one at a time among checks naming NAME (tests/slot says why); `timeout = SECONDS`
 # stops it as failed past that (by default three times its usual time, at least 30 minutes); `rerun` is
-# what Deploy runs again alone when it fails: its failed tests, not the whole suite; `dirs = "real"`
+# what runs again alone when it fails: its failed tests, not the whole suite; `dirs = "real"`
 # keeps the real XDG folders, for a check that runs rootless Podman (every other gets its own). A test with no
 # paths is run by hand. `test_code = true` also takes Rust test-only files.
 # `tier` is when it runs: "gate" (the default) for every change that needs it, light checks only

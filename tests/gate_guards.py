@@ -11,12 +11,16 @@ checks run in temporary repositories, with stand-in tests and timings.
 Run: python3 tests/gate_guards.py
 """
 
+import contextlib
+import io
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -178,7 +182,7 @@ def budget_cases():
                 asked.append(argv)
                 if own is not None:
                     (Path(kwargs['env']['STAND_IN_RUNNER']) / 'x.json').write_text(json.dumps(
-                        {'binary': a[0], 'test': a[1], 'seconds': own, 'wall': writes}))
+                        {'binary': a[0], 'test': a[1], 'seconds': own, 'wall': writes or 5}))
                 if writes is not None:
                     budget_report.write_text(fresh.format(writes))
                 return subprocess.CompletedProcess(argv, code, None, stderr)
@@ -203,15 +207,29 @@ def budget_cases():
             nextest(100, writes=3.5)
             check('a rerun whose tests failed still gives its times', rerun_error() == {a: 3.5})
             nextest(0, writes=9, own=1.2)
-            check('its own time counts, not the wall time of a loaded machine', rerun_error() == {a: 1.2}, rerun_error())
+            with contextlib.redirect_stderr(io.StringIO()) as printed:
+                times = rerun_error()
+            check('its own time counts, not the wall time of a loaded machine, and the difference is said',
+                  times == {a: 1.2} and 'bin-a slow took 9.0 s' in printed.getvalue() and '1.2 s' in printed.getvalue()
+                  and 'not judged' in printed.getvalue(), (times, printed.getvalue()))
+            nextest(100, own=0.1)
+            broke = fresh.format(0.1).replace('"0.1"/>', '"0.1"><failure/></testcase>')
+            stand_in = gate_budget.subprocess.run
+
+            def fails(argv, **kwargs):
+                done = stand_in(argv, **kwargs)
+                budget_report.write_text(broke)
+                return done
+            gate_budget.subprocess.run = fails
+            with contextlib.redirect_stderr(io.StringIO()):
+                over = gate_budget.confirm({a: 5.0}, 2.0)
+            check('a slow test that fails at once when it is measured is still the slow one', over == {a: 5.0}, over)
             gate_budget.rerun({a}, ['x', 'y'])
             check('the rerun builds the packages the gate built', '-p x -p y -E' in ' '.join(asked[-1]), asked[-1])
             report = Path(folder) / 'gate' / 'junit.xml'
             report.parent.mkdir()
             report.write_text(fresh.format(4.0))
             nextest(101, stderr='error: no matching package')
-            import contextlib
-            import io
             argv = sys.argv
             sys.argv = ['gate_budget.py', '--code', '0', '-p', 'x', '--package=y', '-E', 'test(z)']
             with contextlib.redirect_stderr(io.StringIO()) as printed:
@@ -220,6 +238,7 @@ def budget_cases():
             check('the gate says the budget rerun did not run, and why',
                   code == 1 and 'the budget rerun did not run' in printed.getvalue()
                   and 'no matching package' in printed.getvalue(), printed.getvalue())
+            check('and leaves no report, so that its rerun is the whole gate', not report.exists())
             check('and takes the packages from the gate\'s arguments', '-p x -p y -E' in ' '.join(asked[-1])
                   and 'test(z)' not in asked[-1], asked[-1])
         finally:
@@ -248,13 +267,24 @@ def own_time_cases():
               for _ in range(3)]
     try:
         pinned = lambda command: ['taskset', '-c', str(core), *command]
-        code, own, wall = own_time.run(pinned(['sh', '-c', shlex.join(burn(0.3)) + '; sleep 0.5']))
+        code, own, wall = own_time.measure(pinned(['sh', '-c', shlex.join(burn(0.3)) + '; sleep 0.5']), own_time.new_cgroup())
         check('0.3 s of work that others starve and a 0.5 s sleep take long and still count as about 0.8 s',
               code == 0 and 0.75 < own < 1.15 and wall > own + 0.3, (code, own, wall))
     finally:
         for other in others:
             other.kill()
             other.wait()
+    # A phase that others starve does not make an unstarved one count less.
+    both = f'{shlex.join(burn(0.6))}; for i in 1 2 3 4; do taskset -c {core} {shlex.join(burn(0.2))} & done; wait'
+    code, own, wall = own_time.measure(['bash', '-c', both], own_time.new_cgroup())
+    check('work before a crowded phase counts whole', code == 0 and own > 0.65, (code, own, wall))
+    # On a disk, which /tmp may not be.
+    (ROOT / 'target').mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / 'target') as folder:
+        write = f'import os, time\nfile = open({folder + "/x"!r}, "w")\nend = time.time() + 0.8\n' \
+                'while time.time() < end:\n    file.write("x" * 4096); file.flush(); os.fsync(file.fileno())\n'
+        code, own, wall = own_time.measure([sys.executable, '-c', write], own_time.new_cgroup())
+        check('waits for the disk, which others may hold up, do not count', code == 0 and own < wall - 0.2, (code, own, wall))
     check('the measuring leaves this process its CPUs', os.sched_getaffinity(0) == everywhere)
     with tempfile.TemporaryDirectory() as folder:
         script = [sys.executable, own_time.__file__, folder]
@@ -278,31 +308,49 @@ def rust_rerun_cases():
           run.rerun(gate) == 'tests/rust-tests --gate --failed -p a -p b', run.rerun(gate))
     check('a failed whole run its failed tests, another check all of it',
           run.rerun({**gate, 'run': 'tests/rust-tests'}) == 'tests/rust-tests --failed' and run.rerun({'run': 'x'}) == 'x')
+    check('a run stopped at its time limit is run again whole: its report names only the tests it reached',
+          run.rerun(gate, run.TIMED_OUT) == gate['run'] and run.rerun(gate, 100) != gate['run'])
     with tempfile.TemporaryDirectory() as folder:
+        # A root of its own: the reports are in the root's target/nextest, whatever CARGO_TARGET_DIR says.
         root = Path(folder).resolve()
-        report = root / 'target/nextest/gate/junit.xml'
-        report.parent.mkdir(parents=True)
         (root / 'bin').mkdir()
+        (root / 'tests/fixtures').mkdir(parents=True)
+        for name in ('rust-tests', 'fixtures/gate_budget.py', 'fixtures/own_time.py'):
+            shutil.copy(ROOT / 'tests' / name, root / 'tests' / name)
+        report = lambda profile: root / 'target/nextest' / profile / 'junit.xml'
+        for profile in ('gate', 'budget'):
+            report(profile).parent.mkdir(parents=True)
         cargo = root / 'bin/cargo'
-        cargo.write_text('#!/bin/sh\n[ "$2" = --version ] && exit\necho "cargo $*"\n'
-                         '[ -z "$WRITES" ] || printf %s "$WRITES" > "$CARGO_TARGET_DIR/nextest/gate/junit.xml"\nexit "$CODE"\n')
+        cargo.write_text('#!/bin/sh\n[ "$2" = --version ] && exit\necho "cargo $NEXTEST_PROFILE $*"\n'
+                         f'cd {root}\n'
+                         'case "$*" in *"--profile budget"*) exit "${RERUN:-0}" ;; esac\n'
+                         '[ -z "$WRITES" ] || printf %s "$WRITES" > "target/nextest/$NEXTEST_PROFILE/junit.xml"\n'
+                         '[ -z "$STOP" ] || kill -TERM $PPID\nexit "$CODE"\n')
         cargo.chmod(0o755)
-        env = {name: value for name, value in os.environ.items() if not name.startswith('GIT_')}
-        env |= {'PATH': f'{root / "bin"}:{env["PATH"]}', 'CARGO_TARGET_DIR': str(root / 'target'), 'TMPDIR': folder}
-        broke = '<testsuites><testsuite name="a"><testcase name="t" classname="a" time="1"><failure/></testcase></testsuite></testsuites>'
+        env = {name: value for name, value in os.environ.items() if not name.startswith(('GIT_', 'NEXTEST'))}
+        env |= {'PATH': f'{root / "bin"}:{env["PATH"]}', 'CARGO_TARGET_DIR': str(root / 'elsewhere'), 'TMPDIR': folder}
+        case = '<testsuites><testsuite name="a"><testcase name="t" classname="a" time="{}">{}</testcase></testsuite></testsuites>'
+        broke, slow = case.format(1, '<failure/>'), case.format(5, '')
 
-        def tests(*args, code, writes=''):
-            return subprocess.run([ROOT / 'tests/rust-tests', *args], env={**env, 'CODE': str(code), 'WRITES': writes},
+        def tests(*args, code, writes='', **more):
+            return subprocess.run([root / 'tests/rust-tests', *args], env={**env, 'CODE': str(code), 'WRITES': writes, **more},
                                   capture_output=True, text=True, timeout=30)
         first = tests('--gate', '-p', 'a', code=100, writes=broke)
-        again = tests('--gate', '--failed', '-p', 'a', code=0)
+        again = tests('--gate', '--failed', '-p', 'a', code=0, writes=case.format(1, ''))
         check('the rerun names the failed test and the packages', first.returncode == 100 and again.returncode == 0
               and '(binary_id(=a) & test(=t))' in again.stdout and '-p a' in again.stdout and '--workspace' not in again.stdout,
               (first, again))
+        # Its measuring does not run here (exit 101), which only a test over the budget asks for.
+        again = tests('--gate', '--failed', '-p', 'a', code=0, writes=slow, RERUN='101')
+        check('a failed test that passes when run again is held to the budget', again.returncode == 1
+              and 'the budget rerun did not run' in again.stderr, again)
         built = tests('--gate', '-p', 'a', code=101)
-        check('a build that fails leaves no report', built.returncode == 101 and not report.exists(), built)
+        check('a build that fails leaves no report', built.returncode == 101 and not report('gate').exists(), built)
         again = tests('--gate', '--failed', '-p', 'a', code=101)
-        check('so its rerun is the whole of it', '-E' not in again.stdout and 'cargo nextest run' in again.stdout, again)
+        check('so its rerun is the whole of it', '-E' not in again.stdout and 'cargo gate nextest run' in again.stdout, again)
+        stopped = tests('--gate', '-p', 'a', code=100, writes=broke, STOP='1')
+        check('a run that is stopped leaves no report of the part it ran', stopped.returncode == 143
+              and not report('gate').exists(), stopped)
 
 
 def trend_cases():
@@ -361,8 +409,6 @@ def trend_cases():
               (codes, len(raced), left))
 
         # run.py keeps each run, and after a whole Deploy round prints the trend.
-        import contextlib
-        import io
         import run
         os.environ['VENDETTA_RUNS'] = str(path)
         path.write_text(''.join(json.dumps(r) + '\n' for r in runs))
@@ -420,9 +466,6 @@ def run_cases():
         saved = os.environ.get('VENDETTA_SLOT'), os.environ.get('VENDETTA_TIMINGS')
         os.environ['VENDETTA_SLOT'], os.environ['VENDETTA_TIMINGS'] = str(slot), str(Path(folder) / 'timings.tsv')
         try:
-            import contextlib
-            import io
-            import time
             began = time.monotonic()
             printed = io.TextIOWrapper(io.BytesIO())
             with contextlib.redirect_stdout(printed):
@@ -481,7 +524,6 @@ def creds_cases():
               lines[:1] == [str(folder / 'systemd-creds')] and found.returncode != 0, found.stdout)
         check('the guard records what asked it', (folder / 'calls').read_text() == '--user has-tpm2\n')
     finally:
-        import shutil
         shutil.rmtree(folder, ignore_errors=True)
     named = [str(path.relative_to(ROOT)) for path in (ROOT / 'tests').rglob('*.py')
              if path.name != 'gate_guards.py' and 'bin/systemd-creds' in path.read_text()]

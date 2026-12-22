@@ -2,11 +2,12 @@
 """The gate's time budget for Rust tests: each test the gate runs (nextest's `gate` profile) takes
 under BUDGET seconds. tests/rust-tests --gate runs this after nextest: the tests its JUnit report
 times at BUDGET or more run again, twice at most, their own time measured (own_time.py): without the
-waits for a CPU or the disk that other work on the machine adds. One at MARGIN x BUDGET or more both
-times fails the gate; a busy machine never does. The margin is for a test near the budget, whose CPU
-time a shared cache and core stretch a little.
+waits for a CPU or the disk, which other work on the machine adds. One at MARGIN x BUDGET or more both
+times fails the gate; one that took so long only with those waits is named as not judged, and passes.
+The margin is for a test near the budget, whose CPU time a shared cache and core stretch a little.
 
-    python3 tests/fixtures/gate_budget.py [--budget 2] [--since EPOCH] [--code NEXTEST_EXIT] [--report JUNIT]
+    python3 tests/fixtures/gate_budget.py [--budget 2] [--since EPOCH] [--code NEXTEST_EXIT] [--profile gate]
+        [--report JUNIT] [-p PACKAGE]... [the gate's other arguments, ignored]
 
 Exits OVER when a test is over the budget: run.py does not run the tests again for it.
 """
@@ -40,16 +41,9 @@ class RerunFailed(Exception):
     """The budget rerun did not run the tests; its stderr's end."""
 
 
-def target_dir():
-    if os.environ.get('CARGO_TARGET_DIR'):
-        return Path(os.environ['CARGO_TARGET_DIR'])
-    done = subprocess.run(['cargo', 'metadata', '--format-version', '1', '--no-deps', '--offline'],
-                          cwd=ROOT, capture_output=True, text=True)
-    return Path(json.loads(done.stdout)['target_directory']) if done.returncode == 0 else ROOT / 'target'
-
-
 def junit(profile):
-    return target_dir() / 'nextest' / profile / 'junit.xml'
+    """Where nextest writes PROFILE's JUnit report: its store, whatever CARGO_TARGET_DIR says."""
+    return ROOT / 'target/nextest' / profile / 'junit.xml'
 
 
 def times(path):
@@ -82,15 +76,21 @@ def runner(folder):
 
 
 def own_times(folder):
-    """{(binary id, test): own seconds} from the files own_time.py left in `folder`."""
+    """{(binary id, test): (own seconds, wall seconds)} from the files own_time.py left in `folder`."""
     found = [json.loads(path.read_text()) for path in Path(folder).glob('*.json')]
-    return {(one['binary'], one['test']): one['seconds'] for one in found}
+    return {(one['binary'], one['test']): (one['seconds'], one['wall']) for one in found}
+
+
+def not_judged(name, wall, own):
+    """What says that `name` took too long, but not of its own time."""
+    return (f'Time budget: {name} took {wall:.1f} s on this busy machine, {own:.1f} s of them its own: not judged. '
+            "GitHub's gate goes by wall time, and fails it if the wait is the test's.")
 
 
 def rerun(tests, packages=()):
     """Runs `tests` again: {(binary id, test): own seconds}, built with the gate's own `packages` (none:
-    the workspace): another set unifies other features, and would compile them all again. Where own time cannot be measured they
-    run one at a time, and their wall time from the `budget` profile's JUnit report stands.
+    the workspace): another set unifies other features, and would compile them all again. Where own time
+    cannot be measured they run one at a time, and their wall time from the `budget` profile's JUnit report stands.
     Raises RerunFailed when nextest did not run them (a build error, a bad filter)."""
     expression = ' | '.join(term(binary, test) for binary, test in sorted(tests))
     argv = ['cargo', 'nextest', 'run', '--locked', '--no-fail-fast', '--profile', 'budget',
@@ -116,13 +116,18 @@ def rerun(tests, packages=()):
     for binary, test in sorted(set(tests) - set(again)):
         print(f'Gate budget: {binary} {test} passed in the gate and failed when its time was measured: a flake to report.',
               file=sys.stderr)
-    return {**again, **own}
+    for key in sorted(set(again) & set(own)):
+        seconds, wall = own[key]
+        if seconds < BUDGET * MARGIN <= wall:
+            print(not_judged(' '.join(key), wall, seconds), file=sys.stderr)
+    # A test that failed there has no time of a whole run.
+    return {key: own[key][0] if key in own else seconds for key, seconds in again.items()}
 
 
 def confirm(first, budget=BUDGET, rerun=rerun, confirms=CONFIRMS, margin=MARGIN):
     """The tests at `budget` or more in `first` that take `margin` times it or more of their own
     time each time they run again, with the shortest; a test the rerun does not time (it failed
-    there, unmeasured) keeps its first time."""
+    there) keeps its first time."""
     over = {key: seconds for key, seconds in first.items() if seconds >= budget}
     for _ in range(confirms):
         if not over:
@@ -135,7 +140,7 @@ def confirm(first, budget=BUDGET, rerun=rerun, confirms=CONFIRMS, margin=MARGIN)
 
 def message(over, budget=BUDGET, margin=MARGIN):
     lines = [f'Gate budget: {len(over)} test{"s" * (len(over) != 1)} took {budget:g} s or more in the gate, and '
-             f'{margin * budget:g} s or more of own time (waits for a busy CPU or disk left out) {CONFIRMS} times more:']
+             f'{margin * budget:g} s or more of own time (waits for a CPU or the disk left out) {CONFIRMS} times more:']
     lines += [f'  {seconds:5.1f} s  {binary}  {test}' for (binary, test), seconds in sorted(over.items(), key=lambda kv: -kv[1])]
     lines += ['Every member\'s gate runs these. Make each faster: wait on the event instead of a fixed sleep,',
               'shorten the timer it waits out (VENDETTA_TEST_<NAME>_MS), or in the World let its scaled time',
@@ -148,7 +153,8 @@ def message(over, budget=BUDGET, margin=MARGIN):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--budget', type=float, default=BUDGET)
-    parser.add_argument('--report', help='the gate run\'s JUnit report (default: the gate profile\'s)')
+    parser.add_argument('--profile', default='gate', help='the nextest profile the gate ran')
+    parser.add_argument('--report', help='the gate run\'s JUnit report (default: the profile\'s)')
     parser.add_argument('--since', type=float, default=0, help='when the gate run started: an older report is not its')
     parser.add_argument('--code', type=int, default=0, help='the gate run\'s nextest exit code')
     parser.add_argument('--forget', metavar='PROFILE', help='remove PROFILE\'s last report, before a new run')
@@ -167,7 +173,7 @@ def main():
         if tests:
             print(' | '.join(term(binary, test) for binary, test in sorted(tests)))
         return 0 if tests else 1
-    report = Path(args.report) if args.report else junit('gate')
+    report = Path(args.report) if args.report else junit(args.profile)
     try:
         if report.stat().st_mtime < args.since:
             raise OSError(f'{report} is older than the run')
@@ -182,6 +188,8 @@ def main():
         over = confirm(first, args.budget, lambda tests: rerun(tests, args.package))
     except RerunFailed as error:
         print(f'Gate budget: the budget rerun did not run: {error}', file=sys.stderr)
+        # So that run.py's rerun runs the whole gate, not its failed tests: these slow ones wait for it.
+        report.unlink(missing_ok=True)
         return 1
     if over:
         print(message(over, args.budget), file=sys.stderr)
