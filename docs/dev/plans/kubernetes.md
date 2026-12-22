@@ -172,7 +172,7 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
 - **Busy:** not usable until someone acts: paused, being removed, a lost node, or the 10 minutes
   above. Calls and starts answer `sandbox_unreachable: REASON`. Both are typed, in place of looking
   for "paused" in the text.
-- **Unavailable**, as today, when the cluster itself does not answer its login expired, or its
+- **Unavailable**, as today, when the cluster itself does not answer, its login expired, or its
   permissions were withdrawn (`Forbidden`), each in words.
 - **A lost node** shows about 50 s after it goes: the pod is not ready while its containers still
   say they are. Five minutes later the pod also says it is being deleted; the reason stays the

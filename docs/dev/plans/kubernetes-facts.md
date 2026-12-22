@@ -27,7 +27,8 @@ the Role of decision 12 alone, in a namespace with `pod-security.kubernetes.io/e
 
 ## The pod
 
-Accepted under `restricted`, as a StatefulSet without `serviceName`. Same results after stop and start:
+Accepted under `restricted`, as a StatefulSet without `serviceName`. Same results after stop and start (✓: the
+folders and the private file):
 
 | Volume | Root folder | `fsGroup` | Folders made by the init container | Private file |
 | --- | --- | --- | --- | --- |
@@ -181,8 +182,8 @@ in force within 1.2 s.
 `K patch pvc NAME -p '{"spec":{"resources":{"requests":{"storage":"2Gi"}}}}'`, the CSI example driver, whose
 sizes are only numbers.
 
-- Pod running ✓: `FileSystemResizePending` at once, `status.capacity` after 69, 80 and 84 s.
-- Stopped ✓: it stays at `FileSystemResizePending` until the next start, 3.7 s after which it was grown.
+- Pod running: `FileSystemResizePending` at once, `status.capacity` after 69, 80 and 84 s. ✓
+- Stopped: it stays at `FileSystemResizePending` until the next start, 3.7 s after which it was grown. ✓
 - Smaller: "field can not be less than status.capacity". A class without `allowVolumeExpansion`: "only
   dynamically provisioned pvc can be resized and the storageclass that provisions the pvc must support
   resize".

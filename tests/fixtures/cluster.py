@@ -4,16 +4,19 @@
         made.apply({...})
         made.kubectl('get', 'pods')
 
-Rootless Podman where its user has every cgroup controller the kubelet asks for, else Docker
-(a GitHub runner); `runtime` names one. The images are pinned by digest and pulled without a login,
-then handed to the nodes through the cluster's own registry, so a second start needs no network.
+Rootless Podman, where its user has every cgroup controller the kubelet asks for. Docker on a GitHub
+runner, or when `runtime` names it: its nodes are privileged and change kernel settings of the host.
+Always this computer's own, whatever the environment says. The images are pinned by digest and pulled
+without a login, then handed to the nodes through the cluster's own registry: a second start pulls
+nothing. It installs the stand-in's packages again, unless their layers were kept, as tests/slot does.
 
-Everything made carries the cluster's random mark: the containers, volumes and network by label and
-name, the images built or tagged by name, the folder (`/tmp/MARK`), the kubeconfig's context. `remove`
-takes what carries it, and nothing else, and raises when anything is left; the reaper runs the same
-removal when the test was killed. The pulled images stay, as a cache. After a power cut:
+Everything made has the cluster's random mark in its name: the containers, volumes, network and images,
+the folder (`/tmp/MARK`), the kubeconfig's context. `remove` takes what has it, and nothing else, waits
+for what a killed test's commands still make, and raises when anything is left, the reason in the
+folder's `left-behind`; the reaper runs the same removal when the test was killed. The pulled images
+stay, as a cache. After a power cut:
 
-    python3 tests/fixtures/cluster.py list          the marks of clusters still here
+    python3 tests/fixtures/cluster.py list          the marks of clusters still here, and why
     python3 tests/fixtures/cluster.py remove MARK
 
 `kubectl` is run by `Cluster.kubectl` alone, which names the cluster's kubeconfig, context and
@@ -36,7 +39,7 @@ import time
 
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fixtures import reaper, waiting  # noqa: E402
+from fixtures import procs, reaper, waiting  # noqa: E402
 
 K3S = 'docker.io/rancher/k3s:v1.36.8-k3s1@sha256:be6b5f16c4979560eb7a6450470bff646e84e7c1f00d6cfc473c6c0894b2a834'
 REGISTRY = 'docker.io/library/registry:3.1.5@sha256:4462e9291b968e7103f505f94c7613450e6939a5e74809470b3984353f116e8e'
@@ -56,7 +59,9 @@ GROWING = (
     'registry.k8s.io/sig-storage/csi-resizer:v2.3.1@sha256:d5b040c2f6ffb25127169feeb845aaf1fa3279e510d71fbebe386b5becc625cc',
 )
 # A stand-in for the sandbox image: its base, user, shell, git, tar and init, at 1/20 of its size.
-STANDIN = '''FROM registry.fedoraproject.org/fedora:45@sha256:6cda55b92dd85975f68361e6be124ba5e2ff87264ddfebd778ef0bf07931db2b
+# The stage's name is the key tests/slot keeps its layers under.
+STAGE = 'vendetta-test-cluster'
+STANDIN = f'''FROM registry.fedoraproject.org/fedora:45@sha256:6cda55b92dd85975f68361e6be124ba5e2ff87264ddfebd778ef0bf07931db2b AS {STAGE}
 RUN dnf -y -q install --setopt=install_weak_deps=False catatonit git-core tar procps-ng \\
  && dnf clean all && rm -rf /var/cache/* \\
  && groupadd -g 1000 agent && useradd -m -d /home/agent -u 1000 -g 1000 -s /bin/bash agent
@@ -91,10 +96,19 @@ while :; do
 done
 '''
 
-LABEL = 'dev.vendetta.test.cluster'
 MARK = re.compile(r'vt-k8s-[0-9a-f]{8}')
 NODES = ('server', 'agent')
 CONTROLLERS = {'cpuset', 'cpu', 'io', 'memory', 'pids'}
+# Pods and services, IPv4 and IPv6: neither k3s's own ranges, which another cluster of this computer may
+# have, nor of those Podman and Docker give networks from. Private, as the plan's policy takes them.
+PODS, SERVICES = ('10.61.0.0/16', 'fd61:7674:6b38::/56'), ('10.62.0.0/16', 'fd62:7674:6b38::/112')
+# What would send the runtime's commands to another machine.
+REMOTE = {'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH', 'BUILDX_BUILDER',
+          'CONTAINER_HOST', 'CONTAINER_CONNECTION', 'CONTAINER_SSHKEY'}
+# Seconds a removal goes on against refusals, and while a killed test's command still runs: as long as
+# the longest may take.
+PATIENCE, LONGEST = 300, 900
+WHY = 'left-behind'
 # The private registry's login: of a registry that lives minutes, on loopback.
 PRIVATE_USER, PRIVATE_PASSWORD = 'puller', 'stand-in'
 PRIVATE_HASH = '$2y$05$vendettavendettavendeugVmpFltz99dZIiDCnwTdijUarJojTL6'  # bcrypt, all the registry reads
@@ -108,10 +122,12 @@ SWITCHES = 'itqwRfhpP'
 
 
 def names_elsewhere(args):
-    """The first of kubectl's `args` that would name another cluster, login or namespace, or None.
-    What follows `--` is the command an `exec` runs."""
+    """The first of kubectl's `args` that would name another cluster, login or namespace, or None. The
+    command an `exec` runs follows `--`; anywhere else, and after a flag that may take it as its value,
+    `--` ends nothing here."""
+    before = ''
     for word in args:
-        if word == '--':
+        if word == '--' and args[0] == 'exec' and (not before.startswith('-') or not before.strip('-itq')):
             return None
         if word.startswith('--'):
             flag = word.split('=', 1)[0]
@@ -123,6 +139,7 @@ def names_elsewhere(args):
                     return word
                 if letter not in SWITCHES:
                     break
+        before = word
     return None
 
 
@@ -137,43 +154,77 @@ def delegated():
 
 
 def pick_runtime():
-    """Rootless Podman where the kubelet gets every controller, else Docker."""
-    if shutil.which('podman') and CONTROLLERS <= delegated():
+    """Rootless Podman where the kubelet gets every controller; Docker, which changes the host, by itself
+    only on a GitHub runner."""
+    podman, missing = shutil.which('podman'), sorted(CONTROLLERS - delegated())
+    if podman and not missing:
         return 'podman'
-    if shutil.which('docker'):
+    if os.environ.get('GITHUB_ACTIONS') == 'true' and shutil.which('docker'):
         return 'docker'
-    raise RuntimeError('a cluster needs rootless Podman with the cpuset, cpu, io, memory and pids '
-                       'controllers delegated, or Docker')
+    lacks = f'its user has no cgroup controller {", ".join(missing)}' if podman else 'it is not installed'
+    raise RuntimeError(
+        f'a cluster needs rootless Podman, and {lacks}. Give the user\'s services every controller '
+        '(`[Service] Delegate=cpuset cpu io memory pids` in /etc/systemd/system/user@.service.d/delegate.conf, then log in '
+        'again), or name Docker: `--runtime docker`. Its nodes are privileged and change kernel settings of this computer.')
 
 
 class Runtime:
-    """Podman or Docker. Its processes outlive a test on purpose (a container's monitor, the network's
-    DNS server, which other containers share), so they never carry the test's marks."""
+    """Podman or Docker, on this computer. Its processes outlive a test on purpose (a container's monitor,
+    the network's DNS server, which other containers share), so they never carry the test's marks."""
 
     def __init__(self, name):
         self.name = name
         self.podman = name == 'podman'
 
     def __call__(self, *args, check=True, timeout=300, input=None):
-        done = subprocess.run([self.name, *args], env=reaper.unmarked(), input=input, text=True,
+        env = {key: value for key, value in reaper.unmarked().items() if key not in REMOTE}
+        if not self.podman:
+            # Over the context `docker context use` chose, and a builder that may be elsewhere.
+            env.update(DOCKER_HOST='unix:///var/run/docker.sock', BUILDX_BUILDER='default')
+        done = subprocess.run([self.name, *args], env=env, input=input, text=True,
                               stdin=subprocess.DEVNULL if input is None else None,
                               capture_output=True, timeout=timeout)
         if check and done.returncode != 0:
             raise RuntimeError(f'{self.name} {" ".join(args)[:300]}: exit {done.returncode}\n{done.stderr[-3000:]}')
         return done
 
-    def ids(self, *args):
-        return sorted(set(self(*args).stdout.split()))
+    def answers(self):
+        return self('version', check=False, timeout=60).returncode == 0
+
+    def refuse_remote(self):
+        """Raises when Podman's own configuration sends its commands to another machine."""
+        if self.podman and self('info', '--format', '{{.Host.ServiceIsRemote}}').stdout.strip() != 'false':
+            raise RuntimeError('podman works on another machine here (`remote` in containers.conf): a cluster is made on this one only')
+
+    def names(self):
+        """The names of all there is, by kind."""
+        return {kind: sorted(set(self(*words, timeout=60).stdout.split())) for kind, words in {
+            'container': ('ps', '-a', '--format', '{{.Names}}'),
+            'network': ('network', 'ls', '--format', '{{.Name}}'),
+            'volume': ('volume', 'ls', '--format', '{{.Name}}'),
+            'image': ('images', '--format', '{{.Repository}}:{{.Tag}}')}.items()}
 
     def carrying(self, mark):
         """What exists of cluster `mark`, by kind."""
-        label = f'label={LABEL}={mark}'
-        images = [name for name in self.ids('images', '--format', '{{.Repository}}:{{.Tag}}') if mark in name]
-        return {kind: found for kind, found in {
-            'container': self.ids('ps', '-a', '--filter', label, '--format', '{{.Names}}'),
-            'network': self.ids('network', 'ls', '--filter', label, '--format', '{{.Name}}'),
-            'volume': self.ids('volume', 'ls', '--filter', label, '--format', '{{.Name}}'),
-            'image': images}.items() if found}
+        found = {kind: [name for name in names if (mark in name if kind == 'image' else name == mark or name.startswith(f'{mark}-'))]
+                 for kind, names in self.names().items()}
+        return {kind: names for kind, names in found.items() if names}
+
+    def take(self, found):
+        """Removes what `carrying` found; what the runtime said against it."""
+        refused = []
+        for kind, words in (('container', ['rm', '--force', '--volumes', *(['--time', '0'] if self.podman else [])]),
+                            ('volume', ['volume', 'rm', '--force']), ('network', ['network', 'rm']), ('image', ['image', 'rm'])):
+            if kind in found:
+                done = self(*words, *found[kind], check=False)
+                refused += [done.stderr.strip()[-1000:]] if done.returncode else []
+        return refused
+
+    def at_work(self, mark):
+        """This runtime's commands for cluster `mark` that still run: they outlive a killed test, and what
+        they make comes when they end. A container's monitor is none of them."""
+        return [' '.join(words)[:200] for _, words in procs.listed()
+                if any(mark in word for word in words) and any(os.path.basename(word) == self.name for word in words[:3])]
 
     def pull(self, reference):
         """Pulls the pinned `reference` unless it is here; the name a run takes it by."""
@@ -211,10 +262,8 @@ def fetch(port, path, login=None, put=None, kind=None):
 
 def marks(run):
     """The marks of the clusters of which `run`'s runtime still holds anything."""
-    label = ('--filter', f'label={LABEL}', '--format')
-    names = [*run.ids('ps', '-a', *label, '{{.Names}}'), *run.ids('volume', 'ls', *label, '{{.Name}}'),
-             *run.ids('network', 'ls', *label, '{{.Name}}')]
-    return sorted({MARK.match(name).group() for name in names if MARK.match(name)})
+    return sorted({found.group() for kind, names in run.names().items() for name in names
+                   if (found := MARK.search(name) if kind == 'image' else MARK.match(name))})
 
 
 def folder(mark):
@@ -224,20 +273,31 @@ def folder(mark):
 
 
 def remove(mark, runtime):
-    """Removes what carries `mark`; raises, naming it, when anything is left."""
-    place = folder(mark)
-    run = Runtime(runtime)
-    # A container still being made when its test was killed shows up a moment later.
-    for _ in range(3):
-        found = run.carrying(mark)
-        if not found:
-            break
-        for kind, words in (('container', ['rm', '--force', '--volumes', *(['--time', '0'] if run.podman else [])]),
-                            ('volume', ['volume', 'rm', '--force']), ('network', ['network', 'rm']), ('image', ['image', 'rm'])):
-            if kind in found:
-                run(*words, *found[kind], check=False)
-    if (left := run.carrying(mark)):
-        raise RuntimeError(f'cluster {mark} left behind: {left}')
+    """Removes what carries `mark`, and what a killed test's commands still make of it. Goes on against
+    refusals for PATIENCE seconds; then raises, naming what is left, and says so in the cluster's folder."""
+    place, run = folder(mark), Runtime(runtime)
+    began = time.monotonic()
+    until = began + PATIENCE
+    busy, found, refused = [], {}, []
+    while True:
+        try:
+            # Before the look: what a command made as it ended is seen by it.
+            busy = run.at_work(mark)
+            found = run.carrying(mark)
+            if not found and not busy:
+                break
+            if (refused := run.take(found)) or busy:
+                time.sleep(0.5)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            refused = [str(error)]
+            time.sleep(0.5)
+        if busy:
+            until = min(time.monotonic() + PATIENCE, began + LONGEST)
+        if time.monotonic() > until:
+            why = f'cluster {mark} left behind on {runtime}: {found}; still running: {busy}; refused: {refused}'
+            if place.exists():
+                (place / WHY).write_text(f'{why}\n')
+            raise RuntimeError(why)
     if place.exists():
         shutil.rmtree(place)
 
@@ -259,15 +319,18 @@ class Cluster:
         self.took = {}
 
     def __enter__(self):
-        self.folder.mkdir(mode=0o700)
+        self.runtime.refuse_remote()
         # Not the test's own processes: they end with it, this removal comes after.
         reaper.at_end([sys.executable, str(Path(__file__).resolve()), 'remove', self.mark, self.runtime.name])
+        self.folder.mkdir(mode=0o700)
         try:
             self._start()
         except BaseException as error:
-            if isinstance(error, Exception):
-                self._say_why()
-            self.remove()
+            try:
+                if isinstance(error, Exception):
+                    self._say_why()
+            finally:
+                self.remove()
             raise
         return self
 
@@ -293,8 +356,7 @@ class Cluster:
             self.took['images'] = time.monotonic() - began
             # A private network of its own (RFC 4193), as Docker before 27 picks none itself.
             private6 = f'fd{secrets.token_hex(1)}:{secrets.token_hex(2)}:{secrets.token_hex(2)}::/64'
-            run('network', 'create', '--label', f'{LABEL}={self.mark}',
-                *(['--ipv6', '--subnet', private6] if self.ipv6 else []), self.mark)
+            run('network', 'create', *(['--ipv6', '--subnet', private6] if self.ipv6 else []), self.mark)
             self._start_registries()
             pushes = [pool.submit(self.push, self.images[reference], reference.split('@')[0].split('/', 1)[1])
                       for reference in system]
@@ -311,33 +373,36 @@ class Cluster:
         context = self.folder / 'standin'
         context.mkdir()
         (context / 'Dockerfile').write_text(STANDIN)
-        self.runtime('build', '--quiet', '--tag', f'localhost/{self.mark}-standin', str(context), timeout=900)
+        self.runtime('build', '--quiet', '--target', STAGE, '--tag', f'localhost/{self.mark}-standin', str(context), timeout=900)
 
     def _container(self, name, *options, image, command=()):
         self.runtime('run', '--detach', '--name', f'{self.mark}-{name}', '--hostname', name,
-                     '--label', f'{LABEL}={self.mark}', '--network', self.mark, '--network-alias', name,
-                     *options, image, *command)
+                     '--network', self.mark, '--network-alias', name, *options, image, *command)
+
+    def _port(self, name, inside):
+        """The loopback port the runtime gave port `inside` of container `name`."""
+        return int(self.runtime('port', f'{self.mark}-{name}', f'{inside}/tcp').stdout.split()[0].rsplit(':', 1)[1])
 
     def _volume(self, name):
-        self.runtime('volume', 'create', '--label', f'{LABEL}={self.mark}', f'{self.mark}-{name}')
+        self.runtime('volume', 'create', f'{self.mark}-{name}')
         return f'{self.mark}-{name}'
 
     def _start_registries(self):
-        self.registry_port = waiting.free_port()
         options = ['--memory', '512m', '--env', 'OTEL_TRACES_EXPORTER=none']
-        self._container('registry', *options, '--publish', f'127.0.0.1:{self.registry_port}:5000',
+        self._container('registry', *options, '--publish', '127.0.0.1::5000',
                         '--volume', f'{self._volume("registry")}:/var/lib/registry', image=self.images[REGISTRY])
+        self.registry_port = self._port('registry', 5000)
         ports = [self.registry_port]
         if self.private:
-            self.private_port = waiting.free_port()
-            ports.append(self.private_port)
             (self.folder / 'private').mkdir()
             (self.folder / 'private/htpasswd').write_text(f'{PRIVATE_USER}:{PRIVATE_HASH}\n')
-            self._container('private', *options, '--publish', f'127.0.0.1:{self.private_port}:5000',
+            self._container('private', *options, '--publish', '127.0.0.1::5000',
                             '--volume', f'{self._volume("private")}:/var/lib/registry',
                             '--volume', f'{self.folder}/private:/auth:ro',
                             '--env', 'REGISTRY_AUTH=htpasswd', '--env', 'REGISTRY_AUTH_HTPASSWD_REALM=private',
                             '--env', 'REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd', image=self.images[REGISTRY])
+            self.private_port = self._port('private', 5000)
+            ports.append(self.private_port)
         for port in ports:
             login = f'{PRIVATE_USER}:{PRIVATE_PASSWORD}' if port != self.registry_port else None
             waiting.wait(lambda: self._answers(port, login), f'no registry on port {port}', timeout=30, every=0.1)
@@ -377,7 +442,6 @@ class Cluster:
         fetch(port, f'{repository}/manifests/{tag}', login, put=manifest, kind=kind)
 
     def _start_nodes(self):
-        self.api_port = waiting.free_port()
         shared = self._volume('shared')
         etc = self.folder / 'etc'
         etc.mkdir()
@@ -393,10 +457,11 @@ class Cluster:
         commands = {
             # vxlan would need a kernel module; the nodes share one network, so plain routes do.
             'server': ['server', '--flannel-backend=host-gw', '--disable', ','.join(['local-storage', *off]),
-                       '--tls-san=127.0.0.1', *kubelet],
+                       '--tls-san=127.0.0.1', *kubelet,
+                       *(f'--{kind}-cidr={",".join(ranges if self.ipv6 else ranges[:1])}'
+                         for kind, ranges in (('cluster', PODS), ('service', SERVICES))),
+                       *(['--flannel-ipv6-masq'] if self.ipv6 else [])],
             'agent': ['agent', '--server=https://server:6443', *kubelet]}
-        if self.ipv6:
-            commands['server'] += ['--cluster-cidr=10.42.0.0/16,fd42::/56', '--service-cidr=10.43.0.0/16,fd43::/112', '--flannel-ipv6-masq']
         token = self.folder / 'token'
         token.write_text(f'K3S_TOKEN={secrets.token_hex(16)}\nDUAL_STACK={"1" if self.ipv6 else ""}\n')
         token.chmod(0o600)
@@ -409,11 +474,12 @@ class Cluster:
                 '--volume', f'{shared}:/shared',
                 *(word for path in ('var/lib/rancher/k3s', 'var/lib/kubelet', 'var/lib/cni', 'var/log')
                   for word in ('--volume', f'{self._volume(name + "-" + path.replace("/", "-"))}:/{path}')),
-                *(['--publish', f'127.0.0.1:{self.api_port}:6443'] if name == 'server' else []),
+                *(['--publish', '127.0.0.1::6443'] if name == 'server' else []),
                 '--entrypoint', '/bin/sh', image=self.images[K3S],
                 command=['-c', SUPERVISOR, 'k3s', *commands[name], f'--node-name={name}'])
         for name in self.nodes:
             start(name)
+        self.api_port = self._port('server', 6443)
 
     def _ready(self):
         ended = [name for name in self.nodes
@@ -634,19 +700,31 @@ def storage_class(name, provisioner, default=False):
             'volumeBindingMode': 'WaitForFirstConsumer', 'reclaimPolicy': 'Delete'}
 
 
+def answering():
+    """The runtimes installed here that answer; says which does not."""
+    for name in ('podman', 'docker'):
+        if shutil.which(name):
+            if Runtime(name).answers():
+                yield name
+            else:
+                print(f'{name} does not answer: not looked in', file=sys.stderr)
+
+
 def main(argv):
-    if argv[:1] == ['list'] and len(argv) == 1:
-        for name in ('podman', 'docker'):
-            if shutil.which(name):
-                for mark in marks(Runtime(name)):
-                    print(name, mark)
+    if argv == ['list']:
+        for name in answering():
+            for mark in marks(Runtime(name)):
+                print(name, mark)
+        for place in sorted(Path('/tmp').glob('vt-k8s-*')):
+            if MARK.fullmatch(place.name) and (place / WHY).exists():
+                print((place / WHY).read_text(), end='')
         return
     if argv[:1] != ['remove'] or len(argv) not in (2, 3):
         sys.exit(__doc__)
-    for name in argv[2:] or [name for name in ('podman', 'docker') if shutil.which(name)]:
-        # The reaper's call, after a test that removed its cluster itself.
-        if len(argv) == 3 and not folder(argv[1]).exists():
-            return
+    # With the runtime named it is the reaper's call, also after a test that removed its cluster itself.
+    if len(argv) == 3 and not folder(argv[1]).exists():
+        return
+    for name in argv[2:] or answering():
         remove(argv[1], name)
 
 

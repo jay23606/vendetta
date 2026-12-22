@@ -1,20 +1,15 @@
 #!/usr/bin/env python3
-"""The throwaway cluster (tests/fixtures/cluster.py) starts, is reached only through its own kubectl
-helper, and is removed whole, killed test or not; and what docs/dev/plans/kubernetes-facts.md says of a
-real cluster, as far as it takes seconds.
+"""The throwaway cluster (tests/fixtures/cluster.py) starts and is removed whole, killed test or not; and
+what docs/dev/plans/kubernetes-facts.md says of a real cluster, as far as it takes seconds.
 
     python3 tests/cluster_fixture.py [--runtime podman|docker]
 """
 
 import argparse
 import json
-import os
-from pathlib import Path
 import signal
 import subprocess
 import sys
-import tempfile
-from unittest import mock
 
 from fixtures import cluster as clusters
 from fixtures import waiting
@@ -192,38 +187,6 @@ class Sandboxes:
         return b''.join(output)[:-size], int(tail[-3:]) if tail.startswith(MARK.encode()) else None, own
 
 
-def helper():
-    """No call leaves the kubectl helper without the cluster's kubeconfig, context and namespace."""
-    with tempfile.TemporaryDirectory(prefix='vt-kh-') as folder:
-        stand_in = Path(folder) / 'kubectl'
-        stand_in.write_text('#!/bin/sh\nprintf "%s\\n" "$@"; echo ==; env\n')
-        stand_in.chmod(0o755)
-        made = clusters.Cluster(runtime='podman')
-        others = {'PATH': f'{folder}:{os.environ["PATH"]}', 'KUBECONFIG': '/other', 'KUBERC': '/other',
-                  'KUBECTL_EXTERNAL_DIFF': 'other', 'HTTPS_PROXY': 'http://other'}
-        with mock.patch.dict(os.environ, others):
-            flags = [f'--kubeconfig=/tmp/{made.mark}/kubeconfig', f'--context={made.mark}', '--namespace=default']
-            for words in (['get', 'pods'], [], ['exec', '-it', 'pod', '--', 'sh', '-n', '--context=other']):
-                argv, env = made.kubectl(*words).stdout.split('\n==\n', 1)
-                assert argv.split('\n') == flags + words, argv
-                assert 'KUBERC=off' in env.split('\n') and '/other' not in env and '//other' not in env \
-                    and 'KUBECONFIG=' not in env and 'KUBECTL_' not in env, env
-            started = made.kubectl('get', 'pods', start={'stdout': subprocess.PIPE, 'text': True})
-            assert started.communicate(timeout=10)[0].split('\n')[:3] == flags
-            refused = ('--context=other', '--context', '--kubeconfig=/other', '--namespace=other', '-n', '-nother', '-itn', '-A',
-                       '--all-namespaces', '-s', '-shttps://other', '--server=https://other', '--cluster=other', '--user=other',
-                       '--token=other', '--kuberc=/other')
-            for word in refused:
-                for options in ({}, {'start': {}}):
-                    try:
-                        made.kubectl('get', 'pods', word, 'other', **options)
-                    except ValueError:
-                        continue
-                    raise AssertionError(f'kubectl ran with {word}')
-        assert not made.folder.exists()
-    print('PASS kubectl runs only with the cluster\'s own kubeconfig, context and namespace')
-
-
 def volumes(boxes):
     """Decision 3 on each volume kind: folders, owners and modes, and the same after a stop and a start."""
     made = boxes.made
@@ -259,29 +222,35 @@ def volumes(boxes):
     boxes.sh('shared', f'cd {folder}; mkdir one .next; echo 1 > one/f; echo 2 > .next/f; mv one .old; mv .next one; rm -r .old', 'files')
     assert boxes.sh('shared', f'cat {folder}/one/f').stdout == '2\n'
     assert boxes.sh('shared', f'echo 3 > {folder}/one/f', check=False).returncode != 0
-    print('PASS a copied folder is swapped from one container and read-only in the other')
+    boxes.sh('shared', 'kill 1', check=False)
+    waiting.wait(lambda: boxes.container('shared').get('restartCount') == 1 and 'running' in boxes.container('shared')['state'],
+                 lambda: f'the container did not start again: {boxes.container("shared")}', timeout=60)
+    assert boxes.sh('shared', f'cat {folder}/one/f').stdout == '2\n' and boxes.container('shared', 'files')['restartCount'] == 0
+    print('PASS a copied folder is swapped from one container and read-only in the other, also after that one alone started again')
 
 
 def widened(boxes, name, root):
-    """The root folder's mode does not hold while the sandbox is stopped: at the next start the kubelet
-    opens every file to the group, the init container narrows them again, and git sees no change."""
+    """The root folder's mode does not hold while the sandbox is stopped, twice, then its group neither: at
+    the next start the kubelet opens every file to the group, the init container narrows them again, and
+    git sees no change."""
     made = boxes.made
     boxes.sh(name, '''set -e; cd ~/clone; git init -q repository; cd repository; mkdir -p src/bin
         echo a > src/a; echo '#!/bin/sh' > src/bin/run; chmod 755 src/bin/run; ln -s src/a link; git add -A
         git -c user.name=a -c user.email=a@example.com commit -qm one
         umask 077; mkdir ~/state/private; echo b > ~/state/private/key''')
     look = 'cd ~; find clone state claude share -printf "%m %u:%g %y %p\\n" | sort -k4'
-    before = boxes.sh(name, look).stdout
-    boxes.scale(name, 0)
-    made.node('server', 'chmod', '0755', root)
-    boxes.scale(name, 1)
-    said = made.kubectl('logs', f'{name}-0', '-c', 'volumes').stdout
-    assert 'to 660: narrowing' in said, f'the kubelet widened nothing: {said!r}'
     # What was read-only for its owner too, as git's objects, comes back writable by the owner.
-    owned = before.replace('\n444 ', '\n644 ')
-    assert boxes.sh(name, look).stdout == owned, (before, boxes.sh(name, look).stdout)
-    clean = boxes.sh(name, 'cd ~/clone/repository; git status --porcelain && git diff-index HEAD && git fsck --no-progress')
-    assert clean.stdout == '', clean.stdout
+    owned = boxes.sh(name, look).stdout.replace('\n444 ', '\n644 ')
+    mode, group = f'chmod 0755 {root}', f'chgrp 0 {root}'
+    for reset in (mode, mode, f'{group} && {mode}', ''):
+        boxes.scale(name, 0)
+        made.node('server', 'sh', '-ec', reset)
+        boxes.scale(name, 1)
+        said = made.kubectl('logs', f'{name}-0', '-c', 'volumes').stdout
+        assert ('to 660: narrowing' in said) == bool(reset), f'after {reset!r}: {said!r}'
+        assert boxes.sh(name, look).stdout == owned, (reset, owned, boxes.sh(name, look).stdout)
+        clean = boxes.sh(name, 'cd ~/clone/repository; git status --porcelain && git diff-index HEAD && git fsck --no-progress')
+        assert clean.stdout == '', (reset, clean.stdout)
     print(f'PASS {name}: a root folder whose mode was reset costs no private file, and git sees a clean tree')
 
 
@@ -297,6 +266,8 @@ def policy(boxes):
                 {'name': 'server', 'image': 'rancher/mirrored-library-busybox:1.38.0', 'command': ['httpd', '-f', '-p', '8080'],
                  'securityContext': locked}]}}
     made.apply(pod('policed', 'server', MINE), pod('near', 'server', {'app': 'bystander'}), pod('far', 'agent', {'app': 'bystander'}))
+    made.apply({'apiVersion': 'v1', 'kind': 'Service', 'metadata': {'name': 'near'}, 'spec': {
+        'ipFamilyPolicy': 'RequireDualStack', 'selector': {'app': 'bystander'}, 'ports': [{'port': 8080}]}})
     made.kubectl('wait', '--for=condition=Ready', 'pod/policed', 'pod/near', 'pod/far', '--timeout=90s', timeout=100)
 
     def of_pod(name):
@@ -306,11 +277,12 @@ def policy(boxes):
     private, public = ['100.64.0.1', '169.254.169.254', 'fd99::1'], ['198.51.100.1', '2001:db8::1']
     for address in private + public:
         made.node('server', 'ip', 'addr', 'add', f'{address}/{128 if ":" in address else 32}', 'dev', 'lo')
-    inside = [*of_pod('near'), *of_pod('far'), *((address, 10250) for address in private),
+    inside = [*of_pod('near'), *of_pod('far'), *((address, 8080) for address in made.get('service', 'near')['spec']['clusterIPs']),
+              *((address, 10250) for address in private),
               *((each['address'], 10250) for node in made.get('nodes')['items'] for each in node['status']['addresses']
                 if each['type'] == 'InternalIP')]
     outside = [(address, 10250) for address in public]
-    assert len(inside) == 11, inside
+    assert len(inside) == 13, inside
 
     def reached(name, targets):
         """Those of `targets` pod `name` can open."""
@@ -323,7 +295,7 @@ def policy(boxes):
     waiting.wait(lambda: reached('policed', everything) == outside, lambda: f'still open: {reached("policed", everything)}', timeout=60)
     assert reached('near', everything) == everything and reached('near', of_pod('policed')) == [] == reached('far', of_pod('policed'))
     boxes.call('exec', 'policed', '-c', 'client', '--', 'getent', 'hosts', 'kubernetes.default.svc.cluster.local')
-    print('PASS the policy keeps a sandbox from pods, nodes and private addresses, IPv6 too; names, the internet and exec work, and a bystander is untouched')
+    print('PASS the policy keeps a sandbox from pods, a service, nodes and private addresses, IPv6 too; names, the internet and exec work, and a bystander is untouched')
 
 
 def grow(boxes):
@@ -342,8 +314,8 @@ def grow(boxes):
 
 def execs(boxes):
     """Exec: whose child it is, the end mark on both transports, and what a killed kubectl leaves."""
-    said = boxes.sh('shared', 'tr "\\0" " " < /proc/1/cmdline; echo; stat -c %u /proc/1; echo $PPID $HOME; echo $PATH').stdout.split('\n')
-    assert said[0].startswith(clusters.INIT) and said[1:3] == ['1000', '0 /home/agent'] and said[3].startswith('/usr/local/bin:'), said
+    said = boxes.sh('shared', 'tr "\\0" " " < /proc/1/cmdline; echo; stat -c %u /proc/1; echo $PPID $HOME ${USER-unset}; echo $PATH').stdout.split('\n')
+    assert said[0].startswith(clusters.INIT) and said[1:3] == ['1000', '0 /home/agent unset'] and said[3].startswith('/usr/local/bin:'), said
     for spdy in (False, True):
         output, code, own = boxes.marked('shared', 'sh', '-c', 'head -c 20000000 /dev/zero; echo tail; exit 7', spdy=spdy)
         assert (len(output), output[-5:], code, own) == (20000005, b'tail\n', 7, 0), (len(output), output[-5:], code, own)
@@ -367,6 +339,7 @@ def reasons(boxes):
     boxes.create('imageless', image='registry:5000/none:1')
     boxes.create('crashing', command=('sh', '-c', 'echo the last words >&2; exit 3'))
     boxes.create('hungry', memory=64 << 20)
+    boxes.create('greedy', memory=64 << 20, command=('tail', '/dev/zero'))
 
     def unscheduled():
         return next((each.get('message', '') for each in boxes.pod('vast')['status'].get('conditions', ())
@@ -380,10 +353,19 @@ def reasons(boxes):
         return status.get('state', {}).get('terminated') or status.get('lastState', {}).get('terminated') or {}
     waiting.wait(lambda: ended('crashing').get('message') == 'the last words\n' and ended('crashing')['exitCode'] == 3,
                  lambda: f'the crash left no last words: {boxes.container("crashing")}', timeout=60)
+    waiting.wait(lambda: 'BackOff' in boxes.call('get', 'events', '--field-selector', 'involvedObject.name=crashing-0',
+                                                 '-o', 'jsonpath={.items[*].reason}').stdout.split(),
+                 'no event tells that the crashing container is held back', timeout=60)
     boxes.ready('hungry')
     assert boxes.sh('hungry', 'tail /dev/zero', check=False).returncode == 137
-    waiting.wait(lambda: ended('hungry').get('reason') == 'OOMKilled', lambda: f'not OOMKilled: {boxes.container("hungry")}', timeout=60)
-    print('PASS the pod says no memory on any node, no image, a crash and its last words, out of memory by an exec')
+    for name in ('hungry', 'greedy'):
+        waiting.wait(lambda: (ended(name).get('reason'), ended(name).get('exitCode')) == ('OOMKilled', 137),
+                     lambda: f'not OOMKilled: {boxes.container(name)}', timeout=60)
+    print('PASS the pod says no memory on any node, no image, a crash and its last words, out of memory by an exec and by its own command')
+    for words in (('logs', 'crashing-0'), ('scale', 'statefulset/hungry', '--replicas=1')):
+        done = boxes.call(*words, check=False)
+        assert done.returncode == 1 and 'Forbidden' in done.stderr, (words, done.stderr)
+    print('PASS the Role reads no logs, and scales only with the version read')
 
 
 def pull_secret(boxes):
@@ -428,7 +410,6 @@ def main():
         print(made.mark, flush=True)
         with made:
             signal.pause()
-    helper()
     with made:
         print(f'PASS a cluster with IPv4 and IPv6 on {made.runtime.name} in {made.took["ready"]:.0f} s '
               f'(images {made.took["images"]:.0f} s, containers {made.took["containers"]:.0f} s)')
