@@ -9,7 +9,7 @@ import VendettaKit
 struct TopicRow: View, Equatable {
     static func == (lhs: TopicRow, rhs: TopicRow) -> Bool {
         lhs.topic == rhs.topic && lhs.title == rhs.title && lhs.depth == rhs.depth && lhs.inProject == rhs.inProject
-            && lhs.folded == rhs.folded && lhs.rule == rhs.rule
+            && lhs.folded == rhs.folded && lhs.rule == rhs.rule && lhs.lent == rhs.lent
     }
     @Environment(AppModel.self) private var model
     @Environment(\.rowSize) private var size
@@ -24,6 +24,8 @@ struct TopicRow: View, Equatable {
     var folded: Bool? = nil
     /// The hairline under it: none under a section's last row.
     var rule = true
+    /// The part of the room above its lines that belongs to the header over it, which takes its taps.
+    var lent: CGFloat = 0
     /// The rows pad themselves (`RowSize.pad`); the list adds the side margins.
     static let insets = EdgeInsets(top: 0, leading: Quiet.Metrics.side, bottom: 0, trailing: Quiet.Metrics.side)
     /// A member's state sits under its manager's title.
@@ -60,8 +62,9 @@ struct TopicRow: View, Equatable {
                 .padding(.leading, words)
             }
         }
-        .padding(.vertical, size.pad(shrunk: shrunk))
-        .frame(maxWidth: .infinity, minHeight: shrunk ? 0 : size.minHeight, alignment: .leading)
+        .padding(.top, max(0, size.pad(shrunk: shrunk) - lent))
+        .padding(.bottom, size.pad(shrunk: shrunk))
+        .frame(maxWidth: .infinity, minHeight: shrunk ? 0 : size.minHeight - lent, alignment: .leading)
         .rowRule(rule, leading: words)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

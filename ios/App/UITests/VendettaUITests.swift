@@ -791,6 +791,41 @@ final class VendettaUITests: XCTestCase {
         }
     }
 
+    /// A section's label takes a tap a little past its words, though not the row's lines under it.
+    func testASectionsLabelFoldsFromJustPastIt() {
+        for size in ["compact", "regular"] {
+            let app = launch("paired", ["-homeGrouping", "state", "-rowSize", size])
+            let label = app.buttons["state-needs_you"], row = app.buttons["topic-t-question"]
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            XCTAssertGreaterThan(label.frame.height, size == "compact" ? 34.9 : 42.9)
+            label.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: -2)).tap()
+            XCTAssertTrue(row.waitForNonExistence(timeout: 5), "\(size): the label took the tap")
+            XCTAssertTrue(label.exists)
+            label.tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 14)).tap()
+            XCTAssertTrue(app.buttons["BackButton"].waitForExistence(timeout: 5), "\(size): the row's title opens its chat")
+        }
+    }
+
+    /// A chat a notice opens at launch covers the tabs, and Back brings them back.
+    func testTheTabsComeBackAfterAChatOpenedAtLaunch() {
+        let app = launch()
+        app.open(URL(string: "vendetta://mock-push-tap/t-question")!)
+        let back = app.buttons["BackButton"].firstMatch, inbox = app.tabBars.buttons["Inbox"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        let away = NSPredicate { _, _ in !inbox.exists || !inbox.isHittable }
+        expectation(for: away, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        // The keeper's last look is over 2.1 s after the chat opened: the tabs stay away until then.
+        let returned = expectation(for: NSPredicate { _, _ in inbox.exists && inbox.isHittable }, evaluatedWith: nil)
+        returned.isInverted = true
+        wait(for: [returned], timeout: 3)
+        back.tap()
+        expectation(for: NSPredicate { _, _ in inbox.exists && inbox.isHittable }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+    }
+
     /// A project's heading in the list: its tasks and schedules a tap away, everything else in its menu.
     func testAProjectsHeadingLeadsToItsTasksAndSchedules() {
         let app = launch()

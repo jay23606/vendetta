@@ -340,7 +340,9 @@ private struct ChatsTabView: View, Equatable {
             Section {
                 if open {
                     ForEach(group.topics, id: \.self) { id in
-                        if let topic = listing.topics[id] { chatRow(topic, rule: id != group.topics.last) }
+                        if let topic = listing.topics[id] {
+                            chatRow(topic, rule: id != group.topics.last, lent: id == group.topics.first ? rowSize.headerReach : 0)
+                        }
                     }
                 }
             } header: {
@@ -405,7 +407,7 @@ private struct ChatsTabView: View, Equatable {
 
     private func chatRow(
         _ topic: Topic, depth: Int = 0, ancestors: [String] = [], team: TeamFold? = nil,
-        inProject: Bool = false, rule: Bool = true, siblings: (() -> [String])? = nil
+        inProject: Bool = false, rule: Bool = true, lent: CGFloat = 0, siblings: (() -> [String])? = nil
     ) -> some View {
         let choice = selecting
             ? ChatListRow.Choice(selected: selected.contains(topic.id)) {
@@ -419,7 +421,7 @@ private struct ChatsTabView: View, Equatable {
             : nil
         return ChatListRow(
             topic: topic, title: topic.title, depth: depth, ancestors: ancestors, team: team, choice: choice,
-            siblings: siblings, inProject: inProject, rule: rule
+            siblings: siblings, inProject: inProject, rule: rule, lent: lent
         ) { stopping = $0 }
     }
 

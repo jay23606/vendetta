@@ -88,6 +88,9 @@ struct LiveActivityGallery: View {
         "private-one": Self.status(needs: 1, approvals: 1, working: 3, asks: [approval(nil, options: [])], usage: claude),
         "yesterday": Self.status(needs: 1, working: 3, asks: [question(since: -90_000)], usage: claude),
         "failure": Self.status(needs: 1, working: 3, asks: [question()], failure: "Not sent: Vendetta is offline", usage: claude),
+        "failure-approval": Self.status(
+            needs: 1, approvals: 1, working: 2, asks: [approval("Wants to run git push origin checkout && ↵ gh release create v2.4.0")],
+            failure: "Not sent: Vendetta is offline", usage: claude),
         "failure-busy": Self.status(
             needs: 2, approvals: 1, working: 3, asks: [question(), approval()], failure: "Not sent: Vendetta is offline", usage: claude),
         "long": Self.status(needs: 1, working: 7, asks: [longTitles[0]], usage: claude),
