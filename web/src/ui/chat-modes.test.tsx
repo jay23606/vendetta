@@ -58,7 +58,7 @@ test("a running chat's queued message shows at once on the message box, with a w
 test("the composer shows the model as text and the context as a percent", async () => {
   await openApp("#/topic/t2");
   await waitFor(() => expect(document.querySelector(".composer__context")).not.toBeNull());
-  expect(all(".composer__context")[0]).toHaveTextContent(/^\d+% of context$/);
+  expect(all(".composer__context")[0]).toHaveTextContent(/^\d+% context$/);
 });
 
 test("Ctrl+Enter answers the recommended option and opens the next chat that needs the owner", async () => {
