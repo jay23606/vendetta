@@ -141,6 +141,8 @@ impl Fetching {
         };
         std::fs::create_dir(&world.repo).unwrap();
         Self::git(&world.repo, &["init", "--quiet", "--initial-branch=main"]);
+        // Git itself would delete what a fetch keeps.
+        Self::git(&world.repo, &["config", "fetch.prune", "true"]);
         Self::commit(&world.repo, "one");
         world.clone_again();
         world
@@ -303,7 +305,7 @@ fn two_fetched_branches_of_one_commit_do_not_both_go() {
 #[test]
 fn a_branch_renamed_in_the_sandbox_is_not_in_its_own_way() {
     let world = Fetching::new();
-    let work = world.branch("work");
+    world.branch("work");
     assert!(world.kept().is_empty());
     // Merged on under another name, `work` a folder of git's now.
     Fetching::git(&world.clone, &["branch", "-m", "work", "work/two"]);
@@ -312,8 +314,8 @@ fn a_branch_renamed_in_the_sandbox_is_not_in_its_own_way() {
     assert_eq!(world.fetched(), ["main", "work/two"]);
     // One whose commits nothing else has is said, and nothing of either goes.
     world.delete("work/two");
-    let other = world.branch("work");
-    assert_ne!(other, work);
+    world.branch("work");
+    Fetching::commit(&world.clone, "other");
     let refused = world.fetch().err().unwrap().to_string();
     assert!(
         refused.contains("sandbox/work/two is in the way of the sandbox's branch work"),

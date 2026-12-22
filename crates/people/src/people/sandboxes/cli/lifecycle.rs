@@ -749,7 +749,16 @@ pub(super) fn fetch_from(repo: &Path, from: Option<&str>) -> Result<Fetched> {
             .args(words);
         checked(command, "Fetching")
     };
-    let objects = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"];
+    // Whatever the owner's git is set to: what goes is chosen here, and a
+    // submodule's commits are not where the owner's git would look for them.
+    let objects = [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-prune",
+        "--no-recurse-submodules",
+        "--no-write-fetch-head",
+    ];
     let heads = match from {
         Some(from) => reading(&["ls-remote", "--heads", from])?,
         None => String::new(),
