@@ -171,6 +171,36 @@ both! {
 }
 
 both! {
+    fn an_interrupt_is_marked_where_hidden_input_is_asked_for_and_typed_words_are_not() {
+        const LINE: &str = "[Request interrupted by user for tool use]";
+        let dir = tempdir();
+        let (path, mut file) = claude_file(dir.path());
+        for (id, content) in [
+            ("typed", json!(LINE)),
+            ("written", json!([{"type": "text", "text": LINE}])),
+        ] {
+            writeln!(file, "{}", claude_record(dir.path(), id, "user", "", content)).unwrap();
+        }
+        let shown = |hidden| {
+            let content = HistoryContent {
+                responses: false,
+                reasoning: false,
+                hidden,
+            };
+            let entries = history_of("claude", CLAUDE_SESSION, Some(&path), 20, content);
+            // After the file's own first prompt.
+            entries.unwrap().unwrap()[1..]
+                .iter()
+                .map(|entry| (entry.text.clone(), entry.interrupted))
+                .collect::<Vec<_>>()
+        };
+        let line = (LINE.to_owned(), false);
+        assert_eq!(shown(false), [line.clone(), line.clone()]);
+        assert_eq!(shown(true), [line, (String::new(), true)]);
+    }
+}
+
+both! {
     fn a_task_notification_after_a_slash_command_is_hidden_input() {
         let dir = tempdir();
         let (path, mut file) = claude_file(dir.path());

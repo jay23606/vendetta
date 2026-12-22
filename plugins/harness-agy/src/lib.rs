@@ -43,8 +43,8 @@ use std::{
     time::Duration,
 };
 use vendetta_harness::{
-    Command, HookStatus, Message, ParseContext, Plugin, ProgressItem, Reported, ResumeTarget,
-    SessionLayout, TurnEvent, Unattended, UsageRecords, complete_line, owned,
+    Command, HiddenInput, HookStatus, Message, ParseContext, Plugin, ProgressItem, Reported,
+    ResumeTarget, SessionLayout, TurnEvent, Unattended, UsageRecords, complete_line, owned,
 };
 use vendetta_protocol::{
     Capability, Declaration, Detect, HarnessIcon, Logo, MAX_MESSAGE_ID_BYTES, ProviderId, Services,
@@ -412,6 +412,11 @@ impl Plugin for Agy {
 
     fn joins_queued(&self) -> bool {
         true
+    }
+
+    fn hidden_input(&self, value: &Value) -> Option<HiddenInput> {
+        (value["source"] == "MODEL" && value["status"] == "CANCELED")
+            .then_some(HiddenInput::Interrupt)
     }
 
     fn is_user_input(&self, value: &Value) -> bool {

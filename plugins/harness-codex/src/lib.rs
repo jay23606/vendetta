@@ -20,9 +20,9 @@ use std::{
     path::{Path, PathBuf},
 };
 use vendetta_harness::{
-    Command, HookSettings, HookStatus, Message, ParseContext, Plugin, ProgressBlocks, Reported,
-    ResumeTarget, SessionLayout, TurnEvent, Unattended, UsageRecords, complete_line, fallback_id,
-    header_identity, safe_session_id,
+    Command, HiddenInput, HookSettings, HookStatus, Message, ParseContext, Plugin, ProgressBlocks,
+    Reported, ResumeTarget, SessionLayout, TurnEvent, Unattended, UsageRecords, complete_line,
+    fallback_id, header_identity, safe_session_id,
 };
 use vendetta_protocol::{
     Capability, Declaration, Detect, HarnessIcon, Logo, MAX_MESSAGE_ID_BYTES, PaneTitle,
@@ -354,6 +354,14 @@ impl Plugin for Codex {
     /// The prompt's event, never the instructions it logs as user messages.
     fn is_user_input(&self, value: &Value) -> bool {
         prompt(value).is_some()
+    }
+
+    fn hidden_input(&self, value: &Value) -> Option<HiddenInput> {
+        let event = &value["payload"];
+        (value["type"] == "event_msg"
+            && event["type"] == "turn_aborted"
+            && event["reason"] == "interrupted")
+            .then_some(HiddenInput::Interrupt)
     }
 
     /// It logs each prompt twice; the event is the one without injected context.

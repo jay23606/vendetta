@@ -26,7 +26,7 @@ pub struct Message {
 
 /// One user prompt or assistant reply from a transcript. Who sent a prompt
 /// is the worker's to say, from its text.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HistoryEntry {
     pub owner: bool,
@@ -46,6 +46,9 @@ pub struct HistoryEntry {
     /// Input history shows no prompt for, such as a slash command: no text.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Hidden input that stopped the agent's turn: what it worked on has no answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interrupted: bool,
 }
 
 pub use vendetta_app_wire::{

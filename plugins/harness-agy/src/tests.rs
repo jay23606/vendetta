@@ -410,18 +410,23 @@ fn planner_responses_carry_thinking_and_interim_commentary_in_history_and_peek()
             "created_at": "2026-12-14T14:00:05Z", "model": "gemini-4-hydrogen-high",
             "thinking": "Only tools here",
             "tool_calls": [{"name": "read_file", "args": {"Path": "/w/app/PRIVATE_PATH"}}]}),
+        // One tool step stopped, and the agent goes on.
+        json!({"step_index": 2, "source": "MODEL", "type": "GENERIC", "status": "CANCELED",
+            "created_at": "2026-12-14T14:00:06Z"}),
         json!({"step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
             "created_at": "2026-12-14T14:00:08Z", "model": "gemini-4-hydrogen-high",
             "thinking": "Wrap up", "content": "Done"}),
         json!({"step_index": 4, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "CANCELED",
             "created_at": "2026-12-14T14:00:10Z", "thinking": "Canceled thought",
             "content": "Canceled commentary", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "x"}}]}),
+        json!({"step_index": 5, "source": "MODEL", "type": "GENERIC", "status": "CANCELED",
+            "created_at": "2026-12-14T14:00:10Z"}),
     ];
     let text: String = records.iter().map(|record| format!("{record}\n")).collect();
     std::fs::write(&path, text).unwrap();
 
     let harness = vendetta_harness::testing::harness(&Agy);
-    let read = |reasoning| {
+    let read = |reasoning, hidden| {
         vendetta_harness::testing::history_of(
             harness,
             CONV,
@@ -430,7 +435,7 @@ fn planner_responses_carry_thinking_and_interim_commentary_in_history_and_peek()
             vendetta_harness::wire::HistoryContent {
                 responses: true,
                 reasoning,
-                hidden: false,
+                hidden,
             },
         )
         .unwrap()
@@ -443,7 +448,7 @@ fn planner_responses_carry_thinking_and_interim_commentary_in_history_and_peek()
             .collect::<Vec<_>>()
     };
 
-    let without = read(false);
+    let without = read(false, false);
     assert_eq!(
         shown(&without),
         [
@@ -453,7 +458,7 @@ fn planner_responses_carry_thinking_and_interim_commentary_in_history_and_peek()
         ]
     );
 
-    let with = read(true);
+    let with = read(true, false);
     assert_eq!(
         shown(&with),
         [
@@ -466,6 +471,11 @@ fn planner_responses_carry_thinking_and_interim_commentary_in_history_and_peek()
         ]
     );
     assert!(with.iter().all(|entry| !entry.text.contains("PRIVATE_")));
+    // Where the owner stopped it, not where one tool step was.
+    let hidden = read(false, true);
+    let marks: Vec<bool> = hidden.iter().map(|entry| entry.interrupted).collect();
+    assert_eq!(marks, [false, false, false, true, true]);
+    assert!(hidden[3..].iter().all(|entry| entry.text.is_empty()));
     assert!(with[1].key < with[2].key);
     assert!(with[4].key < with[5].key);
 

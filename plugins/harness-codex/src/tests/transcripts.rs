@@ -989,3 +989,35 @@ both! {
     assert_eq!(texts(&at(Some(&rewritten.cursor))), ["Reply after"]);
 }
 }
+
+both! {
+    fn an_interrupted_turn_is_marked_where_hidden_input_is_asked_for() {
+        let dir = tempdir();
+        let mut codex = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        write!(codex, "{}", codex_header("codex-stopped", dir.path())).unwrap();
+        for payload in [
+            json!({"type":"user_message","message":"Fix it"}),
+            json!({"type":"turn_aborted","reason":"replaced"}),
+            json!({"type":"turn_aborted","reason":"interrupted"}),
+        ] {
+            writeln!(codex, "{}", json!({"type":"event_msg","payload":payload})).unwrap();
+        }
+        let shown = |hidden| {
+            let content = HistoryContent {
+                responses: false,
+                reasoning: false,
+                hidden,
+            };
+            let entries = history_of("codex", "codex-stopped", Some(codex.path()), 10, content);
+            entries
+                .unwrap()
+                .unwrap()
+                .iter()
+                .map(|entry| (entry.text.clone(), entry.interrupted))
+                .collect::<Vec<_>>()
+        };
+        let prompt = ("Fix it".to_owned(), false);
+        assert_eq!(shown(false), std::slice::from_ref(&prompt));
+        assert_eq!(shown(true), [prompt, (String::new(), true)]);
+    }
+}

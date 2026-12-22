@@ -72,6 +72,9 @@ pub struct HistoryEntry {
     /// The owner's input history shows no prompt for: no text.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Hidden input that stopped the agent's turn.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) interrupted: bool,
 }
 
 impl HistoryEntry {
@@ -87,6 +90,7 @@ impl HistoryEntry {
             anchor: self.anchor,
             origin: self.origin,
             hidden: self.hidden,
+            interrupted: self.interrupted,
         }
     }
 }
@@ -106,6 +110,7 @@ impl From<wire::HistoryEntry> for HistoryEntry {
             anchor: entry.anchor,
             origin,
             hidden: entry.hidden,
+            interrupted: entry.interrupted,
         }
     }
 }

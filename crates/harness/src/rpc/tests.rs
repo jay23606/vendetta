@@ -37,6 +37,7 @@ fn entry(text: &str) -> HistoryEntry {
         thinking: true,
         anchor: Some("a".into()),
         hidden: false,
+        interrupted: false,
     }
 }
 

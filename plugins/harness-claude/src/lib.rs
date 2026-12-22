@@ -470,6 +470,9 @@ impl Plugin for Claude {
         if slash_command(value) {
             return Some(HiddenInput::Owner);
         }
+        if interrupted(value) {
+            return Some(HiddenInput::Interrupt);
+        }
         task_notification(value).map(HiddenInput::FollowUp)
     }
 
@@ -920,6 +923,17 @@ fn slash_command(value: &Value) -> bool {
                 && text
                     .split_once("<command-name>/")
                     .is_some_and(|(_, rest)| rest.contains("</command-name>"))
+        })
+}
+
+/// The line Claude writes where its turn was interrupted: a block, as typed text is not.
+fn interrupted(value: &Value) -> bool {
+    reminder_content(value)
+        .and_then(Value::as_array)
+        .is_some_and(|blocks| {
+            matches!(&blocks[..], [block] if block["text"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("[Request interrupted by user")))
         })
 }
 

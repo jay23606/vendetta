@@ -13,7 +13,7 @@ use super::progress::agent_text;
 use super::scan::{continued, links_continued, sent_back_maybe};
 use super::{complete_end, stamp};
 use crate::wire::{HistoryContent, HistoryEntry};
-use crate::{ParseContext, ProgressItem, hash_bytes};
+use crate::{HiddenInput, ParseContext, ProgressItem, hash_bytes};
 
 const HISTORY_SCAN_BYTES: [u64; 2] = [4 * 1024 * 1024, 32 * 1024 * 1024];
 pub(crate) const MAX_HISTORY_ENTRIES: usize = 60;
@@ -176,6 +176,12 @@ fn scan_history(
             .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
             .map_or(0, |stamp| stamp.timestamp_millis());
         let key = hash_bytes(&line);
+        // One tool call can be stopped and the turn go on: that is no interrupt.
+        if entries.last().is_some_and(|entry| entry.interrupted) && works_on(provider, &value) {
+            let end = entries.iter().rposition(|entry| !entry.interrupted);
+            entries.truncate(end.map_or(0, |at| at + 1));
+            kept = kept.min(entries.len());
+        }
         if content.reasoning {
             // A record's thinking precedes its text, and its keys sort before it.
             let thinking = history_thinking(provider, &value);
@@ -188,8 +194,7 @@ fn scan_history(
                     key: key.wrapping_sub(count - index as u64),
                     response: true,
                     thinking: true,
-                    anchor: None,
-                    hidden: false,
+                    ..Default::default()
                 });
             }
         }
@@ -200,42 +205,31 @@ fn scan_history(
                 text,
                 ts_ms,
                 key: key.wrapping_add(index as u64 + 1),
-                response: false,
-                thinking: false,
-                anchor: None,
-                hidden: false,
+                ..Default::default()
             });
         }
-        let entry = if let Some(text) = history_prompt(provider, &value) {
+        let entry = if content.hidden
+            && let Some(input) = provider.hidden_input(&value)
+        {
+            match input {
+                HiddenInput::FollowUp(Some(call)) if calls_since_prompt.contains(&call) => None,
+                _ => Some(HistoryEntry {
+                    owner: true,
+                    ts_ms,
+                    key,
+                    hidden: true,
+                    interrupted: input == HiddenInput::Interrupt,
+                    ..Default::default()
+                }),
+            }
+        } else if let Some(text) = history_prompt(provider, &value) {
             Some(HistoryEntry {
                 owner: true,
                 text,
                 ts_ms,
                 key,
-                response: false,
-                thinking: false,
-                anchor: None,
-                hidden: false,
+                ..Default::default()
             })
-        } else if content.hidden
-            && provider.is_logged_prompt(&value)
-            && let Some(input) = provider.hidden_input(&value)
-        {
-            match input {
-                crate::HiddenInput::FollowUp(Some(call)) if calls_since_prompt.contains(&call) => {
-                    None
-                }
-                _ => Some(HistoryEntry {
-                    owner: true,
-                    text: String::new(),
-                    ts_ms,
-                    key,
-                    response: false,
-                    thinking: false,
-                    anchor: None,
-                    hidden: true,
-                }),
-            }
         } else if provider.is_final_record(&value)
             && !(provider.is_transient_error(&value)
                 && continued(reader.get_ref().get_ref(), provider, offset, end)? == Some(true))
@@ -259,9 +253,7 @@ fn scan_history(
                     text,
                     ts_ms,
                     key,
-                    response: false,
-                    thinking: false,
-                    hidden: false,
+                    ..Default::default()
                 })
         } else if content.responses {
             history_response(provider, &value).map(|text| HistoryEntry {
@@ -270,9 +262,7 @@ fn scan_history(
                 ts_ms,
                 key,
                 response: true,
-                thinking: false,
-                anchor: None,
-                hidden: false,
+                ..Default::default()
             })
         } else {
             None
@@ -298,6 +288,14 @@ fn scan_history(
         kept = entries.len();
     }
     Ok(entries)
+}
+
+/// Whether a record is the agent's own work, not the stopping of it.
+fn works_on(provider: &Kit, value: &Value) -> bool {
+    provider.hidden_input(value) != Some(HiddenInput::Interrupt)
+        && (provider.is_final_record(value)
+            || !provider.calls(value).is_empty()
+            || !provider.progress_items(value).is_empty())
 }
 
 /// A record's readable thinking blocks, in order: OMP/Claude/agy thinking text

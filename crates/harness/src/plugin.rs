@@ -139,6 +139,8 @@ pub enum HiddenInput {
     /// The harness's own, opening a turn to follow up a tool call: the call's ID where it
     /// names one. A finished background task's notification is one.
     FollowUp(Option<String>),
+    /// The owner's, stopping the agent's turn, unless the agent works on after it.
+    Interrupt,
 }
 
 pub trait Plugin: Send + Sync {
@@ -574,8 +576,8 @@ pub trait Plugin: Send + Sync {
         None
     }
 
-    /// Input in a record history shows no prompt for. Shown as an entry with no text when
-    /// history asks, except a follow-up of a call made since the last prompt shown: that
+    /// Input in a record history shows no prompt for, an interrupted turn's end too. Shown as
+    /// an entry with no text when history asks, in place of any prompt the record shows, except a follow-up of a call made since the last prompt shown: that
     /// continues the same turn.
     fn hidden_input(&self, _value: &Value) -> Option<HiddenInput> {
         None

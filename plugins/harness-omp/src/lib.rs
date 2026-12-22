@@ -17,8 +17,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use vendetta_harness::{
-    Command, Extension, ExtensionFile, Message, ParseContext, Plugin, ProgressBlocks, Reported,
-    ResumeTarget, SessionLayout, TurnEvent, Unattended, owned, resume_from_file,
+    Command, Extension, ExtensionFile, HiddenInput, Message, ParseContext, Plugin, ProgressBlocks,
+    Reported, ResumeTarget, SessionLayout, TurnEvent, Unattended, owned, resume_from_file,
 };
 use vendetta_protocol::{
     Capability, Declaration, Detect, HarnessIcon, Logo, PaneTitle, ProviderId, Services, TitleStep,
@@ -322,6 +322,14 @@ impl Plugin for Omp {
     fn final_text_blocks<'v>(&self, value: &'v Value) -> (&'v Value, &'static str) {
         (&value["message"]["content"], "text")
     }
+    fn hidden_input(&self, value: &Value) -> Option<HiddenInput> {
+        let message = &value["message"];
+        (value["type"] == "message"
+            && message["role"] == "assistant"
+            && message["stopReason"] == "aborted")
+            .then_some(HiddenInput::Interrupt)
+    }
+
     fn is_user_input(&self, value: &Value) -> bool {
         records::user(value)
     }

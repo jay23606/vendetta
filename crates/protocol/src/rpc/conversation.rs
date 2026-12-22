@@ -624,7 +624,8 @@ pub struct ReadAgentHistory {
     pub reasoning: bool,
     /// Also input that starts a turn history shows no prompt for: a slash command typed to
     /// Claude, or a background task's notification that doesn't follow up a tool call made
-    /// since the last prompt. An owner entry with no text, `hidden: true`.
+    /// since the last prompt. Also where the owner interrupted a turn. An owner entry with no
+    /// text, `hidden: true`.
     #[serde(default, skip_serializing_if = "off")]
     pub hidden: bool,
 }
@@ -665,6 +666,9 @@ pub struct HistoryMessage {
     /// Input history shows no prompt for, asked with `hidden`: no text.
     #[serde(default, skip_serializing_if = "off")]
     pub hidden: bool,
+    /// Hidden input that stopped the agent's turn: what it worked on has no answer.
+    #[serde(default, skip_serializing_if = "off")]
+    pub interrupted: bool,
 }
 
 #[cfg(test)]
