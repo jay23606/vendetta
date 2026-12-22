@@ -172,6 +172,8 @@ for (const size of [
         list.scrollTop += card.getBoundingClientRect().top - list.getBoundingClientRect().bottom - 50;
         return list.scrollTop;
       });
+      // sleep-ok: what moved right before a page speaks counts as the page's
+      await page.waitForTimeout(300);
       await item.evaluate((tab: HTMLElement) => {
         tab.scrollIntoView({ block: "nearest" });
         tab.focus();
