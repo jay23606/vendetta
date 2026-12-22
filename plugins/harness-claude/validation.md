@@ -36,7 +36,7 @@ Bridge helper, native record, or `/proc` reading changes also run `python3 tests
 [NEW_DIR [OLD_DIR]]`, which checks a session takes input again after its binaries are replaced
 and the worker restarts (from an older build, given its release folder), after its helper is
 killed, and after its records could not be written for a while, as on a full disk, reading
-unknown meanwhile; idle, it keeps its activity time across the reinstall and the killed helper,
+unknown meanwhile, and that a dialog open as the Mod changes is told on; idle, it keeps its activity time across the reinstall and the killed helper,
 and replaced helpers' records are removed.
 Bridge helper, Mod, install, or worker turn-end changes also run `python3 tests/claude_deploy.py
 [OLD_DIR]`, which deploys under sessions idle, waiting on the model, and running a tool, on a Mod

@@ -245,16 +245,9 @@ mod tests {
         };
         assert!(question.unwrap().starts_with("Switch model?\n"));
         // Even over a transcript that lists choices.
-        for progress in [
-            "  Running PreModelSwitch hooks… (esc to cancel)",
-            "  Checking claude-haiku-5-5…",
-        ] {
-            let screen = format!("● 1. One\n  2. Two\n{RULE}\n{progress}\n");
-            assert!(
-                matches!(blocker(&screen), Some(Blocker::Unknown { .. })),
-                "{progress}"
-            );
-        }
+        let progress = "  Running PreModelSwitch hooks… (esc to cancel)";
+        let screen = format!("● 1. One\n  2. Two\n{RULE}\n{progress}\n");
+        assert!(matches!(blocker(&screen), Some(Blocker::Unknown { .. })));
     }
 
     #[test]

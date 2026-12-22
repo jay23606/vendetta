@@ -22,12 +22,13 @@ The owner's rules: change them only when asked; add new ones here.
   time.
 - Claude keeps a running Mod until its turn ends: the helper reads a Mod one release older or
   newer, ignoring unknown fields. A reloaded Mod's helper ends the one before it.
-- A reloaded Mod takes up the idle loop its predecessor settled in the same process, unless
-  activity came since; never at startup or resume. There, the band drawn before the start
-  settled counts once it has, unless anything came since (Claude redraws it only on change).
-- The Mod reports without events (an idle session may see none for days): a heartbeat binds a
-  session unread at its event; its two timers re-arm each other; a heartbeat whose native call
-  never settles is left behind.
+- A reloaded Mod takes up the idle loop its predecessor settled in the same process, and its open
+  dialog, unless activity came since; never at startup or resume. There, the band drawn before
+  the start settled counts once it has, unless anything came since (Claude redraws it only on
+  change).
+- The Mod reports without events (idle, it sees none): a heartbeat binds a session
+  unread at its event; its two timers re-arm each other; one whose native call never settles
+  is left behind.
 - Commands expire without replay; reloads, session changes, and process replacement
   invalidate pending work.
 - Persist only lifetime and ownership metadata, never question, task, or prompt contents. Task

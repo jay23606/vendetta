@@ -2608,6 +2608,30 @@ test('a reloaded Mod takes up the idle loop the one before it kept, in the same 
     await bridge.restoreLoop(api);
     assert.equal(bridge.state, 'unknown', what);
   }
+  // A turn over before a heartbeat saw it run is counted all the same.
+  turns = 4;
+  before.loopStarted();
+  await before.rememberLoop(api);
+  assert.equal(kept.value.turns, 4);
+  // A dialog open while idle is taken up as it was, while something still covers the prompt.
+  let covers = true;
+  api.prompt = { read: async () => ({ text: '', cursor: 0 }), fill: async () => covers ? { refusal: 'dialog' } : { isFilled: true } };
+  const shown = { asks: true, header: 'Model switch', options: [] };
+  before.dialog = { key: 'x', id, shown: { ...shown, question: 'SECRET', options: [{ label: 'SECRET' }], answer: { kind: 'pick' } }, quiet: 0 };
+  await before.rememberLoop(api);
+  assert.equal(JSON.stringify(kept.value).includes('SECRET'), false);
+  const asked = instance();
+  await asked.restoreLoop(api);
+  assert.deepEqual([asked.snapshot().state, asked.snapshot().dialog], ['input', { id, ...shown }]);
+  covers = false;
+  await asked.watchDialog(api); await asked.watchDialog(api);
+  assert.equal(asked.snapshot().state, 'idle');
+  const answered = instance();
+  await answered.restoreLoop(api);
+  assert.equal(answered.snapshot().state, 'idle');
+  before.dialog = null;
+  await before.rememberLoop(api);
+  assert.equal(kept.value.dialog, undefined);
   // A running loop kept is not idle.
   turns = 3;
   const running = instance(); running.state = 'running'; running.currentTurn = 't';

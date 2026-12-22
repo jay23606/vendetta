@@ -713,6 +713,8 @@ export class NativeBridge {
   // The main loop's turn started: whatever woke it is its own now.
   loopStarted() {
     this.ending.clear();
+    // A turn over before a heartbeat saw it run: the loop is kept again.
+    this.loopSaved = null;
     if (this.flushing?.read) this.flushing = null;
   }
   // What Claude's Stop names in flight as the main loop's turn ends. Agents
@@ -1002,17 +1004,22 @@ export class NativeBridge {
   // knowing nothing: the main loop's settled state, idle or running, is kept in
   // the session, so the next instance in the same Claude process takes it up
   // without waiting for the prompt to be drawn, which it never is while the
-  // terminal shows another view. Never at startup or a resume: another process.
+  // terminal shows another view. So is a dialog open while idle, whatever
+  // raised it, which the next one could not tell from a panel. Never at startup
+  // or a resume: another process.
   async rememberLoop(api) {
-    const state = this.shownState();
+    const dialog = this.state === 'idle' ? this.dialog : null;
+    const state = dialog ? 'idle' : this.shownState();
     if ((state !== 'idle' && state !== 'running') || !this.session || !this.root) return;
-    const key = `${this.root}\n${this.session}\n${state}`;
+    const key = `${this.root}\n${this.session}\n${state}\n${dialog?.id}`;
     if (key === this.loopSaved) return;
     this.loopSaved = key;
     try {
       const turns = await api.session.turns();
       const { version } = await api.loop.get();
-      await api.loop.set({ session: this.session, root: this.root, state, turns }, version);
+      await api.loop.set({ session: this.session, root: this.root, state, turns,
+        // Never what it asks: the screen says that.
+        ...(dialog ? { dialog: { id: dialog.id, asks: dialog.shown.asks === true, header: dialog.shown.header ?? null } } : {}) }, version);
     } catch { this.loopSaved = null; }
   }
   // Once, as soon as this instance knows its session and process: what the one
@@ -1028,6 +1035,11 @@ export class NativeBridge {
       if (!value || value.session !== this.session || value.root !== this.root || value.state !== 'idle') return;
       if (await api.session.turns() !== value.turns || !quiet()) return;
       this.state = 'idle';
+      // Still there if something covers the prompt; watchDialog closes it once nothing does.
+      if (value.dialog && await this.covered(api) && this.state === 'idle' && !this.dialog) {
+        const { id, ...shown } = value.dialog;
+        this.openDialog(api, `covered:${id}`, { ...shown, options: [] }, id);
+      }
     } catch { /* Unknown stays unknown until the prompt is drawn. */ }
   }
   // The helper keeps the session's command list for Vendetta to read: sent to

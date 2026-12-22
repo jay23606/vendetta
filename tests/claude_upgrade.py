@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """A Claude Code session takes Vendetta input again after Vendetta is reinstalled
 and its worker restarted, as a deploy does; after its bridge helper is killed;
-and after its records could not be written for a while, as on a full disk. While
-idle it keeps its activity time across the reinstall and the killed helper, and
+and after its records could not be written for a while, as on a full disk. A
+dialog open as a deploy changes the Mod stays told, and frees input once
+answered. While idle it keeps its activity time across the reinstall and the killed helper, and
 the records the replaced helpers left are removed.
 
 Uses an owned tmux server, an isolated CLAUDE_CONFIG_DIR with the Mod installed
@@ -38,12 +39,15 @@ KEY = 'sk-ant-api03-' + 'x' * 80
 BEFORE = 'SYNTHETIC PROMPT before the reinstall'
 AFTER = 'SYNTHETIC PROMPT after the reinstall'
 AGAIN = 'SYNTHETIC PROMPT after the records recovered'
+LAST = 'SYNTHETIC PROMPT after the dialog'
 
 
 def reply(text, request):
     """What the stand-in model says to each request."""
     if 'Write a title' in text or 'Write the title' in text:
         return 'Synthetic upgrade title'
+    if LAST in text:
+        return 'SYNTHETIC REPLY LAST'
     if AGAIN in text:
         return 'SYNTHETIC REPLY AGAIN'
     if AFTER in text:
@@ -85,6 +89,10 @@ def main():
         (config / '.claude.json').write_text(json.dumps({
             'hasCompletedOnboarding': True, 'theme': 'dark', 'projects': {},
             'customApiKeyResponses': {'approved': [KEY[-20:]], 'rejected': []}}))
+        ask = json.dumps({'hookSpecificOutput': {
+            'hookEventName': 'PreModelSwitch', 'permissionDecision': 'ask', 'permissionDecisionReason': 'The fixture asks'}})
+        (config / 'settings.json').write_text(json.dumps({'hooks': {'PreModelSwitch': [
+            {'hooks': [{'type': 'command', 'command': f"echo '{ask}'"}]}]}}))
         project = root / 'project'
         subprocess.run(['git', 'init', '-q', str(project)], check=True, env=git_env.clean())
         (root / 'config.toml').write_text('')
@@ -186,6 +194,33 @@ def main():
         wait(lambda: 'SYNTHETIC REPLY AGAIN' in screen(), f'The prompt after recovery did not run:\n{screen()}',
              timeout=60)
         print('PASS unwritable records leave the session unknown, and it takes input again once they can be written')
+
+        # A settings hook asks before the switch; Claude reloads the Mod a release changed meanwhile.
+        agent = wait(idle, f'Claude did not settle:\n{screen()}', timeout=60)
+        refused = rpc.call('set_agent_choice', {'id': agent['id'], 'model': 'haiku'}, timeout=30)
+        assert refused.get('reason') == 'terminal_prompt', f'{refused}\n{screen()}'
+
+        def told():
+            agent = claude()
+            return agent and agent['state'] == 'input' and \
+                rpc.call('read_agent_dialog', {'id': agent['id']})['dialog'] or None
+
+        before = wait(told, lambda: f'The dialog was not told:\n{screen()}', timeout=15)
+        third = helpers()
+        mod, = config.rglob('hooks/bridge.js')
+        changed = mod.with_name('.bridge.new')
+        changed.write_text(mod.read_text() + '\n// Another release.\n')
+        os.replace(changed, mod)
+        wait(lambda: helpers() - third and len(records()) == 1, lambda: f'The Mod was not reloaded: {records()}', timeout=60)
+        dialog = wait(told, lambda: f'The reloaded Mod lost the dialog: {claude()}\n{screen()}', timeout=15)
+        assert dialog == before, (before, dialog)
+        agent = claude()
+        sent = rpc.call('send_message', {'id': agent['id'], 'text': 'under the dialog'})
+        assert sent.get('reason') == 'terminal_prompt', sent
+        tmux('send-keys', '-t', 'upgrade', 'Enter')
+        wait(idle, lambda: f'The answered dialog did not close: {claude()}\n{screen()}', timeout=20)
+        settled(LAST, 'SYNTHETIC REPLY LAST')
+        print('PASS a dialog open as a deploy changes the Mod is told on, the same, until it is answered')
     finally:
         if rpc is not None:
             rpc.close()
