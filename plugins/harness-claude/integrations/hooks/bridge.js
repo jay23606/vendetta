@@ -452,6 +452,9 @@ export class NativeBridge {
     this.approved = null;
     // The one command of Vendetta's that Claude has now (startCommand).
     this.command = null;
+    // Held prompts given to Claude with a command held behind them, until
+    // their turn starts, and whether Claude read them yet (flushPrompts).
+    this.flushing = null;
     // A dialog open in Claude's terminal that the Mod did not raise and
     // cannot answer: Claude's own confirmations, an MCP server's request.
     this.dialog = null;
@@ -572,6 +575,7 @@ export class NativeBridge {
     this.tasks.reset();
     this.pending = null;
     this.command = null;
+    this.flushing = null;
   }
   async refresh(api) {
     if (this.refreshing) {
@@ -709,6 +713,7 @@ export class NativeBridge {
   // The main loop's turn started: whatever woke it is its own now.
   loopStarted() {
     this.ending.clear();
+    if (this.flushing?.read) this.flushing = null;
   }
   // What Claude's Stop names in flight as the main loop's turn ends. Agents
   // are read live from Claude's list instead.
@@ -1127,7 +1132,7 @@ export class NativeBridge {
     const local = named && localCommand(named.name, named.args);
     if (local === 'refuse') return this.settle(api, command, 'rejected', socket, undefined, refusal(named.name));
     if (local === 'answer') return this.answerLocally(api, command, socket, named.name);
-    if (this.command) return this.hold(api, command, socket);
+    if (this.command || this.flushing) return this.hold(api, command, socket);
     // A panel or dialog someone opened in Claude's terminal holds its keys,
     // and Claude would keep the prompt queued behind it: told as a dialog,
     // the prompt refused, so the worker can close a panel or the owner answer.
@@ -1541,29 +1546,44 @@ export class NativeBridge {
   // Prompts still held when no tool result came (the turn ended, or the mod
   // reloaded) take Claude's own queue, which runs them once idle: read when
   // that submission enters, dropped when Claude refuses it, as after Escape.
-  // In the order they came: the prompts before a command go as one, then it
-  // runs, and what is behind it stays held until it is over (startCommand).
+  // In the order they came: the prompts before a command go as one, and it
+  // stays held until their turn ends; then it runs, and what is behind it stays
+  // held until it is over (startCommand).
   async flushHeld(api) {
-    if (this.command) return;
-    const first = (prompt, i, all) => !all.slice(0, i).some(({ text }) => slashCommand(text));
+    if (this.command || this.flushing || this.currentTurn !== null) return;
+    let behind = false;
+    const first = (prompt, i, all) => {
+      const at = all.findIndex(({ text }) => slashCommand(text));
+      behind = at > 0;
+      return at < 0 || (at === 0 ? i === 0 : i < at);
+    };
     const prompts = await this.takeHeld(api, first).catch(() => []);
-    const last = prompts.at(-1);
-    const slash = last && slashCommand(last.text);
-    if (slash) prompts.pop();
-    if (prompts.length) {
-      const ids = prompts.map(({ id }) => id);
-      void api.prompt.submit({ text: prompts.map(({ text }) => text).join('\n\n'), asUser: true }).then(result => {
-        const state = typeof result?.text === 'string' ? 'read' : typeof result?.drop === 'string' ? 'dropped' : null;
-        if (state) return this.delivered(api, ids, state);
-      }, () => {});
-    }
-    if (!slash) return;
+    if (!prompts.length) return;
+    const slash = slashCommand(prompts[0].text);
+    if (!slash) return this.flushPrompts(api, prompts, behind);
     void (async () => {
       // One started while this was taken goes first.
       while (this.command) await this.command.ran;
-      const state = await this.startCommand(api, last.id, slash.name, slash.args).ran;
-      if (state) await this.delivered(api, [last.id], state);
+      const state = await this.startCommand(api, prompts[0].id, slash.name, slash.args).ran;
+      if (state) await this.delivered(api, [prompts[0].id], state);
     })().catch(() => {});
+  }
+  // With a command behind them, whatever comes is held from now until their
+  // turn starts, whose end runs it; it runs at once where Claude takes none.
+  flushPrompts(api, prompts, behind) {
+    const flushing = behind ? { read: false } : null;
+    this.flushing = flushing;
+    void api.prompt.submit({ text: prompts.map(({ text }) => text).join('\n\n'), asUser: true }).then(
+      result => typeof result?.text === 'string' ? 'read' : typeof result?.drop === 'string' ? 'dropped' : null, () => null)
+      .then(async state => {
+        if (flushing && this.flushing === flushing) {
+          flushing.read = state === 'read';
+          // Their turn started before this was told, or is still to.
+          if (!flushing.read || (this.currentTurn !== null && this.currentTurn !== this.turnOver)) this.flushing = null;
+          if (!flushing.read) await this.flushHeld(api);
+        }
+        if (state) await this.delivered(api, prompts.map(({ id }) => id), state);
+      }).catch(() => {});
   }
   // A fresh session's first prompt is held, which accepts it, while the session
   // is named from it: idle, Claude runs the rename at once and then the prompt.

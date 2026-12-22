@@ -1755,6 +1755,7 @@ test('a prompt held when Vendetta interrupts a running tool runs right after the
   assert.deepEqual(store.value.map(({ text }) => text), ['send this now']);
   // The turn ends; the held prompt runs as the next one.
   bridge.turnEnded({ turnId: 'turn', reason: 'end_turn' });
+  bridge.currentTurn = null;
   await bridge.flushHeld($);
   assert.deepEqual(submitted, ['send this now']);
   // A later turn's tool results take held prompts again.
@@ -1935,6 +1936,7 @@ test('a slash command sent mid-turn is held, takes no tool result, and runs once
   assert.deepEqual((await $.held.get()).value.map(({ text }) => text), ['/probe now']);
   // The turn ends: the command runs, once, and is read once it has.
   bridge.turnEnded({ turnId: 'turn', reason: 'end_turn' });
+  await bridge.completeTurn($, { turnId: 'turn', reason: 'end_turn' }, bridge.epoch);
   await bridge.flushHeld($);
   await bridge.flushHeld($);
   assert.deepEqual(runs, [{ command: 'probe', args: 'now' }]);
@@ -1947,25 +1949,95 @@ test('a slash command sent mid-turn is held, takes no tool result, and runs once
   assert.deepEqual(deliveries().filter(([which]) => which === id), [[id, 'read']]);
 });
 
-test('held prompts and commands run in the order they came; a refused command is dropped', async () => {
+// Held prompts and commands, and a turn's start and end as register.js tells them.
+const queued = async texts => {
   const { bridge, $, calls } = fixture();
-  const order = [];
+  const order = [], submissions = [], models = [];
   $.held = heldStore();
-  await $.held.set([held(1, 'one'), held(2, 'two'), held(3, '/model opus'), held(4, 'four'), held(5, '/probe')], 0);
-  $.prompt.submit = async ({ text }) => { order.push(text); return { text }; };
-  const model = deferred();
-  $.command = { run: input => { order.push(`/${input.command} ${input.args}`); return input.command === 'probe' ? Promise.reject(new Error('refused')) : model.promise; } };
+  await $.held.set(texts.map((text, i) => held(i + 1, text)), 0);
+  $.prompt.submit = ({ text }) => { order.push(text); const entered = deferred(); submissions.push({ ...entered, text }); return entered.promise; };
+  $.command = { run: input => {
+    order.push(`/${input.command}`);
+    if (input.command === 'probe') return Promise.reject(new Error('refused'));
+    const run = deferred(); models.push(run); return run.promise;
+  } };
+  const settled = async () => { for (let i = 0; i < 5; i++) await settle(); };
+  const starts = turnId => { bridge.state = 'running'; bridge.currentTurn = turnId; bridge.loopStarted(); };
+  const ends = async turnId => { bridge.turnOver = turnId; bridge.state = 'idle'; await bridge.completeTurn($, { turnId }, bridge.epoch); await bridge.flushHeld($); await settled(); };
+  const send = text => bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text, require_idle: false }, bridge.socket);
+  const left = async () => (await $.held.get()).value.map(({ text }) => text);
+  const fates = state => calls.filter(c => c.url.endsWith('/delivery') && c.body.state === state).map(c => c.body.id[0]);
   await bridge.flushHeld($);
-  await bridge.flushHeld($);
+  return { bridge, $, order, submissions, models, settled, starts, ends, send, left, fates };
+};
+
+test('held prompts and commands run in the order they came, a command once the turn of the prompts ahead of it ends', async () => {
+  const q = await queued(['one', 'two', '/model opus', 'four', '/probe']);
+  assert.deepEqual(q.order, ['one\n\ntwo']);
+  // What comes before that turn starts, or a flush, takes nothing past the command.
+  await q.send('five');
+  q.submissions[0].resolve({ text: 'one\n\ntwo' });
+  await q.settled();
+  await q.bridge.flushHeld(q.$);
+  assert.deepEqual(q.order, ['one\n\ntwo']);
+  assert.deepEqual(q.fates('read'), ['1', '2']);
+  q.starts('turn');
+  await q.bridge.flushHeld(q.$);
+  assert.deepEqual(q.order, ['one\n\ntwo']);
+  assert.deepEqual(await q.left(), ['/model opus', 'four', '/probe', 'five']);
+  await q.ends('turn');
   // One command at a time: what is behind it stays held until it has run.
-  assert.deepEqual(order, ['one\n\ntwo', '/model opus']);
-  assert.deepEqual((await $.held.get()).value.map(({ text }) => text), ['four', '/probe']);
-  model.resolve({ text: '' });
-  while (order.length < 4) await settle();
-  assert.deepEqual(order, ['one\n\ntwo', '/model opus', 'four', '/probe ']);
-  await new Promise(resolve => setImmediate(resolve));
-  const dropped = calls.filter(c => c.url.endsWith('/delivery') && c.body.state === 'dropped').map(c => c.body.id);
-  assert.deepEqual(dropped, ['5'.repeat(32)]);
+  await q.bridge.flushHeld(q.$);
+  assert.deepEqual(q.order, ['one\n\ntwo', '/model']);
+  q.models[0].resolve({ text: '' });
+  await q.settled();
+  assert.deepEqual(q.order, ['one\n\ntwo', '/model', 'four']);
+  q.submissions[1].resolve({ text: 'four' });
+  q.starts('next');
+  await q.settled();
+  await q.ends('next');
+  // A refused command is dropped, and what is behind it goes.
+  assert.deepEqual(q.order, ['one\n\ntwo', '/model', 'four', '/probe', 'five']);
+  assert.deepEqual(q.fates('dropped'), ['5']);
+});
+
+test('a command behind held prompts Claude takes none of runs at once', async () => {
+  for (const outcome of [{ drop: 'Escape' }, {}, null]) {
+    const q = await queued(['one', '/model opus']);
+    if (outcome) q.submissions[0].resolve(outcome);
+    else q.submissions[0].reject(new Error('refused'));
+    await q.settled();
+    assert.deepEqual(q.order, ['one', '/model']);
+    assert.deepEqual(q.fates('dropped'), outcome?.drop ? ['1'] : []);
+  }
+});
+
+test('a command behind held prompts waits for their own turn, not one typed before them; a new conversation waits for none', async () => {
+  const q = await queued(['one', '/model opus']);
+  // A prompt typed in the terminal runs first.
+  q.starts('typed');
+  // Claude reads the held one as that turn ends, before its end is told here.
+  q.bridge.turnOver = 'typed';
+  q.submissions[0].resolve({ text: 'one' });
+  await q.settled();
+  await q.ends('typed');
+  assert.deepEqual(q.order, ['one']);
+  q.starts('own');
+  await q.ends('own');
+  assert.deepEqual(q.order, ['one', '/model']);
+  // The turn started before the reading was told.
+  const early = await queued(['one', '/model opus']);
+  early.starts('own');
+  early.submissions[0].resolve({ text: 'one' });
+  await early.settled();
+  assert.deepEqual(early.order, ['one']);
+  await early.ends('own');
+  assert.deepEqual(early.order, ['one', '/model']);
+  const left = await queued(['one', '/model opus']);
+  left.bridge.invalidate();
+  await left.bridge.flushHeld(left.$);
+  await left.settled();
+  assert.deepEqual(left.order, ['one', '/model']);
 });
 
 test('the owner withdraws a held prompt: it leaves the band, never joins or runs, and is cancelled', async () => {
