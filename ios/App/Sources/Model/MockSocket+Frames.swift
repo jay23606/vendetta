@@ -28,7 +28,6 @@ extension MockSocket {
                     "features": now["features"], "harnesses": Self.harnesses, "list": now["list"],
                 ])
                 push(uiFrame())
-                push(lanesFrame())
                 pushLost()
                 // What the app missed while away, as one batch after the welcome.
                 if !missed.isEmpty {
@@ -43,7 +42,6 @@ extension MockSocket {
             if frame["token"].string == MockServer.token {
                 push(snapshot())
                 push(uiFrame())
-                push(lanesFrame())
                 pushLost()
                 ringLater()
                 alertLater()

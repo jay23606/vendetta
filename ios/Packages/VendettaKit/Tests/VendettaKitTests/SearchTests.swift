@@ -196,7 +196,7 @@ final class MutedLastTests: XCTestCase {
         XCTAssertEqual(state.search("fix", limit: 3).map(\.id), ["a2", "a1", "b4"])
     }
 
-    func testHistorySectionsPutTheMutedBelowEachInTheOrderGiven() {
+    func testHistorySectionsPutTheMutedBelowEachNewestFirst() {
         func entry(_ id: String, exited: Bool, muted: Bool, topic: String? = nil) -> HistoryEntry {
             HistoryEntry(wire: WireHistoryEntry(
                 id: id, title: id, provider: "claude", project: "p", state: exited ? .exited : .idle, updated_ms: 1, topic: topic,
@@ -207,10 +207,14 @@ final class MutedLastTests: XCTestCase {
             entry("a", exited: false, muted: true), entry("b", exited: false, muted: false), entry("c", exited: true, muted: true),
             entry("d", exited: true, muted: false), entry("e", exited: false, muted: false),
         ]
-        let sections = HistoryEntry.sections(entries)
+        let sections = HistoryEntry.sections(entries) { _ in .distantPast }
         XCTAssertEqual(sections.live.map(\.id), ["b", "e"])
         XCTAssertEqual(sections.exited.map(\.id), ["d"])
         XCTAssertEqual(sections.muted.map(\.id), ["a", "c"])
+        // By the time its rows show, whatever order the server gave.
+        let newest = HistoryEntry.sections(entries) { Date(timeIntervalSince1970: $0.id == "e" || $0.id == "c" ? 2 : 1) }
+        XCTAssertEqual(newest.live.map(\.id), ["e", "b"])
+        XCTAssertEqual(newest.muted.map(\.id), ["c", "a"])
         XCTAssertEqual(entries.mutedLast(\.muted).map(\.id), ["b", "d", "e", "a", "c"])
         // A chat muted or unmuted since history was read moves its entry.
         let listed = entry("f", exited: false, muted: false, topic: "t1")

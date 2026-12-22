@@ -76,9 +76,14 @@ public struct HistoryEntry: Equatable, Sendable, Identifiable {
     }
 
     /// History's sections: the unmuted on top, live then exited, and the
-    /// muted below them (owner, 2026-12-08), each in the order given.
-    public static func sections(_ entries: [HistoryEntry]) -> (live: [HistoryEntry], exited: [HistoryEntry], muted: [HistoryEntry]) {
-        (entries.filter { !$0.muted && !$0.exited }, entries.filter { !$0.muted && $0.exited }, entries.filter(\.muted))
+    /// muted below them (owner, 2026-12-08), each newest first by the time its rows show, `active`;
+    /// those of one time keep the order given.
+    public static func sections(
+        _ entries: [HistoryEntry], active: (HistoryEntry) -> Date
+    ) -> (live: [HistoryEntry], exited: [HistoryEntry], muted: [HistoryEntry]) {
+        let entries = entries.enumerated().map { (at: $0.offset, active: active($0.element), entry: $0.element) }
+            .sorted { $0.active != $1.active ? $0.active > $1.active : $0.at < $1.at }.map(\.entry)
+        return (entries.filter { !$0.muted && !$0.exited }, entries.filter { !$0.muted && $0.exited }, entries.filter(\.muted))
     }
 
     public func matches(_ query: String) -> Bool {

@@ -208,7 +208,6 @@ final class AppModel {
                 regroup()
             }
             if homeListing != listing { homeListing = listing }
-            if homeLanes != lanes { homeLanes = lanes }
             for feed in feeds.values { feed.showHome() }
             refreshLooks(feeds.keys)
         }
@@ -532,15 +531,6 @@ final class AppModel {
     /// What the server holds for this device after its last `live` frame:
     /// whether it has a push-to-start token, and the status switch.
     var liveRegistration: (start: Bool, status: Bool)?
-    /// The Overview's Needs you and Working counts, from the server's `lanes`
-    /// frame: the home screen's bar shows these, as the Overview and the
-    /// status Live Activity count them. Nil until a server sends them.
-    var lanes: HomeStatus.Lanes? {
-        didSet {
-            if !homeCovered && homeLanes != lanes { homeLanes = lanes }
-        }
-    }
-    private(set) var homeLanes: HomeStatus.Lanes?
     /// Settings' switch for the status activity, mirrored to the server.
     var liveStatusOn = UserDefaults.standard.object(forKey: LiveActivities.statusKey) as? Bool ?? true
     @ObservationIgnored var foreground = true

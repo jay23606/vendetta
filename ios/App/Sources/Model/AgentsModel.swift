@@ -989,6 +989,18 @@ extension AppModel {
             entry.topic.flatMap { listing.topics[$0] }, resuming: resumingConversations.contains(entry.conversationKey))
     }
 
+    /// When a conversation was last active, as its row says it: its chat's activity, as the list counts it;
+    /// without a chat, what history gives.
+    func active(_ entry: HistoryEntry) -> Date {
+        entry.topic.flatMap { listing.topics[$0] }.map { Date(timeIntervalSince1970: Double(listing.lastActive($0)) / 1000) } ?? entry.updated
+    }
+
+    /// History as its screen lists it, for a search or none.
+    func historySections(_ query: String) -> HistorySections {
+        let (live, ended, muted) = HistoryEntry.sections(history.filter { $0.matches(query) }.map(shown), active: active)
+        return HistorySections(live: live, ended: ended, muted: muted)
+    }
+
     /// What `keeping` holds while a history entry is being kept: its chat, or its conversation key.
     func keepKey(_ entry: HistoryEntry) -> String {
         entry.topic.flatMap { listing.topics[$0] != nil ? $0 : nil } ?? entry.conversationKey
@@ -997,6 +1009,12 @@ extension AppModel {
     func shownState(_ entry: HistoryEntry) -> AgentState {
         entry.exited && resumingConversations.contains(entry.conversationKey) ? .starting : entry.state
     }
+}
+
+/// History's sections, each newest first; empty before its screen worked them out.
+struct HistorySections: Equatable {
+    var live: [HistoryEntry] = [], ended: [HistoryEntry] = [], muted: [HistoryEntry] = []
+    var isEmpty: Bool { live.isEmpty && ended.isEmpty && muted.isEmpty }
 }
 
 /// The harnesses' logos: each PNG blob fetched once, the first time a view
