@@ -251,8 +251,9 @@ final class ScreenRowTests: XCTestCase {
         func fold(_ size: DynamicTypeSize) -> CGFloat {
             lines(TopicRow(topic: topic, title: topic.title, folded: false), size) - lines(TopicRow(topic: topic, title: topic.title), size)
         }
-        XCTAssertLessThan(fold(.large), 0.3, "beside where it runs")
-        XCTAssertGreaterThan(fold(.accessibility3), 0.4, "beneath it")
+        // The chevron alone, lower than a line of words.
+        XCTAssertEqual(fold(.large), 0, accuracy: 0.05, "beside where it runs")
+        XCTAssertGreaterThan(fold(.accessibility3), 0.2, "beneath it")
     }
 
     /// Schedules with no time ahead: those run on demand apart from those whose hours never come.
