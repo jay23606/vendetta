@@ -79,8 +79,9 @@ export function NewChat({ project: from, place: startOn, draft, inTeam: joins, o
   const opened = JSON.stringify([from, startOn, joins]);
   // Opened with a page's words, or from a project of its own, it starts as that says.
   const [resumed] = useState(back && draft === undefined && (back.opened === opened || (from === undefined && joins === undefined)) ? back : undefined);
-  // The manager whose team it joins.
-  const inTeam = joins ?? resumed?.inTeam;
+  // The manager whose team it joins; a kept request's, while there is one: with it gone, the agent starts on its own.
+  const [kept] = useState(() => (resumed?.inTeam && (store.state.topics[resumed.inTeam]?.state ?? "exited") !== "exited" ? resumed.inTeam : undefined));
+  const inTeam = joins ?? kept;
   const lead = useApp((s) => (inTeam ? s.state.topics[inTeam]?.title : undefined));
   const [picked, setPicked] = useState<LaunchProject | undefined>(resumed?.project);
   /** A voice note whose start was refused, kept to be sent once one can. */

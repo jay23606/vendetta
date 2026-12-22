@@ -450,6 +450,18 @@ final class CoversTests: XCTestCase {
         XCTAssertFalse(NewChatScreen.resumes(["shop", nil, nil], in: [nil, nil, nil], paged: true))
     }
 
+    /// A kept request joins its manager's team only while the manager is there.
+    func testAKeptRequestLeavesATeamWhoseManagerIsGone() async throws {
+        let model = await synced()
+        let topics = model.listing.topics.values
+        let running = try XCTUnwrap(topics.first { $0.state != .exited }).id
+        let exited = try XCTUnwrap(topics.first { $0.state == .exited }).id
+        XCTAssertEqual(NewChatScreen.standing(running, in: model.listing), running)
+        XCTAssertNil(NewChatScreen.standing(exited, in: model.listing))
+        XCTAssertNil(NewChatScreen.standing("gone", in: model.listing))
+        XCTAssertNil(NewChatScreen.standing(nil, in: model.listing))
+    }
+
     /// A form opened anew while the first is still being sent is a form of its own.
     func testAFormOpenedWhileAnotherIsSentKeepsItsOwn() {
         let forms = FormDrafts()

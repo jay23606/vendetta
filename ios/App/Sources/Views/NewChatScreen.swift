@@ -259,6 +259,11 @@ struct NewChatScreen: View {
         return Draft(text: words ? text : "", carried: carried, note: note, ephemeral: ephemeral, kind: kind, form: form, opened: opened, inTeam: inTeam)
     }
 
+    /// The manager whose team a kept request joins, while there is one: with it gone, the agent starts on its own.
+    static func standing(_ manager: String?, in listing: Listing) -> String? {
+        manager.flatMap { listing.topics[$0] }.flatMap { $0.state == .exited ? nil : $0.id }
+    }
+
     private func load() {
         guard text.isEmpty, attachments.isEmpty, note == nil else { return }
         note = model.forms.take(Draft.spoken)
@@ -269,7 +274,10 @@ struct NewChatScreen: View {
         note = note ?? kept.note
         // Opened with a page's words, or from elsewhere, it starts as that says.
         if draft == nil { (ephemeral, kind) = (kept.ephemeral, kept.kind) }
-        if Self.resumes(kept.opened, in: opened, paged: draft != nil) { (form, inTeam) = (kept.form, kept.inTeam) }
+        if Self.resumes(kept.opened, in: opened, paged: draft != nil) {
+            form = kept.form
+            inTeam = inTeam ?? Self.standing(kept.inTeam, in: model.listing)
+        }
         form.manager = managing
         form.know(model.newAgentKnown)
     }

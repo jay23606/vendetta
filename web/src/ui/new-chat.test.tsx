@@ -406,7 +406,7 @@ test("a refused start in a manager's team joins it from the next form too", asyn
   let answer!: (outcome: RequestOutcome) => void;
   create.mockReturnValueOnce(new Promise((done) => (answer = done)));
   const user = userEvent.setup();
-  const team = render(<NewChat project="homelab" inTeam="t-lead" onClose={() => {}} />);
+  const team = render(<NewChat project="homelab" inTeam="t2" onClose={() => {}} />);
   await user.click(chat().getByRole("textbox", { name: "First message" }));
   await user.paste("Read the plan");
   await user.click(await waitFor(() => {
@@ -419,7 +419,32 @@ test("a refused start in a manager's team joins it from the next form too", asyn
   render(<NewChat onClose={() => {}} />);
   expect(chat().getByTestId("new-chat-in-team")).toBeInTheDocument();
   await user.click(await chat().findByRole("button", { name: "Start the agent in homelab" }));
-  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ inTeam: "t-lead", prompt: "Read the plan" }));
+  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ inTeam: "t2", prompt: "Read the plan" }));
+  create.mockRestore();
+});
+
+test("a refused request leaves the team of a manager that is gone", async () => {
+  const { store } = await openApp("#/");
+  const { NewChat } = await import("./NewChat");
+  let answer!: (outcome: RequestOutcome) => void;
+  const create = vi.spyOn(store, "createAgent").mockReturnValueOnce(new Promise((done) => (answer = done)));
+  const user = userEvent.setup();
+  const team = render(<NewChat project="homelab" inTeam="t2" onClose={() => {}} />);
+  await user.click(chat().getByRole("textbox", { name: "First message" }));
+  await user.paste("Read the plan");
+  await user.click(await waitFor(() => {
+    const start = chat().getByRole("button", { name: "Start the agent in homelab" });
+    expect(start).toBeEnabled();
+    return start;
+  }));
+  team.unmount();
+  const { t2, ...others } = store.state.topics;
+  expect(t2).toBeDefined();
+  store.state.topics = others;
+  await act(async () => answer({ kind: "failed", message: "Its manager is gone" }));
+  render(<NewChat onClose={() => {}} />);
+  expect(await chat().findByRole("button", { name: "Start the agent in homelab" })).toBeEnabled();
+  expect(chat().queryByTestId("new-chat-in-team")).toBeNull();
   create.mockRestore();
 });
 
