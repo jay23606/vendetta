@@ -18,6 +18,7 @@ pub(crate) mod keymap;
 pub(crate) mod list;
 pub(crate) mod markdown;
 pub(crate) mod model;
+pub(crate) mod naming;
 pub(crate) mod nav;
 mod queue;
 pub(crate) mod reader;
@@ -29,6 +30,7 @@ pub(crate) mod usage;
 
 use crossterm::event::KeyEvent;
 use model::{Changed, Model};
+pub(crate) use naming::{ByChat, ChatName, KeyNames};
 use ratatui::prelude::Rect;
 use session::{Link, Plan, Session};
 use std::collections::HashSet;
@@ -110,18 +112,17 @@ pub(crate) enum Outcome {
         project: String,
         cwd: String,
     },
-    /// The open chat's agent's terminal pane: its conversation's hash, its
-    /// fleet key, and the worker it runs on when another's.
+    /// The open chat's agent's terminal pane, and the worker it runs on when
+    /// another's.
     Terminal {
-        conversation: Option<String>,
-        fleet_key: Option<String>,
+        chat: ChatName,
         worker: Option<String>,
     },
     Switcher,
-    /// Back to the agents, Chats kept, the open chat's agent selected: its
-    /// conversation's hash and fleet key, none with no chat open.
+    /// Back to the agents, Chats kept, the open chat's agent selected: none
+    /// with no chat open.
     Hide {
-        chat: Vec<String>,
+        chat: Option<ChatName>,
     },
     History,
     Overview,
@@ -134,8 +135,7 @@ pub(crate) enum Outcome {
     /// The team model and effort of the agent this chat is, as the
     /// switcher's dialog sets them.
     TeamChoices {
-        conversation: Option<String>,
-        fleet_key: Option<String>,
+        chat: ChatName,
         /// The chat's name, the dialog's title.
         name: String,
     },
@@ -277,9 +277,6 @@ pub(crate) struct ChatView {
     /// and on its top rule while it is written in.
     panel_hint: Option<(String, String)>,
     wake: Option<mpsc::SyncSender<()>>,
-    /// This worker's id in its coordinator's fleet, which wraps its
-    /// conversations' keys there.
-    own_worker: Option<String>,
     /// The toast shown and since when: it goes after `TOAST`, or `WARNING`
     /// for a warning, as the apps' toasts do.
     toast_shown: Option<((String, bool), std::time::Instant)>,
@@ -378,7 +375,6 @@ impl ChatView {
             panel_hint: None,
             images: images::Images::new(wake.clone()),
             wake,
-            own_worker: None,
             clipboard: None,
         }
     }
@@ -414,9 +410,10 @@ impl ChatView {
         match plan {
             Some(Plan::Ready(mut settings)) => {
                 settings.live_diffs = self.show_live_diffs;
-                self.own_worker.clone_from(&settings.own_worker);
+                let own_worker = settings.own_worker.clone().or(self.model.own_worker.take());
                 let session = Session::start(settings, self.wake.clone());
                 self.model = Model::new(Some(session.resume.clone()));
+                self.model.own_worker = own_worker;
                 self.start = Start::Live(session);
                 changed.link = true;
             }
@@ -531,8 +528,7 @@ impl ChatView {
             return Outcome::Stay;
         };
         Outcome::Terminal {
-            conversation: topic.conversation.clone(),
-            fleet_key: topic.fleet_key.clone(),
+            chat: ChatName::of(topic),
             worker: topic.worker.as_ref().map(|w| w.name.clone()),
         }
     }
@@ -563,21 +559,6 @@ impl ChatView {
     }
 
     // MARK: The switcher's preview
-}
-
-/// The hashes a chat may name an agent's conversation by, the surest first:
-/// its key's as the fleet sees it and as this worker does (`fleet_key`),
-/// then the one links name it by (`conversation`).
-pub(crate) fn conversation_hashes(key: &str, own_worker: Option<&str>) -> Vec<String> {
-    use vendetta_protocol::reference::{conversation_hash, key_hash};
-    let fleet = own_worker
-        .filter(|_| vendetta_protocol::worker_identity(key).is_none())
-        .and_then(|own| vendetta_protocol::worker_key(own, key));
-    let mut hashes: Vec<String> = fleet.iter().map(|key| key_hash(key)).collect();
-    hashes.push(key_hash(key));
-    hashes.push(conversation_hash(key));
-    hashes.dedup();
-    hashes
 }
 
 #[cfg(test)]

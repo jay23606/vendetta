@@ -580,7 +580,8 @@ fn lifecycle_chats(app: &App) -> crate::chat::ChatView {
     let topic = |id: &str, i: usize, extra: Value| {
         let mut topic = json!({"created_ms": 1, "ephemeral": false, "group": "g1", "id": id,
             "kept": false, "manager": false, "master": false, "muted": false, "read": "0",
-            "reload_pending": false, "state": "idle", "title": id, "conversation": key(i)});
+            "reload_pending": false, "state": "idle", "title": id,
+            "conversation": vendetta_protocol::reference::conversation_hash(&key(i))});
         for (name, value) in extra.as_object().unwrap() {
             topic[name] = value.clone();
         }

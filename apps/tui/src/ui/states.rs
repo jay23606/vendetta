@@ -165,12 +165,12 @@ impl App {
         let unread = self
             .chats
             .as_ref()
-            .map(ChatView::unread_by_conversation)
+            .map(ChatView::unread_by_chat)
             .unwrap_or_default();
         let lifecycle = self
             .chats
             .as_ref()
-            .map(ChatView::lifecycle_by_conversation)
+            .map(ChatView::lifecycle_by_chat)
             .unwrap_or_default();
         let now = chrono::Utc::now().timestamp_millis();
         // What the kit groups by, kept beside each entry by its id.
@@ -187,7 +187,7 @@ impl App {
             } else {
                 self.chat_unread(&unread, &key)
             };
-            let kept = lifecycle.get(&key).cloned();
+            let kept = self.of_chat(&lifecycle, &key).cloned();
             chats.push(StateChat {
                 topic: id.clone(),
                 state: Some(state),

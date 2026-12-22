@@ -151,8 +151,11 @@ pub(crate) struct Model {
     pub outbox: Vec<Value>,
     /// What the owner should read: words, and whether they warn.
     pub toast: Option<(String, bool)>,
-    /// A conversation, by its hash, to open once a chat names it: a new agent's.
-    pub wanted: Option<(String, std::time::Instant)>,
+    /// An agent whose chat to open once the app lists it: a new one.
+    pub wanted: Option<(super::KeyNames, std::time::Instant)>,
+    /// This worker's id in its coordinator's fleet, which wraps its
+    /// conversations' keys there.
+    pub own_worker: Option<String>,
     resume: Option<Arc<Mutex<Resume>>>,
     unanswered: HashMap<String, Unanswered>,
     requests: HashMap<String, Request>,
@@ -213,6 +216,7 @@ impl Model {
             outbox: Vec::new(),
             toast: None,
             wanted: None,
+            own_worker: None,
             resume,
             unanswered: HashMap::new(),
             requests: HashMap::new(),
@@ -473,18 +477,8 @@ impl Model {
                 changed.merge(self.upload_status(event));
             }
         }
-        if let Some((conversation, since)) = self.wanted.clone() {
-            let found = self
-                .chat
-                .state
-                .topics
-                .values()
-                .find(|t| {
-                    t.conversation.as_deref() == Some(&conversation)
-                        || t.fleet_key.as_deref() == Some(&conversation)
-                })
-                .map(|t| t.id.clone());
-            if let Some(topic) = found {
+        if let Some((names, since)) = self.wanted.clone() {
+            if let Some(topic) = self.topic_of(&names) {
                 self.wanted = None;
                 self.open_chat(&topic);
                 changed.list = true;
@@ -1400,9 +1394,15 @@ impl Model {
         self.outbox.push(frame);
     }
 
-    /// Opens the chat of a conversation by its hash once one names it.
-    pub(crate) fn want(&mut self, conversation: String) {
-        self.wanted = Some((conversation, std::time::Instant::now()));
+    /// Opens an agent's chat once the app lists it.
+    pub(crate) fn want(&mut self, names: super::KeyNames) {
+        self.wanted = Some((names, std::time::Instant::now()));
+    }
+
+    /// The chat of the agent `names` are of, when the app lists it.
+    pub(crate) fn topic_of(&self, names: &super::KeyNames) -> Option<String> {
+        let mut topics = self.chat.state.topics.values();
+        topics.find(|t| names.is_topic(t)).map(|t| t.id.clone())
     }
 
     /// Unread messages in a chat, as its row counts them.

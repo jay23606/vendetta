@@ -433,10 +433,11 @@ fn a_chats_worker_icon_is_the_kits_for_its_os_and_the_owners_pick() {
 #[test]
 fn a_wanted_conversation_opens_once_a_chat_names_it() {
     let mut model = online(&fixture("sync.json")[..1]);
-    model.want("abc".into());
+    model.want(crate::chat::KeyNames::of("key", None));
     let mut topic = json!({"id": "t9", "title": "New", "state": "starting", "read": "0",
         "created_ms": 1, "group": "g1", "master": false, "manager": false, "muted": false,
-        "kept": false, "ephemeral": false, "reload_pending": false, "conversation": "abc"});
+        "kept": false, "ephemeral": false, "reload_pending": false,
+        "conversation": vendetta_protocol::reference::conversation_hash("key")});
     model.apply(Incoming::Frame(
         json!({"type": "topic", "seq": 50, "topic": topic.take()}),
     ));
@@ -716,4 +717,10 @@ fn send_again_takes_the_files_it_kept_and_names_what_a_refused_one_named() {
     assert_eq!(out[0]["text"], "ask @Errands");
     assert_eq!(out[0]["mentions"], json!([{"kind": "agent", "id": "t2"}]));
     assert_ne!(out[0]["client_id"], "gone");
+    // Never a copy of that agent's session in another place.
+    let copy = model.chat.state.topics.get_mut("t2").unwrap();
+    copy.fleet_key = Some(vendetta_protocol::reference::key_hash("elsewhere"));
+    model.resent.clear();
+    model.send_again(&refused);
+    assert!(sent(&mut model)[0].get("mentions").is_none());
 }

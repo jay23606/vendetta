@@ -16,7 +16,7 @@ type Reply = Result<serde_json::Value, String>;
 /// on, one provider at a time, read from and saved to its team.
 pub struct TeamDialog {
     /// The manager's conversation.
-    pub(super) manager: String,
+    pub(crate) manager: String,
     pub(super) name: String,
     /// Its project, whose workflows' team settings Default shows.
     pub(super) project: String,

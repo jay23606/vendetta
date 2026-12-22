@@ -314,10 +314,34 @@ fn one_session_in_two_places_opens_each_places_chat() {
     }
     let ids = [1, 2].map(|at| frames[0]["topics"][at]["id"].as_str().unwrap().to_owned());
     let mut view = view(&frames);
+    // What is kept for each chat is found by its own agent alone.
+    let unread = |view: &ChatView, key: &str| view.unread_by_chat().get(&view.names(key)).copied();
+    let topic = |view: &ChatView, key: &str| {
+        let chats = view.lifecycle_by_chat();
+        chats.get(&view.names(key)).map(|chat| chat.topic.clone())
+    };
     for (key, id) in [(&own, &ids[0]), (&boxed, &ids[1])] {
+        assert_eq!(topic(&view, key).as_ref(), Some(id));
+    }
+    for (key, id, other) in [(&own, &ids[0], &boxed), (&boxed, &ids[1], &own)] {
+        let before = unread(&view, other);
+        assert!(view.mark_conversation_read(key));
+        assert_eq!(unread(&view, key), None);
+        assert_eq!(unread(&view, other), before);
         assert!(view.open_conversation(key));
         assert_eq!(view.model.open.as_ref(), Some(id));
     }
+    // A third place whose chat isn't listed opens neither of them, now or
+    // when one of theirs changes.
+    let third = vendetta_protocol::sandbox_key("other", &own).unwrap();
+    let open = view.model.open.clone();
+    assert!(!view.open_conversation(&third));
+    let again = json!({"type": "topic", "seq": 900, "topic": frames[0]["topics"][1]});
+    view.model.apply(session::Incoming::Frame(again));
+    assert_eq!(view.model.open, open);
+    assert!(view.model.wanted.is_some());
+    assert_eq!(unread(&view, &third), None);
+    assert_eq!(topic(&view, &third), None);
 }
 
 #[test]
@@ -612,15 +636,7 @@ fn chords_act_from_the_message_box_and_plain_keys_type() {
     assert_eq!(
         view.key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL)),
         Outcome::Hide {
-            chat: {
-                let topic = view.open().unwrap();
-                topic
-                    .conversation
-                    .iter()
-                    .chain(topic.fleet_key.iter())
-                    .cloned()
-                    .collect()
-            }
+            chat: view.open().map(crate::chat::ChatName::of)
         }
     );
     assert!(matches!(
