@@ -63,6 +63,11 @@ impl Plugin for Codex {
         Some(hooks::SETTINGS)
     }
 
+    fn interrupt_step(&self, screen: &str) -> Option<vendetta_harness::native::InterruptStep> {
+        blocker::cancels_task(screen)
+            .then(|| vendetta_harness::native::InterruptStep::Key { key: "1".into() })
+    }
+
     fn blocker(&self, screen: &str) -> Option<vendetta_harness::native::Blocker> {
         blocker::blocker(screen)
     }

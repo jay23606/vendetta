@@ -293,7 +293,9 @@ pub trait Plugin: Send + Sync {
     }
 
     /// The next thing an interrupt types into a terminal showing `screen`
-    /// (plain text); `None` for a harness Ctrl+C interrupts.
+    /// (plain text); `None` for a harness Ctrl+C interrupts. One with a
+    /// shared server answers here what Ctrl+C opens instead of ending a turn
+    /// that server runs.
     fn interrupt_step(&self, _screen: &str) -> Option<crate::native::InterruptStep> {
         None
     }

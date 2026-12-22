@@ -689,13 +689,11 @@ pub(super) fn interrupt_agent(
                 return reject(InputBlockReason::Unavailable);
             }
             Stop::Leaves => {
-                let Ok(_lock) = screen_input::stop_lock_pane(&pane) else {
+                let input = control.terminals.pin(&pane)?;
+                let host = control.terminals.clone();
+                if screen_input::ctrl_c(&agent, &pane, host, input)? == Stop::Busy {
                     return reject(InputBlockReason::Busy);
-                };
-                control
-                    .terminals
-                    .pin(&pane)?
-                    .key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?;
+                }
             }
         }
     }

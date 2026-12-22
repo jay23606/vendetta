@@ -10,6 +10,8 @@ const VIEW_LINES: usize = 30;
 const MAX_TEXT: usize = 1800;
 /// The footer every one of Codex's numbered pickers and dialogs draws.
 const PICKER_HINT: &str = "Press enter to";
+/// What Ctrl+C asks while a turn runs in the background server.
+const RUNNING_TITLE: &str = "Task is still running";
 /// The title of Codex's session list (`/resume`), which takes typed text.
 const RESUME_TITLE: &str = "Resume a previous session";
 
@@ -40,6 +42,29 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
     Some(Blocker::Unknown {
         text: text(&view[list..]),
     })
+}
+
+/// Whether `screen` asks what to do with the task the background server runs,
+/// as Ctrl+C has it do, its first option ending the turn.
+pub(crate) fn cancels_task(screen: &str) -> bool {
+    let lines: Vec<&str> = screen
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let view = &lines[lines.len().saturating_sub(VIEW_LINES)..];
+    let Some(title) = view.iter().rposition(|line| *line == RUNNING_TITLE) else {
+        return false;
+    };
+    let menu = &view[title + 1..];
+    // Its composer back under it: answered, and only scrolled by.
+    !menu
+        .iter()
+        .any(|line| line.starts_with('\u{203a}') && option(line).is_none())
+        && menu
+            .iter()
+            .find_map(|line| option(line))
+            .is_some_and(|(number, first)| number == 1 && first.label == "Cancel task")
 }
 
 /// A numbered option: `› 1. Label  description`, its cursor optional.
@@ -177,6 +202,30 @@ mod tests {
         );
         let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
         assert_eq!(labels, ["Yes, continue", "No, quit"]);
+    }
+
+    /// As 0.179.0 draws it over a turn of its background server.
+    #[test]
+    fn a_running_tasks_menu_is_answered_with_its_cancel_alone() {
+        let menu = "› SLOW\n\n\n  Task is still running\n  Choose what happens to the current task.\n\n\n› 1. Cancel task        Stop the current task and stay in Codex\n  2. Run in background  Exit Codex and leave the task running\n  3. Exit               Stop the current task and exit Codex\n\n  enter select · esc back\n";
+        assert!(cancels_task(menu));
+        // A side conversation's has no second way out, and another row chosen
+        // changes no number.
+        let side = menu
+            .replace(
+                "  2. Run in background  Exit Codex and leave the task running\n",
+                "",
+            )
+            .replace("› 1.", "  1.")
+            .replace("  3. Exit", "› 2. Exit");
+        assert!(cancels_task(&side));
+        for other in [
+            menu.replace("1. Cancel task ", "1. Exit "),
+            format!("{menu}\n› Ask Codex to do anything\n\n  gpt-6 · ~/project\n"),
+            "› hi\n\n• Working (3s • esc to interrupt)\n\n› Ask Codex to do anything\n".into(),
+        ] {
+            assert!(!cancels_task(&other), "{other}");
+        }
     }
 
     #[test]
