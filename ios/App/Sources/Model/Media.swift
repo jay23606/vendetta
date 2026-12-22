@@ -143,6 +143,8 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
     /// Recent levels, oldest first, for the live waveform.
     private(set) var levels: [Float] = Array(repeating: 0, count: VoiceRecorder.levelCount)
     var active: Bool { phase != .idle }
+    /// The recorder stopped by itself: its microphone went, or the limit came.
+    var stalled: Bool { phase == .recording && recorder?.isRecording == false }
     /// Voice mode keeps the audio session between recordings.
     @ObservationIgnored var keepsSession = false
     @ObservationIgnored private var recorder: AVAudioRecorder?
@@ -236,7 +238,8 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
     private func tick() {
         guard let recorder else { return }
         recorder.updateMeters()
-        elapsed = recorder.currentTime
+        // A stopped recorder counts from zero.
+        elapsed = max(elapsed, recorder.currentTime)
         let power = recorder.averagePower(forChannel: 0)
         level = max(0, min(1, (power + 50) / 50))
         ticks += 1
@@ -259,7 +262,7 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
             if phase == .starting { reset() }
             return nil
         }
-        let duration = limitReached ? recordingLimit : recorder.currentTime
+        let duration = limitReached ? recordingLimit : max(elapsed, recorder.currentTime)
         recorder.stop()
         reset()
         let url = recorder.url
