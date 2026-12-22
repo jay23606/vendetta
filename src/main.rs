@@ -466,6 +466,16 @@ fn main() -> Result<()> {
     } else {
         vendetta_protocol_rt::ARENAS
     });
+    // macOS starts them with 256, which agents and connections pass.
+    if cfg!(target_os = "macos")
+        && matches!(
+            words.first().map(String::as_str),
+            Some("notify" | "schedule" | "coordinator")
+        )
+        && words.get(1).is_some_and(|word| word == "run")
+    {
+        vendetta_protocol_rt::raise_open_files();
+    }
     control::methods::install_handles();
     vendetta_projects::above::install();
     // Plugin commands under their own heading; an unreadable config lists none.
