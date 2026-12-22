@@ -1,21 +1,25 @@
 // Vendetta's native schedules. Failed or uncertain runs block a schedule until
 // the owner checks the agent and acknowledges; nothing is retried.
-import { AlertTriangle, ArrowRight, CircleHelp, FastForward, OctagonX, Pencil, Play, Plus, Repeat, RotateCw, Send, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { ChevronRight, Pencil, Play, Plus, RotateCw, Trash2 } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type RunStatus, type Schedule, type ScheduleConversation, type ScheduleRun, type ScheduleTarget, type TimingPreview, once, parseRuns, runLabel, scheduleConfig, target, targetLabel, targetProviders } from "../kit/schedules";
 import { dayString, formatDay, formatMoment, formatTime, localZone, stamp } from "../kit/time";
 import { shortPath } from "../kit/launch";
 import { routePath, store, useApp } from "../model/store";
-import { Button, type Confirmation, ConfirmDialog, Dialog, Empty, ProjectBar, ProviderIcon, RuledRow, RuledTable, SectionLabel, Segmented, Spinner, Switch, TeamTags, cx, providerName } from "./common";
+import { Button, type Confirmation, ConfirmDialog, Dialog, Empty, ProviderIcon, RuledRow, RuledTable, SectionLabel, Segmented, SkeletonRows, Spinner, Switch, TeamTags, cx, providerName } from "./common";
+import { ProjectSquare } from "./plugin/AgentCard";
 import { usePullToRefresh } from "./touch";
+import { useNarrow } from "./viewport";
 
+/** A moment in the middle of a sentence: "yesterday 09:00". */
 function when(date: Date): string {
-  return formatMoment(date);
+  return formatMoment(date).replace(/^(Today|Tomorrow|Yesterday)/, (day) => day.toLowerCase());
 }
 
+/** When it runs, in words, in its own time zone. */
 function timing(schedule: Schedule): string {
   if (schedule.onDemand) return "On demand";
-  if (schedule.cron) return `${schedule.description ?? `Cron ${schedule.cron}`} (${schedule.timezone || "UTC"})`;
+  if (schedule.cron) return schedule.description ?? `Cron ${schedule.cron}`;
   const at = once(schedule);
   return at ? `Once, ${when(at)}` : schedule.at ?? "";
 }
@@ -42,13 +46,27 @@ function useTimingPreview(cron?: string, timezone?: string): { preview?: TimingP
   return { preview, checking };
 }
 
-function OutcomeLabel({ status, at }: { status: RunStatus; at?: Date }) {
-  const icon =
-    status === "succeeded" || status === "submitted" ? <Send size={12} /> : status === "suppressed" ? <FastForward size={12} /> : status === "failed" ? <OctagonX size={12} /> : status === "uncertain" ? <CircleHelp size={12} /> : null;
+const OUTCOME_TONE: Record<string, string> = { failed: "tone-alarm", uncertain: "tone-ask" };
+
+/** How a run ended, as a sign: a disc like an agent's state, in colour only when it failed or nobody knows. */
+function OutcomeSign({ status }: { status: RunStatus }) {
   return (
-    <span className={cx("outcome", `outcome--${status}`)}>
-      {icon} {runLabel(status)}
-      {at && <span className="muted"> {when(at)}</span>}
+    <span className={cx("state-dot", "outcome-sign", OUTCOME_TONE[status] ?? "tone-quiet")} aria-hidden>
+      <svg viewBox="0 0 16 16">
+        <circle className="state-dot__disc" cx={8} cy={8} r={8} />
+        {status === "failed" ? (
+          <path className="state-dot__sign" d="m5.4 5.4 5.2 5.2m0-5.2-5.2 5.2" />
+        ) : status === "uncertain" ? (
+          <>
+            <path className="state-dot__sign" d="M6.1 6.2a1.95 1.95 0 1 1 2.9 1.7c-.6.35-1 .7-1 1.35" />
+            <circle className="state-dot__stop" cx={8} cy={11.6} r={0.95} />
+          </>
+        ) : status === "suppressed" ? (
+          <path className="state-dot__sign" d="M5 8h6" />
+        ) : (
+          <path className="state-dot__sign" d="m4.9 8.2 2.1 2.1 4.1-4.4" />
+        )}
+      </svg>
     </span>
   );
 }
@@ -56,68 +74,73 @@ function OutcomeLabel({ status, at }: { status: RunStatus; at?: Date }) {
 /** A file schedule goes by its id in the file; the scheduler's own id carries the folder's hash. */
 const scheduleName = (schedule: Schedule): string => schedule.file?.id ?? schedule.id;
 
-/** A schedule from a project's vendetta.toml: read-only here but for pause and run now. */
-function FileTag() {
-  return (
-    <span className="team-tag declared-mark" title="From the project’s vendetta.toml: edit the file to change it; you can pause it and run it now">
-      vendetta.toml
-    </span>
-  );
-}
-
-/** One schedule on the agenda: its time in mono, the name, how it repeats, and its project. */
+/** One schedule: when it runs next, its name and how its last run ended, then how it repeats and where. */
 function ScheduleRow({ schedule, selected, project }: { schedule: Schedule; selected: boolean; project?: string }) {
   const next = schedule.nextRun;
+  const outcome = schedule.lastOutcome;
+  const facts = [timing(schedule), ...(schedule.reuse ? ["Same agent"] : []), ...(project === undefined ? [schedule.tmuxSession] : [])];
   return (
-    <a className={cx("schedule-row", selected && "is-selected", !schedule.enabled && !schedule.recoveryNeeded && "is-off")} href={`#/${routePath({ kind: "schedule", id: schedule.id, project })}`} aria-current={selected ? "page" : undefined}>
+    <a
+      className={cx("item", "schedule-row", selected && "is-on", !schedule.enabled && !schedule.recoveryNeeded && "is-off")}
+      href={`#/${routePath({ kind: "schedule", id: schedule.id, project })}`}
+      aria-current={selected ? "page" : undefined}
+    >
       <span className="schedule-row__time">
         {schedule.recoveryNeeded ? (
-          <AlertTriangle size={14} className={schedule.lastOutcome?.status === "failed" ? "tone-alarm-text" : "tone-ask-text"} aria-label="Needs attention" />
+          <OutcomeSign status={outcome?.status === "failed" ? "failed" : "uncertain"} />
         ) : next ? (
-          <time dateTime={stamp(next)} title={when(next)}>
+          <time dateTime={stamp(next)} title={`Runs ${when(next)}`}>
             {formatTime(next)}
           </time>
-        ) : (
-          <span aria-hidden>–</span>
-        )}
+        ) : null}
       </span>
-      <span className="schedule-row__main">
-        <span className="schedule-row__title">
-          <span className="schedule-row__name">{scheduleName(schedule)}</span>
-          {schedule.file && <FileTag />}
-        </span>
-        <span className="schedule-row__details">
-          <span className="schedule-row__timing">{timing(schedule)}</span>
-          {schedule.reuse && (
-            <span className="detail">
-              <Repeat size={12} aria-hidden /> Same agent
+      <span className="item__body">
+        <span className="item__line">
+          <span className="item__title">{scheduleName(schedule)}</span>
+          {outcome && (
+            <span className={cx("item__end", "outcome", OUTCOME_TONE[outcome.status])} title={`Last run ${when(outcome.at)}: ${runLabel(outcome.status)}`}>
+              {!schedule.recoveryNeeded && <OutcomeSign status={outcome.status} />}
+              {runLabel(outcome.status)}
             </span>
           )}
-          {schedule.lastOutcome && <OutcomeLabel status={schedule.lastOutcome.status} at={schedule.lastOutcome.at} />}
         </span>
-      </span>
-      <span className="schedule-row__project" title={schedule.tmuxSession}>
-        <ProjectBar project={schedule.tmuxSession} small className="schedule-row__bar" />
-        {schedule.tmuxSession}
+        <span className="item__sub schedule-row__details">
+          {facts.join(" · ")}
+          {schedule.file && (
+            <>
+              {" · "}
+              <span className="declared-mark" title="From the project’s vendetta.toml: edit the file to change it; you can pause it and run it now">
+                vendetta.toml
+              </span>
+            </>
+          )}
+        </span>
       </span>
     </a>
   );
 }
 
-/** A day on the agenda as Things heads it: the date's numeral large, the weekday muted beside it. */
-function DayHeader({ day }: { day: Date }) {
+/** A day's heading: "Today · Tue 22 Dec". */
+function dayTitle(day: Date): string {
   const named = formatDay(day);
-  const weekday = new Intl.DateTimeFormat(undefined, { weekday: "long" }).format(day);
-  const sameMonth = day.getMonth() === new Date().getMonth() && day.getFullYear() === new Date().getFullYear();
-  const month = sameMonth ? "" : new Intl.DateTimeFormat(undefined, { month: "short" }).format(day);
+  if (named !== "Today" && named !== "Tomorrow") return named;
+  return `${named} · ${new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" }).format(day)}`;
+}
+
+function ScheduleSection({ title, label, note, children, count }: { title: string; label?: string; note?: string; children: ReactNode; count?: number }) {
   return (
-    <h2 className="schedule-day">
-      <span className="schedule-day__numeral">{day.getDate()}</span>
-      <span className="schedule-day__name">
-        {named === "Today" || named === "Tomorrow" ? named : weekday}
-        {month && <span className="schedule-day__month"> {month}</span>}
-      </span>
-    </h2>
+    <section className={cx("schedule-group", note && "is-asking")} aria-label={label ?? title}>
+      <SectionLabel
+        title={
+          <>
+            {title}
+            {count !== undefined && <span className="num"> {count}</span>}
+          </>
+        }
+      />
+      {note && <p className="schedule-group__note">{note}</p>}
+      <div className="rows">{children}</div>
+    </section>
   );
 }
 
@@ -141,32 +164,37 @@ function agenda(schedules: Schedule[]): { key: string; day?: Date; label?: strin
 
 function RunRow({ run }: { run: ScheduleRun }) {
   const linked = useApp((s) => !!run.topic && !!s.state.topics[run.topic]);
+  const facts = [run.manual && "Run by hand", run.trigger && `Run by ${run.trigger}`, run.tmuxSession].filter(Boolean);
   const body = (
     <>
-      <span className="run__top">
-        {!run.finished && run.status === "uncertain" ? <span className="outcome outcome--uncertain"><CircleHelp size={12} /> Started, outcome unknown</span> : <OutcomeLabel status={run.status} />}
-        <span className="muted num">{when(run.started)}</span>
+      <span className="item__lead">
+        <OutcomeSign status={run.status} />
       </span>
-      <span className="run__meta muted small">
-        {run.manual && <span>Run by hand</span>}
-        {run.trigger && <span>Run by {run.trigger}</span>}
-        {run.tmuxSession && <span>{run.tmuxSession}</span>}
-      </span>
-      {run.replaced && (
-        <span className="run__meta muted small">
-          Started a new agent: the last one {run.replaced.reason === "deleted" ? "was deleted" : run.replaced.reason === "missing" ? "was gone from its provider" : `was replaced (${run.replaced.reason})`}
+      <span className="item__body">
+        <span className="item__line">
+          <span className="item__title">{!run.finished && run.status === "uncertain" ? "Started, outcome unknown" : runLabel(run.status)}</span>
+          <span className="item__end">{formatMoment(run.started)}</span>
         </span>
-      )}
-      {run.error && <span className="run__error">{run.error}</span>}
+        {facts.length > 0 && <span className="item__sub">{facts.join(" · ")}</span>}
+        {run.replaced && (
+          <span className="item__sub is-prose">
+            Started a new agent: the last one {run.replaced.reason === "deleted" ? "was deleted" : run.replaced.reason === "missing" ? "was gone from its provider" : `was replaced (${run.replaced.reason})`}
+          </span>
+        )}
+        {run.error && <span className="item__sub is-prose run__error">{run.error}</span>}
+      </span>
     </>
   );
   return linked ? (
-    <a className="run run--linked" href={`#/topic/${encodeURIComponent(run.topic!)}`} title="Opens the chat this run started">
+    <a className="item run run--linked" href={`#/topic/${encodeURIComponent(run.topic!)}`} title="Opens the chat this run started">
       {body}
-      <ArrowRight size={14} className="run__go" aria-hidden />
+      <ChevronRight size={14} className="run__go" aria-hidden />
     </a>
   ) : (
-    <div className="run">{body}</div>
+    <div className="item run">
+      {body}
+      <span className="run__go" />
+    </div>
   );
 }
 
@@ -179,7 +207,7 @@ function RememberedAgent({ conversation }: { conversation?: ScheduleConversation
   useEffect(() => {
     if (key && !known && !store.historyLoading) void store.refreshHistory();
   }, [key, known]);
-  if (!conversation) return <span className="muted">The first run starts it</span>;
+  if (!conversation) return <>The first run starts it</>;
   return (
     <>
       {topic && title ? (
@@ -192,7 +220,7 @@ function RememberedAgent({ conversation }: { conversation?: ScheduleConversation
       ) : (
         <span className="mono">{conversation.sessionId}</span>
       )}
-      <span className="muted small"> since {when(conversation.since)}</span>
+      <span className="muted"> since {when(conversation.since)}</span>
     </>
   );
 }
@@ -225,80 +253,118 @@ function Detail({ id, project }: { id: string; project?: string }) {
     if (outcome.kind === "done") then?.();
     loadHistory();
   };
-  if (!schedule) return schedules ? <Empty title="Schedule removed">It is no longer in the scheduler.</Empty> : <div className="center"><Spinner label="Loading the schedule" /></div>;
+  if (!schedule) return schedules ? <Empty title="Schedule removed">The scheduler no longer has it.</Empty> : <SkeletonRows count={3} label="Loading the schedule" />;
   const next = schedule.nextRun;
+  const name = scheduleName(schedule);
   const recovery = () => {
     const outcome = schedule.lastOutcome;
     if (!outcome) return "The last run did not finish cleanly. Check whether its prompt reached the agent.";
     return outcome.status === "failed"
-      ? `The last run (${when(outcome.at)}) failed. Check the agent before acknowledging.`
-      : `The last run (${when(outcome.at)}) may or may not have reached the agent. Check the agent’s conversation before acknowledging.`;
+      ? `The last run (${when(outcome.at)}) failed. Check the agent before you go on.`
+      : `The last run (${when(outcome.at)}) may or may not have reached the agent. Check the agent’s conversation before you go on.`;
   };
   return (
-    <div className="schedule-detail">
+    <div className="screen__col schedule-detail">
       <header className="schedule-detail__head">
-        <h2>{scheduleName(schedule)}</h2>
-        {schedule.file ? (
-          <FileTag />
-        ) : (
-          <Button size="sm" icon={<Pencil size={14} />} onClick={() => setEditing(true)} disabled={!!busy}>
-            Edit
-          </Button>
-        )}
-      </header>
-      {schedule.file && (
-        <p className="muted small schedule-detail__file">
-          Declared in <span className="mono">{shortPath(schedule.file.folder)}/vendetta.toml</span>. Edit the file to change or remove it; here you can pause it and run it now.
-        </p>
-      )}
-      {schedule.recoveryNeeded && (
-        <div className="notice notice--warning">
-          <strong>
-            <AlertTriangle size={15} aria-hidden /> Paused for your check
-          </strong>
-          <p>{recovery()}</p>
+        <h2>{name}</h2>
+        <span className="schedule-detail__actions">
+          {(busy === "enable" || busy === "disable") && <Spinner size={14} label="Saving" />}
+          <Switch
+            checked={schedule.enabled}
+            label="Enabled"
+            disabled={!!busy || schedule.recoveryNeeded || schedule.consumed}
+            onChange={(on) => perform(on ? "enable" : "disable", { id }, on ? "Enabled" : "Disabled")}
+          />
+          <span className="schedule-detail__on" aria-hidden>
+            {schedule.enabled ? "On" : "Off"}
+          </span>
+          {!schedule.file && (
+            <>
+              <Button variant="ghost" label="Edit" icon={<Pencil size={16} />} onClick={() => setEditing(true)} disabled={!!busy} />
+              <Button
+                variant="ghost"
+                label="Delete"
+                icon={<Trash2 size={16} />}
+                disabled={!!busy}
+                busy={busy === "delete"}
+                onClick={() =>
+                  setConfirm({
+                    title: `Delete ${id}?`,
+                    message: "The schedule is removed. Its run history stays.",
+                    confirm: "Delete",
+                    danger: true,
+                    onConfirm: () => perform("delete", { id }, "Schedule deleted", () => store.show({ kind: "schedules", project })),
+                  })
+                }
+              />
+            </>
+          )}
           <Button
-            size="sm"
-            variant="primary"
-            disabled={!!busy}
-            busy={busy === "acknowledge"}
+            variant={schedule.recoveryNeeded ? "secondary" : "primary"}
+            icon={<Play size={15} />}
+            busy={busy === "run"}
+            disabled={!!busy || schedule.recoveryNeeded}
+            title={schedule.recoveryNeeded ? "Acknowledge the last run first" : undefined}
             onClick={() =>
               setConfirm({
-                title: "Did you check the last run?",
-                message: "Only do this after checking the agent: did the last prompt arrive? Acknowledging never sends the old prompt again, and the current minute is skipped. A one-time schedule that already ran stays off.",
-                confirm: "Acknowledge and enable",
-                onConfirm: () => perform("enable", { id, acknowledge_uncertain: true }, "Acknowledged", undefined, "acknowledge"),
+                title: `Run ${name} now?`,
+                message: schedule.file?.agent ? "Sends the prompt once now to its declared agent, only while that agent runs, even if the schedule is off. A sent prompt means the agent received it, not that the work is done." : "Starts or resumes the agent and sends the prompt once now, even if the schedule is off. A sent prompt means the agent received it, not that the work is done.",
+                confirm: "Run now",
+                onConfirm: () => perform("run", { id }, "Prompt sent"),
               })
             }
           >
-            I checked. Acknowledge
+            Run now
           </Button>
-        </div>
+        </span>
+      </header>
+      {schedule.file && (
+        <p className="schedule-detail__file">
+          Declared in <span className="mono">{shortPath(schedule.file.folder)}/vendetta.toml</span>. Edit the file to change or remove it.
+        </p>
       )}
-      <section className="panel panel--half">
+      {schedule.recoveryNeeded && (
+        <section className="card schedule-detail__check" aria-label="Paused for your check">
+          <div className="card__head">
+            <OutcomeSign status={schedule.lastOutcome?.status === "failed" ? "failed" : "uncertain"} />
+            <h3 className="card__title">Paused for your check</h3>
+          </div>
+          <p>{recovery()} It does not run again until you do.</p>
+          <div className="card__actions">
+            <Button
+              variant="primary"
+              disabled={!!busy}
+              busy={busy === "acknowledge"}
+              onClick={() =>
+                setConfirm({
+                  title: "Did you check the last run?",
+                  message: "Only do this after checking the agent: did the last prompt arrive? Acknowledging never sends the old prompt again, and the current minute is skipped. A one-time schedule that already ran stays off.",
+                  confirm: "Acknowledge and enable",
+                  onConfirm: () => perform("enable", { id, acknowledge_uncertain: true }, "Acknowledged", undefined, "acknowledge"),
+                })
+              }
+            >
+              I checked. Acknowledge
+            </Button>
+          </div>
+        </section>
+      )}
+      <section aria-label="When">
         <SectionLabel title="When" as="h3" />
         <RuledTable>
-          <RuledRow label="Timing">{timing(schedule)}</RuledRow>
+          <RuledRow label="Runs">
+            {timing(schedule)}
+            {schedule.cron && <span className="muted">, {schedule.timezone || "UTC"}</span>}
+          </RuledRow>
           {schedule.cron && (
             <RuledRow label="Cron" mono>
-              {schedule.cron}
+              <span className="mono">{schedule.cron}</span>
             </RuledRow>
           )}
-          {(next || schedule.consumed || schedule.onDemand) && <RuledRow label="Next run">{next ? when(next) : schedule.consumed ? "Already ran" : "When run by hand or a webhook"}</RuledRow>}
-          <RuledRow label="Enabled">
-            <span className="switch-field">
-              {(busy === "enable" || busy === "disable") && <Spinner size={14} label="Saving" />}
-              <Switch
-                checked={schedule.enabled}
-                label="Enabled"
-                disabled={!!busy || schedule.recoveryNeeded || schedule.consumed}
-                onChange={(on) => perform(on ? "enable" : "disable", { id }, on ? "Enabled" : "Disabled")}
-              />
-            </span>
-          </RuledRow>
+          {(next || schedule.consumed || schedule.onDemand) && <RuledRow label="Next run">{next ? formatMoment(next) : schedule.consumed ? "Already ran" : "When run by hand or a webhook"}</RuledRow>}
         </RuledTable>
       </section>
-      <section className="panel panel--half">
+      <section aria-label="Agent">
         <SectionLabel title="Agent" as="h3" />
         <RuledTable>
           {schedule.file?.agent ? (
@@ -324,59 +390,36 @@ function Detail({ id, project }: { id: string; project?: string }) {
           </RuledRow>
           {schedule.sessionId && (
             <RuledRow label="Session" mono>
-              {schedule.sessionId}
+              <span className="mono">{schedule.sessionId}</span>
             </RuledRow>
           )}
           <RuledRow label="Project">{schedule.tmuxSession}</RuledRow>
           <RuledRow label="Folder" mono>
-            {schedule.cwd}
+            <span className="mono">{schedule.cwd}</span>
           </RuledRow>
         </RuledTable>
       </section>
-      <section className="panel">
+      <section aria-label="Prompt">
         <SectionLabel title="Prompt" as="h3" />
-        <p className="plain prompt-text q-inset">{schedule.prompt}</p>
+        <p className="schedule-detail__prompt">{schedule.prompt}</p>
       </section>
-      <div className="row-actions">
-        <Button
-          icon={<Play size={15} />}
-          busy={busy === "run"}
-          disabled={!!busy || schedule.recoveryNeeded}
-          onClick={() =>
-            setConfirm({
-              title: `Run ${scheduleName(schedule)} now?`,
-              message: schedule.file?.agent ? "Sends the prompt once now to its declared agent, only while that agent runs, even if the schedule is off. A sent prompt means the agent received it, not that the work is done." : "Starts or resumes the agent and sends the prompt once now, even if the schedule is off. A sent prompt means the agent received it, not that the work is done.",
-              confirm: "Run now",
-              onConfirm: () => perform("run", { id }, "Prompt sent"),
-            })
-          }
-        >
-          Run now
-        </Button>
-        {!schedule.file && (
-        <Button
-          variant="danger"
-          icon={<Trash2 size={15} />}
-          disabled={!!busy}
-          busy={busy === "delete"}
-          onClick={() =>
-            setConfirm({
-              title: `Delete ${id}?`,
-              message: "The schedule is removed. Its run history stays.",
-              confirm: "Delete",
-              danger: true,
-              onConfirm: () => perform("delete", { id }, "Schedule deleted", () => store.show({ kind: "schedules", project })),
-            })
-          }
-        >
-          Delete
-        </Button>
+      <section aria-label="Runs">
+        <SectionLabel title="Runs" as="h3" />
+        {runs ? (
+          runs.length ? (
+            <div className="rows runs">
+              {runs.map((r) => (
+                <RunRow key={r.key} run={r} />
+              ))}
+            </div>
+          ) : (
+            <p className="schedule-detail__none">It has not run yet.</p>
+          )
+        ) : historyError ? (
+          <p className="schedule-detail__none">{historyError}</p>
+        ) : (
+          <SkeletonRows count={2} label="Loading runs" />
         )}
-      </div>
-      {schedule.recoveryNeeded && <p className="muted small">Runs are blocked until the last one is acknowledged.</p>}
-      <section className="panel">
-        <SectionLabel title="History" as="h3" />
-        {runs ? runs.length ? <div className="runs">{runs.map((r) => <RunRow key={r.key} run={r} />)}</div> : <p className="muted">No runs yet.</p> : historyError ? <p className="muted small">{historyError}</p> : <Spinner label="Loading runs" />}
       </section>
       {editing && <ScheduleEditor original={schedule} onClose={() => setEditing(false)} />}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
@@ -503,7 +546,7 @@ export function ScheduleEditor({ original, project, onClose }: { original?: Sche
       }
     >
       <form
-        className="form form--columns"
+        className="form form--columns schedule-editor"
         onSubmit={(e) => {
           e.preventDefault();
           save();
@@ -514,7 +557,6 @@ export function ScheduleEditor({ original, project, onClose }: { original?: Sche
             <label className="field">
               <span className="field__label">Name</span>
               <input value={id} onChange={(e) => setId(e.target.value)} placeholder="daily-health-check" autoComplete="off" spellCheck={false} autoFocus />
-              <span className="field__help">A unique ID.</span>
             </label>
           )}
           <fieldset className="field">
@@ -532,35 +574,50 @@ export function ScheduleEditor({ original, project, onClose }: { original?: Sche
             {onDemand ? null : isOnce ? (
               <input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} aria-label="At" />
             ) : (
-              <>
-                <select value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)} aria-label="Repeat">
-                  <option value="daily">Every day</option>
-                  <option value="weekdays">Weekdays</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="hourly">Hourly</option>
-                  <option value="custom">Custom</option>
-                </select>
-                {repeat === "weekly" && (
-                  <select value={weekday} onChange={(e) => setWeekday(Number(e.target.value))} aria-label="Day">
-                    {WEEKDAYS.map((d, i) => (
-                      <option key={d} value={i}>
-                        {d}
-                      </option>
-                    ))}
+              <div className="schedule-editor__fields">
+                <label className="field">
+                  <span className="field__label">Repeat</span>
+                  <select value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)}>
+                    <option value="daily">Every day</option>
+                    <option value="weekdays">Weekdays</option>
+                    <option value="weekly">Weekly</option>
+                    <option value="hourly">Hourly</option>
+                    <option value="custom">Custom</option>
                   </select>
+                </label>
+                {repeat === "weekly" && (
+                  <label className="field">
+                    <span className="field__label">Day</span>
+                    <select value={weekday} onChange={(e) => setWeekday(Number(e.target.value))}>
+                      {WEEKDAYS.map((d, i) => (
+                        <option key={d} value={i}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 )}
                 {repeat === "custom" ? (
-                  <input className="mono" value={cron} onChange={(e) => setCron(e.target.value)} placeholder="Minute Hour Day Month Weekday" aria-label="Cron" spellCheck={false} />
+                  <label className="field">
+                    <span className="field__label">Cron</span>
+                    <input className="mono" value={cron} onChange={(e) => setCron(e.target.value)} placeholder="Minute Hour Day Month Weekday" spellCheck={false} />
+                  </label>
                 ) : repeat === "hourly" ? (
-                  <label className="inline-field">
-                    At minute
+                  <label className="field">
+                    <span className="field__label">At minute</span>
                     <input type="number" min={0} max={59} value={mi} onChange={(e) => setTime(`00:${String(Math.min(59, Math.max(0, Number(e.target.value)))).padStart(2, "0")}`)} />
                   </label>
                 ) : (
-                  <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" />
+                  <label className="field">
+                    <span className="field__label">Time</span>
+                    <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+                  </label>
                 )}
-                <input value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="Time zone, e.g. Europe/Athens" aria-label="Time zone" spellCheck={false} />
-              </>
+                <label className="field">
+                  <span className="field__label">Time zone</span>
+                  <input value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="Europe/Athens" spellCheck={false} />
+                </label>
+              </div>
             )}
             <span className={cx("field__help", timingProblem && !checking && "is-error")}>
               {checking ? (
@@ -589,32 +646,47 @@ export function ScheduleEditor({ original, project, onClose }: { original?: Sche
                 { value: "resume", label: targetLabel("resume") },
               ]}
             />
-            <select value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="Provider">
-              {isNew ? <option value="">Default provider</option> : <option value="">Choose a provider</option>}
-              {providers.map((p) => (
-                <option key={p} value={p}>
-                  {providerName(p)}
-                </option>
-              ))}
-            </select>
-            {!isNew && <input className="mono" value={sessionId} onChange={(e) => setSessionId(e.target.value)} placeholder="Session ID" aria-label="Session ID" spellCheck={false} />}
-            <input list="schedule-projects" value={tmuxSession} onChange={(e) => setTmux(e.target.value)} placeholder="Project (tmux session)" aria-label="Project" spellCheck={false} />
+            <div className="schedule-editor__fields is-pair">
+              <label className="field">
+                <span className="field__label">Provider</span>
+                <select value={provider} onChange={(e) => setProvider(e.target.value)}>
+                  {isNew ? <option value="">Default provider</option> : <option value="">Choose a provider</option>}
+                  {providers.map((p) => (
+                    <option key={p} value={p}>
+                      {providerName(p)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span className="field__label">Project</span>
+                <input list="schedule-projects" value={tmuxSession} onChange={(e) => setTmux(e.target.value)} spellCheck={false} />
+              </label>
+              {!isNew && (
+                <label className="field is-whole">
+                  <span className="field__label">Session ID</span>
+                  <input className="mono" value={sessionId} onChange={(e) => setSessionId(e.target.value)} spellCheck={false} />
+                </label>
+              )}
+              <label className="field is-whole">
+                <span className="field__label">Folder</span>
+                <input
+                  className="mono"
+                  value={cwd}
+                  onChange={(e) => {
+                    setCwd(e.target.value);
+                    setFilled(false);
+                  }}
+                  placeholder="/home/you/projects/app"
+                  spellCheck={false}
+                />
+              </label>
+            </div>
             <datalist id="schedule-projects">
               {projects.map((p) => (
                 <option key={p} value={p} />
               ))}
             </datalist>
-            <input
-              className="mono"
-              value={cwd}
-              onChange={(e) => {
-                setCwd(e.target.value);
-                setFilled(false);
-              }}
-              placeholder="Folder, e.g. /home/you/projects/app"
-              aria-label="Folder"
-              spellCheck={false}
-            />
             <span className="field__help">
               {pinned
                 ? "The agent is locked until the uncertain run is acknowledged, so it stays with the original conversation."
@@ -625,11 +697,11 @@ export function ScheduleEditor({ original, project, onClose }: { original?: Sche
                     : "Each run starts an agent in the project, or resumes one."}
             </span>
           </fieldset>
-          <label className="field">
-            <span className="field__label">Prompt</span>
-            <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={6} placeholder="What the agent should do" />
-          </label>
         </div>
+        <label className="field schedule-editor__prompt">
+          <span className="field__label">Prompt</span>
+          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={6} placeholder="What the agent should do" />
+        </label>
       </form>
     </Dialog>
   );
@@ -653,10 +725,17 @@ export function Schedules({ selected, project }: { selected?: string; project?: 
   const attention = schedules.filter((s) => s.recoveryNeeded);
   const active = schedules.filter((s) => !s.recoveryNeeded && s.enabled && !s.consumed);
   const off = schedules.filter((s) => !s.recoveryNeeded && (!s.enabled || s.consumed));
+  const narrow = useNarrow();
+  const days = agenda(active);
+  // Beside the list something is always open: what needs a check, else what runs next. Short of room, one or the other.
+  const shown = selected ?? (narrow ? undefined : (attention[0] ?? days[0]?.schedules[0] ?? off[0])?.id);
+  const row = (s: Schedule) => <ScheduleRow key={s.id} schedule={s} selected={s.id === shown} project={project} />;
   return (
     <main className="screen screen--schedules" aria-label="Schedules">
       <header className="screen__head">
+        {project !== undefined && <ProjectSquare project={project} />}
         <h1>{project ?? "Schedules"}</h1>
+        {schedules.length > 0 && <span className="screen__sub">{project !== undefined ? `${schedules.length} ${schedules.length === 1 ? "schedule" : "schedules"}` : `${active.length} on${off.length ? ` · ${off.length} off` : ""}`}</span>}
         {project !== undefined && (
           <Button variant="ghost" size="sm" onClick={() => store.show({ kind: "schedules" })}>
             All schedules
@@ -664,84 +743,72 @@ export function Schedules({ selected, project }: { selected?: string; project?: 
         )}
         <span className="screen__spacer" />
         <Button variant="ghost" label="Refresh" icon={loading ? <Spinner /> : <RotateCw size={16} />} onClick={() => store.refreshSchedules()} />
-        <Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)} disabled={!status}>
+        <Button variant={shown ? "secondary" : "primary"} className="screen__add" icon={<Plus size={16} />} onClick={() => setCreating(true)} disabled={!status}>
           New schedule
         </Button>
       </header>
-      <div className="screen__body screen__body--split">
-        <div className="schedules" ref={pull.ref}>
-          {pull.indicator}
-          {status ? (
-            <>
-              <div className={cx("worker", status.running ? "is-running" : "is-stopped")}>
-                <span className="worker__dot" aria-hidden />
-                <div>
-                  <strong>{status.running ? "Scheduler running" : "Scheduler stopped"}</strong>
-                  {!status.running && <p className="muted small">Nothing runs automatically until it starts.</p>}
-                </div>
+      <div className={cx("screen__body", schedules.length > 0 && "screen__body--split")}>
+        {!(narrow && selected) && (
+          <div className="schedules" ref={pull.ref}>
+            {pull.indicator}
+            {status ? (
+              <>
                 {!status.running && (
-                  <Button
-                    size="sm"
-                    busy={starting}
-                    onClick={() =>
-                      setConfirm({
-                        title: "Start the scheduler?",
-                        message: "Every enabled schedule will run at its time, and enabled one-time schedules that are overdue run once now.",
-                        confirm: "Start",
-                        onConfirm: async () => {
-                          setStarting(true);
-                          await store.changeSchedule("start", undefined, "Scheduler started");
-                          setStarting(false);
-                        },
-                      })
-                    }
-                  >
-                    Start
-                  </Button>
+                  <section className="card schedules__stopped" aria-label="Scheduler stopped">
+                    <div className="item__body">
+                      <h2 className="card__title">Scheduler stopped</h2>
+                      <p>Nothing runs on its own until it starts.</p>
+                    </div>
+                    <Button
+                      busy={starting}
+                      onClick={() =>
+                        setConfirm({
+                          title: "Start the scheduler?",
+                          message: "Every enabled schedule will run at its time, and enabled one-time schedules that are overdue run once now.",
+                          confirm: "Start",
+                          onConfirm: async () => {
+                            setStarting(true);
+                            await store.changeSchedule("start", undefined, "Scheduler started");
+                            setStarting(false);
+                          },
+                        })
+                      }
+                    >
+                      Start
+                    </Button>
+                  </section>
                 )}
-              </div>
-              {!schedules.length && (
-                <Empty title="No schedules" action={<Button variant="primary" onClick={() => setCreating(true)}>New schedule</Button>}>
-                  Schedules start or resume an agent with a prompt at set times.
-                </Empty>
-              )}
-              {attention.length > 0 && (
-                <section className="schedule-group schedule-group--attention">
-                  <SectionLabel title="Needs attention" className="tone-ask-text" />
-                  <p className="muted small schedule-group__note">A run failed or its outcome is unknown. These stay paused until you check the agent and acknowledge.</p>
-                  {attention.map((s) => (
-                    <ScheduleRow key={s.id} schedule={s} selected={s.id === selected} project={project} />
-                  ))}
-                </section>
-              )}
-              {agenda(active).map((group) => (
-                <section key={group.key} className="schedule-group" aria-label={group.day ? formatDay(group.day) : group.label}>
-                  {group.day ? <DayHeader day={group.day} /> : <SectionLabel title={group.label} />}
-                  {group.schedules.map((s) => (
-                    <ScheduleRow key={s.id} schedule={s} selected={s.id === selected} project={project} />
-                  ))}
-                </section>
-              ))}
-              {off.length > 0 && (
-                <section className="schedule-group">
-                  <SectionLabel title="Off" />
-                  {off.map((s) => (
-                    <ScheduleRow key={s.id} schedule={s} selected={s.id === selected} project={project} />
-                  ))}
-                </section>
-              )}
-            </>
-          ) : error ? (
-            <Empty title="Schedules unavailable" action={<Button variant="primary" onClick={() => store.refreshSchedules()}>Try again</Button>}>
-              {error}
-            </Empty>
-          ) : (
-            <div className="center">
-              <Spinner size={20} label="Loading schedules" />
-            </div>
-          )}
-        </div>
-        <div className="schedules__detail">{selected ? <Detail id={selected} project={project} /> : schedules.length ? <Empty title="Choose a schedule">Its timing, agent, prompt, and runs show here.</Empty> : null}</div>
+                {!schedules.length && <Empty title="No schedules">A schedule prompts an agent at set times. New schedule adds one{project !== undefined ? ` in ${project}` : ""}.</Empty>}
+                {attention.length > 0 && (
+                  <ScheduleSection title="Needs attention" count={attention.length} note="Paused until you check the last run.">
+                    {attention.map(row)}
+                  </ScheduleSection>
+                )}
+                {days.map((group) => (
+                  <ScheduleSection key={group.key} title={group.day ? dayTitle(group.day) : group.label!} label={group.day ? formatDay(group.day) : group.label}>
+                    {group.schedules.map(row)}
+                  </ScheduleSection>
+                ))}
+                {off.length > 0 && (
+                  <ScheduleSection title="Off" count={off.length}>
+                    {off.map(row)}
+                  </ScheduleSection>
+                )}
+              </>
+            ) : error ? (
+              <Empty title="Schedules unavailable" action={<Button onClick={() => store.refreshSchedules()}>Try again</Button>}>
+                {error}
+              </Empty>
+            ) : (
+              <SkeletonRows count={4} label="Loading schedules" />
+            )}
+          </div>
+        )}
+        {shown && (
+          <div className="schedules__detail">
+            <Detail key={shown} id={shown} project={project} />
+          </div>
+        )}
       </div>
       {creating && <ScheduleEditor project={project} onClose={() => setCreating(false)} />}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
