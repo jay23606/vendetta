@@ -206,6 +206,37 @@ test("a request in sight stays where it is as text grows below it and the window
   await expect.poll(atEnd).toBeLessThan(2);
 });
 
+test("a tool call opened at the end grows where it stands however late its details come; one that cannot be read leaves the chat following", async ({ page }) => {
+  const { chat } = await longChat(page);
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  const call = chat.locator('.tool-call[data-tool-key="kr1"]').last();
+  /** Opens the last message's call, answered later than a press holds the chat's place; how far its line moved. */
+  const openLate = async (answer: string, shows: string) => {
+    await fetch(`${MOCK}/tool-parts?topic=t4`);
+    await fetch(`${MOCK}/tool-detail/set?key=kr1&${answer}`);
+    await fetch(`${MOCK}/tool-detail/delay?ms=1500`);
+    await page.reload();
+    await online(page);
+    await expect(call).toBeInViewport();
+    await chatAtRest(page);
+    await call.getByRole("button").click();
+    await expect(call.getByText("Loading details…")).toBeVisible();
+    const top = () => call.evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    await expect(call).toContainText(shows);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    return Math.abs((await top()) - before);
+  };
+  const output = Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n");
+  expect(await openLate(`output=${encodeURIComponent(output)}`, "line 39")).toBeLessThanOrEqual(1);
+  await expect(jump).toBeVisible();
+
+  await openLate("absent", "Details unavailable");
+  await live({ message: { topic: "t4", text: "Written after it opened." } });
+  await expect(chat.getByText("Written after it opened.")).toBeInViewport();
+  await expect(jump).toHaveCount(0);
+});
+
 test("an open photo stays open as messages arrive, the owner's from elsewhere too", async ({ page }) => {
   await open(page, "#/topic/t5");
   await page.locator(".tile").first().click();

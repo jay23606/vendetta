@@ -299,7 +299,7 @@ extension ChatScroll {
         let inset = view.adjustedContentInset
         let short = frame.maxY + 8 - (view.contentOffset.y + view.bounds.height - inset.bottom)
         guard short > 1 else { return }
-        let most = max(frame.minY - view.contentOffset.y - 24, 0)
+        let most = max(frame.minY - view.contentOffset.y - inset.top - 8, 0)
         revealing = nil
         animate(to: view.contentOffset.y + min(short, most))
         metrics()
@@ -373,7 +373,9 @@ extension ChatScroll {
                 }
                 guard last || Date.now >= self.heldUntil else { return }
                 if decides {
-                    self.following = self.stood || self.atRest()
+                    // Asked even where it stood: at the very end by now, it stays there.
+                    let rests = self.atRest()
+                    self.following = self.stood || rests
                     self.resumes = !self.following
                 }
                 if last {

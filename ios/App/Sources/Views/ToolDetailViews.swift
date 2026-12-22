@@ -123,7 +123,10 @@ struct ToolPartLine: View {
             Button {
                 Haptics.select()
                 scroll?.holdPlace()
-                withAnimation(.quietMotion) { model.toggleToolDetail(topic: topic, key: key) }
+                withAnimation(.quietMotion) {
+                    // The answer may come long after the tap held the chat's place.
+                    model.toggleToolDetail(topic: topic, key: key) { [weak scroll] in scroll?.holdPlace() }
+                }
             } label: {
                 HStack(spacing: 6) {
                     ToolCallLine(name: name, detail: detail)

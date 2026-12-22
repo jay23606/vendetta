@@ -32,6 +32,7 @@ import { usePullUpToRefresh } from "./touch";
 import { ChatHeader } from "./chat/ChatHeader";
 import { MessageBox } from "./chat/MessageBox";
 import { useChatBarMenu } from "./chat/chatBarMenu";
+import { HoldPlace } from "./chat/holdPlace";
 import { HistoryUnread, InterruptedMark, Reader, dayLabel } from "./chat/Reader";
 import { PAGE, useChatScroll } from "./chat/useChatScroll";
 
@@ -379,46 +380,48 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
               {!topic ? "Vendetta commands go here." : info?.ended ? null : "Send a prompt to start."}
             </Empty>
           )}
-          {rows.map((row, index) => {
-            const first = rowMessages(row)[0];
-            const newDay = drawn.days[index];
-            const run = "message" in row ? drawn.routine.get(row.message.id) : undefined;
-            const render = (message: Message, own = drawn.looks.get(message.id)) => {
-              const look = own;
-              return look && (
-                <MessageRow
-                  key={message.id}
-                  message={message}
-                  look={look}
-                  waiting={message.id === waitingId}
-                  gallery={gallery}
-                  highlighted={found[match] === message.id}
-                  referenced={scroll.flash === message.id}
-                  onReply={onReply}
-                  onRead={onRead}
-                  onJump={scroll.jumpTo}
-                  shared={shared}
-                />
+          <HoldPlace value={scroll.holdOnToggle}>
+            {rows.map((row, index) => {
+              const first = rowMessages(row)[0];
+              const newDay = drawn.days[index];
+              const run = "message" in row ? drawn.routine.get(row.message.id) : undefined;
+              const render = (message: Message, own = drawn.looks.get(message.id)) => {
+                const look = own;
+                return look && (
+                  <MessageRow
+                    key={message.id}
+                    message={message}
+                    look={look}
+                    waiting={message.id === waitingId}
+                    gallery={gallery}
+                    highlighted={found[match] === message.id}
+                    referenced={scroll.flash === message.id}
+                    onReply={onReply}
+                    onRead={onRead}
+                    onJump={scroll.jumpTo}
+                    shared={shared}
+                  />
+                );
+              };
+              return (
+                <div key={row.id} className="chat__item">
+                  {newDay && (
+                    <div className="day">
+                      <span>{dayLabel(first.ts)}</span>
+                    </div>
+                  )}
+                  {run ? (
+                    <RoutineRunRow run={run} open={routineOpen.has(run.id)} onToggle={() => setRoutineOpen((open) => { const next = new Set(open); if (!next.delete(run.id)) next.add(run.id); return next; })}>
+                      {run.messages.map((m) => render(m, run.looks.get(m.id)))}
+                    </RoutineRunRow>
+                  ) : (
+                    "message" in row && render(row.message)
+                  )}
+                  {rowMessages(row).some((m) => marked.has(m.id)) && <InterruptedMark />}
+                </div>
               );
-            };
-            return (
-              <div key={row.id} className="chat__item">
-                {newDay && (
-                  <div className="day">
-                    <span>{dayLabel(first.ts)}</span>
-                  </div>
-                )}
-                {run ? (
-                  <RoutineRunRow run={run} open={routineOpen.has(run.id)} onToggle={() => setRoutineOpen((open) => { const next = new Set(open); if (!next.delete(run.id)) next.add(run.id); return next; })}>
-                    {run.messages.map((m) => render(m, run.looks.get(m.id)))}
-                  </RoutineRunRow>
-                ) : (
-                  "message" in row && render(row.message)
-                )}
-                {rowMessages(row).some((m) => marked.has(m.id)) && <InterruptedMark />}
-              </div>
-            );
-          })}
+            })}
+          </HoldPlace>
           {interrupted && <InterruptedMark />}
         </div>
       </div>
