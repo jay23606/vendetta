@@ -13,6 +13,8 @@ Change everyday settings with commands, and leave the file for the host itself:
 | Any one key | `vendetta config set KEY VALUE` |
 | The host: programs and arguments, sandbox limits, VMs, SSH hosts, placement | `vendetta config edit` |
 
+`vendetta status` says how this host stands, and what to run for anything wrong.
+
 ```sh
 vendetta config set auto_delete.enabled on
 vendetta config set auto_delete.skip_projects work notes   # a list: each entry in turn

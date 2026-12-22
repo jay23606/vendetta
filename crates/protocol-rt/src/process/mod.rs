@@ -62,6 +62,46 @@ pub fn opens() -> u64 {
     OPENS.with(std::cell::Cell::get)
 }
 
+#[cfg(feature = "test-hooks")]
+static HIDDEN: std::sync::OnceLock<std::collections::HashSet<u32>> = std::sync::OnceLock::new();
+
+/// Leaves the processes that already ran before this one, but for its
+/// ancestors, out of every process table from now on, as a container's own PID
+/// namespace does: a test's scans cost the same however much the host runs.
+/// Nothing this process starts is left out: only what started before it is.
+#[cfg(all(feature = "test-hooks", target_os = "linux"))]
+pub fn hide_older() {
+    HIDDEN.get_or_init(|| {
+        let me = std::process::id();
+        // Pids start over at the kernel's highest: the start time says who is older.
+        let started = |pid| process_start(pid).parse::<u64>().ok();
+        let mine = started(me);
+        let mut older: std::collections::HashSet<u32> = imp::pids()
+            .filter(|pid| started(*pid).zip(mine).is_some_and(|(at, mine)| at < mine))
+            .collect();
+        let mut ancestor = Some(me);
+        while let Some(pid) = ancestor {
+            older.remove(&pid);
+            ancestor = info(pid)
+                .map(|(parent, _)| parent)
+                .filter(|parent| *parent > 0);
+        }
+        older
+    });
+}
+
+/// Whether [`hide_older`] leaves `pid` out.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn hidden(pid: u32) -> bool {
+    #[cfg(feature = "test-hooks")]
+    return HIDDEN.get().is_some_and(|hidden| hidden.contains(&pid));
+    #[cfg(not(feature = "test-hooks"))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// Whether a process has ended and waits for its parent to reap it; on
 /// macOS also one still exiting, its memory and files not all released.
 pub fn zombie(pid: u32) -> bool {
