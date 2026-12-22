@@ -2020,7 +2020,7 @@ Live pushes never sound. The status activity's `summary` carries the fleet (`nee
 activity's `usage` is the percent used of one account's weekly and 5-hour limits, or each account's weekly (at most three), from `agent_info`, as the apps'
 usage strip reads it: harnesses whose model vendor and weekly reset match are one account, named by that vendor
 (with its plan, or a number, beside another account of the vendor), its freshest reading shown; a change to it alone
-is sent only when an account crosses 70%, 80% or 90% used.
+is sent only when an account crosses 80% or 95% used.
 
 ## Web Push
 
