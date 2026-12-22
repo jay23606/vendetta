@@ -71,6 +71,8 @@ public actor Session {
     var trial: SocketConnection?
     var socket: SocketConnection?
     var task: Task<Void, Never>?
+    /// The connection's newest write, which the next one follows.
+    private var writing: Task<Void, Error>?
     /// The closed link is being replaced on purpose: connect again without waiting.
     var replacing = false
     var wake: CheckedContinuation<Void, Never>?
@@ -165,12 +167,25 @@ public actor Session {
         await onState(state)
     }
 
+    /// Writes a frame after those sent before it, as a later one may take back an earlier: command mode
+    /// off after on. A socket's own sends leave this actor, so two at once could pass each other.
+    private func write(_ frame: JSON, to socket: SocketConnection) async throws {
+        let before = writing
+        let text = frame.serialized()
+        let write = Task {
+            _ = await before?.result
+            try await socket.send(text)
+        }
+        writing = write
+        try await write.value
+    }
+
     /// Send a request on the live connection; false when offline.
     @discardableResult
     public func send(_ frame: JSON) async -> Bool {
         guard state == .online, let socket else { return false }
         do {
-            try await socket.send(frame.serialized())
+            try await write(frame, to: socket)
             return true
         } catch {
             socket.close()
@@ -190,7 +205,7 @@ public actor Session {
             state == .online, let socket
         else { return .notSent }
         do {
-            try await socket.send(frame.serialized())
+            try await write(frame, to: socket)
             return .written
         } catch {
             socket.close()
@@ -276,6 +291,8 @@ public actor Session {
         link.connecting()
         let socket = try await factory.connect(await target())
         self.socket = socket
+        // What still waits on the connection before holds nothing up here.
+        writing = nil
         let hello = link.token() != nil
         let point = hello && !link.fresh() ? await resume() : (epoch: "", seq: UInt64(0))
         let known = hello ? await self.known() : []

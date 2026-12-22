@@ -40,6 +40,10 @@ final class ScriptedSocket: SocketConnection, @unchecked Sendable {
     var sent: [String] = []
     var closed = false
     var waiting: CheckedContinuation<String, Error>?
+    /// Frames of this type are not written until it is nil.
+    var held: String?
+    /// How many frames it was given to write, held ones too.
+    var asked = 0
 
     init(replies: [String]) { self.replies = replies }
 
@@ -47,6 +51,10 @@ final class ScriptedSocket: SocketConnection, @unchecked Sendable {
     var isClosed: Bool { lock.withLock { closed } }
 
     func send(_ text: String) async throws {
+        lock.withLock { asked += 1 }
+        while let held = lock.withLock({ held }), text.contains("\"type\":\"\(held)\"") {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
         lock.withLock { sent.append(text) }
         deliver()
     }
@@ -272,6 +280,30 @@ final class SessionTests: XCTestCase {
         let delivery = await session.sendChecked(["type": "send", "client_id": "c1", "text": "hi"])
         XCTAssertEqual(delivery, .written)
         XCTAssertEqual(factory.sent[0].map { try? JSON.parse($0)["type"].string }, ["hello", "send"])
+        await session.stop()
+    }
+
+    /// Frames are written in the order they are sent, however long one takes: what takes an earlier one back,
+    /// such as command mode's off after its on, never passes it.
+    func testAFrameNeverPassesTheOneSentBeforeIt() async throws {
+        let factory = ScriptedFactory([[#"{"type":"welcome","epoch":"e","seq":0}"#]])
+        let session = await online(factory)
+        let socket = factory.connections[0]
+        socket.lock.withLock { socket.held = "on" }
+        let on = Task { await session.send(["type": "on"]) }
+        let writes = await eventually { socket.lock.withLock { socket.asked == 2 } }
+        XCTAssertTrue(writes, "the hello, then on")
+        let off = Task { await session.send(["type": "off"]) }
+        let checked = Task { await session.sendChecked(["type": "send", "client_id": "c1", "text": "hi"]) }
+        let passed = await eventually(0.5) { factory.sent[0].count > 1 }
+        XCTAssertFalse(passed, "\(factory.sent[0])")
+        socket.lock.withLock { socket.held = nil }
+        let written = await (on.value, off.value, checked.value)
+        XCTAssertTrue(written.0 && written.1)
+        XCTAssertEqual(written.2, .written)
+        let types = try factory.sent[0].map { try JSON.parse($0)["type"].string }
+        XCTAssertEqual(types.prefix(2), ["hello", "on"])
+        XCTAssertEqual(Set(types.dropFirst(2)), ["off", "send"])
         await session.stop()
     }
 

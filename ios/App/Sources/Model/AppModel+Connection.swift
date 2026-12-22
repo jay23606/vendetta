@@ -765,10 +765,11 @@ extension AppModel {
         persistence.saveNow(chat.reading)
     }
 
+    /// Frames go out in the order they are sent, all at one priority so none passes another on its way to the session.
     @discardableResult
     func send(_ frame: JSON) -> Task<Bool, Never> {
         let session = session
-        return Task { await session?.send(frame) ?? false }
+        return Task(priority: .userInitiated) { await session?.send(frame) ?? false }
     }
 
     /// Sends a message the owner wrote, checking a silent link first.
@@ -788,7 +789,7 @@ extension AppModel {
     private func write(_ clientId: String) {
         guard let frame = unanswered[clientId]?.frame else { return }
         let session = session
-        Task { [weak self] in
+        Task(priority: .userInitiated) { [weak self] in
             let delivery = await session?.sendChecked(frame) ?? .notSent
             guard let self, let entry = unanswered[clientId] else { return }
             switch delivery {
