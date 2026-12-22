@@ -8,8 +8,11 @@ use crate::markdown::{self, ToolKind};
 use serde::{Deserialize, Serialize};
 use vendetta_app_wire::{AnswerBy, Answerable, Approval, ApprovalDecision, UnanswerableReason};
 
-/// Lines a command or an edit shows before it is opened.
-pub const FOLDED_LINES: usize = 4;
+/// Lines a command or an edit shows before it is opened: what is allowed is
+/// read whole wherever it can be.
+pub const FOLDED_LINES: usize = 12;
+/// Lines a fold hides at least: fewer show at once.
+const LEAST_HIDDEN: usize = 3;
 
 /// One line of an edit: taken out (`-`), put in (`+`), or kept around them (` `).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,14 +150,14 @@ pub fn card(approval: &Approval) -> ApprovalCard {
     let path = text(&approval.path);
     let code_folded = code.as_deref().and_then(|code| {
         let lines = lines(code);
-        (lines.len() > FOLDED_LINES).then(|| lines[..FOLDED_LINES].join("\n"))
+        folds(lines.len()).then(|| lines[..FOLDED_LINES].join("\n"))
     });
     let diff = if approval.old.is_some() || approval.new.is_some() {
         diff(approval.old.as_deref(), approval.new.as_deref())
     } else {
         Vec::new()
     };
-    let diff_folded = if diff.len() > FOLDED_LINES + 2 {
+    let diff_folded = if folds(diff.len()) {
         FOLDED_LINES
     } else {
         diff.len()
@@ -178,6 +181,10 @@ pub fn card(approval: &Approval) -> ApprovalCard {
             .map(|decision| outcome(decision).to_owned()),
         note: answerable_note(approval.answerable.as_ref()),
     }
+}
+
+fn folds(lines: usize) -> bool {
+    lines >= FOLDED_LINES + LEAST_HIDDEN
 }
 
 /// Where each message sits among approvals next to it: the flags say which

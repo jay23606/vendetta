@@ -223,7 +223,7 @@ pub struct Words {
     /// A finished chat's last words, while they are unread; the Master's always.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,
-    /// Put away or over: its row says its name alone.
+    /// Put away, or over with nothing unread: its row says its name alone.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub rests: bool,
 }
@@ -404,7 +404,11 @@ pub fn words(facts: &WordFacts) -> Words {
         1 => Some("1 subagent".into()),
         n => Some(format!("{n} subagents")),
     };
-    let finished = facts.unread && matches!(state, AgentState::Idle | AgentState::Unknown);
+    let finished = facts.unread
+        && matches!(
+            state,
+            AgentState::Idle | AgentState::Unknown | AgentState::Exited
+        );
     let last = (ask.is_none() && !facts.starting && (facts.master || finished))
         .then(said)
         .flatten()
@@ -414,7 +418,10 @@ pub fn words(facts: &WordFacts) -> Words {
         team,
         subagents,
         last,
-        rests: (state == AgentState::Exited || facts.put_away) && !facts.starting && !facts.master,
+        // One that ended with something unread still has it to say.
+        rests: (facts.put_away || state == AgentState::Exited && !facts.unread)
+            && !facts.starting
+            && !facts.master,
     }
 }
 
@@ -439,6 +446,9 @@ pub struct StripFacts {
     /// Its sandbox's name and why it is down.
     pub sandbox: Option<String>,
     pub sandbox_down: Option<String>,
+    /// A card in the chat takes the answer it waits for (`Chat::asking` names its message):
+    /// the card says so, and the line isn't there to say it again.
+    pub asked: bool,
     /// The plan's step in hand.
     pub step: Option<String>,
     /// The tool call a running turn has in flight.
@@ -505,6 +515,7 @@ pub fn strip(facts: &StripFacts) -> Option<Strip> {
             .or_else(|| facts.call.as_ref().map(doing))
     };
     match state {
+        AgentState::Question | AgentState::Approval if facts.asked => None,
         AgentState::Question => say(state, "Waiting for your answer".into(), facts.since_ms),
         AgentState::Approval => say(state, "Waiting for your approval".into(), facts.since_ms),
         AgentState::Limited => say(state, out_of_usage(facts.resets_ms, facts.now_ms), None),

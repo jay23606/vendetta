@@ -178,6 +178,8 @@
     {"name": "one at work keeps its last words to itself", "facts": {"state": "running", "preview": "Reading the tests", "unread": true}, "words": {"ask": null, "team": null, "subagents": null}},
     {"name": "the Master's last words always show, and it never rests", "facts": {"state": "idle", "preview": "All quiet", "master": true, "putAway": true}, "words": {"ask": null, "team": null, "subagents": null, "last": "All quiet"}},
     {"name": "an ended chat rests", "facts": {"state": "exited", "preview": "Done"}, "words": {"ask": null, "team": null, "subagents": null, "rests": true}},
+    {"name": "one that ended with something unread says it", "facts": {"state": "exited", "preview": "The docs are current", "unread": true}, "words": {"ask": null, "team": null, "subagents": null, "last": "The docs are current"}},
+    {"name": "put away, not even then", "facts": {"state": "exited", "preview": "Done", "unread": true, "putAway": true}, "words": {"ask": null, "team": null, "subagents": null, "last": "Done", "rests": true}},
     {"name": "one put away rests", "facts": {"state": "idle", "putAway": true}, "words": {"ask": null, "team": null, "subagents": null, "rests": true}},
     {"name": "an ended one that is starting, or failed to, does not rest", "facts": {"state": "exited", "starting": true, "preview": "Done", "unread": true}, "words": {"ask": null, "team": null, "subagents": null}}
   ],
@@ -205,6 +207,9 @@
     {"name": "background jobs, from when the turn ended", "facts": {"state": "running", "step": "Tests", "jobs": 2, "jobsSinceMs": 7, "sinceMs": 5}, "strip": {"state": "running", "text": "Background · 2 jobs", "sinceMs": 7}},
     {"name": "a question", "facts": {"state": "question", "step": "Tests", "sinceMs": 5}, "strip": {"state": "question", "text": "Waiting for your answer", "sinceMs": 5}},
     {"name": "an approval", "facts": {"state": "approval", "sinceMs": 5}, "strip": {"state": "approval", "text": "Waiting for your approval", "sinceMs": 5}},
+    {"name": "a card in the chat asks for itself", "facts": {"state": "approval", "asked": true, "sinceMs": 5}, "strip": null},
+    {"name": "a question's card too", "facts": {"state": "question", "asked": true, "step": "Tests", "sinceMs": 5}, "strip": null},
+    {"name": "out of reach, it says so over any card", "facts": {"state": "question", "asked": true, "away": "arch"}, "strip": {"state": "unknown", "text": "arch is unreachable"}},
     {"name": "a limit says when it resets", "facts": {"state": "limited", "resetsMs": 1700007800000, "nowMs": 1700000000000, "sinceMs": 5}, "strip": {"state": "limited", "text": "Usage limit · resets in 2h 10m"}},
     {"name": "a manager whose team works", "facts": {"state": "team_working", "team": ["running", "idle", "running"]}, "strip": {"state": "team_working", "text": "Its team is working, 2 of 3"}},
     {"name": "a host out of reach comes before its last state", "facts": {"state": "running", "away": "arch", "sinceMs": 5}, "strip": {"state": "unknown", "text": "arch is unreachable"}},
