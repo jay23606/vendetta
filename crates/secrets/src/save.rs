@@ -88,11 +88,11 @@ impl Secrets {
         if !is_mine(who, &requester) {
             return Err(error(ErrorCode::NotFound, "no such request"));
         }
-        ensure!(
-            !sent,
-            "secrets_failed: request {request} keeps a value already; leave --request out to save another"
-        );
+        ensure!(!sent, "{}", holds_already(request));
         let names = kept_as(fields, &ask.named)?;
+        // Refused while the value still waits: what this call gives of its own.
+        check_fields(names.iter().map(String::as_str), &ask.held)?;
+        check_details(&ask.held)?;
         // Another call may have taken them just now.
         let Some(kept) = self.requests.take_kept(request, now) else {
             return Ok(());
@@ -139,8 +139,16 @@ impl Secrets {
             };
             return anyhow::anyhow!("worker_stopping: the worker is restarting ({text}){lost}");
         }
-        let Some(held) = keepable(held) else {
+        let Some((held, dropped)) = keepable(held) else {
             return anyhow::anyhow!("{text}; the value is lost: no vault takes it");
+        };
+        let text = if dropped.is_empty() {
+            text
+        } else {
+            format!(
+                "{text}; not kept, as it does not fit: the {}",
+                dropped.join(", the ")
+            )
         };
         let id = id.unwrap_or_else(|| new_id("r-"));
         if self.requests.keep(&id, actor_of(who), held, now_ms()) {
@@ -169,10 +177,12 @@ impl Secrets {
                 Some(held) if held.fields.is_empty() => {
                     same_save(&save, &ask.title, ask.held.fields.keys())?;
                 }
-                // Held already: a field named now is the one the owner was asked for.
-                Some(_) if !(ask.named.is_empty() && ask.held.fields.is_empty()) => {
-                    let names = ask.named.iter().chain(ask.held.fields.keys());
-                    same_save(&save, &save.title, names)?;
+                Some(_) if !ask.held.fields.is_empty() => {
+                    bail!("{}", holds_already(id));
+                }
+                // A field named for the value held is the one the owner was asked for.
+                Some(_) if !ask.named.is_empty() => {
+                    same_save(&save, &save.title, ask.named.iter())?;
                 }
                 _ => {}
             }
@@ -271,7 +281,7 @@ impl Secrets {
                 .as_str()
                 .to_owned(),
         };
-        self.with_store(|store| {
+        let recorded = self.with_store(|store| {
             // The once grant a decision gave is used up.
             if let GrantedBy::Grant { grant } = &granted {
                 store.grants.retain(|found| found.id != *grant);
@@ -288,7 +298,11 @@ impl Secrets {
             entry.reason = reason;
             self.audit(store, entry);
             Ok(())
-        })?;
+        });
+        // The save's own outcome is the answer, recorded or not.
+        if let Err(error) = recorded {
+            eprintln!("Secrets: a save was not recorded: {error:#}");
+        }
         self.changed(&[Changed::Audit, Changed::Grants]);
         let item = outcome?;
         // Names when they are unique, else the provider's ids, so the
@@ -329,7 +343,12 @@ impl Secrets {
             }
             _ => item.id.clone(),
         };
-        let reference = SecretRef::new(&scheme, &vault_part, &title_part, None)?;
+        let reference = SecretRef::new(&scheme, &vault_part, &title_part, None).map_err(|_| {
+            error(
+                ErrorCode::Failed,
+                "the item is saved, but no reference can name it",
+            )
+        })?;
         Ok((reference, item, granted))
     }
 
@@ -396,6 +415,7 @@ impl Secrets {
         stop: &AtomicBool,
     ) -> Result<(Option<VaultName>, Held, GrantedBy)> {
         let id = open.request.id.clone();
+        let sent = !made.is_empty();
         let (vault, granted) = match self.save_decided(open, until, stop) {
             Ok(decided) => decided,
             Err(failed) => {
@@ -406,6 +426,13 @@ impl Secrets {
                         return Err(error(
                             ErrorCode::Denied,
                             "the owner said no; the value is dropped",
+                        ));
+                    }
+                    // A card asked ahead of its value takes none before it is decided.
+                    Some(ErrorCode::Pending) if sent => {
+                        return Err(error(
+                            ErrorCode::Failed,
+                            &format!("the owner has not decided request {id} yet"),
                         ));
                     }
                     // They wait on the card, as long as this worker runs.
@@ -476,16 +503,48 @@ pub(crate) fn kept_as(fields: Vec<String>, named: &[String]) -> Result<Vec<Strin
     Ok(named.to_vec())
 }
 
-/// What is kept of a failed save, within a save's bounds: `None` when a field is not,
-/// and without the username, URLs, and note when one of those is not.
-fn keepable(mut held: Held) -> Option<Held> {
-    let fields = std::mem::take(&mut held.fields);
-    if check_details(&held).is_err() {
-        held = Held::default();
-    }
-    held.fields = fields;
+fn holds_already(request: &str) -> String {
+    format!(
+        "secrets_failed: request {request} holds a value already; leave --request out to save another"
+    )
+}
+
+/// What is kept of a failed save, within a save's bounds: `None` when a field is not;
+/// else without the parts that do not fit, which are named.
+fn keepable(mut held: Held) -> Option<(Held, Vec<&'static str>)> {
     check_fields(held.fields.keys().map(String::as_str), &held).ok()?;
-    Some(held)
+    let mut dropped = Vec::new();
+    if !note_fits(&held) {
+        held.note = None;
+        dropped.push("note");
+    }
+    if !held.username.iter().all(|name| line_fits(name)) {
+        held.username = None;
+        dropped.push("username");
+    }
+    if !urls_fit(&held) {
+        held.urls = Vec::new();
+        dropped.push("URLs");
+    }
+    Some((held, dropped))
+}
+
+/// The longest note, username, and URL a save lists.
+const MAX_DETAIL: usize = 1024;
+
+fn note_fits(held: &Held) -> bool {
+    held.note
+        .as_ref()
+        .is_none_or(|note| note.len() <= MAX_DETAIL)
+}
+
+/// Whether a username or a URL fits.
+fn line_fits(text: &str) -> bool {
+    text.len() <= MAX_DETAIL && plain(text)
+}
+
+fn urls_fit(held: &Held) -> bool {
+    held.urls.len() <= MAX_URLS && held.urls.iter().all(|url| line_fits(url))
 }
 
 /// A save's own bounds: a title, 1 to 8 fields of at most 16 KiB each, and what
@@ -530,17 +589,12 @@ fn check_fields<'a>(fields: impl Iterator<Item = &'a str>, held: &Held) -> Resul
 
 fn check_details(held: &Held) -> Result<()> {
     ensure!(
-        held.note.as_ref().is_none_or(|note| note.len() <= 1024),
+        note_fits(held),
         "secrets_failed: a note is at most 1,024 bytes"
     );
-    let most = 1024;
     ensure!(
-        held.username
-            .iter()
-            .chain(&held.urls)
-            .all(|text| text.len() <= most && plain(text))
-            && held.urls.len() <= MAX_URLS,
-        "secrets_failed: a username or URL is 1 to {most} bytes, no control characters, and at most {MAX_URLS} URLs"
+        held.username.iter().all(|name| line_fits(name)) && urls_fit(held),
+        "secrets_failed: a username or URL is 1 to {MAX_DETAIL} bytes, no control characters, and at most {MAX_URLS} URLs"
     );
     Ok(())
 }

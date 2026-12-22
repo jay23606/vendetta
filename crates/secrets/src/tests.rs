@@ -22,6 +22,7 @@ struct Fixture {
     state: Arc<Mutex<ProviderState>>,
     calls: Arc<Mutex<Calls>>,
     others: Others,
+    unwritable: Arc<Mutex<Option<std::path::PathBuf>>>,
     fails: Arc<Mutex<Option<anyhow::Error>>>,
     given: Arc<Mutex<Given>>,
     admin: Arc<Mutex<Vec<String>>>,
@@ -187,6 +188,9 @@ impl Providers for Fixture {
         if let Some(failure) = self.fails.lock().unwrap().take() {
             return Err(failure);
         }
+        if let Some(dir) = self.unwritable.lock().unwrap().take() {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
         self.calls
             .lock()
             .unwrap()
@@ -214,6 +218,8 @@ pub(crate) struct Setup {
     slow: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) served: Arc<Mutex<Vec<(String, String)>>>,
     pub(crate) others: Others,
+    /// The store's folder, when it goes during the next save.
+    pub(crate) unwritable: Arc<Mutex<Option<std::path::PathBuf>>>,
     /// The next save's failure.
     pub(crate) fails: Arc<Mutex<Option<anyhow::Error>>>,
     /// What the sharing store gives a sandbox's agents.
@@ -223,7 +229,7 @@ pub(crate) struct Setup {
     pub(crate) config: Arc<Mutex<String>>,
     alerts: Arc<Mutex<Vec<String>>>,
     pub(crate) notices: Arc<Mutex<Vec<(String, String)>>>,
-    dir: tempfile::TempDir,
+    pub(crate) dir: tempfile::TempDir,
 }
 
 /// A worker's secrets with the fixture serving `test`, the config confirmed.
@@ -248,6 +254,7 @@ fn unconfirmed() -> Setup {
     let served = Arc::new(Mutex::new(vec![("test".to_owned(), "fake".to_owned())]));
     let others = Others::default();
     let fails = Arc::new(Mutex::new(None));
+    let unwritable = Arc::new(Mutex::new(None));
     let given = Arc::<Mutex<Given>>::default();
     let admin = Arc::<Mutex<Vec<String>>>::default();
     let config = Arc::new(Mutex::new(CONFIG.to_owned()));
@@ -265,6 +272,7 @@ fn unconfirmed() -> Setup {
             slow: slow.clone(),
             others: others.clone(),
             fails: fails.clone(),
+            unwritable: unwritable.clone(),
             given: given.clone(),
             admin: admin.clone(),
         }),
@@ -287,6 +295,7 @@ fn unconfirmed() -> Setup {
         served,
         others,
         fails,
+        unwritable,
         given,
         admin,
         config,

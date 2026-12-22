@@ -524,20 +524,47 @@ fn what_is_kept_is_within_a_saves_bounds() {
         change(&mut ask.held);
         words(setup.secrets.save(&me(), ask, &stop()))
     };
-    // The value stays; what is told with it is given again.
-    let text = hold(&|held| {
-        held.note = Some("n".repeat(1025));
+    // The value stays, with every part that fits; the others are named.
+    let taken = |text: &str| {
+        let requests = &setup.secrets.requests;
+        requests.take_kept(&kept(text), now_ms()).unwrap()
+    };
+    let full = |held: &mut Held| {
+        held.note = Some("for CI".into());
         held.username = Some("bot".into());
-    });
-    let held = setup
-        .secrets
-        .requests
-        .take_kept(&kept(&text), now_ms())
-        .unwrap();
-    assert_eq!(
-        (held.note, held.username, held.fields.len()),
-        (None, None, 1)
-    );
+        held.urls = vec!["https://a.example".into()];
+    };
+    let text = hold(&full);
+    assert!(!text.contains("does not fit"), "{text}");
+    for (change, named) in [
+        (
+            &(|held: &mut Held| held.note = Some("n".repeat(1025))) as &dyn Fn(&mut Held),
+            "the note",
+        ),
+        (
+            &|held| held.username = Some("two\nlines".into()),
+            "the username",
+        ),
+        (&|held| held.urls = vec!["u".into(); 17], "the URLs"),
+        (
+            &|held| {
+                held.note = Some("n".repeat(1025));
+                held.urls.push("u".repeat(1025));
+            },
+            "the note, the URLs",
+        ),
+    ] {
+        let text = hold(&|held| {
+            full(held);
+            change(held);
+        });
+        assert!(text.contains(&format!("does not fit: {named}; ")), "{text}");
+        let held = taken(&text);
+        assert_eq!(held.fields.len(), 1);
+        assert_eq!(held.note.is_none(), named.contains("note"));
+        assert_eq!(held.username.is_none(), named.contains("username"));
+        assert_eq!(held.urls.is_empty(), named.contains("URLs"));
+    }
     let named = |name: String| {
         move |held: &mut Held| {
             held.fields = [(name.clone(), SecretValue::new(VALUE.into()))].into();
@@ -681,14 +708,109 @@ fn a_retry_names_the_field_only_as_far_as_the_owner_allowed() {
         assert!(text.contains("keeps the fields one, two"), "{text}");
     }
     assert!(check(&setup, &me(), ahead(&id, &[])).unwrap().held);
-    // A new value is not taken for the kept one: it waits as its own.
-    let other = SaveAsk {
-        request: Some(id.clone()),
+}
+
+#[test]
+fn a_value_sent_with_a_request_that_has_one_waits_as_its_own() {
+    let setup = setup();
+    let sent = |request: &str| {
+        let ask = SaveAsk {
+            request: Some(request.to_owned()),
+            ..plain("Agents")
+        };
+        words(setup.secrets.save(&me(), ask, &stop()))
+    };
+    let hold = SaveAsk {
+        hold: true,
         ..plain("Agents")
     };
-    let text = words(setup.secrets.save(&me(), other, &stop()));
-    assert!(text.contains("keeps a value already"), "{text}");
-    assert_ne!(kept(&text), id);
+    let held = kept(&words(setup.secrets.save(&me(), hold, &stop())));
+    let card = asked(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    let refused = |request: &str| {
+        let text = sent(request);
+        assert!(
+            text.contains(&format!("{request} holds a value already")),
+            "{text}"
+        );
+        assert_ne!(kept(&text), request);
+    };
+    refused(&held);
+    refused(&card);
+    decide(&setup, &card, true, None);
+    refused(&card);
+    assert!(saved(&setup).is_empty());
+    // The card's own value is still the one saved.
+    let own = SaveAsk {
+        request: Some(card),
+        held: Held::default(),
+        ..plain("Agents")
+    };
+    setup.secrets.save(&me(), own, &stop()).unwrap();
+    assert_eq!(saved(&setup).len(), 1);
+    // Asked ahead and undecided, a card takes no value yet: that one waits too.
+    let ahead = asked(check(&setup, &me(), args("Agents")));
+    let text = sent(&ahead);
+    assert!(
+        text.contains(&format!("has not decided request {ahead} yet")),
+        "{text}"
+    );
+    assert_ne!(kept(&text), ahead);
+    decide(&setup, &ahead, true, None);
+    let made = SaveAsk {
+        request: Some(ahead),
+        ..plain("Agents")
+    };
+    setup.secrets.save(&me(), made, &stop()).unwrap();
+}
+
+#[test]
+fn a_retry_that_cannot_be_saved_leaves_the_kept_value_as_it_was() {
+    let setup = setup();
+    let mut hold = SaveAsk {
+        hold: true,
+        ..plain("Agents")
+    };
+    hold.held.note = Some("for CI".into());
+    let id = kept(&words(setup.secrets.save(&Who::Owner, hold, &stop())));
+    let again = |name: &str, note: Option<String>| {
+        let ask = SaveAsk {
+            request: Some(id.clone()),
+            held: Held {
+                fields: [(name.to_owned(), SecretValue::new(String::new()))].into(),
+                note,
+                ..Held::default()
+            },
+            ..plain("Agents")
+        };
+        setup.secrets.save(&Who::Owner, ask, &stop())
+    };
+    for text in [
+        words(again("", None)),
+        words(again("two\nlines", None)),
+        words(again(&"f".repeat(65), None)),
+        words(again("token", Some("n".repeat(1025)))),
+    ] {
+        assert!(text.starts_with("secrets_failed: a "), "{text}");
+        assert!(!text.contains("lost") && !text.contains(KEPT), "{text}");
+    }
+    let (_, item, _) = again("token", None).unwrap();
+    assert_eq!(item.fields, ["token"]);
+}
+
+#[test]
+fn a_save_that_cannot_be_recorded_is_still_a_save() {
+    let setup = setup();
+    let card = asked(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    decide(&setup, &card, true, None);
+    // Its grant is used up in the store once more after the save.
+    *setup.unwritable.lock().unwrap() = Some(setup.dir.path().join("secrets"));
+    let own = SaveAsk {
+        request: Some(card),
+        held: Held::default(),
+        ..plain("Agents")
+    };
+    setup.secrets.save(&me(), own, &stop()).unwrap();
+    assert_eq!(saved(&setup).len(), 1);
 }
 
 #[test]
