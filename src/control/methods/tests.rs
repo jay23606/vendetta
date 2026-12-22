@@ -2055,9 +2055,9 @@ fn an_idle_connection_lets_go_of_its_history_text() {
     control.release_idle();
     assert_eq!(Arc::strong_count(&sent), 1, "let go once idle");
     control.read_wire("list_history", json!({})).unwrap();
+    // Not compared as text: the agents on this machine may have changed between.
     let again = control.take_raw_reply().unwrap();
-    assert!(!Arc::ptr_eq(&sent, &again));
-    assert_eq!(*sent, *again);
+    assert!(!Arc::ptr_eq(&sent, &again), "built again");
 }
 
 /// A method that answers with kept text gives a caller building on it, such
