@@ -192,6 +192,8 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     var voice: ((OutgoingAttachment) -> Void)?
     /// Why a voice note can't be sent now, whatever is written; nil when it can.
     var voiceWaits: String? = nil
+    /// Takes the voice note still being recorded as a link closes it; nil drops it.
+    var keptVoice: ((OutgoingAttachment) -> Void)? = nil
     /// Shown before voice or the actions whether or not there is anything to
     /// send, as a new agent's To Master.
     var beside: ((_ canSend: Bool) -> AnyView)? = nil
@@ -306,6 +308,7 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
         .onChange(of: waits) { askedVoice = false }
         .animation(.quietMotion, value: recorder.active)
         .animation(.quietMotion, value: attachments.count)
+        .asLinkCloses { if let keptVoice, let note = recorder.finish() { keptVoice(note) } }
         .onDisappear { _ = recorder.finish(cancel: true) }
         .editsPhotos($attachments, editing: $editing)
     }
@@ -341,6 +344,7 @@ struct SendArrow: View {
 /// The chat composer's text in full screen: the same
 /// send, attachments, and voice, with the format bar; collapse returns.
 struct ExpandedComposer: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Binding var text: String
     @Binding var attachments: [OutgoingAttachment]
@@ -355,6 +359,9 @@ struct ExpandedComposer: View {
                 voice(note)
                 dismiss()
             }
+        }, keptVoice: { note in
+            // It covers its own chat.
+            if case .topic(let topic)? = model.current { model.send(text: "", topic: topic, attachments: [note], held: true) }
         }) {
             HStack(spacing: 8) {
                 Text(title).font(.headline).foregroundStyle(Quiet.ink).lineLimit(1)

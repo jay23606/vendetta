@@ -483,6 +483,73 @@ final class VendettaUITests: XCTestCase {
         XCTAssertFalse(discard.exists)
     }
 
+    /// A voice note being recorded for a new agent as a link closes its form waits there, unsent.
+    func testALinkKeepsAVoiceNoteBeingRecorded() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestScenario", "paired"]
+        app.launchEnvironment["MUX_VOICE_NOTE"] = "1"
+        app.launch()
+        startNewAgent(app)
+        let mic = app.buttons["Record a voice message"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        let at = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        at.press(forDuration: 1, thenDragTo: at.withOffset(CGVector(dx: 0, dy: -160)))
+        XCTAssertTrue(app.buttons["Send voice message"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.system.open(URL(string: "vendetta://topic/t-coach")!)
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+        if ask.waitForExistence(timeout: 2) { ask.tap() }
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        startNewAgent(app)
+        XCTAssertTrue(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 5))
+        screenshot(app, "link-voice-note-back")
+    }
+
+    /// A link opened from outside closes what stands over the chats; the form it closed has its words again.
+    func testALinkClosesWhatStandsOverTheChatsAndKeepsADraft() {
+        let app = launch()
+        let coach = URL(string: "vendetta://topic/t-coach")!
+        let lead = URL(string: "vendetta://topic/t-lead")!
+        let title = app.buttons["chat-title"]
+        // The running app takes it: `app.open` would launch it anew.
+        func open(_ url: URL) {
+            XCUIDevice.shared.system.open(url)
+            let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+            if ask.waitForExistence(timeout: 2) { ask.tap() }
+        }
+        open(lead)
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        screenshot(app, "link-info-open")
+        open(coach)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.label.contains("Training coach"), title.label)
+        screenshot(app, "link-info-closed")
+        app.navigationBars.buttons.firstMatch.tap()
+        startNewAgent(app)
+        let words = app.textViews["full-composer"]
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        words.typeText("Book the flights")
+        XCTAssertEqual(words.value as? String, "Book the flights")
+        open(lead)
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertFalse(title.label.contains("Training coach"), title.label)
+        app.navigationBars.buttons.firstMatch.tap()
+        startNewAgent(app)
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        XCTAssertEqual(words.value as? String, "Book the flights")
+        screenshot(app, "link-draft-back")
+        app.buttons["new-chat-cancel"].tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5))
+        startNewAgent(app)
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(words.value as? String, "Book the flights")
+    }
+
     func testTerminalOpensInASheetAndStaysOutOfTheChat() {
         let app = launch()
         openChat(app, "topic-t-running")
