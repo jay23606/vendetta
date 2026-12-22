@@ -919,8 +919,8 @@ final class AppModelTests: XCTestCase {
         }
     }
 
-    /// Beneath a sheet nobody would see the microphone start: what was asked for starts once it closes, or not at all
-    /// when that takes too long.
+    /// Beneath a sheet nobody would see the microphone start: what was asked for closes those that stand, and starts
+    /// once one the owner opened since closes, or not at all when that takes too long.
     func testNothingStartsToListenBeneathASheet() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -942,8 +942,10 @@ final class AppModelTests: XCTestCase {
                 let known = await wait { model.offersKnown && model.synced }
                 XCTAssertTrue(known)
                 let listens = { model.voiceMode != nil || model.command != nil }
-                screen.present(UIViewController(), animated: false, completion: nil)
+                model.offersKnown = false
                 ask(model)
+                screen.present(UIViewController(), animated: false, completion: nil)
+                model.offersKnown = true
                 XCTAssertNotNil(model.asked, "\(index)")
                 if !inTime {
                     let over = await wait { model.asked == nil }
