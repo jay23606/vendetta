@@ -3,6 +3,9 @@
 use super::{Control, HashMap, Owner, Refusal, Result, conversation_key, discovery, ensure};
 use serde_json::{Value, json};
 
+/// How long a caller's agent may take to be listed after the worker starts.
+const LISTED: std::time::Duration = std::time::Duration::from_secs(10);
+
 pub(crate) fn decode_image(mime_type: &str, data: &str) -> Result<vendetta_media::Image> {
     let decoded = vendetta_media::Image::from_bytes(base64::Engine::decode(
         &base64::engine::general_purpose::STANDARD,
@@ -497,6 +500,22 @@ impl Control {
         self.forget_scan();
         let listing = self.call("list_agents", json!({})).ok()?;
         find(&listing)
+    }
+
+    /// Waits, up to [`LISTED`], while an agent runs the caller by its processes
+    /// and is not listed: a worker just started knows its agents only once their
+    /// harness plugins answer, and a secret refused meanwhile may be the only copy.
+    pub(crate) fn await_listed(&mut self) -> Result<()> {
+        let until = std::time::Instant::now() + LISTED;
+        while matches!(self.not_agent_check(), Err(Refusal::Agent { .. }))
+            && self.calling_agent().is_none()
+            && std::time::Instant::now() < until
+        {
+            crate::control::server::ensure_serving()?;
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            self.forget_scan();
+        }
+        Ok(())
     }
 
     /// The `list_agents` entry whose conversation or process key is `key`:

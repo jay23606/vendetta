@@ -395,6 +395,7 @@ pub(super) fn try_handle(
             })
         })(),
         method if vendetta_secrets::methods::serves(method) => (|| -> Result<Value> {
+            control.await_listed()?;
             let who = secrets_caller(&mut *control, peer, reporter);
             let peer = writer.peer()?;
             while_connected(&peer, stop, |stop| {

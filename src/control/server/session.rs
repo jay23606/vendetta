@@ -214,6 +214,7 @@ impl Session {
             // Inside a sandbox, an agent's secret call: its host decides.
             method if vendetta_people::people::sandboxes::secrets::forwards(method) => {
                 (|| -> Result<Value> {
+                    control.await_listed()?;
                     let caller = control.call("caller_identity", json!({}))?;
                     vendetta_people::people::sandboxes::secrets::forward(
                         method,
