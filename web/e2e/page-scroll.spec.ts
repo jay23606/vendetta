@@ -171,6 +171,22 @@ test("the app's own glide arrives though a page jumps in the middle of it", asyn
     await drawn();
     expect(await fromEnd(), `${wait} ms in`).toBeLessThan(2);
   }
+  // The owner's key in the middle of it goes where it goes, whatever the page says.
+  for (const key of ["Home", "PageUp"]) {
+    await rest();
+    await box.evaluate((el) => el.scrollTo({ top: 0, behavior: "instant" }));
+    await drawn();
+    await page.getByRole("button", { name: "Jump to latest" }).click();
+    await expect.poll(place, key).toBeGreaterThan(20);
+    await box.press(key);
+    await inside.evaluate("low.click()");
+    // sleep-ok: the glide would have arrived by now
+    await page.waitForTimeout(700);
+    await inside.evaluate("low.click()");
+    await drawn();
+    expect(await place(), key).toBeLessThan(800);
+    expect(await fromEnd(), key).toBeGreaterThan(300);
+  }
   // Where nothing was to glide, the next jump is put back as any.
   const stood = await rest();
   expect(stood).toBeGreaterThan(0);
@@ -265,7 +281,7 @@ test("the owner scrolls the chat past a page that keeps asking to move it", asyn
 });
 
 test("two pages in one chat jump at once and the chat stays", async ({ page }) => {
-  const { inside, place, rest, drawn } = await scrollTest(page);
+  const { card, inside, place, rest, drawn } = await scrollTest(page);
   await postPage(SCROLL_TEST.replace("Scroll test", "Second page"), "t4", "2026-10-31-second-page.html");
   const other = page.locator(".page-card", { hasText: "Second page" });
   await expect(other.locator(".page-frame__loading")).toHaveCount(0);
@@ -278,6 +294,14 @@ test("two pages in one chat jump at once and the chat stays", async ({ page }) =
   await inside.evaluate("scrollTo(0, 0); low.scrollIntoView()");
   await drawn();
   expect(await place()).toBe(stood);
+  // The owner's press in one works, whatever the other says.
+  for (const id of ["link", "press"]) {
+    const before = await rest();
+    await card.frameLocator("iframe").locator(`#${id}`).click();
+    await expect.poll(place, id).toBeGreaterThan(before + 100);
+    await drawn();
+    expect(await place(), id).toBeGreaterThan(before + 100);
+  }
 });
 
 test("a chat close to its end stays as close when a page jumps, and a smooth jump does not ride on the owner's wheel", async ({ page }) => {
@@ -307,6 +331,8 @@ test("the owner's press on a page, a #id link or a button, brings what it opens 
   }
   // What the page's code did before a press takes nothing from it.
   const asked = await rest();
+  // sleep-ok: the last press lets the page scroll for a second
+  await page.waitForTimeout(1100);
   await inside.evaluate("low.focus()");
   await drawn();
   expect(await place()).toBe(asked);

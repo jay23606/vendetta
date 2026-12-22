@@ -1,6 +1,6 @@
 // The chat, or what else a page's frame is shown in, stays where it is when the page's own code scrolls it.
 import { useCallback, useEffect, useRef } from "react";
-import { glideOf, movedOurselves, scrollOurselves } from "./answerGuard";
+import { endGlide, glideOf, movedOurselves, scrollOurselves } from "./answerGuard";
 
 /** A page's word that it may scroll, and what that scrolled, either first, come at most this far apart, in ms. */
 const NEAR = 100;
@@ -8,6 +8,8 @@ const NEAR = 100;
 const HANDS = 250;
 /** A key's glide lasts at most this long, in ms. */
 const KEY_GLIDE = 1_000;
+/** What the owner's press on a page brings into sight glides there at most this long, in ms. */
+const OPEN_GLIDE = 1_500;
 /** A held mouse button moved further than this, in px, selects or drags. */
 const DRAG = 4;
 /** Each lasts this many drawn frames at least: a busy app hears of both late, but draws none meanwhile. */
@@ -51,7 +53,7 @@ export function scroller(element: HTMLElement): HTMLElement | null {
   return null;
 }
 
-type Word = "moves" | "held" | "swiped" | "pressed";
+type Word = "moves" | "held" | "swiped" | "pressed" | "opens";
 
 /** One scrolled box and every page in it. */
 interface Watch {
@@ -62,8 +64,8 @@ interface Watch {
 const watched = new WeakMap<HTMLElement, Watch>();
 
 /**
- * Puts `box` back when it moved near a page's `moves` and neither the app nor the owner's wheel, finger, key, scrollbar
- * or selection was moving it. A box that stood at its end is at its end again if it grew meanwhile, and one the app was
+ * Puts `box` back when it moved near a page's `moves` and neither the app nor the owner's wheel, finger, key, scrollbar,
+ * selection or press on a page was moving it. A box that stood at its end is at its end again if it grew meanwhile, and one the app was
  * gliding is where that went.
  */
 function watch(box: HTMLElement): Watch {
@@ -82,12 +84,23 @@ function watch(box: HTMLElement): Watch {
   let step = 0;
   /** Which way their key goes: 1 is down, 0 either. */
   let way = 0;
+  /** When they last took over from the app's glide, which may take one more step. */
+  let left = 0;
+  /** Their press on a page scrolls: since when, and the last step of it. */
+  const opened = lately(NEAR);
+  let opening = { at: 0, step: 0 };
   /** The mouse button is held in the box from here: on its scrollbar, or in what may be a selection. */
   let press: { bar: boolean; x: number; y: number; dragged: boolean; scrolled: boolean } | undefined;
 
+  /** The owner takes over from the app's glide. */
+  const leaves = () => {
+    if (glideOf(box)) left = performance.now();
+    glide = undefined;
+    endGlide(box);
+  };
   const takes = (tool: typeof by, to = 0) => {
     way = to;
-    glide = undefined;
+    leaves();
     if (tool !== by || !hands.holds()) step = 0;
     by = tool;
     began = performance.now();
@@ -96,7 +109,16 @@ function watch(box: HTMLElement): Watch {
   /** Whether a step of `go` px is the owner's. */
   const owners = (go: number): boolean => {
     if (press && (press.bar || press.dragged)) return (press.scrolled = true);
+    // One leap, or a glide.
+    if (opened.holds() && (!opening.step || (opening.step * go > 0 && Math.abs(go) <= box.clientHeight / 2))) {
+      opening.step = go;
+      if (performance.now() - opening.at < OPEN_GLIDE) opened.mark();
+      return true;
+    }
     if (!hands.holds()) return false;
+    const last = performance.now() - left < NEAR && Math.abs(go) <= box.clientHeight / 2;
+    left = 0;
+    if (last && way * go < 0) return true;
     // A key goes as far as it likes, for as long as its glide lasts.
     if (by === "key") {
       if (way * go < 0) return false;
@@ -157,14 +179,16 @@ function watch(box: HTMLElement): Watch {
   const down = (event: PointerEvent) => {
     if (event.pointerType !== "mouse") return;
     const bar = event.target === box && event.offsetX >= box.clientWidth;
+    if (bar) leaves();
     press = { bar, x: event.clientX, y: event.clientY, dragged: false, scrolled: bar };
   };
   /** A scrollbar let go may say so only with the next move. */
   const release = (event: PointerEvent) => {
     if (!press) return;
     if (event.type === "pointermove" && event.buttons) {
-      press.dragged ||= Math.hypot(event.clientX - press.x, event.clientY - press.y) > DRAG;
-      return;
+      if (press.dragged || Math.hypot(event.clientX - press.x, event.clientY - press.y) <= DRAG) return;
+      press.dragged = true;
+      return leaves();
     }
     const { scrolled } = press;
     press = undefined;
@@ -182,12 +206,17 @@ function watch(box: HTMLElement): Watch {
     pages: 0,
     hear(word) {
       if (word === "pressed") return told.stop();
+      if (word === "opens") {
+        if (!opened.holds()) opening = { at: performance.now(), step: 0 };
+        if (jumped.holds()) moved = undefined;
+        return opened.mark();
+      }
       if (word !== "moves") return takes(word === "held" ? "wheel" : "finger");
       told.mark();
       if (!land() && moved && jumped.holds()) undo(moved);
     },
     stop() {
-      for (const mark of [told, hands, jumped, glided]) mark.stop();
+      for (const mark of [told, hands, jumped, glided, opened]) mark.stop();
       box.removeEventListener("scroll", scrolled, { capture: true });
       box.removeEventListener("wheel", wheel);
       box.removeEventListener("touchmove", swipe);

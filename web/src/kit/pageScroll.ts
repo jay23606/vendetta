@@ -11,8 +11,9 @@ const SMOOTH_FOR = 1_500;
  * that is no scroll, a key). At any other time its script says `moves` as it calls what can scroll,
  * and the host puts the chat back (`ui/pageStays.ts`); inside the page all goes as the browser does
  * it. It says `held` while the owner turns the wheel over the page and `swiped` while they swipe it,
- * which the host cannot see, and `pressed` at a press, from which what the page called before
- * counts no more. A frame the page writes itself (`srcdoc`) runs this too, and speaks
+ * which the host cannot see, `pressed` at a press, from which what the page called before
+ * counts no more, and `opens` as that press scrolls: another page in the chat may be calling
+ * meanwhile. A frame the page writes itself (`srcdoc`) runs this too, and speaks
  * through the page: also of a press in it, as the page's own.
  *
  * `tell` takes the words, `target` is `pageTarget`. The function runs as text, in the page: it uses nothing from here.
@@ -21,14 +22,29 @@ function pageScroll(tell: (word: string) => void, WINDOW: number, SMOOTH: number
   const native = { now: Date.now, apply: Reflect.apply };
   let press = 0;
   let held = 0;
-  /** When the page's code last called what can scroll, unpressed. */
+  /** When the page last called what can scroll, and the word that said so. */
   let called = 0;
+  let said = "moves";
+  const calls = (word: string) => {
+    called = native.now();
+    said = word;
+    tell(word);
+  };
   const pressed = () => {
     press = native.now();
     called = 0;
     tell("pressed");
   };
-  for (const kind of ["pointerdown", "pointerup", "click", "keydown"])
+  /** A link followed, a field reached or a key that scrolls does it without a call. */
+  const opens = () => {
+    pressed();
+    calls("opens");
+  };
+  addEventListener("click", (e) => void (e.isTrusted && opens()), true);
+  const scrolls = ({ key, target: at }: KeyboardEvent) =>
+    /^(Tab|Enter|Home|End|Page.*|Arrow.*)$/.test(key) || (key === " " && !(at as Element).closest("input,textarea,[contenteditable]"));
+  addEventListener("keydown", (e) => void (e.isTrusted && (scrolls(e) ? opens : pressed)()), true);
+  for (const kind of ["pointerdown", "pointerup"])
     // A finger that comes down may be about to scroll.
     addEventListener(kind, (e) => void (e.isTrusted && (kind !== "pointerdown" || (e as PointerEvent).pointerType === "mouse") && pressed()), true);
   for (const kind of ["wheel", "touchmove"])
@@ -41,17 +57,13 @@ function pageScroll(tell: (word: string) => void, WINDOW: number, SMOOTH: number
       },
       { capture: true, passive: true },
     );
-  const moves = () => {
-    if (native.now() - press <= WINDOW) return;
-    called = native.now();
-    tell("moves");
-  };
+  const moves = () => calls(native.now() - press <= WINDOW ? "opens" : "moves");
   const says = (on: object | undefined, names: string[]) => {
-    const calls = on as Record<string, unknown> | undefined;
+    const has = on as Record<string, unknown> | undefined;
     for (const name of names) {
-      const call = calls?.[name];
-      if (!calls || typeof call !== "function") continue;
-      calls[name] = {
+      const call = has?.[name];
+      if (!has || typeof call !== "function") continue;
+      has[name] = {
         [name](this: unknown, ...args: unknown[]) {
           if (name !== "focus" || !(args[0] as FocusOptions | undefined)?.preventScroll) moves();
           return native.apply(call, this, args);
@@ -72,7 +84,7 @@ function pageScroll(tell: (word: string) => void, WINDOW: number, SMOOTH: number
   addEventListener("click", (e) => void (e.isTrusted || moves()), true);
   addEventListener("hashchange", () => void (target(location.hash) && moves()));
   // A smooth one goes on after its call, the chat with it.
-  addEventListener("scroll", () => void (native.now() - called < SMOOTH && tell("moves")), { capture: true, passive: true });
+  addEventListener("scroll", () => void (native.now() - called < SMOOTH && tell(said)), { capture: true, passive: true });
 
   const MARK = "/*vendetta-scroll*/";
   const nested = `<script>${MARK}(${pageScroll})(function(word){parent.postMessage({vendettaScroll:word},"*")},${WINDOW},${SMOOTH},${target})${["<", "/script>"].join("")}`;
@@ -84,10 +96,11 @@ function pageScroll(tell: (word: string) => void, WINDOW: number, SMOOTH: number
     "message",
     (e) => {
       const word = (e.data as { vendettaScroll?: unknown } | null)?.vendettaScroll;
-      if (word !== "held" && word !== "swiped" && word !== "moves" && word !== "pressed") return;
+      if (word !== "held" && word !== "swiped" && word !== "moves" && word !== "pressed" && word !== "opens") return;
       e.stopImmediatePropagation();
       if (word === "moves") moves();
       else if (word === "pressed") pressed();
+      else if (word === "opens") opens();
       else tell(word);
     },
     true,

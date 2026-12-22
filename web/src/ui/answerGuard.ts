@@ -37,7 +37,7 @@ export function bring(el: Element) {
 
 /** How far each scroller has moved without the reader, and those the app is gliding now, with what takes them there. */
 const moves = new WeakMap<Element, number>();
-const gliding = new WeakMap<Element, Glide>();
+const gliding = new WeakMap<Element, { run: Glide; end: () => void }>();
 type Glide = (behavior: ScrollBehavior) => void;
 const TAKES_OVER = ["wheel", "touchmove"];
 
@@ -50,7 +50,10 @@ export function scrolledItself(el: Element, by: number) {
 export const movedOurselves = (el: Element): number => moves.get(el) ?? 0;
 
 /** What takes `el` where the app is gliding it now. */
-export const glideOf = (el: Element): Glide | undefined => gliding.get(el);
+export const glideOf = (el: Element): Glide | undefined => gliding.get(el)?.run;
+
+/** The reader takes `el` over from the app's glide, as by a key or the scrollbar. */
+export const endGlide = (el: Element) => gliding.get(el)?.end();
 
 /** Scrolls `el` by `run`, as the app's own move and not the reader's. */
 export function scrollOurselves(el: Element, run: () => void) {
@@ -68,9 +71,11 @@ export function glideOurselves(el: Element, run: Glide) {
   el.scrollTo({ top: from, behavior: "instant" });
   run("smooth");
   scrolledItself(el, el.scrollTop - from);
-  const going = gliding.has(el);
-  gliding.set(el, run);
-  if (going) return;
+  const going = gliding.get(el);
+  if (going) {
+    going.run = run;
+    return;
+  }
   // It ends as it stands still, or as the reader takes over.
   const end = () => {
     gliding.delete(el);
@@ -78,7 +83,8 @@ export function glideOurselves(el: Element, run: Glide) {
     for (const type of TAKES_OVER) el.removeEventListener(type, end);
   };
   // A scroll before the glide may say its own end only now: the glide's own is where nothing moves any more.
-  const ended = () => still(el, () => gliding.has(el) && end());
+  const ended = () => still(el, () => gliding.get(el)?.end === end && end());
+  gliding.set(el, { run, end });
   el.addEventListener("scrollend", ended, { passive: true });
   for (const type of TAKES_OVER) el.addEventListener(type, end, { passive: true });
 }

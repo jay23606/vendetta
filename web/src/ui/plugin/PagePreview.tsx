@@ -180,7 +180,7 @@ function Frame({ html, blob, mode, scale, height, onShown }: { html: string; blo
         if (data.method === "load") {
           const outcome = await store.loadPageState(blob);
           reply(outcome.kind === "done" ? { ok: true, value: outcome.value ?? null } : { ok: false, message: outcome.message });
-        } else if (data.method === "moves" || data.method === "held" || data.method === "swiped" || data.method === "pressed") {
+        } else if (data.method === "moves" || data.method === "held" || data.method === "swiped" || data.method === "pressed" || data.method === "opens") {
           pageStays(data.method);
         } else if (data.method === "send" || data.method === "save") {
           reply({ ok: false, message: "This is a preview" });
