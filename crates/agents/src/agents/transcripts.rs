@@ -26,6 +26,8 @@ pub struct ReadResult {
     pub path: Option<PathBuf>,
     /// Where `image_refs` are read against.
     pub local_root: Option<PathBuf>,
+    /// The next reply is held back: a read from then on gives it (Unix ms).
+    pub held_until_ms: Option<i64>,
 }
 
 pub struct ProgressResult {
@@ -270,6 +272,7 @@ pub fn read(
             reset: false,
             path: None,
             local_root: None,
+            held_until_ms: None,
         });
     }
     let read = harness_link::link(provider)?
@@ -288,6 +291,7 @@ pub fn read(
         reset: read.reset,
         path: read.path,
         local_root: read.local_root,
+        held_until_ms: read.held_until_ms,
     })
 }
 

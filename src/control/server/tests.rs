@@ -1369,6 +1369,42 @@ fn a_harness_answer_is_taken_and_watched_between_agent_scans() {
 }
 
 #[test]
+fn a_held_reply_is_reported_once_when_a_read_gives_it_or_with_a_write_before() {
+    let key = "vendetta:process:v1/test-held";
+    let changed = [Event::Transcript {
+        process_key: key.into(),
+    }];
+    held_until(key, 1_000);
+    assert_eq!(held_events(999), []);
+    assert_eq!(held_events(1_000), changed);
+    assert_eq!(held_events(2_000), []);
+
+    // The write is reported, and reading it again says what is still held.
+    let directory = vendetta_layers_testing::tempdir().unwrap();
+    let path = directory.path().join("t.jsonl");
+    fs::write(&path, "{}\n").unwrap();
+    let mut observed = Observed::default();
+    observed.transcripts.insert(
+        key.into(),
+        Transcript {
+            session_id: "s".into(),
+            provider: "omp".into(),
+            path: Some(path),
+            resolved: Instant::now(),
+            state: "idle".into(),
+            stamp: None,
+        },
+    );
+    held_until(key, 1_000);
+    assert_eq!(transcript_events(&mut observed), changed);
+    assert_eq!(held_events(2_000), []);
+    // Nothing written: it stays due.
+    held_until(key, 1_000);
+    assert_eq!(transcript_events(&mut observed), []);
+    assert_eq!(held_events(2_000), changed);
+}
+
+#[test]
 fn a_lookup_asked_while_its_harness_looks_looks_again_after_a_miss() {
     use std::sync::atomic::AtomicUsize;
     let key = "vendetta:process:v1/test-locate-again";

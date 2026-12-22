@@ -72,6 +72,7 @@ impl Harness for Echo {
             has_more: true,
             reset: false,
             path: read.session.hint.clone(),
+            held_until_ms: Some(6),
         })
     }
     fn prepare_input(&self, read: &MessagesRead) -> Result<Cursor> {

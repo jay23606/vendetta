@@ -71,6 +71,10 @@ pub struct Messages {
     /// harness keeps some there: what `image_refs` are read against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_root: Option<PathBuf>,
+    /// The next reply is held back, as the agent may yet go on past it: a read
+    /// from then on (Unix ms) gives it, though nothing more is written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_until_ms: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
