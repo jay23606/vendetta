@@ -28,6 +28,7 @@ const { winEmit, docEmit, clearListeners } = vi.hoisted(() => {
     window: win,
     document: { ...doc, visibilityState: "visible", hasFocus: () => true, title: "", documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } } },
     location: { hash: "", pathname: "/", search: "" },
+    history: { state: null, replaceState() {} },
   });
   return {
     winEmit: (type: string) => win.dispatchEvent(new Event(type)),

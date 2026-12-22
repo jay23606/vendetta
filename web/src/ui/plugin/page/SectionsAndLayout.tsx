@@ -3,13 +3,13 @@ import { ArrowLeft, ArrowUpRight, ChevronRight, ListFilter } from "lucide-react"
 import { useId, useState } from "react";
 import { type UiAsk, type UiNode, type UiPage, childrenOf, readOf } from "../../../kit/ui";
 import { readLocal, writeLocal } from "../../../model/storage";
-import { pageKey, uiBusyKey } from "../../../model/slices/ui";
+import { uiBusyKey } from "../../../model/slices/ui";
 import { store, useApp } from "../../../model/store";
 import { Button, ProviderIcon, cx } from "../../common";
 import { AskDialog } from "../Ask";
 import { SearchField, barOnPhone, narrowsMore } from "../filters";
 import { UiIcon } from "../icons";
-import { type PageContext, Place, openedFrom, shownChildren, text, toneClass, usePage } from "./context";
+import { type PageContext, Place, shownChildren, text, toneClass, useCameFrom, usePage } from "./context";
 import { Children, Node } from "./Node";
 
 export function StackNode({ node }: { node: UiNode }) {
@@ -104,9 +104,8 @@ export function HeaderNode({ node }: { node: UiNode }) {
   // Narrow, a page of lanes has no room for it; any other page shows it whole under the title, as iOS does.
   const subtitle = text(node.subtitle) && (!c.narrow || !Object.values(c.page.nodes).some((n) => n.kind === "lanes"));
   // Opened from another of the plugin's pages, without a way back of its own: one to that page (a phone's is the shell's).
-  const from = openedFrom(c.plugin, c.pageId);
-  const fromTitle = useApp((s) => (from ? s.uiPages.get(pageKey(c.plugin, from))?.data?.title : undefined));
-  const back = !c.narrow && from && fromTitle && !Object.values(c.page.nodes).some((n) => n.back === true);
+  const from = useCameFrom();
+  const back = !c.narrow && !c.embedded && from?.title && !Object.values(c.page.nodes).some((n) => n.back === true);
   return (
     <PageHead
       title={text(node.title)}
@@ -114,8 +113,8 @@ export function HeaderNode({ node }: { node: UiNode }) {
       panel={c.embedded}
       back={
         back && (
-          <Button size="sm" variant="ghost" className="page-back" icon={<ArrowLeft size={15} aria-hidden />} label={`Back to ${fromTitle}`} onClick={() => store.show({ kind: "plugin", plugin: c.plugin, page: from })}>
-            {fromTitle}
+          <Button size="sm" variant="ghost" className="page-back" icon={<ArrowLeft size={15} aria-hidden />} label={`Back to ${from.title}`} onClick={() => store.goBack()}>
+            {from.title}
           </Button>
         )
       }
@@ -173,7 +172,8 @@ export function ButtonNode({ k, node }: { k: string; node: UiNode }) {
   const icon = node.icon ? <UiIcon icon={node.icon as { symbol?: string }} size={15} /> : node.back === true ? <ArrowLeft size={15} aria-hidden /> : undefined;
   const busy = useApp((s) => s.uiBusy.has(uiBusyKey(c.plugin, k, { page: c.pageId })));
   const [asking, setAsking] = useState<UiAsk>();
-  if (node.back === true && c.narrow && !c.embedded && openedFrom(c.plugin, c.pageId)) return null;
+  const from = useCameFrom();
+  if (node.back === true && c.narrow && !c.embedded && from) return null;
   // A quiet one with an icon is its icon alone.
   const alone = style === "ghost" && !!node.icon;
   const run = () => {

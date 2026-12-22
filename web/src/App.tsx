@@ -4,11 +4,10 @@ import { ContextAccent } from "./ui/ContextAccent";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { pageKey } from "./model/slices/ui";
 import { routePath, store, useApp } from "./model/store";
 import { AlertBanner } from "./ui/AlertBanner";
 import { PluginScreen } from "./ui/plugin/PluginPage";
-import { openedFrom } from "./ui/plugin/page/context";
+import { useCameFrom } from "./ui/plugin/page/context";
 import { Chat } from "./ui/Chat";
 import { Home } from "./ui/Home";
 import { cx } from "./ui/common";
@@ -95,14 +94,10 @@ export function App() {
     return (pages.find((c) => "page" in c.on && c.on.page === route.page) ?? pages[0])?.label;
   });
 
-  // A page in the viewer goes back to where it was opened from.
-  const pageViewFrom = useApp((s) => (route.kind === "page_view" ? s.pageViewFrom : undefined));
-  // A plugin's page, to the one it was opened from.
-  const pageFrom = route.kind === "plugin" ? openedFrom(route.plugin, route.page) : undefined;
-  const pageFromTitle = useApp((s) => (route.kind === "plugin" && pageFrom ? s.uiPages.get(pageKey(route.plugin, pageFrom))?.data?.title : undefined));
+  // A plugin's page or one in the viewer goes back to where it was opened from.
+  const from = useCameFrom();
   const back = (() => {
-    if (route.kind === "page_view" && pageViewFrom) return { href: pageViewFrom, label: "Back" };
-    if (route.kind === "plugin" && pageFrom) return { href: `#/${routePath({ kind: "plugin", plugin: route.plugin, page: pageFrom })}`, label: pageFromTitle ?? "Back" };
+    if (from) return { href: from.href, label: from.title ?? "Back" };
     if (route.kind === "schedule") return { href: `#/${routePath({ kind: "schedules", project: route.project })}`, label: "Schedules" };
     return { href: "#/", label: "Chats" };
   })();
@@ -112,7 +107,8 @@ export function App() {
     const own = [...document.querySelectorAll<HTMLElement>(".shell__main :is(.page-back, [data-back])")].find(seen);
     if (own) return void own.click();
     if (route.kind === "home") return false;
-    location.hash = back.href;
+    if (from) store.goBack();
+    else location.hash = back.href;
   });
   if (!loaded) return <div className="boot" aria-busy="true" />;
   if (!paired) return <Pairing />;
@@ -176,7 +172,15 @@ export function App() {
       <div className="shell__panel">
         <div className="shell__main">
           {narrow && route.kind !== "home" && (
-            <a className="back-link" href={back.href}>
+            <a
+              className="back-link"
+              href={back.href}
+              onClick={(event) => {
+                if (!from || event.metaKey || event.ctrlKey || event.shiftKey) return;
+                event.preventDefault();
+                store.goBack();
+              }}
+            >
               <ArrowLeft size={16} aria-hidden /> <span className="back-link__label">{back.label}</span>
             </a>
           )}

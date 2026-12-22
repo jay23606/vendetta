@@ -13,6 +13,19 @@ import { sectionsNow } from "../sections";
 import type { AppStore } from "../store";
 import { type Route, nextFocusId, parseRoute, routePath } from "./types";
 
+/** The addresses the shown screen was opened from, nearest first: kept with its entry in the browser's history, so
+ * going back or a reload brings them again, and a visit by any other road has none. */
+export function wayBack(): readonly string[] {
+  const kept = history.state as { at?: string; from?: string[] } | null;
+  return kept?.at === location.hash ? (kept.from ?? []) : [];
+}
+
+function goTo(path: string, inPlace: boolean, from: readonly string[]) {
+  if (inPlace) location.replace(path);
+  else location.hash = path;
+  history.replaceState(from.length ? { at: location.hash, from } : null, "");
+}
+
 export class NavigationSlice {
   /** `#/conversation/<hash>[/reply/<anchor>]`, as ntfy alerts name a conversation: opens its chat. */
   conversationLink(this: AppStore): boolean {
@@ -313,6 +326,7 @@ export class NavigationSlice {
     if (this.voiceLink() || this.conversationLink() || this.pushLink()) return;
     const before = this.route;
     this.route = parseRoute(location.hash);
+    this.cameFrom = wayBack();
     this.syncOverride();
     // Ending the line goes back to where the owner was.
     if (this.route.kind === "command" && before.kind !== "command") this.commandFrom = before;
@@ -338,14 +352,23 @@ export class NavigationSlice {
     return true;
   }
 
-  /** Opens an app page; `inPlace` puts it in the shown page's place in the browser's history, as a picker's choice does. */
-  show(this: AppStore, route: Route, inPlace = false) {
+  /**
+   * Opens an app page; `inPlace` puts it in the shown page's place in the browser's history, as a picker's choice does.
+   * With `fromHere` its way back leads to the shown one, as from a page in the viewer always.
+   */
+  show(this: AppStore, route: Route, inPlace = false, fromHere = route.kind === "page_view") {
     if (route.kind === "topic" && route.topic && !this.state.topics[route.topic]) return;
     const path = "#/" + routePath(route);
     if (location.hash === path) return;
-    if (route.kind === "page_view") this.pageViewFrom = location.hash || "#/";
-    if (inPlace) location.replace(path);
-    else location.hash = path;
+    // One that led here is gone back to, so ways back never go round.
+    const way = [location.hash || "#/", ...this.cameFrom];
+    goTo(path, inPlace, inPlace ? this.cameFrom : fromHere ? way.slice(way.indexOf(path) + 1) : []);
+  }
+
+  /** Back to the screen the shown one was opened from, which keeps its own way back. */
+  goBack(this: AppStore) {
+    const [to, ...from] = this.cameFrom;
+    if (to) goTo(to, false, from);
   }
 
   /** The chat state as shown: chats of conversations being resumed read as starting. */

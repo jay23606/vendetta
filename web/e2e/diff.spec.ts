@@ -382,6 +382,20 @@ test("on a phone the views read short, and the views, the picker, its rows, and 
   await expect(back).toHaveAccessibleName(TITLE);
   await back.click();
   await expect(page).toHaveURL(/#\/p\/diff\/change-c7f3a$/);
+  // Opened by any other road, as from the tab bar, it leads back to the chats; the browser's own back
+  // brings a page's way back again.
+  await option(page, "Commits").click();
+  await expect(back).toHaveAccessibleName(TITLE);
+  const go = (hash: string) => page.evaluate((to) => void (location.hash = to), hash);
+  await go("#/p/diff/changes");
+  await expect(back).toHaveAccessibleName("Chats");
+  await go("#/p/diff/commits-c7f3a");
+  await expect(page.getByRole("main", { name: `Commits · ${TITLE}` })).toBeVisible();
+  await expect(back).toHaveAccessibleName("Chats");
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/p\/diff\/commits-c7f3a$/);
+  await expect(back).toHaveAccessibleName(TITLE);
 });
 
 test("a lazy file asks for its hunks when expanded, and only its new nodes arrive by patch", async ({ page }) => {

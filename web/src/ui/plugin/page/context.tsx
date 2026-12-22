@@ -1,9 +1,9 @@
 // Page context, shared constants/helpers, followOn navigation, and app dialogs for PluginPage.
-import { createContext, useContext } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type { UiOn, UiPage, PageLayout } from "../../../kit/ui";
 import { childrenOf, readOf } from "../../../kit/ui";
-import { type UiTarget, targetOf } from "../../../model/slices/ui";
-import { store } from "../../../model/store";
+import { type UiTarget, pageKey, targetOf } from "../../../model/slices/ui";
+import { parseRoute, store, useApp } from "../../../model/store";
 import type { Confirmation } from "../../common";
 import { NewChat } from "../../NewChat";
 import { type Facet } from "../filters";
@@ -27,13 +27,12 @@ export const openingAs = (plugin: string, on: UiOn | undefined, label: string) =
   if (on && "page" in on && label) opening.set(`${plugin}/${on.page}`, label);
 };
 
-/** The page of the same plugin each page was opened from, for its way back, as iOS has its navigation stack. */
-const cameFrom = new Map<string, string>();
-export const openedFrom = (plugin: string, pageId: string) => cameFrom.get(`${plugin}/${pageId}`);
-/** Notes that `pageId` was opened from another; one that led there is gone back to, so ways back never go round. */
-function noteOpened(plugin: string, pageId: string, from: string) {
-  for (let at: string | undefined = from; at; at = openedFrom(plugin, at)) if (at === pageId) return;
-  cameFrom.set(`${plugin}/${pageId}`, from);
+/** The screen the shown page was opened from, for its way back, as iOS has its navigation stack: its address and, of a plugin's page, its title. */
+export function useCameFrom(): { href: string; title?: string } | undefined {
+  const href = useApp((s) => s.cameFrom[0]);
+  const route = useMemo(() => (href ? parseRoute(href) : undefined), [href]);
+  const title = useApp((s) => (route?.kind === "plugin" ? s.uiPages.get(pageKey(route.plugin, route.page))?.data?.title : undefined));
+  return href ? { href, title } : undefined;
 }
 
 /** Opens a web link outside the app. */
@@ -113,9 +112,8 @@ export function followOn(
   if ("copy" in on) return void copyToClipboard(on.copy);
   if ("filter" in on) return here.filter(on.filter);
   if ("action" in on) return void store.uiAction(plugin, node, { page: pageId, item, choice, ...(fields ? { context: { fields } } : {}) });
-  if ("page" in on && !inPlace) noteOpened(plugin, on.page, pageId);
   const target = targetOf(plugin, on);
-  if (target?.kind === "route") store.show(target.route, inPlace);
+  if (target?.kind === "route") store.show(target.route, inPlace, "page" in on);
   else if (target?.kind === "terminal") store.inspect(target.topic);
   else if (target?.kind === "new_agent" || target?.kind === "forward") here.dialog(target);
 }

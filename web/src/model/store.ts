@@ -37,7 +37,7 @@ import { elevenLabs } from "./voice/elevenlabs";
 import { testMs } from "./words";
 import { ConnectionSlice, newBuild } from "./store/connection";
 import { MediaAndVoiceSlice } from "./store/mediaAndVoice";
-import { NavigationSlice } from "./store/navigation";
+import { NavigationSlice, wayBack } from "./store/navigation";
 import { PreferencesSlice } from "./store/preferences";
 import { PresenceSlice } from "./store/presence";
 import { SendingSlice } from "./store/sending";
@@ -124,6 +124,8 @@ export class AppStore {
   hasCredentials = false;
   loaded = false;
   route: Route = parseRoute(location.hash);
+  /** The addresses the shown screen was opened from, nearest first (`show`'s `fromHere`). */
+  cameFrom: readonly string[] = wayBack();
   toast?: Toast;
   /** An agent's alert over a screen that hides its chat, for 8 s or until tapped or swiped away. */
   alertNotice?: AlertNotice;
@@ -347,8 +349,6 @@ export class AppStore {
   shortcutHints: boolean = readLocal("shortcutHints", true);
   /** Set when a chat is opened from the Cmd+K palette so the sidebar scrolls its project header to the top. */
   jumped?: { topic: string; seq: number };
-  /** The address a page in the viewer was opened from, its narrow Back. */
-  pageViewFrom?: string;
   /** The chat a page in the viewer shows beside it, or in its open sheet. */
   pageViewChat?: string;
 
