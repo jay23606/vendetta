@@ -211,7 +211,8 @@ names them and takes `--vault pass://Agents`. With `--from`, the command after `
 the vault is known to take the save and you allowed it. If the save still fails, Vendetta
 keeps the value in the worker's memory for 10 minutes, or until it restarts, and never on
 disk. It prints a request: the same command with `--request ID` saves the value, to
-another `--vault` if need be, without making a new token.
+another `--vault` or `--field` if need be, without making a new token. A value piped in on
+stdin is kept the same way when its vault is missing, locked or read-only.
 
 ## Filling a page in a browser
 
