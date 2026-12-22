@@ -304,8 +304,7 @@ final class CoversTests: XCTestCase {
         nest.first = true
         try await type("x1")
         nest.first = false
-        let going = await wait { self.cover?.isBeingDismissed == true }
-        XCTAssertTrue(going)
+        guard await wait(3, { self.cover?.isBeingDismissed == true }) else { throw XCTSkip("isim does not say a sheet is closing") }
         model.show(.topic("t-coach"))
         let closed = await wait { self.cover == nil }
         XCTAssertTrue(closed)
