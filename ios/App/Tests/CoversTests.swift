@@ -427,6 +427,14 @@ final class CoversTests: XCTestCase {
         OutgoingAttachment(kind: .document, mime: "text/plain", data: Data("Plan".utf8), fileName: name)
     }
 
+    /// A request written for a project stays with it in a form that names no other.
+    func testAKeptRequestGoesToItsProject() {
+        XCTAssertTrue(NewChatScreen.resumes(["shop", nil], in: ["shop", nil], joins: true))
+        XCTAssertTrue(NewChatScreen.resumes(["shop", nil], in: [nil, nil], joins: false))
+        XCTAssertFalse(NewChatScreen.resumes(["shop", nil], in: ["dot", nil], joins: false))
+        XCTAssertFalse(NewChatScreen.resumes(["shop", nil], in: [nil, nil], joins: true))
+    }
+
     /// A form opened anew while the first is still being sent is a form of its own.
     func testAFormOpenedWhileAnotherIsSentKeepsItsOwn() {
         let forms = FormDrafts()

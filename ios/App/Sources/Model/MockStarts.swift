@@ -71,6 +71,14 @@ extension MockSocket {
 
     static func nowMs() -> Double { (Date().timeIntervalSince1970 * 1000).rounded() }
 
+    /// What an attachment sent is kept as: its upload, or a blob of its kind and name.
+    static func blob(of attachment: JSON, id: String) -> JSON {
+        if let upload = attachment["upload"].string, let blob = uploads.blob(upload, attachment) { return blob }
+        return [
+            "id": .string(id), "mime": attachment["mime"], "size": 1, "duration": attachment["duration"], "file_name": attachment["file_name"],
+        ]
+    }
+
     /// A new chat as the snapshot lists it: its state and start.
     static func startFields(_ id: String, into topic: inout [String: JSON]) {
         if let state = startStates[id] { topic["state"] = .string(state) }
@@ -91,8 +99,7 @@ extension MockSocket {
         ]
         if !attachments.isEmpty {
             value["blobs"] = .array(attachments.enumerated().map { index, attachment in
-                if let upload = attachment["upload"].string, let blob = Self.uploads.blob(upload, attachment) { return blob }
-                return ["id": .string("b\(message)x\(index)"), "mime": attachment["mime"], "size": 1, "duration": attachment["duration"]]
+                Self.blob(of: attachment, id: "b\(message)x\(index)")
             })
             let kind = attachments.first?["kind"].string
             value["kind"] = attachments.count > 1

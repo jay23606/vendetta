@@ -557,7 +557,7 @@ extension AppModel {
     /// as "Claude 2.1.330 · update available"; nil while it runs the newest.
     func updateLine(_ topic: Topic?) -> String? {
         guard let topic, let stale = topic.staleBuild, topic.state != .exited else { return nil }
-        let provider = history.first { $0.topic == topic.id }?.provider ?? ""
+        let provider = historyProvider(for: topic.id) ?? ""
         return VendettaKit.updateLabel(provider: provider.isEmpty ? "Agent" : harnessName(provider), running: stale.running)
     }
 

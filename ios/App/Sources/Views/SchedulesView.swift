@@ -304,6 +304,13 @@ struct ScheduleDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var runs: [ScheduleRun]?
+    /// The conversation a reusing schedule's runs prompt, as history lists it.
+    @State private var conversation = WorkedOut<Conversation, HistoryEntry?>()
+
+    private struct Conversation: Equatable {
+        var key: String, history: [HistoryEntry]
+    }
+
     @State private var historyError: String?
     @State private var editing = false
     @State private var busy: String?
@@ -548,7 +555,9 @@ struct ScheduleDetailView: View {
     @ViewBuilder
     private func reused(_ schedule: Schedule) -> some View {
         if let agent = schedule.conversation {
-            let entry = model.history.first { $0.conversationKey == agent.conversationKey }
+            let entry = conversation(Conversation(key: agent.conversationKey, history: model.history)) { asked in
+                asked.history.first { $0.conversationKey == asked.key }
+            }
             if let topic = entry?.topic, model.listing.topics[topic] != nil {
                 Button { model.push(.topic(topic)) } label: {
                     RuledRow(label: "Agent") {

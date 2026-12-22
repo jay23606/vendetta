@@ -10,7 +10,7 @@ struct HistoryList: View {
     var query: String
     @State private var resuming: HistoryEntry?
     @State private var deleting: AgentDeletion?
-    @State private var worked = WorkedOut<From, HistorySections>()
+    @State private var worked = WorkedOut<From, (HistorySections, projects: [String])>()
 
     /// What the sections are worked out from.
     private struct From: Equatable {
@@ -19,11 +19,13 @@ struct HistoryList: View {
 
     var body: some View {
         // The unmuted on top; the muted below, as the owner cares less how they go.
-        let sections = worked(
+        let (sections, projects) = worked(
             From(history: model.history, chats: model.listing.shown, resuming: model.resumingConversations, query: query)
-        ) { model.historySections($0.query) }
+        ) {
+            let sections = model.historySections($0.query)
+            return (sections, Set((sections.live + sections.muted.filter { !$0.exited }).map(\.project)).sorted())
+        }
         let live = sections.live, exited = sections.ended, muted = sections.muted
-        let projects = Array(Set((live + muted.filter { !$0.exited }).map(\.project))).sorted()
         List {
             if !model.historyLoaded && model.history.isEmpty {
                 Section { ForEach(0..<5, id: \.self) { _ in SkeletonRow() } }.quietListRows()

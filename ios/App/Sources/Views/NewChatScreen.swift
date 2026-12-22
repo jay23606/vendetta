@@ -266,7 +266,7 @@ struct NewChatScreen: View {
         note = note ?? kept.note
         // Opened with a page's words, or from elsewhere, it starts as that says.
         if draft == nil { (ephemeral, kind) = (kept.ephemeral, kept.kind) }
-        if kept.opened == opened { form = kept.form }
+        if Self.resumes(kept.opened, in: opened, joins: draft != nil || inTeam != nil) { form = kept.form }
         form.manager = managing
         form.know(model.newAgentKnown)
     }
@@ -293,6 +293,12 @@ struct NewChatScreen: View {
             carried.taken += model.sharedTaken
             model.sharedTaken = []
         }
+    }
+
+    /// Whether what was kept starts where it was to: opened from the same place, or from one that names none;
+    /// never with a page's words or in a team, which `joins`.
+    static func resumes(_ kept: [String?], in opened: [String?], joins: Bool) -> Bool {
+        kept == opened || (!joins && opened.allSatisfy { $0 == nil })
     }
 
     /// The first message a page's `draft` opens it with: the draft, then what was typed before,

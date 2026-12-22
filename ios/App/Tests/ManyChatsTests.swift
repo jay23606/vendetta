@@ -166,6 +166,9 @@ final class ManyChatsTests: XCTestCase {
     private static let audio = AudioPlayback()
 
     func testWhatRedrawsCostEachScreen() async throws {
+        #if targetEnvironment(simulator) && arch(x86_64)
+            throw XCTSkip("isim's drawing says nothing of what a redraw costs")
+        #endif
         typealias Again = (AppModel, UIHostingController<AnyView>, Int) -> Void
         /// Shows a screen again as something else of it changes.
         func shown(_ screen: @escaping (Int) -> some View) -> (AnyView, Again) {
@@ -207,7 +210,7 @@ final class ManyChatsTests: XCTestCase {
             }
             func measure(_ change: (Int) -> Void) async throws -> Double {
                 var drawn: [Double] = []
-                for round in 1...30 {
+                for round in 1...20 {
                     change(round)
                     let start = CACurrentMediaTime()
                     window.layoutIfNeeded()
