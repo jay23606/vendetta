@@ -321,6 +321,17 @@ test("two pages in one chat jump at once and the chat stays", async ({ page }) =
     await drawn();
     expect(await place(), id).toBeGreaterThan(before + 100);
   }
+  // The other's own jump does not ride on the glide a press began, the first time or later.
+  await second.evaluate(() => scrollTo(0, 0));
+  for (const time of ["first", "second", "third"]) {
+    const before = await rest();
+    await card.frameLocator("iframe").locator("#glide").click();
+    await expect.poll(place, time).toBeGreaterThan(before + 60);
+    await second.evaluate("scrollTo(0, 0); low.scrollIntoView()");
+    // sleep-ok: the glide would be over, and the press with it
+    await page.waitForTimeout(1200);
+    expect(await place(), time).toBeLessThan(before + 1000);
+  }
   // Also one that takes the chat back while the press before still glides.
   const top = await rest();
   await card.frameLocator("iframe").locator("#glide").click();

@@ -86,9 +86,12 @@ function watch(box: HTMLElement): Watch {
   let way = 0;
   /** When they last took over from the app's glide, which may take one more step. */
   let left = 0;
-  /** Their press on a page scrolls: when it began to (0: not yet), its last step, and that of the press before, which may glide on a moment. */
+  /**
+   * Their press on a page scrolls: since when, and its last step; and that of the press before, which may glide on a
+   * moment. `fresh` until the page says that it opens something.
+   */
   const opened = lately(NEAR);
-  let opening = { at: 0, step: 0, before: 0 };
+  let opening = { at: 0, step: 0, before: 0, fresh: false };
   /** The mouse button is held in the box from here: on its scrollbar, or in what may be a selection. */
   let press: { bar: boolean; x: number; y: number; dragged: boolean; scrolled: boolean } | undefined;
 
@@ -111,10 +114,14 @@ function watch(box: HTMLElement): Watch {
     if (press && (press.bar || press.dragged)) return (press.scrolled = true);
     // One leap, or a glide.
     const along = (step: number) => step * go > 0 && Math.abs(go) <= box.clientHeight / 2;
-    if (opened.holds() && (!opening.step || along(opening.step))) {
-      if (opening.step || !along(opening.before)) opening.step = go;
-      if (performance.now() - (opening.at || Infinity) < OPEN_GLIDE) opened.mark();
-      return true;
+    if (opened.holds()) {
+      const age = performance.now() - opening.at;
+      const before = along(opening.before) && (opening.fresh || age < NEAR);
+      if (before || (!opening.fresh && (!opening.step || along(opening.step)))) {
+        if (!before) opening.step = go;
+        if (age < OPEN_GLIDE) opened.mark();
+        return true;
+      }
     }
     if (!hands.holds()) return false;
     const last = performance.now() - left < NEAR && Math.abs(go) <= box.clientHeight / 2;
@@ -210,12 +217,12 @@ function watch(box: HTMLElement): Watch {
     pages: 0,
     hear(word) {
       if (word === "pressed") {
-        opening = { at: 0, step: 0, before: opening.step || opening.before };
+        opening = { at: opening.at, step: 0, before: opening.step || opening.before, fresh: true };
         return told.stop();
       }
       if (word === "opens") {
-        if (!opened.holds()) opening.step = 0;
-        if (!opened.holds() || !opening.at) opening.at = performance.now();
+        if (!opened.holds()) opening = { at: performance.now(), step: 0, before: 0, fresh: false };
+        else if (opening.fresh) opening = { ...opening, at: performance.now(), fresh: false };
         if (jumped.holds()) moved = undefined;
         return opened.mark();
       }
