@@ -251,7 +251,7 @@ struct AgentInfoSheet: View {
         var items: [UIMenuElement] = []
         if !host.down, info.group != nil, info.shared == nil {
             let project = model.listing.projectName(info)
-            if let start = HostStart.of(ProjectSession.launchable(model.projects).first { $0.name == project }, worker: info.worker?.id, host: host.text) {
+            if let start = HostStart.of(ProjectSession.launchable(model.projects).first { $0.name == project }, worker: info.worker?.id, host: host.text, paired: model.pairedWorker) {
                 items.append(
                     UIAction(
                         title: "New \(project) agent on \(host.text)", subtitle: start.refused, image: UIImage(systemName: "plus"),
@@ -570,9 +570,11 @@ struct HostStart: Equatable {
     var place: String
     var refused: String?
 
-    /// Nil where the project has no place on that host.
-    static func of(_ project: ProjectSession?, worker: String?, host: String) -> HostStart? {
-        guard let project, let here = project.places.first(where: { $0.kind != .sandbox && ($0.place == worker || $0.place == host) })
+    /// Nil where the project has no place on that host. A paired worker calls its own place `host`.
+    static func of(_ project: ProjectSession?, worker: String?, host: String, paired: String?) -> HostStart? {
+        let own = worker != nil && worker == paired
+        guard let project,
+            let here = project.places.first(where: { $0.kind != .sandbox && ($0.place == worker || $0.place == host || own && $0.place == "host") })
         else { return nil }
         let view = project.view(here)
         return HostStart(place: here.place, refused: view.starts ? nil : view.status)

@@ -285,6 +285,68 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "diff-range")
     }
 
+    func testVoiceModeKeepsTheStrip() {
+        XCUIApplication().resetAuthorizationStatus(for: .microphone)
+        let app = launch()
+        addUIInterruptionMonitor(withDescription: "Microphone") { alert in
+            let allow = alert.buttons["kTCCServiceMicrophone-allow-button"].firstMatch
+            (allow.exists ? allow : alert.buttons.element(boundBy: 1)).tap()
+            return true
+        }
+        openChat(app, "topic-t-running")
+        XCTAssertTrue(app.buttons["chat-strip"].waitForExistence(timeout: 5))
+        app.buttons["chat-actions"].tap()
+        app.buttons["Voice Mode"].tap()
+        let orb = app.descendants(matching: .any).matching(identifier: "voice-orb").firstMatch
+        if !orb.waitForExistence(timeout: 5) { app.tap() }
+        XCTAssertTrue(orb.waitForExistence(timeout: 5))
+        let strip = app.buttons["chat-strip"]
+        for _ in 0..<3 where !strip.isHittable { app.tap() } // A tap lets the monitor answer the alert.
+        XCTAssertTrue(strip.isHittable)
+        XCTAssertLessThan(strip.frame.maxY, orb.frame.minY)
+        screenshot(app, "voice-strip")
+    }
+
+    func testAHostsMenuOffersANewAgentThere() {
+        let app = launch()
+        app.launchEnvironment["MUX_FLEET_WORKER"] = "1"
+        app.launch()
+        openChat(app, "topic-t-thinking")
+        app.buttons["chat-title"].tap()
+        let state = app.descendants(matching: .any).matching(identifier: "agent-info-state").firstMatch
+        XCTAssertTrue(state.waitForExistence(timeout: 5))
+        XCTAssertTrue(state.label.contains("Working"), state.label)
+        XCTAssertTrue(app.buttons["agent-info-stop"].label == "Stop")
+        app.buttons["agent-info-host"].tap()
+        let new = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New shop agent on desk'")).firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 5))
+        screenshot(app, "host-menu")
+        XCTAssertTrue(new.isEnabled)
+        new.tap()
+        XCTAssertTrue(app.buttons["new-chat-project"].waitForExistence(timeout: 5))
+        screenshot(app, "host-new-agent")
+    }
+
+    func testAPluginsDiffFollowsWrapLines() {
+        let app = launch()
+        app.open(URL(string: "vendetta://page/diff/change-c7f3a")!)
+        let wrap = app.buttons["diff-wrap"]
+        XCTAssertTrue(wrap.waitForExistence(timeout: 10))
+        if !wrap.isSelected { wrap.tap() }
+        let line = app.buttons["diff-line-h:0:0-2"]
+        for _ in 0..<4 where !line.isHittable { app.swipeUp(velocity: .slow) }
+        let wrapped = line.frame.height
+        for _ in 0..<4 where !wrap.isHittable { app.swipeDown(velocity: .slow) }
+        wrap.tap()
+        XCTAssertFalse(wrap.isSelected)
+        for _ in 0..<4 where !line.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertLessThan(line.frame.height, wrapped, "the line stands on one line")
+        screenshot(app, "diff-unwrapped")
+        for _ in 0..<4 where !wrap.isHittable { app.swipeDown(velocity: .slow) }
+        wrap.tap()
+        XCTAssertTrue(wrap.isSelected)
+    }
+
     func testVoiceRecordingLocksAndCanBeDeleted() {
         // Asked afresh, whatever an earlier run answered, and allowed here.
         XCUIApplication().resetAuthorizationStatus(for: .microphone)

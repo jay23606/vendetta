@@ -3720,7 +3720,7 @@ extension AppModelTests {
         var starts = 0, refuses = 0
         for project in projects {
             for place in project.places where place.kind != .sandbox {
-                let start = try XCTUnwrap(HostStart.of(project, worker: nil, host: place.place))
+                let start = try XCTUnwrap(HostStart.of(project, worker: nil, host: place.place, paired: nil))
                 XCTAssertEqual(start.place, place.place)
                 if project.view(place).starts {
                     XCTAssertNil(start.refused)
@@ -3734,8 +3734,11 @@ extension AppModelTests {
         }
         XCTAssertGreaterThan(starts, 0)
         XCTAssertGreaterThan(refuses, 0, "the mock has a place that takes no agent")
-        XCTAssertNil(HostStart.of(projects.first, worker: "w-nowhere", host: "nowhere"))
-        XCTAssertNil(HostStart.of(nil, worker: nil, host: "desk"))
+        XCTAssertNil(HostStart.of(projects.first, worker: "w-nowhere", host: "nowhere", paired: "w-desk"))
+        XCTAssertNil(HostStart.of(nil, worker: nil, host: "desk", paired: nil))
+        let shop = try XCTUnwrap(projects.first { $0.name == "shop" })
+        XCTAssertEqual(HostStart.of(shop, worker: "w-desk", host: "desk", paired: "w-desk")?.place, "host")
+        XCTAssertNil(HostStart.of(shop, worker: "w-vm", host: "vm", paired: "w-desk"))
     }
 
     /// With lines kept on one line, a hunk is as wide as what is drawn: a tab as four places, wide scripts as they are.
