@@ -132,8 +132,7 @@ pub fn row_right(json: String) -> String {
 }
 
 /// What a chat's row says in words beneath its title (`chat_row::words`):
-/// `{state, preview?, call?, resetsMs?, nowMs, team, subagents}` in,
-/// `{ask?, team?: {text, tone}, subagents?}` out.
+/// `chat_row::WordFacts` in, `{ask?, team?: {text, tone}, subagents?, last?, rests?}` out.
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = rowWords))]
 #[cfg_attr(feature = "ffi", uniffi::export)]
 pub fn row_words(json: String) -> String {

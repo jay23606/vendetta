@@ -175,7 +175,14 @@
     {"name": "a team counts who works", "facts": {"state": "team_working", "team": ["running", "idle", "team_working", "exited"]}, "words": {"ask": null, "team": {"text": "2 of 4 working", "tone": "live"}, "subagents": null}},
     {"name": "a member that waits on the owner comes first", "facts": {"state": "running", "team": ["running", "question", "approval"], "subagents": 3}, "words": {"ask": null, "team": {"text": "2 need you", "tone": "ask"}, "subagents": "3 subagents"}},
     {"name": "so does one out of usage", "facts": {"state": "team_working", "team": ["running", "limited"]}, "words": {"ask": null, "team": {"text": "1 needs you", "tone": "ask"}, "subagents": null}},
-    {"name": "a team at rest is its size", "facts": {"state": "idle", "team": ["idle"], "subagents": 1}, "words": {"ask": null, "team": {"text": "1 agent", "tone": "quiet"}, "subagents": "1 subagent"}}
+    {"name": "a team at rest is its size", "facts": {"state": "idle", "team": ["idle"], "subagents": 1}, "words": {"ask": null, "team": {"text": "1 agent", "tone": "quiet"}, "subagents": "1 subagent"}},
+    {"name": "a finished chat's last words show while they are unread", "facts": {"state": "idle", "preview": "Pushed.", "unread": true}, "words": {"ask": null, "team": null, "subagents": null, "last": "Pushed."}},
+    {"name": "last words that only name its state are none", "facts": {"state": "idle", "preview": "Ready", "unread": true}, "words": {"ask": null, "team": null, "subagents": null}},
+    {"name": "one at work keeps its last words to itself", "facts": {"state": "running", "preview": "Reading the tests", "unread": true}, "words": {"ask": null, "team": null, "subagents": null}},
+    {"name": "the Master's last words always show, and it never rests", "facts": {"state": "idle", "preview": "All quiet", "master": true, "putAway": true}, "words": {"ask": null, "team": null, "subagents": null, "last": "All quiet"}},
+    {"name": "an ended chat rests", "facts": {"state": "exited", "preview": "Done"}, "words": {"ask": null, "team": null, "subagents": null, "rests": true}},
+    {"name": "one put away rests", "facts": {"state": "idle", "putAway": true}, "words": {"ask": null, "team": null, "subagents": null, "rests": true}},
+    {"name": "an ended one that is starting, or failed to, does not rest", "facts": {"state": "exited", "starting": true, "preview": "Done", "unread": true}, "words": {"ask": null, "team": null, "subagents": null}}
   ],
   "strips": [
     {"name": "a ready agent says nothing", "facts": {"state": "idle"}, "strip": null},

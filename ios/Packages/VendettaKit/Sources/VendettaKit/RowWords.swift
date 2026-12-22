@@ -79,6 +79,10 @@ public struct RowWords: Decodable, Equatable, Sendable {
     public var team: Team?
     /// "3 subagents".
     public var subagents: String?
+    /// A finished chat's last words, while they are unread; the Master's always.
+    public var last: String?
+    /// Put away or over: its row says its name alone. Nil for any other.
+    public var rests: Bool?
 
     public init() {}
 
@@ -102,6 +106,12 @@ public struct RowWords: Decodable, Equatable, Sendable {
         /// The states of everyone in its team, at any depth.
         public var team: [String] = []
         public var subagents = 0
+        public var master = false
+        public var unread = false
+        /// Its agent is starting, or failed to.
+        public var starting = false
+        /// Settled, or snoozed until later.
+        public var putAway = false
 
         public init(state: AgentState) { self.state = state.rawValue }
     }

@@ -28359,8 +28359,7 @@ public func rowRight(json: String) -> String  {
 }
 /**
  * What a chat's row says in words beneath its title (`chat_row::words`):
- * `{state, preview?, call?, resetsMs?, nowMs, team, subagents}` in,
- * `{ask?, team?: {text, tone}, subagents?}` out.
+ * `chat_row::WordFacts` in, `{ask?, team?: {text, tone}, subagents?, last?, rests?}` out.
  */
 public func rowWords(json: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
@@ -30078,7 +30077,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_row_right() != 38242) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_row_words() != 31053) {
+    if (uniffi_vendetta_kit_checksum_func_row_words() != 58099) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_save_as_app_draft() != 26834) {

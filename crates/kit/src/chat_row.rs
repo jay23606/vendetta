@@ -220,6 +220,12 @@ pub struct Words {
     pub team: Option<TeamWords>,
     /// "3 subagents", its own helpers at work.
     pub subagents: Option<String>,
+    /// A finished chat's last words, while they are unread; the Master's always.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+    /// Put away or over: its row says its name alone.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rests: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -243,6 +249,12 @@ pub struct WordFacts {
     /// The states of everyone in its team, at any depth.
     pub team: Vec<AgentState>,
     pub subagents: u32,
+    pub master: bool,
+    pub unread: bool,
+    /// Its agent is starting, or failed to.
+    pub starting: bool,
+    /// The owner settled it, or snoozed it and that has not ended.
+    pub put_away: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -356,10 +368,17 @@ pub fn words(facts: &WordFacts) -> Words {
         1 => Some("1 subagent".into()),
         n => Some(format!("{n} subagents")),
     };
+    let finished = facts.unread && matches!(state, AgentState::Idle | AgentState::Unknown);
+    let last = (ask.is_none() && !facts.starting && (facts.master || finished))
+        .then(said)
+        .flatten()
+        .filter(|line| line != state.label());
     Words {
         ask,
         team,
         subagents,
+        last,
+        rests: (state == AgentState::Exited || facts.put_away) && !facts.starting && !facts.master,
     }
 }
 

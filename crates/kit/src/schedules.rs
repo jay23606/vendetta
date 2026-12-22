@@ -258,9 +258,9 @@ fn run(json: &Value) -> Option<Run> {
         replaced_cause: reason.clone(),
         replaced_reason: reason.map(|reason| {
             if reason == "deleted" {
-                "it was deleted from the history"
+                "was deleted"
             } else {
-                "its provider no longer has it"
+                "was gone from its harness"
             }
             .to_owned()
         }),
