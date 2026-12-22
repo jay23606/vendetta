@@ -258,7 +258,8 @@ impl Transitions {
                     "idle" | "input"
                         if (was == "running" || was == BACKGROUND) && detail != "Interrupted" =>
                     {
-                        Some(if detail.starts_with("Agent error") {
+                        let refused = !agent["auth_failed"].is_null();
+                        Some(if refused || detail.starts_with("Agent error") {
                             Activity::Error
                         } else {
                             Activity::Completed

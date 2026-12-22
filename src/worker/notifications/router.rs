@@ -414,6 +414,14 @@ pub(super) struct Happened<'a> {
     pub(super) quiet: bool,
 }
 
+impl Happened<'_> {
+    /// A turn that finished with background work still running: its end is
+    /// told once that work ends. A failed one is told now, and only now.
+    pub(super) fn early(&self) -> bool {
+        self.activity == Activity::Completed && self.background > 0
+    }
+}
+
 /// The members an exited manager leaves in its team.
 fn members_left(happened: &Happened) -> usize {
     let teams = vendetta_agents::agents::teams::current();
@@ -506,6 +514,16 @@ impl Router<'_> {
         {
             return false;
         }
+        // A failed turn leaves no reply: its chat says so, or the prompt would
+        // read as ignored. A sandbox's own worker writes its agents' notes.
+        if happened.activity == Activity::Error
+            && vendetta_protocol::sandbox_identity(&happened.process).is_none()
+        {
+            vendetta_agents::agents::annotations::worker_note(
+                &happened.key,
+                &failed_note(happened.detail),
+            );
+        }
         let mutes = vendetta_agents::agents::mutes::current();
         let muted = happened.muted
             || vendetta_agents::agents::mutes::muted(&mutes, &happened.key, &happened.process);
@@ -522,7 +540,7 @@ impl Router<'_> {
         let manager = (!managers.is_empty()).then_some(());
         // A turn that ended with background work still running: its managers hear
         // it finished now; everyone else once that work ends.
-        let early = kind == relay::Kind::Finished && happened.background > 0;
+        let early = happened.early();
         if early && (manager.is_none() || self.relay.is_none()) {
             return false;
         }
@@ -821,6 +839,27 @@ pub(super) fn asked(detail: &str) -> &str {
         !id.is_empty() && vendetta_harness::native::STATES.contains(&state)
     });
     if native { "" } else { detail }
+}
+
+/// The chat note for a turn that ended on an error, with the cause its harness
+/// gave in its own fixed words, if any.
+fn failed_note(detail: &str) -> String {
+    let detail = asked(detail);
+    let cause = detail
+        .strip_prefix("Agent error")
+        .unwrap_or(detail)
+        .trim_start_matches([' ', '·']);
+    let cause: String = cause
+        .chars()
+        .filter(|character| visible(*character))
+        .take(120)
+        .collect();
+    match cause.as_str() {
+        "" | "needs attention" | "ready for you" => {
+            "The agent's turn failed with an error; its terminal says why".to_owned()
+        }
+        cause => format!("The agent's turn failed: {cause}"),
+    }
 }
 
 /// Markdown reduced to one plain, visible paragraph of at most REPLY_CHARS.
