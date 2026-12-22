@@ -615,12 +615,17 @@ step_push() {
         echo "[dry-run] git -C $WORKTREE push origin ${COMMIT}:${REMOTE_BRANCH}"
         return 0
     fi
-    git -C "$WORKTREE" push origin "${COMMIT}:${REMOTE_BRANCH}" > "$LOG_DIR/push-$tag.log" 2>&1 || {
+    if git -C "$WORKTREE" push origin "${COMMIT}:${REMOTE_BRANCH}" > "$LOG_DIR/push-$tag.log" 2>&1; then
+        echo "pushed $COMMIT to $REMOTE_BRANCH"
+    # Refused because the branch moved on: with the round's commit in it, there is nothing to push.
+    elif git -C "$WORKTREE" fetch -q origin "$REMOTE_BRANCH" >> "$LOG_DIR/push-$tag.log" 2>&1 \
+        && git -C "$WORKTREE" merge-base --is-ancestor "$COMMIT" FETCH_HEAD; then
+        echo "$REMOTE_BRANCH already has $COMMIT: nothing to push"
+    else
         cat "$LOG_DIR/push-$tag.log" >&2
         echo "FAIL [push]: origin rejected push" >&2
         exit 1
-    }
-    echo "pushed $COMMIT to $REMOTE_BRANCH"
+    fi
 }
 
 # Starts a step that goes on after the round. The round's own work is done, so a failed start does not
