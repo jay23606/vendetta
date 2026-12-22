@@ -3667,6 +3667,16 @@ extension AppModelTests {
 
 /// What the isim scenarios once drove on screen, read from the model the screens draw from.
 extension AppModelTests {
+    /// A project someone shares says its name once, though its sandbox is named so too, and whose it is.
+    func testASharedProjectIsNamedOnceAndWithWhoSharesIt() async throws {
+        let model = try await sharedModel()
+        _ = await wait { model.feed("ts2").place.count > 1 }
+        XCTAssertEqual(model.feed("ts2").place.map(\.text), ["recipes", "Ana"])
+        let ended = PlacePart.of(
+            sandbox: WireAgentSandbox(name: "recipes", state: .running), project: "recipes", shared: WireSharedFrom(by: "Ana", state: .linked))
+        XCTAssertEqual(ended.map(\.text), ["recipes", "Ana"])
+    }
+
     /// Through the coordinator each project header names its chats' workers and each row its
     /// own (#381); it goes down and the app moves to desk, saying so, where vm's chats are out of
     /// reach with no terminal or stop; back up, the app moves back and they take input again.
