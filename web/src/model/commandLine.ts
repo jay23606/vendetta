@@ -5,6 +5,7 @@
 // is the kit's (crates/kit/src/command_line.rs); this runs its timers and
 // does what it says.
 import * as chat from "../kit/chatState";
+import { KIT } from "../kit/constants";
 import type { Choice, Message } from "../kit/models";
 import * as kit from "../kit/rust";
 import { type PriorityCard, priorityCards, priorityCardsJson } from "./priority";
@@ -97,6 +98,8 @@ export class Ticker {
 
 export class CommandLine {
   static readonly cancelMs = 3000;
+  /** How long before the page notices speech its first word may have begun. */
+  static readonly speechLagMs = 500;
   readonly words = new Transcriber();
   readonly ticker = new Ticker();
   pending?: PendingAnswer;
@@ -106,8 +109,9 @@ export class CommandLine {
   called?: { message: string };
   /** The requests a word or a key may answer, by message: what the screen shows of them. */
   inSight: () => string[] = () => [];
-  private readonly line = new kit.CommandLine(testMs("APPROVAL_CANCEL", CommandLine.cancelMs));
+  private readonly line = new kit.CommandLine(testMs("APPROVAL_CANCEL", CommandLine.cancelMs), testMs("SPEECH_LAG", CommandLine.speechLagMs));
   private countdown?: ReturnType<typeof setInterval>;
+  private noting?: ReturnType<typeof setInterval>;
   private closed = false;
 
   constructor(private host: CommandHost) {
@@ -125,7 +129,14 @@ export class CommandLine {
     let since = 0;
     for (const list of Object.values(this.host.state().messages)) for (const m of list) if (m.ts > since) since = m.ts;
     this.line.start(since, priorityCardsJson(this.host.state(), this.host.away()));
+    this.note();
+    this.noting = setInterval(() => this.note(), KIT.commandNoteMs);
     this.refresh();
+  }
+
+  /** Speech is noticed only after its first word: what waited then is kept for it. */
+  private note() {
+    this.line.note(performance.now(), this.host.lookingAt(), this.inSight());
   }
 
   /** Back to the call: the cards now waiting step aside until a new one comes. */
@@ -161,16 +172,16 @@ export class CommandLine {
     this.refresh();
   }
 
-  /** The words that come of it are for what waits now. */
-  speechBegan() {
-    this.line.speechBegan(this.host.lookingAt(), this.inSight());
+  /** Speech was noticed in `turn`: its words are for what waited as they began. */
+  speechBegan(turn: number) {
+    this.line.speechBegan(turn, performance.now(), this.host.lookingAt(), this.inSight());
   }
 
-  /** A short utterance: true when it was a word that always works, handled here. */
-  intercept(text: string): boolean {
+  /** A short utterance, said in `turn`: true when it was a word that always works, handled here. */
+  intercept(text: string, turn: number): boolean {
     const voice = this.host.voice();
     const busy = this.host.masterRunning() || voice?.phase === "sending" || voice?.phase === "waiting";
-    const actions = this.line.heard(text, this.host.lookingAt(), busy, this.inSight());
+    const actions = this.line.heard(text, turn, this.host.lookingAt(), busy, this.inSight());
     if (actions === undefined) return false;
     this.run(actions);
     return true;
@@ -285,6 +296,7 @@ export class CommandLine {
   close() {
     this.closed = true;
     clearInterval(this.countdown);
+    clearInterval(this.noting);
     this.pending = undefined;
     this.line.close();
     this.line.free();

@@ -385,12 +385,12 @@ export interface VoiceOptions {
   words?: WordHearing;
   /** Where the device hears no words itself: the server transcribes a short note, so it can be matched; undefined when it could not. */
   transcribe?: (note: VoiceNote) => Promise<string | undefined>;
-  /** A short utterance's words: true when they were handled here, so nothing is sent. */
-  intercept?: (text: string) => boolean;
+  /** A short utterance's words, said in `turn`: true when they were handled here, so nothing is sent. */
+  intercept?: (text: string, turn: number) => boolean;
   /** While the agent works, the line still listens: words are matched, anything else is sent. */
   overhear?: boolean;
-  /** Speech began, in a turn or over a reading. */
-  onSpeech?: () => void;
+  /** Speech began, in a turn or over a reading: `turn` tells its words from others'. */
+  onSpeech?: (turn: number) => void;
   /** The phase changed. */
   onPhase?: (phase: VoicePhase) => void;
   /** A reading ended, read through or stopped. */
@@ -418,7 +418,8 @@ type VoiceAction =
   | { kind: "wordsBegin"; keep: boolean }
   | { kind: "speak"; id: string; topic?: string; text: string; server: string }
   | { kind: "tone"; attempt: number }
-  | { kind: "intercept"; text: string }
+  | { kind: "speechBegan"; turn: number }
+  | { kind: "intercept"; text: string; turn: number }
   | { kind: "sendText"; text: string }
   | { kind: "read"; id: string }
   | { kind: "heardWhileMuted"; text: string };
@@ -449,15 +450,9 @@ export class VoiceMode {
     readonly options: VoiceOptions = {},
   ) {
     this.input.onChange = () => this.onChange?.();
-    this.input.onHeard = () => {
-      options.onSpeech?.();
-      this.run(this.engine.heard());
-    };
+    this.input.onHeard = () => this.run(this.engine.heard());
     this.input.onEnded = () => this.run(this.engine.inputEnded(this.input.elapsed));
-    this.input.onBargeIn = () => {
-      options.onSpeech?.();
-      this.run(this.engine.bargedIn());
-    };
+    this.input.onBargeIn = () => this.run(this.engine.bargedIn());
     const set = readLocal<boolean | null>("voiceBargeIn", null);
     this.bargeIn = typeof set === "boolean" ? set : options.bargeIn === true;
     const flags = {
@@ -579,8 +574,10 @@ export class VoiceMode {
           .catch(() => undefined)
           .then((text) => this.run(this.engine.transcribed(text)));
       }
+      case "speechBegan":
+        return options.onSpeech?.(action.turn);
       case "intercept": {
-        const handled = !!options.intercept?.(action.text);
+        const handled = !!options.intercept?.(action.text, action.turn);
         if (handled) this.note = undefined;
         return this.reading((engine) => this.engine.intercepted(engine, handled));
       }

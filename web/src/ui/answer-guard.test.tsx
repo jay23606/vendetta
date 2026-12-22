@@ -116,11 +116,13 @@ const allow = () => fireEvent.keyDown(document.body, { key: "a", code: "KeyA" })
 /** Nothing can be seen until it is undone: scrolled away, or under something. */
 const hidden = () => vi.spyOn(document, "elementsFromPoint").mockReturnValue([]);
 const brought = () => vi.spyOn(HTMLElement.prototype, "scrollIntoView").mock.contexts;
-/** The owner says `text`; `meanwhile` comes between its first sound and the words made out. */
+let turns = 0;
+/** The owner says `text` in a turn of its own; `meanwhile` comes between its first sound and the words made out. */
 async function say(store: Open["store"], text: string, meanwhile?: () => Promise<void>) {
-  act(() => store.commandLine!.speechBegan());
+  const turn = ++turns;
+  act(() => store.commandLine!.speechBegan(turn));
   await meanwhile?.();
-  act(() => void store.commandLine!.intercept(text));
+  act(() => void store.commandLine!.intercept(text, turn));
 }
 
 test("Command mode: A answers no approval that just took another's place", async () => {

@@ -84,9 +84,9 @@ impl KitCommandLine {
 #[uniffi::export]
 impl KitCommandLine {
     #[uniffi::constructor]
-    pub fn new(cancel_ms: f64) -> Arc<KitCommandLine> {
+    pub fn new(cancel_ms: f64, lag_ms: f64) -> Arc<KitCommandLine> {
         Arc::new(KitCommandLine {
-            line: Mutex::new(Line::new(cancel_ms)),
+            line: Mutex::new(Line::new(cancel_ms, lag_ms)),
         })
     }
 
@@ -130,18 +130,29 @@ impl KitCommandLine {
         self.with(|line| line.read(&id));
     }
 
-    pub fn speech_began(&self, looking_at: Option<String>, seen: Vec<String>) {
-        self.with(|line| line.speech_began(looking_at.as_deref(), &seen));
+    pub fn note(&self, now_ms: f64, looking_at: Option<String>, seen: Vec<String>) {
+        self.with(|line| line.note(now_ms, looking_at.as_deref(), &seen));
+    }
+
+    pub fn speech_began(
+        &self,
+        turn: u32,
+        now_ms: f64,
+        looking_at: Option<String>,
+        seen: Vec<String>,
+    ) {
+        self.with(|line| line.speech_began(turn, now_ms, looking_at.as_deref(), &seen));
     }
 
     pub fn heard(
         &self,
         text: String,
+        turn: u32,
         looking_at: Option<String>,
         master_busy: bool,
         seen: Vec<String>,
     ) -> Option<Vec<CommandAction>> {
-        self.with(|line| line.heard(&text, looking_at.as_deref(), master_busy, &seen))
+        self.with(|line| line.heard(&text, turn, looking_at.as_deref(), master_busy, &seen))
     }
 
     pub fn step(&self, ms: f64, phase: VoicePhase, heard: bool) -> Vec<CommandAction> {

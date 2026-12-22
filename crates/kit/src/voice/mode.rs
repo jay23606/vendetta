@@ -97,7 +97,11 @@ pub enum VoiceModeAction {
     },
     WordsOpen,
     WordsClose,
-    /// Speech began: the device's cue.
+    /// Speech began, in a turn or over a reading: `turn` tells its words from others'.
+    SpeechBegan {
+        turn: u32,
+    },
+    /// The device's cue that a turn is heard.
     Heard,
     /// The microphone didn't start: the app says why.
     MicFailed,
@@ -116,9 +120,10 @@ pub enum VoiceModeAction {
     },
     /// Vendetta transcribes the note; then `transcribed`.
     Transcribe,
-    /// A short utterance's words: then `intercepted`, whether they were handled here.
+    /// A short utterance's words, said in `turn`: then `intercepted`, whether they were handled here.
     Intercept {
         text: String,
+        turn: u32,
     },
     /// Sends the note, or what it said as text; then `posted`.
     SendVoice,
@@ -341,11 +346,13 @@ enum Said {
     Finishing {
         overheard: bool,
         short: bool,
+        turn: u32,
     },
     /// What the device heard while muted.
     FinishingMuted,
     Transcribing {
         overheard: bool,
+        turn: u32,
     },
     Intercepting {
         overheard: bool,
@@ -374,7 +381,7 @@ pub struct VoiceMode {
     reading_text: Option<String>,
     last: Option<Reading>,
     read: Vec<String>,
-    /// Bumped by each new turn, so a start or a tone that finishes late is dropped.
+    /// The turn's number, bumped by each new one, so a start or a tone that finishes late is dropped.
     listening: u32,
     mic: Option<(u32, Mic)>,
     /// The reading waiting on its tone.
@@ -530,6 +537,7 @@ impl VoiceMode {
             || (self.phase == VoiceModePhase::Waiting && self.overhearing)
         {
             self.heard = true;
+            self.speech_began();
             self.out.push(VoiceModeAction::Heard);
         }
         self.done()
@@ -566,7 +574,11 @@ impl VoiceMode {
                 }
                 self.out.push(VoiceModeAction::ListenMuted);
             }
-            Some(Said::Finishing { overheard, short }) => {
+            Some(Said::Finishing {
+                overheard,
+                short,
+                turn,
+            }) => {
                 if !note {
                     if !self.ended {
                         self.resume_after(chat, overheard, false);
@@ -581,12 +593,12 @@ impl VoiceMode {
                                 overheard,
                                 otherwise: Post::Voice,
                             });
-                            self.out.push(VoiceModeAction::Intercept { text });
+                            self.out.push(VoiceModeAction::Intercept { text, turn });
                         }
                         None => self.post(Post::Voice, overheard),
                     }
                 } else if self.options.intercept && short && self.options.transcribe {
-                    self.said = Some(Said::Transcribing { overheard });
+                    self.said = Some(Said::Transcribing { overheard, turn });
                     self.out.push(VoiceModeAction::Transcribe);
                 } else {
                     self.post(Post::Voice, overheard);
@@ -599,7 +611,7 @@ impl VoiceMode {
 
     /// What Vendetta transcribed of the note; none when it could not.
     pub fn transcribed(&mut self, text: Option<String>) -> Vec<VoiceModeAction> {
-        let Some(Said::Transcribing { overheard }) = self.said.clone() else {
+        let Some(Said::Transcribing { overheard, turn }) = self.said.clone() else {
             return self.done();
         };
         self.said = None;
@@ -613,7 +625,7 @@ impl VoiceMode {
                     overheard,
                     otherwise: Post::Text(text.clone()),
                 });
-                self.out.push(VoiceModeAction::Intercept { text });
+                self.out.push(VoiceModeAction::Intercept { text, turn });
             }
             None => self.post(Post::Voice, overheard),
         }
@@ -700,6 +712,7 @@ impl VoiceMode {
         let stopped = self.reading.take();
         self.reading_text = None;
         self.listening += 1;
+        self.speech_began();
         self.out.push(VoiceModeAction::StopSpeaker);
         if let Some(stopped) = stopped {
             self.out.push(VoiceModeAction::Read {
@@ -909,6 +922,11 @@ impl VoiceMode {
         self.phase == VoiceModePhase::Muted
     }
 
+    fn speech_began(&mut self) {
+        let turn = self.listening;
+        self.out.push(VoiceModeAction::SpeechBegan { turn });
+    }
+
     fn start_mic(&mut self, why: Mic) {
         self.mic = Some((self.listening, why));
         self.out.push(VoiceModeAction::StartMic {
@@ -988,7 +1006,11 @@ impl VoiceMode {
         self.overhearing = false;
         let short = elapsed <= WORD_SECONDS;
         self.set(VoiceModePhase::Sending);
-        self.said = Some(Said::Finishing { overheard, short });
+        self.said = Some(Said::Finishing {
+            overheard,
+            short,
+            turn: self.listening,
+        });
         self.out.push(VoiceModeAction::FinishMic { short });
     }
 

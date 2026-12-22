@@ -59,8 +59,8 @@ struct VoiceOptions {
     /// Where the phone recognizes no words itself: Vendetta transcribes a
     /// short note, so it can be matched; nil when it could not.
     var transcribe: (@MainActor (OutgoingAttachment) async -> String?)?
-    /// A short utterance's words: true when they were handled here, so nothing is sent.
-    var intercept: (@MainActor (String) -> Bool)?
+    /// A short utterance's words, said in the turn numbered so: true when they were handled here, so nothing is sent.
+    var intercept: (@MainActor (String, UInt32) -> Bool)?
     /// While the agent works, the line still listens: words are matched, anything else is sent.
     var overhear = false
     /// Speaking over a reading stops it and takes the turn, where the
@@ -68,8 +68,8 @@ struct VoiceOptions {
     var bargeIn = false
     /// What the phone recognized while muted: nothing is sent, but "unmute" said on its own lifts it.
     var heardWhileMuted: (@MainActor (String) -> Void)?
-    /// Speech began, in a turn or over a reading.
-    var onSpeech: (@MainActor () -> Void)?
+    /// Speech began, in a turn or over a reading: its number tells its words from others'.
+    var onSpeech: (@MainActor (UInt32) -> Void)?
     /// The phase changed.
     var onPhase: (@MainActor (VoiceMode.Phase) -> Void)?
     /// A reading ended, read through or stopped.
@@ -157,7 +157,6 @@ final class VoiceMode {
         speaker.onFinish = { [weak self] in self?.reading { $0.spoke(chat: $1) } }
         input.onHeard = { [weak self] in
             guard let self else { return }
-            options.onSpeech?()
             run(engine.heard())
         }
         input.onEnded = { [weak self] in
@@ -166,7 +165,6 @@ final class VoiceMode {
         }
         input.onBargeIn = { [weak self] in
             guard let self else { return }
-            options.onSpeech?()
             run(engine.bargedIn())
         }
         reading { $0.start(chat: $1, nowMs: Date().timeIntervalSince1970 * 1000) }
@@ -255,6 +253,8 @@ final class VoiceMode {
             input.monitor(on)
         case .wordsBegin, .wordsOpen, .wordsClose:
             break
+        case .speechBegan(let turn):
+            options.onSpeech?(turn)
         case .heard:
             Haptics.select()
         case .micFailed:
@@ -271,8 +271,8 @@ final class VoiceMode {
         case .transcribe:
             guard let note, let transcribe = options.transcribe else { return run(engine.transcribed(text: nil)) }
             Task { run(engine.transcribed(text: await transcribe(note))) }
-        case .intercept(let text):
-            let handled = options.intercept?(text) ?? false
+        case .intercept(let text, let turn):
+            let handled = options.intercept?(text, turn) ?? false
             if handled { note = nil }
             reading { $0.intercepted(chat: $1, handled: handled) }
         case .sendVoice, .sendText:

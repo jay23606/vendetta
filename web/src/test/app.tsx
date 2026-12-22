@@ -94,6 +94,9 @@ async function load(answersHold = 0) {
   vi.resetModules();
   const [{ App }, model, { KIT }] = await recordingListeners(() => Promise.all([import("../App"), import("../model/store"), import("../kit/constants")]));
   KIT.answerGuardMs = answersHold;
+  // Speech is noticed here as it begins.
+  const page = globalThis as { VENDETTA_TEST?: Record<string, unknown> };
+  page.VENDETTA_TEST = { SPEECH_LAG_MS: 0, ...page.VENDETTA_TEST };
   const user = userEvent.setup({ delay: null });
   last = model.store;
   const view = render(<App />);

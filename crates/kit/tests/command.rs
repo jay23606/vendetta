@@ -3,6 +3,7 @@
 mod common;
 
 use serde_json::Value;
+use std::sync::atomic::{AtomicU32, Ordering};
 use vendetta_kit::chat::Chat;
 use vendetta_kit::command::{self, CardKind, PriorityCard, Subject};
 use vendetta_kit::command_line::{CommandAction, Line, VoicePhase};
@@ -266,7 +267,7 @@ fn a_call_not_all_on_its_card_is_only_denied_there() {
         card.announcement,
         "Member wants to run curl https://example.com…. Open its chat to allow it."
     );
-    let mut line = Line::new(3000.0);
+    let mut line = open();
     line.start(0, vec![card]);
     let told = "Not all of Member’s request shows here. Open its chat to allow it.";
     assert_eq!(
@@ -373,15 +374,22 @@ fn a_question_only_its_terminal_answers_gives_no_card_and_no_older_one() {
     assert_eq!(without, ["q-2", "q-3"], "q-old waits behind q-1");
 }
 
-/// The owner says `text`, with `seen` in sight from its first sound to its last.
+/// A line that notices speech as it begins.
+fn open() -> Line {
+    Line::new(3000.0, 0.0)
+}
+
+/// The owner says `text` in a turn of its own, with `seen` in sight from its first sound to its last.
 fn say(
     line: &mut Line,
     text: &str,
     looking_at: Option<&str>,
     seen: &[String],
 ) -> Option<Vec<CommandAction>> {
-    line.speech_began(looking_at, seen);
-    line.heard(text, looking_at, false, seen)
+    static TURNS: AtomicU32 = AtomicU32::new(1000);
+    let turn = TURNS.fetch_add(1, Ordering::Relaxed);
+    line.speech_began(turn, f64::from(turn), looking_at, seen);
+    line.heard(text, turn, looking_at, false, seen)
 }
 
 fn said(actions: &[CommandAction]) -> Vec<String> {
@@ -399,7 +407,7 @@ fn said(actions: &[CommandAction]) -> Vec<String> {
 #[test]
 fn the_line_announces_new_cards_and_sets_aside_until_the_next() {
     let cards = feed();
-    let mut line = Line::new(3000.0);
+    let mut line = open();
     line.start(40, cards[1..].to_vec());
     // Waiting when the line opened: shown, never announced.
     assert!(line.update(cards[1..].to_vec()).is_empty());
@@ -424,7 +432,7 @@ fn the_line_announces_new_cards_and_sets_aside_until_the_next() {
 #[test]
 fn allow_by_voice_is_read_back_waits_and_can_be_cancelled() {
     let release = card("t3", "Release notes");
-    let mut line = Line::new(300.0);
+    let mut line = Line::new(300.0, 0.0);
     line.start(0, vec![release.clone()]);
     let actions = say(&mut line, "allow", None, &[]).unwrap();
     assert_eq!(
@@ -474,7 +482,7 @@ fn allow_by_voice_is_read_back_waits_and_can_be_cancelled() {
 
 #[test]
 fn several_approvals_say_which_and_answer_none() {
-    let mut line = Line::new(3000.0);
+    let mut line = open();
     line.start(
         0,
         vec![card("t4", "Deploy staging"), card("t3", "Release notes")],
@@ -512,7 +520,7 @@ fn two(code: &str) -> Line {
         title: "Release notes".into(),
         ..card_of(serde_json::json!({"tool": "Bash", "code": code}))
     };
-    let mut line = Line::new(300.0);
+    let mut line = Line::new(300.0, 0.0);
     line.start(0, vec![card("t4", "Deploy staging"), release]);
     assert_eq!(on_screen(&line), Some("m-t4"));
     line
@@ -588,22 +596,33 @@ fn one_neither_on_screen_nor_said_whole_is_read_before_it_is_allowed() {
     assert!(!line.pending().unwrap().allow);
 }
 
-#[test]
-fn words_are_for_what_waited_as_they_began() {
-    let seen = |message: &str| [message.to_owned()];
-    let mut line = two("git push");
+fn seen(message: &str) -> [String; 1] {
+    [message.to_owned()]
+}
+
+/// Two requests that can each be read and answered, as they come one after the other: Release
+/// notes' and Staging's.
+fn one_then_another() -> (PriorityCard, PriorityCard) {
+    let line = two("git push");
     let release = line.cards()[1].clone();
     let staging = PriorityCard {
         deny: release.deny.clone(),
         ..line.cards()[0].clone()
     };
-    for word in ["allow", "deny"] {
+    (release, staging)
+}
+
+#[test]
+fn words_are_for_what_waited_as_they_began() {
+    let (release, staging) = one_then_another();
+    let mut line = open();
+    for (turn, word) in [(1, "allow"), (3, "deny")] {
         line.update(vec![release.clone()]);
-        line.speech_began(None, &seen("a-2"));
+        line.speech_began(turn, 0.0, None, &seen("a-2"));
         // Answered elsewhere meanwhile, and another waits in its place, short and in sight.
         line.update(vec![staging.clone()]);
-        let actions = line.heard(word, None, false, &seen("m-t4")).unwrap();
-        assert_eq!(said(&actions), [staging.announcement.clone()]);
+        let actions = line.heard(word, turn, None, false, &seen("m-t4"));
+        assert_eq!(said(&actions.unwrap()), [staging.announcement.clone()]);
         assert!(line.pending().is_none());
         say(&mut line, word, None, &seen("m-t4")).unwrap();
         assert_eq!(line.pending().unwrap().card.message, "m-t4");
@@ -611,18 +630,74 @@ fn words_are_for_what_waited_as_they_began() {
     }
     // Its agent's next request has its name, and is another.
     line.update(vec![release.clone()]);
-    line.speech_began(None, &seen("a-2"));
+    line.speech_began(5, 0.0, None, &seen("a-2"));
     line.update(vec![PriorityCard {
         message: "a-3".into(),
         ..release
     }]);
-    line.heard("allow release notes", None, false, &seen("a-3"));
+    line.heard("allow release notes", 5, None, false, &seen("a-3"));
     assert!(line.pending().is_none());
     // It waited, and came in sight as the word was said: not read yet.
     let mut line = two(&"echo step; ".repeat(20));
-    line.speech_began(None, &seen("m-t4"));
-    line.heard("allow release notes", None, false, &seen("a-2"));
+    line.speech_began(1, 0.0, None, &seen("m-t4"));
+    line.heard("allow release notes", 1, None, false, &seen("a-2"));
     assert!(line.pending().is_none());
+    // In a turn whose speech nobody noticed.
+    line.heard("allow release notes", 2, None, false, &seen("a-2"));
+    assert!(line.pending().is_none());
+}
+
+#[test]
+fn words_began_before_speech_was_noticed() {
+    let (release, staging) = one_then_another();
+    // Release notes' request waits in sight as the line opens, and Staging's in its place from 2000.
+    let replaced = || {
+        let mut line = Line::new(3000.0, 1500.0);
+        line.start(0, vec![release.clone()]);
+        for at in [0.0, 1000.0] {
+            line.note(at, None, &seen("a-2"));
+        }
+        line.update(vec![staging.clone()]);
+        for at in [2000.0, 2600.0, 3000.0] {
+            line.note(at, None, &seen("m-t4"));
+        }
+        line
+    };
+    let answered = |mut line: Line, noticed: f64| {
+        line.speech_began(1, noticed, None, &seen("m-t4"));
+        line.heard("allow", 1, None, false, &seen("m-t4"));
+        line.pending().map(|pending| pending.card.message.clone())
+    };
+    assert_eq!(
+        answered(replaced(), 3400.0),
+        None,
+        "begun at 1900, for the first"
+    );
+    assert_eq!(answered(replaced(), 3500.0).as_deref(), Some("m-t4"));
+    // The line was not open yet as the word began.
+    let mut line = Line::new(3000.0, 1500.0);
+    line.start(0, vec![staging.clone()]);
+    line.note(0.0, None, &seen("m-t4"));
+    assert_eq!(answered(line, 1400.0), None);
+    // Speech goes on: its first words still tell.
+    let mut line = replaced();
+    line.speech_began(1, 3400.0, None, &seen("m-t4"));
+    assert_eq!(answered(line, 9000.0), None);
+}
+
+#[test]
+fn each_turns_words_are_for_what_waited_as_that_turn_began() {
+    let (release, staging) = one_then_another();
+    let mut line = open();
+    line.update(vec![release]);
+    line.speech_began(1, 0.0, None, &seen("a-2"));
+    line.update(vec![staging]);
+    // The owner speaks again while the first words are still made out.
+    line.speech_began(2, 1000.0, None, &seen("m-t4"));
+    line.heard("allow", 1, None, false, &seen("m-t4"));
+    assert!(line.pending().is_none(), "said to the one before");
+    line.heard("allow", 2, None, false, &seen("m-t4"));
+    assert_eq!(line.pending().unwrap().card.message, "m-t4");
 }
 
 #[test]
@@ -656,7 +731,7 @@ fn an_answer_on_its_way_ends_when_its_card_asks_something_else() {
 
 #[test]
 fn words_and_the_tick() {
-    let mut line = Line::new(3000.0);
+    let mut line = open();
     assert_eq!(
         say(&mut line, "mute", None, &[]),
         Some(vec![CommandAction::Mute { on: true }])
@@ -675,7 +750,7 @@ fn words_and_the_tick() {
     assert!(line.phase(VoicePhase::Waiting).is_empty());
     // Stop while the Master thinks ends its turn and the tick until the next.
     assert_eq!(
-        line.heard("stop", None, true, &[]),
+        line.heard("stop", 1, None, true, &[]),
         Some(vec![
             CommandAction::StopReading,
             CommandAction::Tick { on: false },

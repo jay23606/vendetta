@@ -12,7 +12,8 @@ pub fn kit_constants() -> String {
     use crate::constants::*;
     serde_json::json!({
         "changedMessage": CHANGED_MESSAGE, "trustNote": TRUST_NOTE, "noReply": NO_REPLY,
-        "voiceSeconds": VOICE_SECONDS, "answerGuardMs": ANSWER_GUARD_MS, "chats": CHATS,
+        "voiceSeconds": VOICE_SECONDS, "answerGuardMs": ANSWER_GUARD_MS,
+        "commandNoteMs": COMMAND_NOTE_MS, "chats": CHATS,
     })
     .to_string()
 }

@@ -129,7 +129,10 @@ test("Command mode: nor is it allowed there, by its button, its key or its words
   expect(all(".card__actions button", card).map((b) => b.textContent?.trim())).toEqual(["Open", "Deny"]);
   // Another's approval waits too.
   expect(card).toHaveTextContent("Say deny with its name, or open its chat.");
-  act(() => expect(store.commandLine!.intercept("allow checkout copy")).toBe(true));
+  act(() => {
+    store.commandLine!.speechBegan(1);
+    expect(store.commandLine!.intercept("allow checkout copy", 1)).toBe(true);
+  });
   expect(store.commandLine!.pending).toBeUndefined();
   await user.click(within(card).getByRole("button", { name: "Open" }));
   // Its chat stands beside it: the card closes it again, and still offers no Allow.

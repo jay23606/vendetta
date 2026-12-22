@@ -8,7 +8,7 @@
 //! what is in sight: each call returns what it should do (`CommandAction`).
 use crate::command::{self, CardKind, CommandWord, PriorityCard, Subject};
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 /// The voice loop's phase, as both apps' voice modes name it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,14 +99,23 @@ pub struct PendingAnswer {
 /// How long an answer by voice waits for "cancel", unless a test says.
 pub const CANCEL_MS: f64 = 3000.0;
 
+/// An approval as it waits at one moment.
+#[derive(Clone, Debug, PartialEq)]
+struct Waiting {
+    topic: String,
+    message: String,
+    title: String,
+}
+
 /// What waits, what is open and what is in sight at one moment, to tell which approval a word is for.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Moment {
     /// Newest first.
-    approvals: Vec<PriorityCard>,
+    approvals: Vec<Waiting>,
     /// The one the line has just asked about.
     asked: Option<String>,
     looking_at: Option<String>,
+    /// Those that can be read and answered on the screen, by message.
     seen: Vec<String>,
 }
 
@@ -114,7 +123,7 @@ impl Moment {
     /// Which of the approvals "allow" or "deny" answers: by its name, else the one just asked
     /// about, else as `command::subject` tells.
     fn subject(&self, named: &str) -> Subject {
-        let asked = |card: &PriorityCard| Some(&card.message) == self.asked.as_ref();
+        let asked = |one: &Waiting| Some(&one.message) == self.asked.as_ref();
         if named.is_empty()
             && let Some(at) = self.approvals.iter().position(asked)
         {
@@ -123,7 +132,7 @@ impl Moment {
         let pairs: Vec<(&str, &str)> = self
             .approvals
             .iter()
-            .map(|card| (card.topic.as_str(), card.title.as_str()))
+            .map(|one| (one.topic.as_str(), one.title.as_str()))
             .collect();
         command::subject(&pairs, self.looking_at.as_deref(), named)
     }
@@ -138,9 +147,18 @@ impl Moment {
     }
 }
 
+/// Turns whose words can still be on their way, a few to spare.
+const TURNS: usize = 4;
+
 #[derive(Debug, Default)]
 pub struct Line {
     cancel_ms: f64,
+    /// How long before speech was noticed its first word may have begun.
+    lag_ms: f64,
+    /// What waited since then, each from when it was noted until the next.
+    noted: VecDeque<(f64, Moment)>,
+    /// What waited as the newest turns' words began, by turn.
+    began: VecDeque<(u32, Moment)>,
     /// Cards waiting now, newest first.
     cards: Vec<PriorityCard>,
     /// Cards already shown when first seen: spoken only when new.
@@ -155,8 +173,6 @@ pub struct Line {
     /// The line asked for `front`'s "allow" again, now that it can be read, beside the chat open then:
     /// that word is meant for it, unless another chat was opened since.
     asked_beside: Option<Option<String>>,
-    /// As the words being heard began.
-    began: Moment,
     pending: Option<PendingAnswer>,
     /// Stop silenced the tick until the Master's next turn.
     hushed: bool,
@@ -167,9 +183,12 @@ pub struct Line {
 }
 
 impl Line {
-    pub fn new(cancel_ms: f64) -> Line {
+    /// `cancel_ms`: how long an answer by voice waits for "cancel". `lag_ms`: how long before the
+    /// app notices speech its first word may have begun.
+    pub fn new(cancel_ms: f64, lag_ms: f64) -> Line {
         Line {
             cancel_ms,
+            lag_ms,
             ..Line::default()
         }
     }
@@ -294,30 +313,67 @@ impl Line {
         }
     }
 
-    /// Speech began, with `seen` in sight: "allow" and "deny" in it are for what they would have
-    /// answered now, never for what comes while they are said and made out.
-    pub fn speech_began(&mut self, looking_at: Option<&str>, seen: &[String]) {
-        self.began = self.moment(looking_at, seen);
-    }
-
     fn moment(&self, looking_at: Option<&str>, seen: &[String]) -> Moment {
         let asked = self.asked_beside.as_ref();
         let asked = asked.filter(|beside| looking_at.is_none() || looking_at == beside.as_deref());
+        let waiting = |card: PriorityCard| Waiting {
+            topic: card.topic,
+            message: card.message,
+            title: card.title,
+        };
         Moment {
-            approvals: self.approvals(),
+            approvals: self.approvals().into_iter().map(waiting).collect(),
             asked: asked.and(self.front.clone()),
             looking_at: looking_at.map(str::to_owned),
             seen: seen.to_vec(),
         }
     }
 
+    /// Notes what waits at `now_ms`, `seen` in sight, for the words that begin then. The app calls
+    /// it as the line opens and every `COMMAND_NOTE_MS` while it is open.
+    pub fn note(&mut self, now_ms: f64, looking_at: Option<&str>, seen: &[String]) {
+        let now = self.moment(looking_at, seen);
+        if self.noted.back().is_none_or(|(_, last)| *last != now) {
+            self.noted.push_back((now_ms, now));
+        }
+        let word = now_ms - self.lag_ms;
+        while self.noted.get(1).is_some_and(|(at, _)| *at <= word) {
+            self.noted.pop_front();
+        }
+    }
+
+    /// Speech was noticed in `turn`: its words are for what waited as they began, for nothing when
+    /// the line was not open that long.
+    pub fn speech_began(
+        &mut self,
+        turn: u32,
+        now_ms: f64,
+        looking_at: Option<&str>,
+        seen: &[String],
+    ) {
+        self.note(now_ms, looking_at, seen);
+        if self.began.iter().any(|(known, _)| *known == turn) {
+            return;
+        }
+        let word = now_ms - self.lag_ms;
+        let then = self.noted.front().filter(|(at, _)| *at <= word);
+        let then = then.map(|(_, moment)| moment.clone()).unwrap_or_default();
+        self.began.push_back((turn, then));
+        if self.began.len() > TURNS {
+            self.began.pop_front();
+        }
+    }
+
     /// A short utterance: what it does when it was a word that always works,
-    /// none when it is for the Master. `master_busy`: the Master runs, or
-    /// what was said is on its way to it. `seen`: the approvals whose card
-    /// stands on screen, by message.
+    /// none when it is for the Master. `turn`: the one it was said in, for "allow"
+    /// and "deny" are for what they would have answered as it began (`speech_began`),
+    /// never for what came while they were said and made out. `master_busy`: the
+    /// Master runs, or what was said is on its way to it. `seen`: the approvals
+    /// whose card stands on screen, by message.
     pub fn heard(
         &mut self,
         text: &str,
+        turn: u32,
         looking_at: Option<&str>,
         master_busy: bool,
         seen: &[String],
@@ -343,7 +399,7 @@ impl Line {
             }],
             CommandWord::Allow | CommandWord::Deny => {
                 let allow = heard.word == CommandWord::Allow;
-                self.by_voice(allow, &heard.rest, looking_at, seen)
+                self.by_voice(allow, &heard.rest, turn, looking_at, seen)
             }
         })
     }
@@ -375,22 +431,26 @@ impl Line {
         &mut self,
         allow: bool,
         named: &str,
+        turn: u32,
         looking_at: Option<&str>,
         seen: &[String],
     ) -> Vec<CommandAction> {
+        let approvals = self.approvals();
         let now = self.moment(looking_at, seen);
+        let began = self.began.iter().find(|(known, _)| *known == turn);
+        let began = began.map(|(_, moment)| moment.clone()).unwrap_or_default();
         let subject = now.subject(named);
         let Subject::One(at) = subject else {
             let id = match subject {
                 Subject::None => "no-approval".to_owned(),
                 _ => format!("ambiguous-{}", self.next()),
             };
-            let text = command::unanswered_text(&now.approvals, &subject).unwrap_or_default();
+            let text = command::unanswered_text(&approvals, &subject).unwrap_or_default();
             return vec![CommandAction::Say { id, text }];
         };
-        let card = now.approvals[at].clone();
-        let meant = self.began.meant(named, &card);
-        let in_sight = now.sees(&card) && self.began.sees(&card);
+        let card = approvals[at].clone();
+        let meant = began.meant(named, &card);
+        let in_sight = now.sees(&card) && began.sees(&card);
         self.pending = None;
         self.show_first(Some(&card));
         let mut out = Vec::new();
@@ -438,12 +498,13 @@ impl Line {
         looking_at: Option<&str>,
         seen: &[String],
     ) -> (Vec<CommandAction>, Option<String>) {
+        let approvals = self.approvals();
         let now = self.moment(looking_at, seen);
         let subject = now.subject("");
         let Subject::One(at) = subject else {
-            return (vec![], command::unanswered_text(&now.approvals, &subject));
+            return (vec![], command::unanswered_text(&approvals, &subject));
         };
-        let card = now.approvals[at].clone();
+        let card = approvals[at].clone();
         if !now.sees(&card) {
             self.show_first(Some(&card));
             return (vec![show(&card)], Some(READ_IT.to_owned()));
