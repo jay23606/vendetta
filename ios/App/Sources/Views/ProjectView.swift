@@ -94,7 +94,7 @@ struct ProjectView: View {
                 } description: {
                     Text("Nothing is running in \(project) right now.")
                 } actions: {
-                    Button("New Agent") { newAgent = true }.buttonStyle(.borderedProminent)
+                    Button("New Agent") { newAgent = true }.buttonStyle(QuietButtonStyle(primary: true))
                 }
                 .listRowBackground(Color.clear)
             }
@@ -305,7 +305,7 @@ struct DeclaredAgentRow: View {
             if let file, let agent, agent.startable {
                 let busy = model.projectBusy.contains(file.folder + "#" + agent.id)
                 Button("Start") { Task { await model.startDeclared(folder: file.folder, id: agent.id) } }
-                    .buttonStyle(.bordered).controlSize(.small).disabled(busy)
+                    .buttonStyle(QuietButtonStyle()).disabled(busy)
                     .accessibilityIdentifier("declared-start-\(agent.id)")
             } else if let file, let pending {
                 ApproveButton(file: file, item: pending)
@@ -352,7 +352,7 @@ struct ApproveButton: View {
 
     var body: some View {
         Button("Approve") { confirming = true }
-            .buttonStyle(.bordered).controlSize(.small)
+            .buttonStyle(QuietButtonStyle())
             .disabled(model.projectBusy.contains(file.folder + "#" + item.kind + ":" + item.id))
             .accessibilityIdentifier("approve-\(item.kind)-\(item.id)")
             .confirmationDialog(
@@ -402,7 +402,7 @@ struct ProjectFileSection: View {
                 .accessibilityIdentifier("file-section-info")
                 if !folded && file.canTrust {
                     Button("Trust") { trusting = true }
-                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .buttonStyle(QuietButtonStyle(primary: true))
                         .disabled(model.projectBusy.contains(file.folder))
                         .accessibilityIdentifier("trust-project")
                 }

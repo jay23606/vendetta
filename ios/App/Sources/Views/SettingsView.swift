@@ -62,7 +62,7 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("match-project-colors")
             .quietSettingsRow()
-            note("Color: buttons, links, your message bubbles, and highlights. With Match Project Colors, a chat takes its team's color, or its project's, and a project's screens take the project's.")
+            note("Buttons and highlights. Your own messages and links stay blue. With Match Project Colors, a chat takes its team's color, or its project's, and a project's screens take the project's.")
 
             chatSettings
 

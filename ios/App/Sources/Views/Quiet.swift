@@ -580,6 +580,27 @@ extension View {
     }
 }
 
+/// A button in words: the one that goes on filled with ink, every other outlined.
+struct QuietButtonStyle: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
+        configuration.label
+            .secondFont(primary ? .semibold : .medium)
+            .lineLimit(1)
+            .foregroundStyle(primary ? Quiet.paper : configuration.role == .destructive ? Quiet.alarmInk : Quiet.ink)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(primary ? Quiet.ink : Color.clear, in: shape)
+            .overlay(shape.strokeBorder(primary ? Color.clear : Quiet.rule2))
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+            // 44 pt to tap, 36 pt to see.
+            .contentShape(Rectangle().inset(by: -4))
+    }
+}
+
 /// A round button on a screen's own header, in the system's glass where it has it.
 struct RoundButton: View {
     var label: String

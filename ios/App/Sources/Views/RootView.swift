@@ -322,7 +322,7 @@ struct InspectionSheet: View {
                 Label(failed, systemImage: "exclamationmark.triangle")
             } actions: {
                 Button("Try Again") { model.inspect(topic: current.topic) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(QuietButtonStyle())
             }
         } else {
             VStack(spacing: 12) {

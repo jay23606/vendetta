@@ -27,7 +27,7 @@ struct SchedulesView: View {
                         } description: {
                             Text("Schedules start or resume an agent with a prompt at set times.")
                         } actions: {
-                            Button("New Schedule") { creating = true }.buttonStyle(.borderedProminent)
+                            Button("New Schedule") { creating = true }.buttonStyle(QuietButtonStyle(primary: true))
                         }
                         .padding(.top, 40)
                     }
@@ -58,7 +58,7 @@ struct SchedulesView: View {
                     } description: {
                         Text(error)
                     } actions: {
-                        Button("Try Again") { model.refreshSchedules() }.buttonStyle(.borderedProminent)
+                        Button("Try Again") { model.refreshSchedules() }.buttonStyle(QuietButtonStyle(primary: true))
                     }
                     .padding(.top, 40)
                 } else {
@@ -112,7 +112,7 @@ struct SchedulesView: View {
             .accessibilityElement(children: .combine)
             Spacer()
             if !status.running {
-                Button("Start") { confirmStart = true }.buttonStyle(.bordered)
+                Button("Start") { confirmStart = true }.buttonStyle(QuietButtonStyle())
             }
         }
         .padding(.top, 8)
@@ -429,7 +429,7 @@ struct ScheduleDetailView: View {
                             .foregroundStyle(Quiet.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                         Button("I Checked. Acknowledge…") { confirm = .acknowledge }
-                            .buttonStyle(.bordered).tint(Quiet.ask)
+                            .buttonStyle(QuietButtonStyle())
                             .disabled(busy != nil)
                             .padding(.top, 2)
                     }

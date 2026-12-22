@@ -125,7 +125,7 @@ struct TasksView: View {
                         Text(tasks.message ?? "Try again later.")
                     } actions: {
                         Button("Try Again") { model.refreshTasks() }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(QuietButtonStyle(primary: true))
                     }
                 } else {
                     content(tasks)
@@ -173,7 +173,7 @@ struct TasksView: View {
             } description: {
                 Text(project.map { "No active tasks in \($0)." } ?? "No active tasks.")
             } actions: {
-                Button("New Task") { editing = .new(project) }.buttonStyle(.borderedProminent)
+                Button("New Task") { editing = .new(project) }.buttonStyle(QuietButtonStyle(primary: true))
             }
         }
         // Every task by project, personal first, snoozed ones apart; or one project's by when.

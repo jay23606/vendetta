@@ -313,7 +313,7 @@ private struct ChatsTabView: View, Equatable {
                 } description: {
                     Text("Start one, or resume one from History.")
                 } actions: {
-                    Button("New Agent") { newAgent = .init() }.buttonStyle(.borderedProminent)
+                    Button("New Agent") { newAgent = .init() }.buttonStyle(QuietButtonStyle(primary: true))
                 }
                 .listRowBackground(Color.clear)
             }
