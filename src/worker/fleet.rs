@@ -167,6 +167,44 @@ pub fn notifications(local: Value) -> Value {
     numbered(local, "notifications", "notifications")
 }
 
+/// Files the other linked workers' new notes for their agents' chats among
+/// this worker's own, under their wrapped keys. The first read of a worker
+/// only takes its newest number: what it wrote before is not news, and
+/// numbers that went back, as after its restart, begin again the same way.
+pub fn take_notes() {
+    use vendetta_agents::agents::annotations;
+    vendetta_instance::instance_local! {
+        /// Each worker's newest note filed. Held while asking, so an older
+        /// answer never comes after a newer one.
+        static SEEN: Mutex<std::collections::BTreeMap<String, u64>> =
+            const { Mutex::new(std::collections::BTreeMap::new()) };
+    }
+    let Some(link) = link() else {
+        return;
+    };
+    let mut seen = SEEN.lock().unwrap();
+    for (id, _, result) in fleet(&link, "agent_notes", &json!({})) {
+        let Ok(read) = serde_json::from_value::<vendetta_protocol::rpc::ui::NoteList>(result)
+        else {
+            continue;
+        };
+        let newest = read.notes.iter().map(|note| note.id).max().unwrap_or(0);
+        let Some(after) = seen
+            .insert(id.clone(), newest)
+            .filter(|seen| *seen <= newest)
+        else {
+            continue;
+        };
+        for note in read.notes.iter().filter(|note| note.id > after) {
+            let its =
+                worker_identity(&note.conversation_key).is_some_and(|(worker, _)| worker == id);
+            if its && annotations::one_line(&note.text) {
+                annotations::note(None, &note.conversation_key, &note.text);
+            }
+        }
+    }
+}
+
 fn numbered(mut local: Value, method: &str, list: &str) -> Value {
     let Some(link) = link() else {
         return local;
@@ -1314,6 +1352,8 @@ pub fn delivered(hooks: &Hooks, event: Event) {
     // The coordinator's workers changed: their list is asked again.
     if event == Event::Workers {
         super::coordinator::want_workers();
+        // One that just linked: its notes are numbered from now.
+        (hooks.deliver)(&Event::Notes);
     }
     if passed_on(&event) {
         (hooks.deliver)(&event);
@@ -1328,6 +1368,7 @@ pub fn changed(hooks: &Hooks) {
         Event::History,
         Event::Sandboxes,
         Event::Projects,
+        Event::Notes,
     ] {
         (hooks.deliver)(&event);
     }

@@ -26,6 +26,10 @@ type Session = {
   superseded?: string;
   /** The turn or prompt the last running spell ended on. */
   ended?: string;
+  /** The newest reply's own id. */
+  reply?: string;
+  /** The reply that found the conversation too long, until a newer one shows the turn went on. */
+  overflow?: string;
 };
 
 /** Ends the turn the next prompt may follow, keeping its id as the floor replies must clear. */
@@ -44,7 +48,7 @@ function settle(current: Session) {
     if (id !== undefined && (current.ended === undefined || id > current.ended)) current.ended = id;
 }
 type Observation = {
-  type: string; session: string; parent?: string; request?: string; status?: string; turn?: string; aborted?: boolean;
+  type: string; session: string; parent?: string; request?: string; status?: string; turn?: string; aborted?: boolean; overflow?: boolean; message?: string;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -561,11 +565,16 @@ const vendetta: Plugin = async ({ client, directory }) => {
         if (event.status === "busy" || event.status === "retry") {
           // From idle a busy may be a new turn no assistant message has named yet:
           // it carries no id, never the last turn's. A retry is always the same turn.
-          if (!current.active && event.status === "busy") supersede(current);
+          if (!current.active && event.status === "busy") { supersede(current); current.overflow = undefined; }
           current.active = true; current.completed = false; current.failed = false;
           current.detail = event.status === "retry" ? "Retrying provider request" : "Working";
         } else {
           settle(current);
+          if (current.active && current.overflow !== undefined) {
+            current.failed = true;
+            current.detail = "Agent error · the conversation is too long for the model";
+          }
+          current.overflow = undefined;
           current.completed ||= current.active;
           current.active = false;
           current.imageReserved = false;
@@ -579,6 +588,10 @@ const vendetta: Plugin = async ({ client, directory }) => {
         current.prompt = event.turn;
         break;
       case "answer":
+        if (event.message !== undefined && event.message !== current.reply) {
+          current.reply = event.message;
+          current.overflow = undefined;
+        }
         // A reply names the prompt it answers; a late one for an older prompt does not rename the turn.
         if (current.turn !== undefined && event.turn! < current.turn) return;
         if (current.superseded !== undefined && event.turn! <= current.superseded) return;
@@ -590,6 +603,9 @@ const vendetta: Plugin = async ({ client, directory }) => {
       case "question.replied":
       case "question.rejected": current.questions.delete(event.request!); break;
       case "session.error":
+        // OpenCode compacts a conversation too long for the model and goes on: it is a
+        // failure only when the turn ends with no newer reply.
+        if (event.overflow && current.active) { current.overflow = current.reply ?? ""; break; }
         settle(current);
         // An interrupted turn arrives as an error too: it is no failure.
         current.active = false; current.completed = !event.aborted; current.failed = !event.aborted;
@@ -664,11 +680,13 @@ const vendetta: Plugin = async ({ client, directory }) => {
             if (p.info.role === "user" && turnId(p.info.id))
               return await enqueue({ type: "prompt", session: p.info.sessionID, turn: p.info.id });
             if (p.info.role === "assistant" && turnId(p.info.parentID))
-              return await enqueue({ type: "answer", session: p.info.sessionID, turn: p.info.parentID });
+              return await enqueue({ type: "answer", session: p.info.sessionID, turn: p.info.parentID,
+                ...(turnId(p.info.id) ? { message: p.info.id } : {}) });
           }
         } else if (type === "session.error") {
-          const aborted = record(p.error) && p.error.name === "MessageAbortedError";
-          if (identifier(p.sessionID)) return await enqueue({ type, session: p.sessionID, aborted });
+          const name = record(p.error) ? p.error.name : undefined;
+          if (identifier(p.sessionID)) return await enqueue({ type, session: p.sessionID,
+            aborted: name === "MessageAbortedError", overflow: name === "ContextOverflowError" });
         } else if (type === "session.idle" || type === "tui.session.select") {
           if (identifier(p.sessionID)) return await enqueue({ type, session: p.sessionID });
         } else if (type === "permission.asked" || type === "question.asked") {

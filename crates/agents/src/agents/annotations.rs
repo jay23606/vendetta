@@ -240,16 +240,19 @@ pub fn worker_note(conversation_key: &str, text: &str) {
 /// worker's own.
 pub fn note(plugin: Option<&str>, conversation_key: &str, text: &str) {
     let mut ring = NOTES_RING.lock().unwrap();
-    // A sandbox's notes take a share of the ring at most, its oldest giving
-    // way to its newest: however many it writes, the host's and other
-    // sandboxes' stay.
-    if let Some((sandbox, _)) = vendetta_protocol::sandbox_identity(conversation_key) {
-        let of_sandbox = |note: &Note| {
-            vendetta_protocol::sandbox_identity(&note.conversation_key)
-                .is_some_and(|(name, _)| name == sandbox)
-        };
-        if ring.notes.iter().filter(|note| of_sandbox(note)).count() >= SANDBOX_NOTES
-            && let Some(oldest) = ring.notes.iter().position(of_sandbox)
+    // A sandbox's notes, or another worker's, take a share of the ring at
+    // most, its oldest giving way to its newest: however many it writes, the
+    // host's and the others' stay.
+    let place = |key: &str| {
+        vendetta_protocol::sandbox_identity(key)
+            .or_else(|| vendetta_protocol::worker_identity(key))
+            .map(|(name, _)| name.to_owned())
+    };
+    if let Some(name) = place(conversation_key) {
+        let of_place =
+            |note: &Note| place(&note.conversation_key).is_some_and(|other| other == name);
+        if ring.notes.iter().filter(|note| of_place(note)).count() >= SANDBOX_NOTES
+            && let Some(oldest) = ring.notes.iter().position(of_place)
         {
             ring.notes.remove(oldest);
         }

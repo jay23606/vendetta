@@ -13,6 +13,8 @@ pub(crate) struct Rollout {
     pending_input: Option<String>,
     /// The current turn ended on the account's usage limit.
     limited: bool,
+    /// Why the current turn ends as failed, if the error is its last word.
+    failed: Option<&'static str>,
     /// When the account's usage limit resets, as its newest exhausted rate-limit
     /// window says: the latest reset of the windows at 100%.
     exhausted_until_ms: Option<i64>,
@@ -92,6 +94,10 @@ impl Rollout {
                 "error" => p["codex_error_info"] == "usage_limit_exceeded",
                 _ => false,
             };
+        if record == "response_item" {
+            // The turn went on after an error: that one did not end it.
+            self.failed = None;
+        }
         let mut next = None;
         let mut question_pending = false;
         match value["type"].as_str().unwrap_or_default() {
@@ -99,19 +105,26 @@ impl Rollout {
                 "task_started" | "user_message" => {
                     self.pending_input = None;
                     self.limited = false;
+                    self.failed = None;
                     next = Some((State::Running, "Working".into()));
                 }
                 // The turn ends after the error that ended it: a limited one stays limited.
                 "task_complete" | "task_completed" | "turn_completed" if self.limited => {}
                 "task_complete" | "task_completed" | "turn_completed" => {
                     self.pending_input = None;
-                    next = Some((State::Input, "Turn complete · ready for you".into()));
+                    let detail = match self.failed.take() {
+                        Some(cause) => format!("Agent error · {cause}"),
+                        None => "Turn complete · ready for you".into(),
+                    };
+                    next = Some((State::Input, detail));
                 }
                 "error" if p["codex_error_info"] == "usage_limit_exceeded" => {
                     self.pending_input = None;
                     self.limited = true;
                     next = Some((State::Limited, LIMITED.into()));
                 }
+                // The turn's end follows the error that ended it.
+                "error" => self.failed = failure(&p["codex_error_info"]).or(self.failed),
                 "token_count" if p["rate_limits"].is_object() => {
                     self.exhausted_until_ms = exhausted_until(&p["rate_limits"]);
                     // A reset learned after the error that ended the turn.
@@ -125,6 +138,7 @@ impl Rollout {
                 }
                 "turn_aborted" => {
                     self.pending_input = None;
+                    self.failed = None;
                     next = Some((State::Idle, "Interrupted".into()));
                 }
                 "request_user_input" => {
@@ -190,6 +204,27 @@ impl Rollout {
             self.opened = false;
         }
     }
+}
+
+/// Why the turn an error ends failed, in Vendetta's words and never the
+/// provider's; `None` for an error that ends no turn.
+fn failure(info: &Value) -> Option<&'static str> {
+    // A kind with details is an object keyed by it.
+    let kind = info
+        .as_str()
+        .or_else(|| info.as_object()?.keys().next().map(String::as_str));
+    Some(match kind.unwrap_or_default() {
+        "thread_rollback_failed" | "active_turn_not_steerable" => return None,
+        "context_window_exceeded" => "the conversation is too long for the model",
+        "unauthorized" => "login refused, sign in again",
+        "server_overloaded" => "the model is overloaded",
+        "internal_server_error" => "the provider had an internal error",
+        "http_connection_failed"
+        | "response_stream_connection_failed"
+        | "response_stream_disconnected"
+        | "response_too_many_failed_attempts" => "the connection to the provider failed",
+        _ => "needs attention",
+    })
 }
 
 /// The latest reset among a `rate_limits` record's windows at 100%.
@@ -393,5 +428,50 @@ mod tests {
         rollout.observe(&json!({"type":"event_msg","payload":{"type":"task_complete"}}));
         assert_eq!(state(&rollout), State::Input);
         assert_eq!(rollout.status().unwrap().limit_resets_ms, None);
+    }
+
+    #[test]
+    fn a_turn_that_ends_on_an_error_says_so_in_fixed_words_until_the_next() {
+        let event = |payload: Value| json!({"type":"event_msg","payload":payload});
+        let error = |info: Value| {
+            event(json!({"type":"error","message":"PRIVATE","codex_error_info":info}))
+        };
+        let done = event(json!({"type":"task_complete"}));
+        let turn = |between: &[Value]| {
+            let mut rollout = Rollout::default();
+            rollout.observe(&event(json!({"type":"user_message"})));
+            for record in between {
+                rollout.observe(record);
+            }
+            assert_eq!(state(&rollout), State::Running, "the turn's end ends it");
+            rollout.observe(&done);
+            let status = rollout.status().unwrap();
+            assert_eq!(status.state, State::Input);
+            (status.detail.clone(), rollout)
+        };
+        let complete = "Turn complete · ready for you";
+        for (info, detail) in [
+            (json!("other"), "Agent error · needs attention"),
+            (json!(null), "Agent error · needs attention"),
+            (
+                json!("unauthorized"),
+                "Agent error · login refused, sign in again",
+            ),
+            (
+                json!({"http_connection_failed":{"http_status_code":502}}),
+                "Agent error · the connection to the provider failed",
+            ),
+            (json!("thread_rollback_failed"), complete),
+        ] {
+            assert_eq!(turn(&[error(info.clone())]).0, detail, "{info}");
+        }
+        // The turn went on after it.
+        let went_on = json!({"type":"response_item","payload":{"type":"reasoning"}});
+        assert_eq!(turn(&[error(json!("other")), went_on]).0, complete);
+        // The next turn starts clean.
+        let mut rollout = turn(&[error(json!("other"))]).1;
+        rollout.observe(&event(json!({"type":"user_message"})));
+        rollout.observe(&done);
+        assert_eq!(rollout.status().unwrap().detail, complete);
     }
 }

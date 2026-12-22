@@ -327,6 +327,28 @@ test("opencode reads an aborted turn as interrupted, never as an error", async (
   });
 });
 
+test("opencode reads a conversation too long as failed only when no compaction carries the turn on", async () => {
+  await withPlugin(async ({ emit, state }) => {
+    await emit("session.created", { info: { id: "root" } });
+    const status = (type: string) => emit("session.status", { sessionID: "root", status: { type } });
+    const reply = (id: string) => emit("message.updated", { info: { id, sessionID: "root", role: "assistant", parentID: "msg_01" } });
+    const overflow = () => emit("session.error", { sessionID: "root", error: { name: "ContextOverflowError", data: { message: "private" } } });
+    // Compacted: a newer reply follows.
+    await status("busy"); await reply("msg_02"); await overflow(); await reply("msg_02");
+    expect(state()).toMatchObject({ state: "running", activity: "working" });
+    await reply("msg_03"); await status("idle");
+    expect(state()).toMatchObject({ state: "input", activity: "completed" });
+    // Not compacted: the turn ends on it.
+    await status("busy"); await reply("msg_04"); await overflow(); await reply("msg_04"); await status("idle");
+    expect(state()).toMatchObject({ state: "input", activity: "error",
+      detail: "Agent error · the conversation is too long for the model" });
+    await emit("session.idle", { sessionID: "root" });
+    expect(state().activity).toBe("error");
+    await status("busy"); await status("idle");
+    expect(state().activity).toBe("completed");
+  });
+});
+
 test("opencode observes turn state and preserves concurrent permission/question precedence", async () => {
   await withPlugin(async ({ emit, state, history }) => {
     await emit("session.created", { info: { id: "root" } });
