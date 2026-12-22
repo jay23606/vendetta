@@ -874,26 +874,11 @@ pub(super) fn remove_folder(directory: &Path) -> Result<()> {
     }
     for entry in std::fs::read_dir(parent)?.flatten() {
         if entry.file_name().to_string_lossy().starts_with(&prefix) {
-            remove_tree(&entry.path())
+            vendetta_library::store::remove_tree(&entry.path())
                 .with_context(|| format!("Deleting {}", directory.display()))?;
         }
     }
     Ok(())
-}
-
-/// Removes a tree, the read-only folders of the shared skills' copies too.
-pub(in crate::people::sandboxes) fn remove_tree(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fn open(path: &Path) {
-        if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir()) {
-            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
-            for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
-                open(&entry.path());
-            }
-        }
-    }
-    open(path);
-    std::fs::remove_dir_all(path)
 }
 
 pub(super) fn status(context: &Sandboxes, name: Option<&str>, json_output: bool) -> Result<()> {

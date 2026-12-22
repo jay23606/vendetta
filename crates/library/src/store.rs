@@ -21,7 +21,8 @@ fn file_mode(file: &File) -> u32 {
     if file.executable() { 0o555 } else { 0o444 }
 }
 
-/// Makes `path`'s whole tree writable, then removes it.
+/// Makes `path`'s whole tree writable, then removes it; a link goes, not what it leads to.
+/// Nothing there is no failure.
 pub fn remove_tree(path: &Path) -> Result<()> {
     fn open(path: &Path) {
         let Ok(meta) = std::fs::symlink_metadata(path) else {
@@ -39,10 +40,11 @@ pub fn remove_tree(path: &Path) -> Result<()> {
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => {
             open(path);
-            std::fs::remove_dir_all(path).with_context(|| path.display().to_string())
+            std::fs::remove_dir_all(path).with_context(|| format!("Remove {}", path.display()))
         }
-        Ok(_) => std::fs::remove_file(path).with_context(|| path.display().to_string()),
-        Err(_) => Ok(()),
+        Ok(_) => std::fs::remove_file(path).with_context(|| format!("Remove {}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).with_context(|| format!("Remove {}", path.display())),
     }
 }
 

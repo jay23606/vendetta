@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 use std::collections::HashSet;
 use std::io::{BufRead, IsTerminal};
 use std::path::Path;
+use vendetta_library::store::remove_tree;
 
 /// Parameters for adding a person.
 pub(super) struct AddOptions<'a> {
@@ -436,17 +437,8 @@ pub(super) fn remove(
             }),
             Internal::Targets => remove_tree(&root.join("targets")),
             Internal::Folders => {
-                match &archive {
-                    Some(archive) => {
-                        std::fs::create_dir_all(archive.parent().context("No parent")?)?;
-                        std::fs::rename(&root, archive)
-                            .with_context(|| format!("Move {}", root.display()))?;
-                    }
-                    None => remove_tree(&root)?,
-                }
                 let runtime = crate::people::person::admin_runtime()?;
-                remove_tree(&crate::people::person::runtime(&runtime, name))?;
-                remove_tree(&crate::people::person::links_root(&runtime).join(name))
+                remove_folders(name, &root, archive.as_deref(), &runtime)
             }
             Internal::Forget => {
                 crate::people::sharing::store::change(
@@ -472,14 +464,20 @@ pub(super) fn remove(
     Ok(())
 }
 
-/// Removes a folder of Vendetta's, never following a link out of it.
-fn remove_tree(path: &Path) -> Result<()> {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => {
-            std::fs::remove_dir_all(path).with_context(|| format!("Remove {}", path.display()))
+/// Deletes a person's folder, or moves it to `archive`, then their runtime folders.
+pub(super) fn remove_folders(
+    name: &str,
+    root: &Path,
+    archive: Option<&Path>,
+    runtime: &Path,
+) -> Result<()> {
+    match archive {
+        Some(archive) => {
+            std::fs::create_dir_all(archive.parent().context("No parent")?)?;
+            std::fs::rename(root, archive).with_context(|| format!("Move {}", root.display()))?;
         }
-        Ok(_) => std::fs::remove_file(path).with_context(|| format!("Remove {}", path.display())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
+        None => remove_tree(root)?,
     }
+    remove_tree(&crate::people::person::runtime(runtime, name))?;
+    remove_tree(&crate::people::person::links_root(runtime).join(name))
 }
