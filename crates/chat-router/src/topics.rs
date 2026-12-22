@@ -1418,15 +1418,31 @@ impl Router {
             crate::app_wire::Answerable::message(crate::app_wire::UnanswerableReason::Exited),
         )?;
         let key = self.state.topics[index].conversation_key.clone();
-        let agent = match self.exited_agent(index)? {
-            Some(agent) => Some(agent),
-            None => self.handles.get(&key).cloned(),
-        };
+        let exited = self.exited_agent(index)?;
+        // Elsewhere: in a sandbox, on another worker, or shared.
+        let lost = exited.is_none()
+            && (vendetta_protocol::sandbox_identity(&key).is_some()
+                || vendetta_protocol::worker_identity(&key).is_some()
+                || vendetta_protocol::peer_identity(&key).is_some());
+        let agent = exited.or_else(|| self.handles.get(&key).cloned());
         if let Some(agent) = agent {
             match self.drain_replies(index, &agent) {
                 Ok(Drained::All) => {}
                 // Held back, its process has not ended yet: read again once it has.
                 Ok(Drained::Held | Drained::Partly) => return Ok(false),
+                // Nothing has a word of it left to read, as of an agent closed
+                // before its first message.
+                Err(error)
+                    if lost
+                        && sandboxes::not_there(&error)
+                        && self.state.topics[index].progress.is_empty() =>
+                {
+                    let since = *self.absent.entry(key.clone()).or_insert_with(Instant::now);
+                    if since.elapsed() < self.absent_wait {
+                        return Ok(false);
+                    }
+                    self.unread.remove(&key);
+                }
                 // A stopped or unreachable sandbox cannot hand over the rest of
                 // its transcript yet: the topic waits for it, untouched.
                 Err(error) if sandboxes::refused(&error).is_some() => return Ok(false),
@@ -1441,6 +1457,7 @@ impl Router {
         self.state.topics[index].closing = true;
         self.state.topics[index].closed = true;
         self.save()?;
+        self.absent.remove(&key);
         self.handles.remove(&key);
         self.synced_titles.remove(&key);
         self.archived_names.remove(&key);

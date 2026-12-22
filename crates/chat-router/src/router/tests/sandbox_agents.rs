@@ -281,6 +281,31 @@ fn a_stopped_sandboxes_topic_waits_for_its_transcript_without_failing_ticks() {
     assert!(router.state.topics[0].closed);
 }
 
+/// Closed before its first message, it left no conversation: its chat ends,
+/// once no listing that lags can name it any more.
+#[test]
+fn an_exited_agent_elsewhere_with_no_conversation_left_ends_its_chat() {
+    for (refusal, ends) in [
+        ("Agent closed or restarted; refresh list_agents", true),
+        ("worker_unreachable: worker b is not linked", true),
+        ("share_none: this is not shared with you", true),
+        ("sandbox_stopped: The sandbox groceries is stopped.", false),
+        ("peer_unreachable: Ana cannot be reached", false),
+    ] {
+        let (_directory, harness, mut router) = sandbox_fixture("idle", false);
+        {
+            let mut h = harness.lock();
+            h.agents.clear();
+            h.refuse_reads = Some(refusal.into());
+        }
+        router.tick().unwrap();
+        assert!(!router.state.topics[0].closed, "{refusal}: closed at once");
+        router.absent_wait = std::time::Duration::ZERO;
+        router.tick().unwrap();
+        assert_eq!(router.state.topics[0].closed, ends, "{refusal}");
+    }
+}
+
 #[test]
 fn a_sandbox_resume_waits_for_the_process_its_receipt_names() {
     let (_directory, harness, mut router) = sandbox_fixture("idle", true);
