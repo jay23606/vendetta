@@ -9,8 +9,10 @@
   min-height: 40px;
 }
 .ui-segmented {
-  flex: 1;
   min-width: 0;
+}
+.ui-views > .ui-segmented {
+  flex: 1;
 }
 .ui-segmented > .segmented {
   gap: var(--space-md);
