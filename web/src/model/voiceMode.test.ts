@@ -20,10 +20,12 @@ class FakeInput implements VoiceInput {
     this.listening = true;
     return true;
   }
+  finished = 0;
   async finish(): Promise<VoiceNote | undefined> {
     if (!this.listening) return undefined;
     this.listening = false;
-    return { kind: "voice", mime: "audio/webm;codecs=opus", data: new Blob(["x"]), fileName: "voice.webm", duration: 3 };
+    this.finished++;
+    return { kind: "voice", mime: "audio/webm;codecs=opus", data: new Blob(["x"]), fileName: `voice-${this.finished}.webm`, duration: 3 };
   }
   cancel() {
     this.listening = false;
@@ -93,11 +95,14 @@ function conversation(given: VoiceOptions | ((state: () => chat.ChatState) => Vo
   const input = new FakeInput();
   const speaker = new FakeSpeaker();
   let sentClient: string | undefined;
+  /** The notes sent, by the order they were recorded in. */
+  const sent: string[] = [];
   const voice = new VoiceMode(
     topic,
     {
       sendVoice: (t, note) => {
         sentClient = crypto.randomUUID();
+        sent.push(note.fileName);
         state = chat.addOutgoing(state, { clientId: sentClient, topic: t, text: "", kind: "voice", blobs: [{ id: `local-${sentClient}-0`, mime: note.mime, size: 1, duration: 3 }] });
         return sentClient;
       },
@@ -134,7 +139,7 @@ function conversation(given: VoiceOptions | ((state: () => chat.ChatState) => Vo
     frame({ type: "edit", message: { ...note, transcript: "What needs me?", outcome: "accepted" } });
     return note;
   };
-  return { voice, input, speaker, frame, agent, reply, speak, next };
+  return { voice, input, speaker, frame, agent, reply, speak, next, sent };
 }
 
 describe("voice mode", () => {
@@ -572,6 +577,31 @@ describe("command mode's line without on-device words", () => {
       { text: "allow", turn: spoken[0] },
       { text: "deny", turn: spoken[1] },
     ]);
+  });
+
+  it("sends a turn that ended while the one before was still being made out right after it, once", async () => {
+    const made: ((text: string) => void)[] = [];
+    const c = conversation({ continuous: true, bargeIn: true, transcribe: () => new Promise((resolve) => made.push(resolve)), intercept: () => false });
+    c.voice.start();
+    await tick();
+    c.input.say();
+    await tick();
+    c.voice.say("note", "Deploy needs you.");
+    c.input.speakOver();
+    c.input.onEnded?.();
+    await tick();
+    expect(c.sent).toEqual([]);
+    expect(made).toHaveLength(1);
+    made[0]("What needs me?");
+    await tick();
+    await tick();
+    expect(c.sent).toEqual(["voice-1.webm"]);
+    expect(made).toHaveLength(2);
+    made[1]("And the deploy?");
+    await tick();
+    await tick();
+    expect(c.sent).toEqual(["voice-1.webm", "voice-2.webm"]);
+    expect(c.voice.phase).toBe("waiting");
   });
 
   it("has the server transcribe a short note and handles a word without sending it", async () => {
