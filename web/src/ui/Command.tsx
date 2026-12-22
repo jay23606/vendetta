@@ -57,11 +57,11 @@ export function CommandScreen({ narrow }: { narrow: boolean }) {
         </header>
         {on && master && (
           <AgentRows.Provider value={linked}>
-            <PriorityCards />
+            <PriorityCards under={narrow && !!looking} />
             <Transcript master={master} />
           </AgentRows.Provider>
         )}
-        <LineBar />
+        <LineBar strip={narrow && !!looking} />
       </main>
       {looking && (
         <aside className={cx("command-column", narrow && "command-column--sheet")} aria-label="Agent">

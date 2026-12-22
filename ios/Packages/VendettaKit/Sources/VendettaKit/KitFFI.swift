@@ -1600,7 +1600,7 @@ public protocol KitCommandLineProtocol: AnyObject, Sendable {
     
     func close() 
     
-    func heard(text: String, lookingAt: String?, masterBusy: Bool)  -> [CommandAction]?
+    func heard(text: String, lookingAt: String?, masterBusy: Bool, seen: [String])  -> [CommandAction]?
     
     func hush()  -> [CommandAction]
     
@@ -1716,12 +1716,13 @@ open func close()  {try! rustCall() {
 }
 }
     
-open func heard(text: String, lookingAt: String?, masterBusy: Bool) -> [CommandAction]?  {
+open func heard(text: String, lookingAt: String?, masterBusy: Bool, seen: [String]) -> [CommandAction]?  {
     return try!  FfiConverterOptionSequenceTypeCommandAction.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_method_kitcommandline_heard(self.uniffiClonePointer(),
         FfiConverterString.lower(text),
         FfiConverterOptionString.lower(lookingAt),
-        FfiConverterBool.lower(masterBusy),$0
+        FfiConverterBool.lower(masterBusy),
+        FfiConverterSequenceString.lower(seen),$0
     )
 })
 }
@@ -18879,6 +18880,10 @@ public struct PriorityCard {
      * What is said when the card arrives.
      */
     public var announcement: String
+    /**
+     * All of an approval's call is said then, so it can be allowed by who only heard it.
+     */
+    public var said: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -18912,7 +18917,10 @@ public struct PriorityCard {
          */options: [CardButton], 
         /**
          * What is said when the card arrives.
-         */announcement: String) {
+         */announcement: String, 
+        /**
+         * All of an approval's call is said then, so it can be allowed by who only heard it.
+         */said: Bool) {
         self.kind = kind
         self.topic = topic
         self.message = message
@@ -18927,6 +18935,7 @@ public struct PriorityCard {
         self.deny = deny
         self.options = options
         self.announcement = announcement
+        self.said = said
     }
 }
 
@@ -18979,6 +18988,9 @@ extension PriorityCard: Equatable, Hashable {
         if lhs.announcement != rhs.announcement {
             return false
         }
+        if lhs.said != rhs.said {
+            return false
+        }
         return true
     }
 
@@ -18997,6 +19009,7 @@ extension PriorityCard: Equatable, Hashable {
         hasher.combine(deny)
         hasher.combine(options)
         hasher.combine(announcement)
+        hasher.combine(said)
     }
 }
 
@@ -19022,7 +19035,8 @@ public struct FfiConverterTypePriorityCard: FfiConverterRustBuffer {
                 allow: FfiConverterOptionTypeCardButton.read(from: &buf), 
                 deny: FfiConverterOptionTypeCardButton.read(from: &buf), 
                 options: FfiConverterSequenceTypeCardButton.read(from: &buf), 
-                announcement: FfiConverterString.read(from: &buf)
+                announcement: FfiConverterString.read(from: &buf), 
+                said: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -19041,6 +19055,7 @@ public struct FfiConverterTypePriorityCard: FfiConverterRustBuffer {
         FfiConverterOptionTypeCardButton.write(value.deny, into: &buf)
         FfiConverterSequenceTypeCardButton.write(value.options, into: &buf)
         FfiConverterString.write(value.announcement, into: &buf)
+        FfiConverterBool.write(value.said, into: &buf)
     }
 }
 
@@ -20297,7 +20312,8 @@ public struct ToastSubject {
      */
     public var count: UInt32
     /**
-     * Muted, kept, made ephemeral; for release, that a manager was named.
+     * Muted, kept, made ephemeral; for release, that a manager was named; for
+     * set-choice, that the agent is still switching.
      */
     public var on: Bool
     /**
@@ -20320,7 +20336,8 @@ public struct ToastSubject {
          * How many agents it was about (assign), or managers set (managers).
          */count: UInt32, 
         /**
-         * Muted, kept, made ephemeral; for release, that a manager was named.
+         * Muted, kept, made ephemeral; for release, that a manager was named; for
+         * set-choice, that the agent is still switching.
          */on: Bool, 
         /**
          * More words: an ephemeral chat's idle time, a team's summary, a
@@ -21536,6 +21553,11 @@ public enum CommandAction {
      */
     case leave
     /**
+     * Brings a card to the screen, all of it to be read there.
+     */
+    case show(topic: String, message: String
+    )
+    /**
      * Presses a card's button on its message.
      */
     case press(topic: String, message: String, button: CardButton
@@ -21579,10 +21601,13 @@ public struct FfiConverterTypeCommandAction: FfiConverterRustBuffer {
         
         case 7: return .leave
         
-        case 8: return .press(topic: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf), button: try FfiConverterTypeCardButton.read(from: &buf)
+        case 8: return .show(topic: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf)
         )
         
-        case 9: return .tick(on: try FfiConverterBool.read(from: &buf)
+        case 9: return .press(topic: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf), button: try FfiConverterTypeCardButton.read(from: &buf)
+        )
+        
+        case 10: return .tick(on: try FfiConverterBool.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -21626,15 +21651,21 @@ public struct FfiConverterTypeCommandAction: FfiConverterRustBuffer {
             writeInt(&buf, Int32(7))
         
         
-        case let .press(topic,message,button):
+        case let .show(topic,message):
             writeInt(&buf, Int32(8))
+            FfiConverterString.write(topic, into: &buf)
+            FfiConverterString.write(message, into: &buf)
+            
+        
+        case let .press(topic,message,button):
+            writeInt(&buf, Int32(9))
             FfiConverterString.write(topic, into: &buf)
             FfiConverterString.write(message, into: &buf)
             FfiConverterTypeCardButton.write(button, into: &buf)
             
         
         case let .tick(on):
-            writeInt(&buf, Int32(9))
+            writeInt(&buf, Int32(10))
             FfiConverterBool.write(on, into: &buf)
             
         }
@@ -31550,7 +31581,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_close() != 61303) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_method_kitcommandline_heard() != 54750) {
+    if (uniffi_vendetta_kit_checksum_method_kitcommandline_heard() != 30010) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_hush() != 39360) {

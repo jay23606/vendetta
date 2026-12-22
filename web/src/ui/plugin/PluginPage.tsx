@@ -9,6 +9,7 @@ import { outOfReach } from "../../kit/rowLook";
 import { readLocal, writeLocal } from "../../model/storage";
 import { pageKey } from "../../model/slices/ui";
 import { store, useApp } from "../../model/store";
+import { bring, inSight } from "../answerGuard";
 import { type Confirmation, ConfirmDialog, Dialog, Empty, SkeletonRows, cx } from "../common";
 import { FilterSheetBody, facetsOf } from "./filters";
 import { useFlip } from "./motion";
@@ -203,7 +204,10 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
       if (button) {
         event.preventDefault();
         // Held down, it would answer the next card too.
-        if (!event.repeat) button.click();
+        if (event.repeat) return;
+        // Scrolled away, the card comes back to be read first.
+        if (inSight(button)) button.click();
+        else bring(card!);
       }
     };
     // Ahead of the app's own keys, which a key this screen took leaves alone.

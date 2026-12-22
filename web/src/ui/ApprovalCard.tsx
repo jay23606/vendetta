@@ -58,7 +58,6 @@ export function ApprovalCard({ card, message, buttons: shown }: { card: Card; me
         <div className={cx("approval-card__body", !card.open && "chat-card")}>
           <h3 className="approval-card__title">{card.title}</h3>
           <ApprovalCall call={card} under={card.title} />
-          {card.reason && <p className="approval-card__reason">{card.reason}</p>}
           {card.open && <PartialNote call={card} />}
           {answerable && buttons.length > 0 && (
             <div ref={answers} className="chat-card__actions">

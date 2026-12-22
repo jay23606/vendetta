@@ -108,6 +108,8 @@ extension AppModelTests {
         let command = try XCTUnwrap(model.command)
         let listening = await wait { input.listening }
         XCTAssertTrue(listening)
+        let seen = await wait { command.shownCard == nil || !command.inSight.isEmpty }
+        XCTAssertTrue(seen)
         return (model, command, input)
     }
 
@@ -188,6 +190,29 @@ extension AppModelTests {
         endCommand(model)
     }
 
+    /// One that can't be seen, under an agent's chat or with the phone locked, comes to the screen to be read first.
+    func testAllowByVoiceAnswersOnlyWhatStoodOnScreen() async throws {
+        let (model, command, input) = try await commandLine()
+        for away in [{ command.look(at: .init(topic: "t-running")) }, { command.setCardsAside() }, { model.foreground = false }] {
+            away()
+            input.say("allow")
+            XCTAssertNil(command.pending)
+            XCTAssertNil(command.lookingAt)
+            XCTAssertEqual(command.shownCard?.topic, "t-approval")
+            XCTAssertTrue(command.voice.read.last?.hasPrefix("unread-") == true)
+            model.foreground = true
+            await readThrough(model, command, input)
+            let seen = await wait { !command.inSight.isEmpty }
+            XCTAssertTrue(seen)
+            input.say("allow")
+            XCTAssertNotNil(command.pending)
+            command.cancel()
+            await readThrough(model, command, input)
+        }
+        XCTAssertNil(MockSocket.approvalDecisions["deploy"])
+        endCommand(model)
+    }
+
     /// An approval's card shows its call; one that is not whole has no Allow, on the screen or by voice.
     func testAnApprovalNotShownWholeIsOnlyDeniedOrOpened() async throws {
         MockSocket.openApproval = "partial"
@@ -197,7 +222,7 @@ extension AppModelTests {
         XCTAssertNotNil(card.call?.partial)
         XCTAssertNil(card.allow)
         XCTAssertNotNil(card.deny)
-        XCTAssertEqual(card.sayHint, "Say deny, or open its chat.")
+        XCTAssertEqual(card.sayHint(alone: true), "Say deny, or open its chat.")
         input.say("allow")
         XCTAssertNil(command.pending)
         XCTAssertFalse(command.answer(card, allow: true))
@@ -217,7 +242,8 @@ extension AppModelTests {
         XCTAssertEqual(card.call?.diff.count, 40)
         XCTAssertEqual(card.call?.args, "replace_all: true")
         XCTAssertNotNil(card.allow)
-        XCTAssertEqual(card.sayHint, "Say allow or deny.")
+        XCTAssertEqual(card.sayHint(alone: true), "Say allow or deny.")
+        XCTAssertEqual(card.sayHint(alone: false), "Say allow or deny with its name.")
         endCommand(model)
     }
 

@@ -112,7 +112,8 @@ test("Command mode: nor is it allowed there, by its button, its key or its words
   await waitFor(() => expect(all("[data-testid='priority-card']").some((el) => within(el).queryByTestId("approval-partial"))).toBe(true));
   const card = await checkout("[data-testid='priority-card']");
   expect(all(".card__actions button", card).map((b) => b.textContent?.trim())).toEqual(["Open", "Deny"]);
-  expect(card).toHaveTextContent("Say deny, or open its chat.");
+  // Another's approval waits too.
+  expect(card).toHaveTextContent("Say deny with its name, or open its chat.");
   await user.click(within(card).getByRole("button", { name: "Open" }));
   // Its chat stands beside it: the card closes it again, and still offers no Allow.
   await waitFor(() => expect(within(card).getByRole("button", { name: "Close" })).toBeInTheDocument());

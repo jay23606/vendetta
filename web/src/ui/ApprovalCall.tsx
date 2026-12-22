@@ -1,11 +1,11 @@
 // The call an approval asks about, drawn the same wherever it is answered: its chat, Home and command mode. Nothing in it
 // is cut: long lines wrap, and a part of many lines folds, saying how many it hides.
 import { ChevronDown, ChevronUp, File, Info } from "lucide-react";
-import { useState } from "react";
+import { type CSSProperties, useState } from "react";
 import type { ApprovalCard as Card, DiffLine } from "../kit/approval";
 import { cx } from "./common";
 
-/** Its file, command, changed lines and other arguments, each a part of its own. `under`: the title over them, which a path doesn't repeat. */
+/** Its file, command, changed lines and other arguments, each a part of its own, then why the provider asks. `under`: the title over them, which a path doesn't repeat. */
 export function ApprovalCall({ call, under }: { call: Card; under?: string }) {
   return (
     <>
@@ -18,6 +18,7 @@ export function ApprovalCall({ call, under }: { call: Card; under?: string }) {
       {call.code && <Text text={call.code} folded={call.code_folded} testid="approval-code" />}
       {call.diff.length > 0 && <Diff lines={call.diff} folded={call.diff_folded} />}
       {call.args && <Text text={call.args} folded={call.args_folded} testid="approval-args" named />}
+      {call.reason && <p className="approval-card__reason">{call.reason}</p>}
     </>
   );
 }
@@ -47,22 +48,32 @@ function Fold({ open, hidden, onToggle }: { open: boolean; hidden: number; onTog
   );
 }
 
-/** `named`: a name begins each line, so the rest of a long one is set in under it. */
+/**
+ * Lines that each stay their own: the rest of a long one is set in under it. Several are numbered, so none reads as the
+ * rest of the one above, unless each begins with its own name (`named`). `of`: how many there are, where not all show.
+ */
+export function CodeLines({ text, of = lineCount(text), named, className, testid }: { text: string; of?: number; named?: boolean; className?: string; testid: string }) {
+  const numbered = !named && of > 1;
+  return (
+    <pre className={cx("code-lines", numbered && "is-numbered", className)} style={numbered ? ({ "--digits": String(of).length } as CSSProperties) : undefined} dir={className && "auto"} data-testid={testid}>
+      {named || numbered
+        ? text.split("\n").map((line, i, all) => (
+            <span key={i} className="code-lines__line">
+              {line}
+              {i < all.length - 1 && "\n"}
+            </span>
+          ))
+        : text}
+    </pre>
+  );
+}
+
 function Text({ text, folded, testid, named }: { text: string; folded: string | null; testid: string; named?: boolean }) {
   const [open, setOpen] = useState(false);
   const shown = open || folded === null ? text : folded;
   return (
     <div className="approval-card__code">
-      <pre data-testid={testid}>
-        {named
-          ? shown.split("\n").map((line, i, all) => (
-              <span key={i} className="approval-card__arg">
-                {line}
-                {i < all.length - 1 && "\n"}
-              </span>
-            ))
-          : shown}
-      </pre>
+      <CodeLines text={shown} of={lineCount(text)} named={named} testid={testid} />
       {folded !== null && <Fold open={open} hidden={lineCount(text) - lineCount(folded)} onToggle={() => setOpen((o) => !o)} />}
     </div>
   );

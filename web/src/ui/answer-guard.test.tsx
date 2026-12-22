@@ -1,8 +1,8 @@
 // A request's answers hold still a moment from when they come to stand where they do: a press on its way was meant for
-// what stood there before. A key held down answers nothing.
+// what stood there before. A key held down answers nothing, and a key or a word nothing that can't be seen.
 import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { all, mock, openApp, poll, screen, sentFrames, waitFor, within } from "../test/app";
+import { type OpenOptions, all, mock, openApp, poll, screen, sentFrames, waitFor, within } from "../test/app";
 
 /** How long the answers hold still here: until `settle`, however slow the machine. */
 const HOLD = 61_234;
@@ -16,7 +16,7 @@ afterEach(() => vi.restoreAllMocks());
 /** The moment passes. */
 const settle = () => act(() => holds.splice(0).forEach((run) => run()));
 
-const open = async (route: string) => ({ ...(await openApp(route, { answersHold: HOLD })), presses: sentFrames(["press"]) });
+const open = async (route: string, options: OpenOptions = {}) => ({ ...(await openApp(route, { answersHold: HOLD, ...options })), presses: sentFrames(["press"]) });
 type Open = Awaited<ReturnType<typeof open>>;
 const ask = (topic: string, question: string) => mock(`/ask?topic=${topic}&question=${question}`);
 
@@ -111,11 +111,15 @@ test("Command mode: nor a card that moves up into another's place, by its button
   await refusedThenPressed(app, answers);
 });
 
+const card = (title: string) => all("[data-testid='priority-card']").find((el) => el.getAttribute("aria-label")?.startsWith(title));
+const allow = () => fireEvent.keyDown(document.body, { key: "a", code: "KeyA" });
+/** Nothing can be seen until it is undone: scrolled away, or under something. */
+const hidden = () => vi.spyOn(document, "elementsFromPoint").mockReturnValue([]);
+const brought = () => vi.spyOn(HTMLElement.prototype, "scrollIntoView").mock.contexts;
+
 test("Command mode: A answers no approval that just took another's place", async () => {
   const { store, presses } = await open("#/");
   act(() => store.enterCommand());
-  const card = (title: string) => all("[data-testid='priority-card']").find((el) => el.getAttribute("aria-label")?.startsWith(title));
-  const allow = () => fireEvent.keyDown(document.body, { key: "a", code: "KeyA" });
   await waitFor(() => expect(card("Release notes")).toBeDefined());
   settle();
   allow();
@@ -126,6 +130,91 @@ test("Command mode: A answers no approval that just took another's place", async
   settle();
   allow();
   await poll(() => presses.map((p) => String(p.data)), (data) => expect(data).toEqual(["a:t3dialog:allow", expect.stringMatching(/^a:t4dialog\d+:allow$/)]));
+});
+
+test("Command mode: A brings a card that can't be seen to the screen, and answers it only there", async () => {
+  const { store, presses } = await open("#/");
+  act(() => store.enterCommand());
+  await waitFor(() => expect(card("Release notes")).toBeDefined());
+  settle();
+  const came = brought();
+  const away = hidden();
+  // Set aside for the call, it comes back too.
+  act(() => store.commandLine!.setAside());
+  expect(card("Release notes")).toBeUndefined();
+  allow();
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent("Read the card, then answer."));
+  expect(came).toContain(card("Release notes"));
+  away.mockRestore();
+  // It just came.
+  allow();
+  settle();
+  expect(presses).toHaveLength(0);
+  allow();
+  await poll(() => presses.map((p) => p.data), (data) => expect(data).toEqual(["a:t3dialog:allow"]));
+});
+
+test("Command mode: a spoken allow counts down on its own card, brought to the screen", async () => {
+  const { store, user } = await open("#/");
+  act(() => store.enterCommand());
+  await mock("/command-approval?topic=t4");
+  await waitFor(() => expect(card("Checkout copy")).toBeDefined());
+  expect(card("Checkout copy")).toHaveTextContent("or say allow or deny with its name");
+  settle();
+  const came = brought();
+  hidden();
+  act(() => void store.commandLine!.intercept("allow release notes"));
+  const countdown = () => within(card("Release notes")!).getByRole("status");
+  await waitFor(() => expect(countdown()).toHaveTextContent(/^Allowing/));
+  expect(came).toEqual([card("Release notes"), countdown()]);
+  // Cancel takes a press at once.
+  await user.click(within(countdown()).getByRole("button", { name: "Cancel" }));
+  expect(store.commandLine!.pending).toBeUndefined();
+});
+
+test("Command mode on a phone: the line counts down under an agent's sheet, and a card called to the screen closes it", async () => {
+  const { store, user } = await open("#/", { width: 390, height: 844 });
+  act(() => store.enterCommand());
+  await waitFor(() => expect(card("Release notes")).toBeDefined());
+  act(() => store.lookAt("t3"));
+  await waitFor(() => screen.getByTestId("approval-card"));
+  settle();
+  const line = () => within(screen.getByRole("region", { name: "Command line" }));
+  act(() => void store.commandLine!.intercept("allow"));
+  await waitFor(() => expect(line().getByRole("status")).toHaveTextContent(/^Allowing/));
+  await user.click(line().getByRole("button", { name: "Cancel" }));
+  expect(line().getByRole("status")).not.toHaveTextContent(/^Allowing/);
+  expect(store.command?.lookingAt).toBe("t3");
+  hidden();
+  act(() => void store.commandLine!.intercept("deny"));
+  await waitFor(() => expect(store.command?.lookingAt).toBeUndefined());
+  expect(within(card("Release notes")!).getByRole("status")).toHaveTextContent(/^Denying/);
+});
+
+test("Overview: A opens a request that is cut, and allows it only then, where it can be seen", async () => {
+  const cut = vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
+    return this.classList.contains("is-ask") && this.textContent.startsWith("Wants to run") ? 200 : 0;
+  });
+  const { presses } = await open("#/p/dashboard/overview");
+  const card = () => screen.getByRole("group", { name: "Release notes" });
+  const answers = () => all(".dash-card__answers button", card()).map((el) => el.textContent);
+  await waitFor(() => expect(answers()).toEqual(["Show all", "Deny"]));
+  act(() => card().focus());
+  const came = brought();
+  const away = hidden();
+  settle();
+  allow();
+  expect(came).toEqual([card()]);
+  away.mockRestore();
+  allow();
+  await waitFor(() => expect(answers()).toEqual(["Allow once", "Deny"]));
+  // It just came.
+  allow();
+  settle();
+  expect(presses).toHaveLength(0);
+  allow();
+  await poll(() => presses.map((p) => p.data), (data) => expect(data).toEqual(["a:t3dialog:allow"]));
+  cut.mockRestore();
 });
 
 test("Chat: an approval just come takes no press at once", async () => {

@@ -1,5 +1,5 @@
 // A chat that waits on the owner, as a card wherever it is answered away from its chat: Home and command mode.
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import * as chat from "../kit/chatState";
 import type { ApprovalCard } from "../kit/approval";
 import type { AgentState } from "../kit/models";
@@ -8,7 +8,8 @@ import { ApprovalCall, PartialNote } from "./ApprovalCall";
 import { ChatPicture, PlaceLine, StateGlyph, usePlace } from "./common";
 
 /** The list's row opened up: its state, its title, what it asks and where it runs, then the call it wants to make and the answers. */
-export function AskCard({ topic, state, says, call, href, end, children, ...rest }: {
+export function AskCard({ ref, topic, state, says, call, href, end, children, ...rest }: {
+  ref?: Ref<HTMLElement>;
   topic: string;
   state: AgentState;
   says?: string;
@@ -25,7 +26,7 @@ export function AskCard({ topic, state, says, call, href, end, children, ...rest
   const place = usePlace(info);
   const label = state === "approval" ? `${title} needs approval` : state === "question" ? `${title} asks` : title;
   return (
-    <article className="card ask-card" aria-label={label} data-testid={rest["data-testid"]}>
+    <article ref={ref} className="card ask-card" aria-label={label} data-testid={rest["data-testid"]}>
       <StateGlyph state={state} size={16} />
       <div className="ask-card__body">
         <header className="ask-card__line">

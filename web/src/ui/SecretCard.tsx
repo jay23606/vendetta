@@ -4,6 +4,7 @@ import type { Choice, Message } from "../kit/models";
 import { isolated, type SecretCardWords, secretWords, timeLeft } from "../kit/secrets";
 import type * as Wire from "../kit/wire";
 import { store } from "../model/store";
+import { CodeLines } from "./ApprovalCall";
 import { ApprovalHead } from "./ApprovalCard";
 import { useAnswerGuard } from "./answerGuard";
 import { Button, type Confirmation, ConfirmDialog, QuietLine, cx } from "./common";
@@ -119,9 +120,7 @@ export function SecretCard({ card, message, readOnly = false }: { card: Wire.Sec
               )}
               {words.command !== null && (
                 <div className="approval-card__code">
-                  <pre className="agent-text" dir="auto" data-testid="secret-command">
-                    {words.command}
-                  </pre>
+                  <CodeLines text={words.command} className="agent-text" testid="secret-command" />
                 </div>
               )}
             </div>

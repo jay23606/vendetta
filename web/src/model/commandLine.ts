@@ -43,6 +43,7 @@ type Action =
   | { kind: "announce" | "say"; id: string; text: string }
   | { kind: "mute"; on: boolean }
   | { kind: "repeat" | "stopReading" | "stopMaster" | "leave" }
+  | { kind: "show"; topic: string; message: string }
   | { kind: "press"; topic: string; message: string; button: Choice }
   | { kind: "tick"; on: boolean };
 
@@ -101,6 +102,10 @@ export class CommandLine {
   pending?: PendingAnswer;
   /** The newest card not set aside, by message; none while every card waits aside, back on the call. */
   shownCard?: string;
+  /** The card last called to the screen, by message: new each time. */
+  called?: { message: string };
+  /** The requests a word or a key may answer, by message: what the screen shows of them. */
+  inSight: () => string[] = () => [];
   private readonly line = new kit.CommandLine(testMs("APPROVAL_CANCEL", CommandLine.cancelMs));
   private countdown?: ReturnType<typeof setInterval>;
   private closed = false;
@@ -155,7 +160,7 @@ export class CommandLine {
   intercept(text: string): boolean {
     const voice = this.host.voice();
     const busy = this.host.masterRunning() || voice?.phase === "sending" || voice?.phase === "waiting";
-    const actions = this.line.heard(text, this.host.lookingAt(), busy);
+    const actions = this.line.heard(text, this.host.lookingAt(), busy, this.inSight());
     if (actions === undefined) return false;
     this.run(actions);
     return true;
@@ -169,11 +174,12 @@ export class CommandLine {
     return true;
   }
 
-  /** The approval "allow" or "deny" would answer, pressed at once; else what to tell the owner. */
+  /** The approval "allow" or "deny" would answer, pressed at once where it can be seen, else called to the screen; what to
+   * tell the owner when nothing was answered. */
   answerLookedAt(allow: boolean): string | undefined {
-    const out = JSON.parse(this.line.answerSubject(allow, this.host.lookingAt())) as { action?: Action; text?: string };
-    if (out.action) this.do([out.action]);
-    return out.text;
+    const out = JSON.parse(this.line.answerSubject(allow, this.host.lookingAt(), this.inSight())) as { actions: Action[]; text?: string };
+    this.do(out.actions);
+    return out.text ?? undefined;
   }
 
   /** Stops the answer on its way; by voice, it says so. */
@@ -210,6 +216,10 @@ export class CommandLine {
           break;
         case "leave":
           this.host.leave();
+          break;
+        case "show":
+          this.called = { message: action.message };
+          this.host.changed();
           break;
         case "press": {
           const message = chat.find(this.host.state(), action.topic, action.message);

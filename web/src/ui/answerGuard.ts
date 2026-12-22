@@ -1,17 +1,38 @@
 // A request's answers hold still a moment from when they come to stand where they do, so a press on its way was meant for
 // them and not for what stood there before.
-import { useLayoutEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 import { KIT } from "../kit/constants";
 
-/** The answers on screen now, by the element that holds them, and the request each is of. */
-const drawn = new Map<Element, string>();
+/** The answers drawn now, by the element that holds them: the request they are of, and whether they take a press now. */
+const drawn = new Map<Element, { request: string; free: () => boolean }>();
 
 /** The answers that can be pressed inside `root`, from its top down. */
 export function answersIn(root: Element): { box: Element; request: string }[] {
   return [...drawn]
     .filter(([box]) => root.contains(box))
-    .map(([box, request]) => ({ box, request }))
+    .map(([box, { request }]) => ({ box, request }))
     .sort((a, b) => (a.box.compareDocumentPosition(b.box) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+}
+
+/** Whether all of `el` can be seen: scrolled to, and nothing but a toast over its ends. */
+export function inSight(el: Element): boolean {
+  if (document.visibilityState === "hidden") return false;
+  const { left, top, right, bottom } = el.getBoundingClientRect();
+  const stands = (x: number, y: number) => el.contains(document.elementsFromPoint(x, y).find((hit) => !hit.closest(".toast")) ?? null);
+  return stands(left + 1, top + 1) && stands(right - 1, bottom - 1);
+}
+
+/** The requests a word or a key may answer: their answers can be seen, and take a press now. */
+export const requestsInSight = (): string[] => [...drawn].filter(([box, { free }]) => free() && inSight(box)).map(([, { request }]) => request);
+
+/** Brings `el` to the screen as the app's own move, from its top where there is no room for all of it. */
+export function bring(el: Element) {
+  const above: Element[] = [];
+  for (let up = el.parentElement; up; up = up.parentElement) above.push(up);
+  const from = above.map((up) => up.scrollTop);
+  const scroller = above.find((up) => up.scrollHeight > up.clientHeight && /auto|scroll/.test(getComputedStyle(up).overflowY));
+  el.scrollIntoView({ block: scroller && el.clientHeight > scroller.clientHeight ? "start" : "nearest", inline: "nearest" });
+  above.forEach((up, i) => scrolledItself(up, up.scrollTop - from[i]));
 }
 
 /** How far each scroller has moved without the reader, and those the app is gliding now. */
@@ -77,7 +98,7 @@ export function useAnswerGuard(request: string | undefined): [held: boolean, ans
   const [free, setFree] = useState<string>();
   useLayoutEffect(() => {
     if (!request) return;
-    if (box) drawn.set(box, request);
+    if (box) drawn.set(box, { request, free: () => !KIT.answerGuardMs || (!look() && !holding) });
     let timer: ReturnType<typeof setTimeout> | undefined;
     let holding = false;
     const hold = () => {
@@ -116,6 +137,18 @@ export function useAnswerGuard(request: string | undefined): [held: boolean, ans
     };
   }, [request, box]);
   return [!!request && KIT.answerGuardMs > 0 && free !== request, setBox];
+}
+
+/** The ref of what stands in the place of `request`'s answers once one is on its way: it holds nothing. */
+export function useAnswered(request: string) {
+  return useCallback(
+    (el: HTMLElement | null) => {
+      if (!el) return;
+      drawn.set(el, { request, free: () => true });
+      return () => void drawn.delete(el);
+    },
+    [request],
+  );
 }
 
 /** Calls `look` whenever `box` may have moved, and refuses a press on answers that did or still hold. */

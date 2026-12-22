@@ -5,7 +5,7 @@ import * as chat from "../kit/chatState";
 import { store, useApp } from "../model/store";
 import { useAnswerGuard } from "./answerGuard";
 import { Button, cx } from "./common";
-import { usePriorityCards } from "./PriorityCards";
+import { goingWords, usePriorityCards } from "./PriorityCards";
 import { covered, isTextField } from "./viewport";
 
 export function useNow(every: number, on = true): number {
@@ -37,8 +37,8 @@ function reading(text: string, progress: number): string {
   return (start > 0 ? "…" : "") + flat.slice(start, Math.max(at, Math.min(flat.length, start + 60))).trim();
 }
 
-/** The open line's state, what is said or heard, and Mute, Repeat, and End. */
-export function LineBar() {
+/** The open line's state, what is said or heard, and Mute, Repeat, and End. `strip`: an agent's sheet stands over all but it. */
+export function LineBar({ strip }: { strip: boolean }) {
   const voice = useApp((s) => s.voiceMode);
   const phase = useApp((s) => s.voiceMode?.phase ?? "paused");
   const heard = useApp((s) => s.voiceMode?.heard ?? false);
@@ -60,6 +60,8 @@ export function LineBar() {
   const muted = phase === "muted";
   // What the device hears now, where it recognises words itself.
   const live = useApp((s) => s.commandLine?.words.live ?? "");
+  // The card its answer is on its way for is under the sheet: it counts down here meanwhile.
+  const going = useApp((s) => (strip ? s.commandLine?.pending : undefined));
 
   // A and D answer by which approvals wait and whose chat is open: when either changes, a press may be meant for another.
   const approvals = usePriorityCards().filter((card) => card.kind === "approval");
@@ -149,7 +151,7 @@ export function LineBar() {
         {muted ? <MicOff size={14} /> : <Mic size={14} />}
       </span>
       <span className="line-bar__state" role="status" aria-live="polite">
-        {state}
+        {going ? goingWords(going) : state}
       </span>
       <span className="line-bar__detail" data-testid="line-detail">
         {detail}
@@ -168,9 +170,15 @@ export function LineBar() {
             Skip
           </Button>
         )}
-        <Button size="sm" variant={muted ? "primary" : "secondary"} icon={muted ? <Mic size={14} /> : <MicOff size={14} />} pressed={muted} onClick={() => voice.setMuted(!muted)}>
-          {muted ? "Unmute" : "Mute"} <kbd className="key-hint">M</kbd>
-        </Button>
+        {going ? (
+          <Button size="sm" variant="secondary" icon={<X size={13} />} onClick={() => store.commandLine?.cancel()}>
+            Cancel
+          </Button>
+        ) : (
+          <Button size="sm" variant={muted ? "primary" : "secondary"} icon={muted ? <Mic size={14} /> : <MicOff size={14} />} pressed={muted} onClick={() => voice.setMuted(!muted)}>
+            {muted ? "Unmute" : "Mute"} <kbd className="key-hint">M</kbd>
+          </Button>
+        )}
         <Button size="sm" variant="secondary" className="line-bar__extra" icon={<Repeat2 size={14} />} disabled={!canRepeat || muted} onClick={() => voice.repeat()}>
           Repeat <kbd className="key-hint">R</kbd>
         </Button>

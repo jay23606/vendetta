@@ -135,8 +135,9 @@ impl KitCommandLine {
         text: String,
         looking_at: Option<String>,
         master_busy: bool,
+        seen: Vec<String>,
     ) -> Option<Vec<CommandAction>> {
-        self.with(|line| line.heard(&text, looking_at.as_deref(), master_busy))
+        self.with(|line| line.heard(&text, looking_at.as_deref(), master_busy, &seen))
     }
 
     pub fn step(&self, ms: f64, phase: VoicePhase, heard: bool) -> Vec<CommandAction> {

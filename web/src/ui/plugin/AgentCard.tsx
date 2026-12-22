@@ -88,26 +88,42 @@ const Opened = ({ text }: { text: string }) => (
   </div>
 );
 
-/** What it waits for: a long one is cut at four lines, and opens to all of it. */
-function AskLine({ text }: { text?: string }) {
+/** What it waits for, cut at four lines until it is opened. */
+interface Ask {
+  line: React.RefObject<HTMLParagraphElement | null>;
+  text?: string;
+  /** Some of it is out of sight. */
+  cut: boolean;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}
+
+function useAsk(text: string | undefined): Ask {
   const line = useRef<HTMLParagraphElement>(null);
-  const [open, setOpen] = useState(false);
+  // Opened, it is so for these words alone.
+  const [opened, setOpened] = useState<string>();
   const [cut, setCut] = useState(false);
+  const open = !!text && opened === text;
   useLayoutEffect(() => {
     const el = line.current;
-    if (!el || open) return;
+    if (!el || open) return setCut(false);
     const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(el);
     return () => watch.disconnect();
   }, [text, open]);
+  return { line, text, cut, open, setOpen: (on) => setOpened(on ? text : undefined) };
+}
+
+/** `answered`: Show all stands among the answers instead. */
+function AskLine({ ask: { line, text, cut, open, setOpen }, answered }: { ask: Ask; answered: boolean }) {
   return (
     <div className="dash-card__ask">
       <p ref={line} className={cx("dash-card__line is-ask", open && "is-open")}>
         {text}
       </p>
-      {(cut || open) && (
+      {(open || (cut && !answered)) && (
         <button type="button" className="dash-card__reply-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? "Show less" : "Show all"}
         </button>
@@ -138,20 +154,34 @@ function AnswerButton({ answer, filled, held, title, onClick, children }: { answ
   );
 }
 
+/** An approval's two answers, where it has both. */
+function allowOrDeny(asked: Message | undefined): [allow: Choice, deny: Choice] | undefined {
+  const [allow, deny] = asked?.approval ? [buttonOf(asked, "allow"), buttonOf(asked, "deny")] : [];
+  return allow && deny ? [allow, deny] : undefined;
+}
+
 /** A question's options or an approval's two answers, pressed on the card through the app's question path; anything more
- * opens the chat. */
-function Answers({ topic, asked, onPressed }: { topic?: string; asked?: Message; onPressed: () => void }) {
-  const [held, answers] = useAnswerGuard(asked?.id);
+ * opens the chat. Allow comes once all of what is `cut` was opened. */
+function Answers({ topic, asked, cut, onOpen, onPressed }: { topic?: string; asked?: Message; cut: boolean; onOpen: () => void; onPressed: () => void }) {
+  const approval = allowOrDeny(asked);
+  // Allow in the place of Show all is an answer just come.
+  const [held, answers] = useAnswerGuard(asked && (approval && cut ? `${asked.id}/cut` : asked.id));
   const press = (button: Choice, message: Message) => {
     if (store.press(button, message)) onPressed();
   };
-  const [allow, deny] = asked?.approval ? [buttonOf(asked, "allow"), buttonOf(asked, "deny")] : [];
-  if (asked && allow && deny) {
+  if (asked && approval) {
+    const [allow, deny] = approval;
     return (
       <div key={asked.id} ref={answers} className="card__actions dash-card__answers">
-        <AnswerButton answer="approve" filled held={held} onClick={() => press(allow, asked)}>
-          {allow.text}
-        </AnswerButton>
+        {cut ? (
+          <AnswerButton answer="approve" held={held} onClick={onOpen}>
+            Show all
+          </AnswerButton>
+        ) : (
+          <AnswerButton answer="approve" filled held={held} onClick={() => press(allow, asked)}>
+            {allow.text}
+          </AnswerButton>
+        )}
         <AnswerButton answer="deny" held={held} onClick={() => press(deny, asked)}>
           {deny.text}
         </AnswerButton>
@@ -328,6 +358,8 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const hasItems = !!chatMenuItems || items().length > 0;
 
   const waits = waitsOnOwner(state);
+  // Without a chat here, only the Overview knows what it asks.
+  const ask = useAsk(waits ? (!topic && agent.detail) || words.ask || agent.detail || undefined : undefined);
   const more = (closed: string, open: string) => (
     <button type="button" className="dash-card__reply-toggle" onClick={() => setReplyExpanded((v) => !v)}>
       {replyExpanded ? open : closed}
@@ -335,8 +367,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   );
   let line: React.ReactNode = null;
   if (waits) {
-    // Without a chat here, only the Overview knows what it asks.
-    line = <AskLine text={(!topic && agent.detail) || words.ask || agent.detail} />;
+    line = <AskLine ask={ask} answered={answers && !!allowOrDeny(asked)} />;
   } else if (state === "running" || state === "starting") {
     // Its plan's step or its call, as its message box says it.
     const text = doing && doing.text !== stateLabel.running ? doing.text : agent.detail;
@@ -474,7 +505,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
             </button>
           </form>
         )}
-        {answers && <Answers topic={agent.topic} asked={asked} onPressed={collapse} />}
+        {answers && <Answers topic={agent.topic} asked={asked} cut={ask.cut} onOpen={() => ask.setOpen(true)} onPressed={collapse} />}
       </div>
       {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} />}
       {chatDialogs}

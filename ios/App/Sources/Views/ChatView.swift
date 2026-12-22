@@ -364,6 +364,7 @@ struct ChatView: View {
             .environment(\.chatScroll, puller)
             .onAppear {
                 puller.follow()
+                model.command?.opened(topic, puller)
                 // Back at the end, the chat holds a page again: rows leave above what shows.
                 puller.restedAtEnd = { [model] in
                     guard shown > Self.page, finding == nil, model.referenceTarget == nil else { return }

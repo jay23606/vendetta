@@ -77,6 +77,7 @@ fn read_card(value: &serde_json::Value) -> Option<PriorityCard> {
             .map(|list| list.iter().filter_map(read_button).collect())
             .unwrap_or_default(),
         announcement: text("announcement").unwrap_or_default(),
+        said: value.get("said").and_then(|v| v.as_bool()) == Some(true),
     })
 }
 
@@ -84,7 +85,7 @@ fn read_card(value: &serde_json::Value) -> Option<PriorityCard> {
 impl WebChatEngine {
     /// Every open question and approval the command feed covers that can be answered from here,
     /// newest first, as JSON `[{kind, topic, message, ts, title, text, headline, tool?, call?,
-    /// code?, allow?, deny?, options, announcement}]`. `away`: the hosts out of reach.
+    /// code?, allow?, deny?, options, announcement, said}]`. `away`: the hosts out of reach.
     #[wasm_bindgen(js_name = priorityCards)]
     pub fn priority_cards(&self, away: Vec<String>) -> String {
         json(&command::priority_cards(
@@ -174,9 +175,10 @@ impl WebCommandLine {
         text: &str,
         looking_at: Option<String>,
         master_busy: bool,
+        seen: Vec<String>,
     ) -> Option<String> {
         self.line
-            .heard(text, looking_at.as_deref(), master_busy)
+            .heard(text, looking_at.as_deref(), master_busy, &seen)
             .map(|actions| json(&actions))
     }
 
@@ -197,13 +199,18 @@ impl WebCommandLine {
         )
     }
 
-    /// The approval "allow" or "deny" would answer: `{action}` to do, or `{text}` to show.
+    /// The approval "allow" or "deny" would answer: `{actions}` to do, and the `text` to show when
+    /// nothing was answered. `seen`: the approvals whose card stands on screen, by message.
     #[wasm_bindgen(js_name = answerSubject)]
-    pub fn answer_subject(&mut self, allow: bool, looking_at: Option<String>) -> String {
-        match self.line.answer_subject(allow, looking_at.as_deref()) {
-            Ok(action) => json(&serde_json::json!({ "action": action })),
-            Err(text) => json(&serde_json::json!({ "text": text })),
-        }
+    pub fn answer_subject(
+        &mut self,
+        allow: bool,
+        looking_at: Option<String>,
+        seen: Vec<String>,
+    ) -> String {
+        let looking_at = looking_at.as_deref();
+        let (actions, text) = self.line.answer_subject(allow, looking_at, &seen);
+        json(&serde_json::json!({ "actions": actions, "text": text }))
     }
 
     pub fn cancel(&mut self, spoken: bool) -> String {

@@ -294,7 +294,7 @@ struct CommandCardView: View {
                 ApprovalCall(card: call)
                 if let partial = call.partial { ApprovalNote(text: partial.note, tone: Quiet.askInk) }
             }
-            Text(card.sayHint)
+            Text(card.sayHint(alone: command.cards.filter { $0.kind == .approval }.count < 2))
                 .secondFont()
                 .foregroundStyle(Quiet.muted)
         }
@@ -332,13 +332,14 @@ struct CommandCardView: View {
 }
 
 extension PriorityCard {
-    /// What can be said to it: the answers whose buttons it has.
-    var sayHint: String {
+    /// What can be said to it: the answers whose buttons it has, by its agent's name unless it `alone` waits for one.
+    func sayHint(alone: Bool) -> String {
         guard kind == .approval else { return options.isEmpty ? "Say what to tell it, or open its chat." : "Say what to tell it." }
+        let named = alone ? "" : " with its name"
         return switch (allow != nil, deny != nil) {
-        case (true, true): "Say allow or deny."
-        case (false, true): "Say deny, or open its chat."
-        case (true, false): "Say allow, or open its chat."
+        case (true, true): "Say allow or deny\(named)."
+        case (false, true): "Say deny\(named), or open its chat."
+        case (true, false): "Say allow\(named), or open its chat."
         case (false, false): "Open its chat to answer."
         }
     }
@@ -366,7 +367,8 @@ struct CommandPendingView: View {
         }
         .padding(12)
         .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Quiet.rule))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("command-pending")
     }
 }
@@ -382,6 +384,16 @@ struct CommandAgentSheet: View {
     var body: some View {
         NavigationStack {
             ChatView(topic: topic).id(topic)
+                // What an answer by voice will do, and its Cancel, always show.
+                .overlay(alignment: .top) {
+                    if let pending = command.pending {
+                        CommandPendingView(command: command, pending: pending)
+                            .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+                            .padding(.horizontal, Quiet.Metrics.side)
+                            .padding(.top, 8)
+                            .transition(.opacity)
+                    }
+                }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         CommandLink(title: "Done", id: "command-sheet-done", weight: .semibold) { command.look(at: nil) }

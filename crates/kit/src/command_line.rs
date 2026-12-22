@@ -2,8 +2,10 @@
 //! cards are announced as they arrive and which the owner set aside, what a
 //! word that always works does, an approval answered by voice read back and
 //! sent once its cancel window passes, and when the tick plays while the
-//! Master thinks. The app owns the timers, the voice and the buttons: each
-//! call returns what it should do (`CommandAction`).
+//! Master thinks. An approval is allowed only where all of it was on screen or
+//! said: one out of sight comes to the screen first. The app owns the timers,
+//! the voice and the buttons, and knows what is in sight: each call returns
+//! what it should do (`CommandAction`).
 use crate::command::{self, CardKind, CommandWord, PriorityCard, Subject};
 use serde::Serialize;
 use std::collections::HashSet;
@@ -62,6 +64,11 @@ pub enum CommandAction {
     StopMaster,
     /// Ends command mode.
     Leave,
+    /// Brings a card to the screen, all of it to be read there.
+    Show {
+        topic: String,
+        message: String,
+    },
     /// Presses a card's button on its message.
     Press {
         topic: String,
@@ -103,6 +110,12 @@ pub struct Line {
     since: i64,
     /// Cards the owner set aside ("Back to call") until another arrives.
     set_aside: HashSet<String>,
+    /// The card last answered or brought to the screen by voice or key: it stays there until
+    /// another arrives or it is set aside.
+    front: Option<String>,
+    /// The line asked for `front`'s "allow" again, now that it can be read, beside the chat open then:
+    /// that word is meant for it, unless another chat was opened since.
+    asked_beside: Option<Option<String>>,
     pending: Option<PendingAnswer>,
     /// Stop silenced the tick until the Master's next turn.
     hushed: bool,
@@ -143,22 +156,36 @@ impl Line {
         self.pending.as_ref()
     }
 
-    /// The card that takes the screen: the newest not set aside.
+    /// The card that takes the screen: the one whose answer is on its way, the one brought there,
+    /// else the newest not set aside.
     pub fn shown_card(&self) -> Option<&PriorityCard> {
+        let pending = self.pending.as_ref().map(|pending| &pending.card.message);
+        let first = pending.or(self.front.as_ref());
         self.cards
             .iter()
-            .find(|card| !self.set_aside.contains(&card.message))
+            .find(|card| Some(&card.message) == first)
+            .or_else(|| {
+                let mut cards = self.cards.iter();
+                cards.find(|card| !self.set_aside.contains(&card.message))
+            })
     }
 
-    /// Back to the call: the cards now waiting stay aside until a new one comes.
+    /// Back to the call: the cards now waiting stay aside until a new one comes, one whose answer
+    /// is on its way once that went or was cancelled.
     pub fn set_aside(&mut self) {
+        self.show_first(None);
         self.set_aside
             .extend(self.cards.iter().map(|card| card.message.clone()));
     }
 
+    fn show_first(&mut self, card: Option<&PriorityCard>) {
+        self.front = card.map(|card| card.message.clone());
+        self.asked_beside = None;
+    }
+
     /// After every frame, with the cards now: new ones are announced (and
     /// bring back those set aside); an answer whose card went, answered
-    /// elsewhere, is dropped.
+    /// elsewhere, or asks something else now, is dropped.
     pub fn update(&mut self, cards: Vec<PriorityCard>) -> Vec<CommandAction> {
         let mut out = Vec::new();
         if self.closed {
@@ -169,6 +196,7 @@ impl Line {
                 continue;
             }
             self.set_aside.clear();
+            self.show_first(None);
             if card.ts > self.since {
                 out.push(CommandAction::Announce {
                     id: format!("priority-{}", card.message),
@@ -176,12 +204,14 @@ impl Line {
                 });
             }
         }
-        if let Some(pending) = &self.pending
-            && !cards
-                .iter()
-                .any(|card| card.message == pending.card.message)
-        {
-            self.pending = None;
+        if let Some(PendingAnswer { card, .. }) = &self.pending {
+            let same = |now: &PriorityCard| {
+                (&now.message, &now.code, &now.allow, &now.deny)
+                    == (&card.message, &card.code, &card.allow, &card.deny)
+            };
+            if !cards.iter().any(same) {
+                self.pending = None;
+            }
         }
         self.cards = cards;
         out
@@ -225,12 +255,14 @@ impl Line {
 
     /// A short utterance: what it does when it was a word that always works,
     /// none when it is for the Master. `master_busy`: the Master runs, or
-    /// what was said is on its way to it.
+    /// what was said is on its way to it. `seen`: the approvals whose card
+    /// stands on screen, by message.
     pub fn heard(
         &mut self,
         text: &str,
         looking_at: Option<&str>,
         master_busy: bool,
+        seen: &[String],
     ) -> Option<Vec<CommandAction>> {
         let heard = command::heard(text)?;
         Some(match heard.word {
@@ -252,7 +284,8 @@ impl Line {
                 text: "Nothing to cancel.".to_owned(),
             }],
             CommandWord::Allow | CommandWord::Deny => {
-                self.by_voice(heard.word == CommandWord::Allow, &heard.rest, looking_at)
+                let allow = heard.word == CommandWord::Allow;
+                self.by_voice(allow, &heard.rest, looking_at, seen)
             }
         })
     }
@@ -276,20 +309,40 @@ impl Line {
         self.said
     }
 
-    /// "allow" or "deny": the subject's answer is read back and goes after
-    /// the cancel window; never an ambiguous one.
+    /// Which of `approvals` "allow" or "deny" answers: by its name, else the one the line has just
+    /// asked about, else as `command::subject` tells.
+    fn subject(
+        &self,
+        approvals: &[PriorityCard],
+        looking_at: Option<&str>,
+        named: &str,
+    ) -> Subject {
+        let asked = self.asked_beside.as_ref();
+        let asked = asked.filter(|beside| looking_at.is_none() || looking_at == beside.as_deref());
+        let asked = asked.and(self.front.as_ref());
+        let asked = approvals.iter().position(|a| Some(&a.message) == asked);
+        if let Some(at) = asked.filter(|_| named.is_empty()) {
+            return Subject::One(at);
+        }
+        let pairs: Vec<(&str, &str)> = approvals
+            .iter()
+            .map(|card| (card.topic.as_str(), card.title.as_str()))
+            .collect();
+        command::subject(&pairs, looking_at, named)
+    }
+
+    /// "allow" or "deny": the subject's answer is read back and goes after the cancel window;
+    /// never an ambiguous one. Its card comes to the screen, the countdown on it; one to allow that
+    /// was neither there nor can be said whole is only shown, to be read and allowed again.
     fn by_voice(
         &mut self,
         allow: bool,
         named: &str,
         looking_at: Option<&str>,
+        seen: &[String],
     ) -> Vec<CommandAction> {
         let approvals = self.approvals();
-        let pairs: Vec<(&str, &str)> = approvals
-            .iter()
-            .map(|card| (card.topic.as_str(), card.title.as_str()))
-            .collect();
-        let subject = command::subject(&pairs, looking_at, named);
+        let subject = self.subject(&approvals, looking_at, named);
         let Subject::One(at) = subject else {
             let id = match subject {
                 Subject::None => "no-approval".to_owned(),
@@ -299,14 +352,30 @@ impl Line {
             return vec![CommandAction::Say { id, text }];
         };
         let card = approvals[at].clone();
+        let in_sight = seen.contains(&card.message);
+        self.pending = None;
+        self.show_first(Some(&card));
+        let mut out = Vec::new();
+        if !in_sight {
+            out.push(show(&card));
+        }
         if if allow { &card.allow } else { &card.deny }.is_none() {
-            return vec![CommandAction::Say {
+            out.push(CommandAction::Say {
                 id: "no-answer".to_owned(),
                 text: no_button(&card, allow),
-            }];
+            });
+            return out;
+        }
+        if allow && !in_sight && !card.said {
+            self.asked_beside = Some(looking_at.map(str::to_owned));
+            out.push(CommandAction::Say {
+                id: format!("unread-{}-{}", card.message, self.next()),
+                text: format!("{} Read it, then say allow.", card.announcement),
+            });
+            return out;
         }
         let read_id = format!("readback-{}-{}", card.message, self.next());
-        let text = command::read_back(&card, allow);
+        let text = command::read_back(&card, allow, in_sight || !allow);
         self.pending = Some(PendingAnswer {
             card,
             allow,
@@ -315,29 +384,33 @@ impl Line {
             reading: true,
             read_id: read_id.clone(),
         });
-        vec![CommandAction::Say { id: read_id, text }]
+        out.push(CommandAction::Say { id: read_id, text });
+        out
     }
 
-    /// The approval "allow" or "deny" would answer, pressed at once as its
-    /// button is; else what to tell the owner instead.
+    /// The approval "allow" or "deny" would answer, pressed at once as its button is where its
+    /// card is in sight; one out of sight comes to the screen instead. What to do, and what to
+    /// tell the owner when nothing was answered.
     pub fn answer_subject(
         &mut self,
         allow: bool,
         looking_at: Option<&str>,
-    ) -> Result<CommandAction, String> {
+        seen: &[String],
+    ) -> (Vec<CommandAction>, Option<String>) {
         let approvals = self.approvals();
-        let pairs: Vec<(&str, &str)> = approvals
-            .iter()
-            .map(|card| (card.topic.as_str(), card.title.as_str()))
-            .collect();
-        let subject = command::subject(&pairs, looking_at, "");
-        if let Subject::One(at) = subject {
-            let card = approvals[at].clone();
-            return self
-                .answer(&card, allow)
-                .ok_or_else(|| no_button(&card, allow));
+        let subject = self.subject(&approvals, looking_at, "");
+        let Subject::One(at) = subject else {
+            return (vec![], command::unanswered_text(&approvals, &subject));
+        };
+        let card = approvals[at].clone();
+        if !seen.contains(&card.message) {
+            self.show_first(Some(&card));
+            return (vec![show(&card)], Some(READ_IT.to_owned()));
         }
-        Err(command::unanswered_text(&approvals, &subject).unwrap_or_default())
+        match self.answer(&card, allow) {
+            Some(press) => (vec![press], None),
+            None => (vec![], Some(no_button(&card, allow))),
+        }
     }
 
     /// The countdown's step of `ms`: it waits while the read-back is read,
@@ -404,6 +477,16 @@ impl Line {
             });
         }
         out
+    }
+}
+
+/// What a key says that found its card out of sight.
+const READ_IT: &str = "Read the card, then answer.";
+
+fn show(card: &PriorityCard) -> CommandAction {
+    CommandAction::Show {
+        topic: card.topic.clone(),
+        message: card.message.clone(),
     }
 }
 

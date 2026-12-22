@@ -1263,6 +1263,22 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(chat.scroll.answers.shifts["n80"], shifts + 1)
     }
 
+    /// A spoken "allow" goes only to a request read to its end.
+    func testARequestIsInSightWhereItsAnswersStand() {
+        let chat = Chat(rows: 80)
+        chat.asks = ["m40"]
+        chat.update()
+        XCTAssertEqual(chat.scroll.asksInSight, [])
+        chat.scroll.scroll(to: "m40", center: true, animated: false)
+        XCTAssertEqual(chat.scroll.asksInSight, ["m40"])
+        // Its end below what shows, then above it.
+        let place = chat.offset
+        chat.drag(to: place - chat.view.bounds.height / 2)
+        XCTAssertEqual(chat.scroll.asksInSight, [])
+        chat.drag(to: place + chat.view.bounds.height)
+        XCTAssertEqual(chat.scroll.asksInSight, [])
+    }
+
     /// An external programmatic scroll up (status-bar tap, accessibility/UI test scroll-into-view)
     /// exits following so subsequent live updates/layouts don't snap the reader back to the end.
     func testAnExternalScrollUpStopsFollowing() {

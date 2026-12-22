@@ -387,7 +387,14 @@ pub struct PriorityCard {
     pub options: Vec<CardButton>,
     /// What is said when the card arrives.
     pub announcement: String,
+    /// All of an approval's call is said then, so it can be allowed by who only heard it.
+    pub said: bool,
 }
+
+/// How much of a call is said aloud: whole where it is shorter.
+const SAID: usize = 80;
+/// How much an answer by voice reads back of a call that stands on screen.
+const READ_BACK: usize = 32;
 
 /// The feed's rule, as the worker's: questions of agents with no manager
 /// and of managers, and every agent's approvals; never the Master's.
@@ -459,7 +466,7 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
     };
     let (said, whole) = match &code {
         Some(code) => {
-            let heard = clip(code, 80);
+            let heard = clip(code, SAID);
             let whole = heard == one_line(code);
             let call = Call {
                 detail: Some(heard),
@@ -469,7 +476,8 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         }
         None => (clip(&text, 120), true),
     };
-    let ends = match (&allow, whole && chat_row::says_all(approval)) {
+    let said_all = whole && chat_row::says_all(approval);
+    let ends = match (&allow, said_all) {
         (None, _) if approval.partial => "Open its chat to allow it",
         (_, true) => "Say allow or deny",
         (_, false) => "The rest is on screen",
@@ -493,6 +501,7 @@ fn approval_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         allow: allow.map(|at| button(buttons[at])),
         deny: deny.map(|at| button(buttons[at])),
         options: Vec::new(),
+        said: said_all,
     })
 }
 
@@ -538,6 +547,7 @@ fn question_card(topic: &Topic, message: &Message) -> Option<PriorityCard> {
         allow: None,
         deny: None,
         options,
+        said: false,
     })
 }
 
@@ -595,11 +605,13 @@ fn cards(
 }
 
 /// What an answer by voice reads back before it goes: "Allowing Bash: git
-/// push… for Release notes. Say cancel to stop."
-pub fn read_back(card: &PriorityCard, allow: bool) -> String {
+/// push… for Release notes. Say cancel to stop." Its call in a few words where
+/// it stands on screen (`seen`), else as much as its announcement says.
+pub fn read_back(card: &PriorityCard, allow: bool, seen: bool) -> String {
     let tool = card.tool.as_deref().unwrap_or("it");
+    let room = if seen { READ_BACK } else { SAID };
     let what = match &card.code {
-        Some(code) => format!("{tool}: {}", chat_row::said_on_one_line(&clip(code, 32))),
+        Some(code) => format!("{tool}: {}", chat_row::said_on_one_line(&clip(code, room))),
         None => tool.to_owned(),
     };
     let verb = if allow { "Allowing" } else { "Denying" };

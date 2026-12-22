@@ -51,11 +51,29 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.approval-card__arg {
+.code-lines__line {
   display: block;
   min-height: 1lh;
   padding-left: 4ch;
   text-indent: -4ch;
+}
+.code-lines.is-numbered {
+  counter-reset: line;
+}
+.is-numbered > .code-lines__line {
+  position: relative;
+  counter-increment: line;
+  padding-left: calc((var(--digits) + 1.5) * 1ch);
+  text-indent: 0;
+}
+.is-numbered > .code-lines__line::before {
+  content: counter(line) / "";
+  position: absolute;
+  left: 0;
+  width: calc(var(--digits) * 1ch);
+  color: var(--ink-3);
+  text-align: right;
+  white-space: nowrap;
 }
 .approval-card__diff {
   padding-inline: 0;
@@ -65,7 +83,8 @@
 }
 .approval-card__diff-line {
   display: block;
-  padding: 0 10px;
+  padding: 0 10px 0 calc(10px + 1.5ch);
+  text-indent: -1.5ch;
 }
 .approval-card__diff-line.is-added {
   background: var(--add-ground);
@@ -79,6 +98,7 @@
 .approval-card__sign {
   display: inline-block;
   width: 1.5ch;
+  text-indent: 0;
   color: var(--ink-3);
   user-select: none;
 }

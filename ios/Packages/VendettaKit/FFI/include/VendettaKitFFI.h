@@ -555,7 +555,7 @@ void uniffi_vendetta_kit_fn_method_kitcommandline_close(void*_Nonnull ptr, RustC
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_HEARD
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_HEARD
-RustBuffer uniffi_vendetta_kit_fn_method_kitcommandline_heard(void*_Nonnull ptr, RustBuffer text, RustBuffer looking_at, int8_t master_busy, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_method_kitcommandline_heard(void*_Nonnull ptr, RustBuffer text, RustBuffer looking_at, int8_t master_busy, RustBuffer seen, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_HUSH

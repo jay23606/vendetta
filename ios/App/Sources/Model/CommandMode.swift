@@ -53,6 +53,9 @@ final class CommandMode {
     private(set) var cards: [PriorityCard] = []
     /// The card that takes the screen: the newest not set aside.
     private(set) var shownCard: PriorityCard?
+    @ObservationIgnored private var shownSince = ContinuousClock.now
+    /// The list of the chat open in the sheet.
+    @ObservationIgnored private weak var chat: ChatScroll?
     /// The Master's last reply with something to show, worked out as frames come.
     private(set) var reply: Reply?
     /// The Master's messages `reply` was worked out from.
@@ -168,7 +171,22 @@ final class CommandMode {
     func look(at target: LookingAt?) {
         guard target != lookingAt else { return }
         lookingAt = target
+        // Under it the card was out of sight.
+        (chat, shownSince) = (nil, .now)
         model?.sendCommandFrame()
+    }
+
+    /// `topic`'s chat came on screen, its messages in `list`.
+    func opened(_ topic: String?, _ list: ChatScroll) {
+        if let topic, topic == lookingAt?.topic { chat = list }
+    }
+
+    /// The approvals a spoken word may answer as they stand: the card on the screen, or those in sight in the chat over it.
+    var inSight: [String] {
+        guard model?.foreground == true else { return [] }
+        guard lookingAt == nil else { return chat?.asksInSight ?? [] }
+        guard let shownCard, ContinuousClock.now - shownSince >= .milliseconds(Kit.constants.answerGuardMs) else { return [] }
+        return [shownCard.message]
     }
 
     /// After every frame: the voice loop reads, new cards are announced, and
@@ -200,7 +218,10 @@ final class CommandMode {
     /// The kit's state, where views read it.
     private func refresh() {
         let shown = kit.shownCard()
-        if shown != shownCard { shownCard = shown }
+        if shown != shownCard {
+            if shown?.message != shownCard?.message { shownSince = .now }
+            shownCard = shown
+        }
         let now = kit.pending()
         if now != pending { pending = now }
         if pending == nil {
@@ -224,6 +245,8 @@ final class CommandMode {
                 guard let model else { continue }
                 Task { await model.interrupt(topic: master) }
             case .leave: model?.leaveCommand()
+            // An agent's chat gives way to it.
+            case .show: look(at: nil)
             case .press(let topic, let message, let button):
                 guard let model, let message = model.state.messages[ChatState.key(topic)]?.first(where: { $0.id == message })
                 else { continue }
@@ -240,7 +263,7 @@ final class CommandMode {
     func intercept(_ text: String) -> Bool {
         let busy =
             model?.state.topics[master]?.state == .running || voice?.phase == .waiting || voice?.phase == .sending
-        guard let actions = kit.heard(text: text, lookingAt: lookingAt?.topic, masterBusy: busy) else { return false }
+        guard let actions = kit.heard(text: text, lookingAt: lookingAt?.topic, masterBusy: busy, seen: inSight) else { return false }
         run(actions)
         refresh()
         changed()

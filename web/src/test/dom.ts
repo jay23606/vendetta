@@ -45,6 +45,14 @@ afterEach(() => cleanup());
 // happy-dom has no layout: what the app asks of it answers as an empty page would.
 const proto = globalThis.HTMLElement?.prototype as unknown as Record<string, unknown> | undefined;
 if (proto && !("scrollIntoView" in proto)) proto.scrollIntoView = () => {};
+// Nothing covers anything there: what was measured last is what stands at any point.
+let measured: Element | undefined;
+const rectOf = Element.prototype.getBoundingClientRect;
+Element.prototype.getBoundingClientRect = function () {
+  measured = this;
+  return rectOf.call(this);
+};
+document.elementsFromPoint = () => (measured ? [measured] : []);
 globalThis.matchMedia ??= ((query: string) => ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false })) as typeof matchMedia;
 
 // The rich composer edits through the editing commands happy-dom lacks: insertion at the

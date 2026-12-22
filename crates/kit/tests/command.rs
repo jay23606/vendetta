@@ -142,6 +142,7 @@ fn card(topic: &str, title: &str) -> PriorityCard {
         deny: None,
         options: vec![],
         announcement: format!("{title} wants to run git push. Say allow or deny."),
+        said: true,
     }
 }
 
@@ -192,11 +193,12 @@ fn the_feed_covers_top_level_questions_and_every_approval() {
             );
         }
         assert_eq!(card.announcement, s(&want["announcement"]));
+        assert_eq!(card.said, card.announcement.ends_with("Say allow or deny."));
         if let Some(text) = want["allowing"].as_str() {
-            assert_eq!(command::read_back(card, true), text);
+            assert_eq!(command::read_back(card, true, true), text);
         }
         if let Some(text) = want["denying"].as_str() {
-            assert_eq!(command::read_back(card, false), text);
+            assert_eq!(command::read_back(card, false, true), text);
         }
     }
 }
@@ -267,10 +269,17 @@ fn a_call_not_all_on_its_card_is_only_denied_there() {
     let mut line = Line::new(3000.0);
     line.start(0, vec![card]);
     let told = "Not all of Member’s request shows here. Open its chat to allow it.";
-    assert_eq!(said(&line.heard("allow", None, false).unwrap()), vec![told]);
+    assert_eq!(
+        said(&line.heard("allow", None, false, &[]).unwrap()),
+        vec![told]
+    );
     assert!(line.pending().is_none());
-    assert_eq!(line.answer_subject(true, None).unwrap_err(), told);
-    assert!(line.answer_subject(false, None).is_ok());
+    let seen = ["a-2".to_owned()];
+    let (none, text) = line.answer_subject(true, None, &seen);
+    assert!(none.is_empty());
+    assert_eq!(text.as_deref(), Some(told));
+    let (deny, text) = line.answer_subject(false, None, &seen);
+    assert!(matches!(&deny[..], [CommandAction::Press { .. }]) && text.is_none());
 }
 
 #[test]
@@ -406,7 +415,7 @@ fn allow_by_voice_is_read_back_waits_and_can_be_cancelled() {
     let release = card("t3", "Release notes");
     let mut line = Line::new(300.0);
     line.start(0, vec![release.clone()]);
-    let actions = line.heard("allow", None, false).unwrap();
+    let actions = line.heard("allow", None, false, &[]).unwrap();
     assert_eq!(
         said(&actions),
         vec!["Allowing Bash: git push for Release notes. Say cancel to stop.".to_owned()]
@@ -419,18 +428,18 @@ fn allow_by_voice_is_read_back_waits_and_can_be_cancelled() {
     assert!(line.step(1000.0, VoicePhase::Sending, false).is_empty());
     assert!(line.step(100.0, VoicePhase::Listening, false).is_empty());
     assert_eq!(line.pending().unwrap().left_ms, 200.0);
-    let cancel = line.heard("cancel that", None, false).unwrap();
+    let cancel = line.heard("cancel that", None, false, &[]).unwrap();
     assert_eq!(
         said(&cancel),
         vec!["Cancelled. Release notes still waits.".to_owned()]
     );
     assert!(line.pending().is_none());
     assert_eq!(
-        said(&line.heard("cancel", None, false).unwrap()),
+        said(&line.heard("cancel", None, false, &[]).unwrap()),
         vec!["Nothing to cancel.".to_owned()]
     );
     // Again, through to the press.
-    line.heard("approve", None, false).unwrap();
+    line.heard("approve", None, false, &[]).unwrap();
     let id = line.pending().unwrap().read_id.clone();
     line.read(&id);
     let press = line.step(400.0, VoicePhase::Listening, false);
@@ -439,15 +448,15 @@ fn allow_by_voice_is_read_back_waits_and_can_be_cancelled() {
     );
     // Deny has no button.
     assert_eq!(
-        said(&line.heard("deny", None, false).unwrap()),
+        said(&line.heard("deny", None, false, &[]).unwrap()),
         vec!["Release notes's dialog has no deny button.".to_owned()]
     );
     // Answered elsewhere: the answer on its way goes.
-    line.heard("allow", None, false).unwrap();
+    line.heard("allow", None, false, &[]).unwrap();
     line.update(vec![]);
     assert!(line.pending().is_none());
     assert_eq!(
-        said(&line.heard("allow", None, false).unwrap()),
+        said(&line.heard("allow", None, false, &[]).unwrap()),
         vec!["No approval waits.".to_owned()]
     );
 }
@@ -459,32 +468,157 @@ fn several_approvals_say_which_and_answer_none() {
         0,
         vec![card("t4", "Deploy staging"), card("t3", "Release notes")],
     );
-    let actions = line.heard("allow", Some("t9"), false).unwrap();
+    let actions = line.heard("allow", Some("t9"), false, &[]).unwrap();
     assert!(said(&actions)[0].starts_with("2 approvals wait"));
     assert!(line.pending().is_none());
     assert!(
-        line.heard("allow release notes", Some("t9"), false)
+        line.heard("allow release notes", Some("t9"), false, &[])
             .is_some()
     );
     assert_eq!(line.pending().unwrap().card.topic, "t3");
-    assert_eq!(line.answer_subject(true, Some("t4")).map(|_| ()), Ok(()));
-    assert!(
-        line.answer_subject(true, None)
-            .unwrap_err()
-            .starts_with("2 approvals wait")
-    );
+    let seen = ["m-t4".to_owned()];
+    let (press, text) = line.answer_subject(true, Some("t4"), &seen);
+    assert!(matches!(&press[..], [CommandAction::Press { topic, .. }] if topic == "t4"));
+    assert_eq!(text, None);
+    let (none, text) = line.answer_subject(true, None, &seen);
+    assert!(none.is_empty() && text.unwrap().starts_with("2 approvals wait"));
+}
+
+fn shows(actions: &[CommandAction]) -> Vec<&str> {
+    let shown = actions.iter().filter_map(|action| match action {
+        CommandAction::Show { message, .. } => Some(message.as_str()),
+        _ => None,
+    });
+    shown.collect()
+}
+
+fn on_screen(line: &Line) -> Option<&str> {
+    line.shown_card().map(|card| card.message.as_str())
+}
+
+/// Two approvals: the newest on screen, "Release notes" waiting behind it with this command.
+fn two(code: &str) -> Line {
+    let release = PriorityCard {
+        message: "a-2".into(),
+        topic: "t3".into(),
+        title: "Release notes".into(),
+        ..card_of(serde_json::json!({"tool": "Bash", "code": code}))
+    };
+    let mut line = Line::new(300.0);
+    line.start(0, vec![card("t4", "Deploy staging"), release]);
+    assert_eq!(on_screen(&line), Some("m-t4"));
+    line
+}
+
+#[test]
+fn an_answer_by_voice_brings_its_own_card_to_the_screen() {
+    let seen = ["m-t4".to_owned()];
+    let command = "git push --force-with-lease origin main:release";
+    let mut line = two(command);
+    // Out of sight, but said whole: read back whole, its countdown on its own card.
+    let actions = line.heard("allow release notes", None, false, &seen);
+    let actions = actions.unwrap();
+    assert_eq!(shows(&actions), ["a-2"]);
+    let want = format!("Allowing Bash: {command} for Release notes. Say cancel to stop.");
+    assert_eq!(said(&actions), [want]);
+    assert_eq!(on_screen(&line), Some("a-2"));
+    // Back to the call, it stays until its answer went or was cancelled.
+    line.set_aside();
+    assert_eq!(on_screen(&line), Some("a-2"));
+    line.heard("cancel", None, false, &seen).unwrap();
+    assert_eq!(on_screen(&line), None);
+    // On screen, a few words name it.
+    let seen = ["a-2".to_owned()];
+    let actions = line.heard("allow release notes", None, false, &seen);
+    let actions = actions.unwrap();
+    assert!(shows(&actions).is_empty());
+    let short =
+        "Allowing Bash: git push --force-with-lease… for Release notes. Say cancel to stop.";
+    assert_eq!(said(&actions), [short]);
+}
+
+#[test]
+fn one_neither_on_screen_nor_said_whole_is_read_before_it_is_allowed() {
+    let seen = ["m-t4".to_owned()];
+    let mut line = two(&"echo step; ".repeat(20));
+    let actions = line.heard("allow release notes", None, false, &seen);
+    let actions = actions.unwrap();
+    assert_eq!(shows(&actions), ["a-2"]);
+    let told = said(&actions).remove(0);
+    let end = "The rest is on screen. Read it, then say allow.";
+    assert!(told.ends_with(end), "{told}");
+    assert!(line.pending().is_none());
+    assert_eq!(on_screen(&line), Some("a-2"));
+    // Still not in sight, as with the phone locked: no more than that.
+    let again = line.heard("allow", None, false, &[]).unwrap();
+    assert!(said(&again)[0].ends_with(end) && line.pending().is_none());
+    // Read there, "allow" alone is meant for it, though another waits.
+    let seen = ["a-2".to_owned()];
+    line.heard("allow", None, false, &seen).unwrap();
+    assert_eq!(line.pending().unwrap().card.message, "a-2");
+    // Unless the other's chat was opened since.
+    line.heard("allow release notes", Some("t3"), false, &[]);
+    line.heard("allow", Some("t4"), false, &["m-t4".to_owned()]);
+    assert_eq!(line.pending().unwrap().card.message, "m-t4");
+    line.heard("allow release notes", Some("t3"), false, &[]);
+    line.heard("allow", Some("t3"), false, &seen);
+    assert_eq!(line.pending().unwrap().card.message, "a-2");
+    // Another arrives: "allow" may be meant for that one.
+    line.cancel(false);
+    line.heard("allow release notes", None, false, &[]).unwrap();
+    let mut late = card("t-9", "Late");
+    late.ts = 99;
+    let mut now = line.cards().to_vec();
+    now.insert(0, late);
+    line.update(now);
+    assert_eq!(on_screen(&line), Some("m-t-9"));
+    let actions = line.heard("allow", None, false, &seen).unwrap();
+    assert!(said(&actions)[0].starts_with("3 approvals wait"));
+    assert!(line.pending().is_none());
+    // Denying one needs no reading.
+    line.heard("deny release notes", None, false, &[]).unwrap();
+    assert!(!line.pending().unwrap().allow);
+}
+
+#[test]
+fn a_key_answers_only_the_card_in_sight() {
+    let mut line = two("git push");
+    line.set_aside();
+    for allow in [true, false] {
+        let (shown, text) = line.answer_subject(allow, Some("t3"), &[]);
+        assert_eq!(shows(&shown), ["a-2"]);
+        assert_eq!(text.as_deref(), Some("Read the card, then answer."));
+        assert_eq!(on_screen(&line), Some("a-2"));
+        let seen = ["a-2".to_owned()];
+        let (press, text) = line.answer_subject(allow, Some("t3"), &seen);
+        assert!(matches!(&press[..], [CommandAction::Press { message, .. }] if message == "a-2"));
+        assert_eq!(text, None);
+        line.set_aside();
+    }
+}
+
+#[test]
+fn an_answer_on_its_way_ends_when_its_card_asks_something_else() {
+    let mut line = two("git push");
+    line.heard("allow release notes", None, false, &[]).unwrap();
+    line.update(line.cards().to_vec());
+    assert!(line.pending().is_some());
+    let mut now = line.cards().to_vec();
+    now[1].code = Some("git push --force".into());
+    line.update(now);
+    assert!(line.pending().is_none());
 }
 
 #[test]
 fn words_and_the_tick() {
     let mut line = Line::new(3000.0);
     assert_eq!(
-        line.heard("mute", None, false),
+        line.heard("mute", None, false, &[]),
         Some(vec![CommandAction::Mute { on: true }])
     );
-    assert_eq!(line.heard("what's new", None, false), None);
+    assert_eq!(line.heard("what's new", None, false, &[]), None);
     assert_eq!(
-        line.heard("hang up", None, false),
+        line.heard("hang up", None, false, &[]),
         Some(vec![CommandAction::Leave])
     );
     assert!(Line::heard_while_muted("unmute please"));
@@ -496,7 +630,7 @@ fn words_and_the_tick() {
     assert!(line.phase(VoicePhase::Waiting).is_empty());
     // Stop while the Master thinks ends its turn and the tick until the next.
     assert_eq!(
-        line.heard("stop", None, true),
+        line.heard("stop", None, true, &[]),
         Some(vec![
             CommandAction::StopReading,
             CommandAction::Tick { on: false },
@@ -510,7 +644,7 @@ fn words_and_the_tick() {
         vec![CommandAction::Tick { on: true }]
     );
     assert_eq!(
-        line.heard("stop", None, false),
+        line.heard("stop", None, false, &[]),
         Some(vec![CommandAction::StopReading])
     );
 }

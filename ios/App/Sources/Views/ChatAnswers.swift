@@ -53,6 +53,13 @@ extension ChatScroll {
     /// The reader's drag or its glide. A finger that only rests on the list moves nothing.
     var reading: Bool { view.map { $0.isDragging || $0.isDecelerating } ?? false }
 
+    /// The rows whose answers can be seen: they stand at a row's end.
+    var asksInSight: [String] {
+        guard let view, view.window != nil else { return [] }
+        let shown = view.bounds.inset(by: view.adjustedContentInset)
+        return asks.filter { row in layout.frame(of: row).map { $0.maxY > shown.minY && $0.maxY <= shown.maxY + 1 } ?? false }
+    }
+
     func placedAnswers() {
         guard let view else { return }
         let shown = view.bounds.inset(by: view.adjustedContentInset)
