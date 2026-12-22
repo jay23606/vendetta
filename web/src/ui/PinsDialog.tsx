@@ -2,7 +2,7 @@
 import { ChevronDown, ChevronUp, GripVertical, X } from "lucide-react";
 import { projectMove } from "../kit/support";
 import { store, useApp } from "../model/store";
-import { Button, ChatPicture, Dialog, SectionLabel, StateGlyph, cx } from "./common";
+import { Button, ChatPicture, Dialog, SectionLabel, cx, TopicGlyph } from "./common";
 import { ProjectSquare } from "./picks";
 import { useReorder } from "./touch";
 
@@ -51,7 +51,7 @@ export function PinsDialog({ onClose }: { onClose: () => void }) {
         <ol className="rows">
           {chats.map((topic) => (
             <li key={topic.id} className="item pins__item">
-              <StateGlyph state={topic.state} size={16} />
+              <TopicGlyph topic={topic} />
               <ChatPicture avatar={topic.avatar} />
               <span className="item__title pins__name">{topic.title}</span>
               <Button variant="ghost" size="sm" label={`Unpin ${topic.title}`} icon={<X size={15} />} onClick={() => void store.pinAgent(topic.id, false)} />

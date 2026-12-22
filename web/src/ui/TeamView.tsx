@@ -1,12 +1,12 @@
 // A chat's place in its teams, in the inspector: every manager above it, to the
 // top, and for a manager its members beneath, team by team, each opening its chat.
-import { ChevronUp, Crown } from "lucide-react";
+import { ChevronUp } from "lucide-react";
 import { type ChatState, activity, displayName } from "../kit/chatState";
 import { unreachableWorker } from "../kit/models";
 import { managersOf } from "../kit/teams";
 import { ago } from "../kit/words";
 import { store, useApp } from "../model/store";
-import { PlaceLine, StateGlyph, cx, usePlace } from "./common";
+import { PlaceLine, cx, usePlace, ChatPicture, TopicGlyph } from "./common";
 import { useMinute } from "./minute";
 import { useRowWords } from "./rowWords";
 
@@ -55,9 +55,10 @@ function Member({ id, current = false }: { id: string; current?: boolean }) {
   if (!topic) return null;
   const body = (
     <>
-      <span className="row__glyph">{topic.master && topic.state === "idle" ? <Crown size={16} className="row__crown" aria-label="Ready" /> : <StateGlyph state={away ? "unknown" : topic.state} size={16} />}</span>
+      <span className="row__glyph"><TopicGlyph topic={topic} state={away ? "unknown" : topic.state} /></span>
       <span className="row__body">
         <span className="row__top">
+          <ChatPicture avatar={topic.avatar} />
           <span className="team-view__name">{topic.master ? "Master" : name}</span>
           {waited > 0 && <span className="row__time num">{ago(waited)}</span>}
         </span>

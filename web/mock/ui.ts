@@ -265,7 +265,7 @@ function listed(): J[] {
   const o = overview();
   return [
     ...(uiWorld.dashboard ? [{ plugin: "dashboard", id: "overview", slot: "nav", label: "Overview", icon: { symbol: "grid" }, home: true, order: 0, badge: asking(o), on: { page: "overview" } }] : []),
-    { plugin: "notes", id: "note", slot: "chat_menu", label: "Add note", on: { action: "note" } },
+    { plugin: "notes", id: "note", slot: "chat_menu", label: "Add note", icon: { symbol: "form" }, on: { action: "note" } },
     ...diffContributions(),
     ...forgesContributions(),
     ...appsContributions(),

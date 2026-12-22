@@ -574,7 +574,7 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
     <main className="screen screen--tasks" aria-label="Tasks">
       <header className="screen__head">
         {project !== undefined && <ProjectSquare project={project} />}
-        <h1>{project ?? "Tasks"}</h1>
+        <h1>{project ?? (calendar ? "Calendar" : "Tasks")}</h1>
         {count > 0 && <span className="screen__sub">{project !== undefined ? `${count} ${count === 1 ? "task" : "tasks"}` : `${count} open`}</span>}
         {project !== undefined && !phone && (
           <Button variant="ghost" size="sm" onClick={() => store.show({ kind: "tasks" })}>

@@ -516,12 +516,16 @@ public struct LaunchPick: Equatable, Sendable {
 
 /// A running agent moved to another model, effort, or both: `agents set_choice`.
 public enum AgentChoice {
-    /// Whether the chat's agent takes a change: it runs here, not on a
-    /// sandbox or another person's share, and its provider changes model and
-    /// effort live.
+    /// Whether the chat's agent could take a change: it runs here, not on a
+    /// sandbox or another person's share.
+    public static func possible(_ topic: Topic?) -> Bool {
+        guard let topic else { return false }
+        return topic.state != .exited && topic.shared == nil && topic.sandbox == nil
+    }
+
+    /// Whether it takes one now: its provider changes model and effort live too.
     public static func offered(_ topic: Topic?, _ choices: LaunchChoices?) -> Bool {
-        guard let topic, topic.state != .exited, topic.shared == nil, topic.sandbox == nil else { return false }
-        return choices?.live == true
+        possible(topic) && choices?.live == true
     }
 
     /// `set_choice`'s arguments: only the part changed.

@@ -15,7 +15,7 @@ import { contextLine, percentOf, providerName, tokens } from "../../kit/usage";
 import { ago } from "../../kit/words";
 import { osName } from "../../kit/workers";
 import { store, useApp } from "../../model/store";
-import { Button, ChatPicture, type Confirmation, Dialog, Menu, type MenuItem, ProviderIcon, SANDBOX_DOWN, Spinner, StateGlyph, WorkerGlyph, cx, separator, useMenu } from "../common";
+import { Button, ChatPicture, type Confirmation, Dialog, Menu, type MenuItem, ProviderIcon, SANDBOX_DOWN, Spinner, StateGlyph, TopicGlyph, WorkerGlyph, cx, separator, useMenu } from "../common";
 import { ModelPicks } from "../ModelPicks";
 import { NewChat } from "../NewChat";
 import { StartStatus } from "../Start";
@@ -77,7 +77,7 @@ function Host({ topic, info, away }: { topic: string; info: Topic; away: boolean
     return [
       ...(here && !away ? [{ label: `New ${project} agent on ${name}`, icon: <Plus size={15} />, disabled: !!refused, detail: refused, onSelect: () => setStarting(true) }] : []),
       ...(here && !away && agents.length ? [separator] : []),
-      ...agents.map((t): MenuItem => ({ label: t.master ? "Master" : t.title, icon: <StateGlyph state={away ? "unknown" : t.state} size={14} />, detail: t.group ? store.state.groups[t.group]?.name : undefined, onSelect: () => store.show({ kind: "topic", topic: t.id }) })),
+      ...agents.map((t): MenuItem => ({ label: t.master ? "Master" : t.title, icon: <TopicGlyph topic={t} state={away ? "unknown" : t.state} size={14} />, detail: t.group ? store.state.groups[t.group]?.name : undefined, onSelect: () => store.show({ kind: "topic", topic: t.id }) })),
       ...(!agents.length && !here ? [{ label: `Nothing else runs on ${name}`, disabled: true }] : []),
     ];
   };
@@ -225,7 +225,8 @@ function Mate({ topic, away }: { topic: Topic; away: boolean }) {
   return (
     <li>
       <button type="button" className="about__mate" onClick={() => store.show({ kind: "topic", topic: topic.id })} title={`Open ${topic.title}`}>
-        <StateGlyph state={away ? "unknown" : topic.state} size={14} />
+        <TopicGlyph topic={topic} state={away ? "unknown" : topic.state} size={14} />
+        <ChatPicture avatar={topic.avatar} />
         <span className="about__mate-name">{topic.master ? "Master" : topic.title}</span>
         {waited > 0 && <span className="about__mate-time num">{ago(waited)}</span>}
       </button>
@@ -309,9 +310,10 @@ function Notes({ info }: { info: Topic }) {
   );
 }
 
-/** What it is at, in words and since when. */
+/** What it is at, in words and since when; of one ready or ended, when it last did something. */
 function State({ topic, info, away }: { topic: string; info: Topic; away: boolean }) {
-  const strip = useStrip(topic);
+  const at = useStrip(topic);
+  const strip = info.state === "exited" && !away ? null : at;
   const active = useApp((s) => chat.activity(s.state, info));
   useMinute();
   const state = away ? "unknown" : info.start ? "starting" : info.state;

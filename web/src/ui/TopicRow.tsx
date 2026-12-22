@@ -1,12 +1,12 @@
 // An agent's row in the chat lists, with its team's fold button, and a starting agent's row.
-import { Check, ChevronDown, Crown, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, TriangleAlert } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { type Topic, sandboxDown, unreachableWorker } from "../kit/models";
 import { rowLook } from "../kit/rowLook";
 import type { TeamFold } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { ChatPicture, type Confirmation, MutedMark, PlaceLine, Spinner, StateGlyph, UnreadBadge, cx, usePlace } from "./common";
+import { ChatPicture, type Confirmation, MutedMark, PlaceLine, Spinner, UnreadBadge, cx, usePlace, TopicGlyph } from "./common";
 import { rowRight } from "../kit/lists";
 import { useMinute } from "./minute";
 import { useRowWords, useSays } from "./rowWords";
@@ -169,7 +169,7 @@ export const TopicRow = memo(function TopicRow({
           {checked && <Check size={12} strokeWidth={2.5} />}
         </span>
       )}
-      <span className="row__glyph">{topic.master && look.state === "idle" ? <Crown size={16} className="row__crown" aria-label="Ready" /> : <StateGlyph state={look.state} size={16} />}</span>
+      <span className="row__glyph"><TopicGlyph topic={topic} state={look.state} /></span>
       <span className="row__body">
         <span className="row__top">
           <ChatPicture avatar={topic.avatar} />

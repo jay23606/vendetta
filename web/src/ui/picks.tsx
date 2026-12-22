@@ -8,7 +8,7 @@ import type { Topic } from "../kit/models";
 import { HOST, isSandbox, placeName, placeView, shownPlace, statusThere } from "../kit/places";
 import type * as Wire from "../kit/wire";
 import { useApp } from "../model/store";
-import { ChatPicture, Menu, type MenuItem, MutedMark, PlaceLine, ProviderIcon, StateGlyph, colorStyle, colored, cx, providerName, useMenu, usePlace, useProjectColor } from "./common";
+import { ChatPicture, Menu, type MenuItem, MutedMark, PlaceLine, ProviderIcon, colorStyle, colored, cx, providerName, useMenu, usePlace, useProjectColor, TopicGlyph } from "./common";
 import { harnessVerdict, loginValue } from "./loginPick";
 import { highlight } from "./TopicRow";
 
@@ -164,7 +164,7 @@ export function AgentPick({ topic, title, end, says, className }: { topic: Topic
   return (
     <>
       <span className="item__lead">
-        <StateGlyph state={topic.state} size={16} />
+        <TopicGlyph topic={topic} />
       </span>
       <span className="item__body">
         <span className="item__line item__line--agent">

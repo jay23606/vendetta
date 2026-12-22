@@ -1,6 +1,7 @@
 // Design primitives and state glyphs, as iOS's Quiet.swift has them.
+import { Crown } from "lucide-react";
 import { type ReactNode } from "react";
-import { type AgentState, stateLabel } from "../../kit/models";
+import { type AgentState, type Topic, stateLabel } from "../../kit/models";
 import { cx } from "./controls";
 
 export const stateTone: Record<AgentState, string> = {
@@ -61,6 +62,11 @@ export function StateGlyph({ state, size = 14 }: { state: AgentState; size?: num
       </svg>
     </span>
   );
+}
+
+/** An agent's state in a list or beside its name; the Master's crown while it is ready. */
+export function TopicGlyph({ topic, state = topic.state, size = 16 }: { topic: Pick<Topic, "master" | "state">; state?: AgentState; size?: number }) {
+  return topic.master && state === "idle" ? <Crown size={size} className="row__crown" aria-label="Ready" /> : <StateGlyph state={state} size={size} />;
 }
 
 /** A quiet section heading: room above, a small semibold label, and a menu at the end. */

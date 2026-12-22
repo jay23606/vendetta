@@ -18,7 +18,7 @@ import { ago } from "../kit/words";
 import { relative } from "../kit/time";
 import { store, useApp, voiceModeOn } from "../model/store";
 import { resumeConfirmation } from "./chatActions";
-import { Dialog, type Confirmation, ChatPicture, Empty, PlaceLine, entryPlace, Segmented, StateGlyph, cx } from "./common";
+import { Dialog, type Confirmation, ChatPicture, Empty, PlaceLine, entryPlace, Segmented, StateGlyph, TopicGlyph, cx } from "./common";
 import { AgentPick, ProjectSquare } from "./picks";
 import { useRowWords } from "./rowWords";
 import { useScreens } from "./screens";
@@ -370,7 +370,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
               const topic = hit.topic ? state.topics[hit.topic] : undefined;
               return (
                 <div key={o.key} {...row("is-hit")}>
-                  <span className="item__lead">{topic ? <StateGlyph state={topic.state} size={16} /> : <MessageSquareText size={15} aria-hidden />}</span>
+                  <span className="item__lead">{topic ? <TopicGlyph topic={topic} /> : <MessageSquareText size={15} aria-hidden />}</span>
                   <span className="item__body">
                     <span className="item__line item__line--agent">
                       <ChatPicture avatar={topic?.avatar} />

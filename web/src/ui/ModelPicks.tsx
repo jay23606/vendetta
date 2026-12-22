@@ -1,6 +1,6 @@
 // What a running agent runs on, its model and effort, each changed where it is shown.
 import { useEffect, useState } from "react";
-import { choiceOffered, modelProblem, providerChoices } from "../kit/launch";
+import { choiceOffered, choicePossible, modelProblem, providerChoices } from "../kit/launch";
 import type { AgentInfo } from "../kit/usage";
 import { store, useApp } from "../model/store";
 import { Button, Spinner } from "./common";
@@ -10,11 +10,13 @@ const OTHER_MODEL = "\u0000other";
 
 /**
  * An agent's model and effort: as pickers where its provider takes a change live, each sent as it is picked, a
- * typed model on Switch or Enter; as words where it does not. The figures are read again once a change was taken.
+ * typed model on Switch or Enter; as words where it does not. The pickers stand still until what its provider
+ * takes was read. The figures are read again once a change was taken.
  */
 export function ModelPicks({ topic, info, reread }: { topic: string; info: AgentInfo; reread: () => void }) {
-  const choices = useApp((s) => providerChoices(s.launchOptions, info.provider));
-  const offered = useApp((s) => choiceOffered(s.state.topics[topic], choices));
+  const known = useApp((s) => providerChoices(s.launchOptions, info.provider));
+  const reading = useApp((s) => !s.launchOptions && choicePossible(s.state.topics[topic]));
+  const offered = useApp((s) => choiceOffered(s.state.topics[topic], known));
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const [sending, setSending] = useState(false);
@@ -23,7 +25,8 @@ export function ModelPicks({ topic, info, reread }: { topic: string; info: Agent
   }, []);
   const { model } = info;
   const name = model?.name || model?.id;
-  if (!offered || !choices)
+  const choices = offered ? known : reading ? { models: [], efforts: model?.effort ? [model.effort] : [] } : undefined;
+  if (!choices)
     return (
       <span className="model-picks">
         <span className="model-picks__name" title={model?.id || undefined}>
@@ -34,7 +37,7 @@ export function ModelPicks({ topic, info, reread }: { topic: string; info: Agent
     );
   const send = async (choice: { model: string; effort: string }) => {
     setSending(true);
-    const taken = await store.setAgentChoice(topic, choice, choices);
+    const taken = await store.setAgentChoice(topic, choice, known);
     setSending(false);
     if (taken) {
       setTyping(false);
@@ -46,13 +49,13 @@ export function ModelPicks({ topic, info, reread }: { topic: string; info: Agent
   const listed = choices.models.find((m) => m.id === model?.id) ?? choices.models.find((m) => m.name === name);
   const problem = modelProblem(typed);
   return (
-    <span className="model-picks" aria-busy={sending || undefined}>
+    <span className="model-picks" aria-busy={sending || reading || undefined}>
       <select
         className="model-picks__name"
         aria-label="Switch model"
         title={model?.id || undefined}
         value={typing ? OTHER_MODEL : (listed?.id ?? "")}
-        disabled={sending}
+        disabled={sending || reading}
         onChange={(e) => {
           const { value } = e.target;
           if (value === OTHER_MODEL) setTyping(true);
@@ -68,7 +71,7 @@ export function ModelPicks({ topic, info, reread }: { topic: string; info: Agent
         <option value={OTHER_MODEL}>Other…</option>
       </select>
       {choices.efforts.length > 0 && (
-        <select className="model-picks__effort" aria-label="Switch effort" value={model?.effort ?? ""} disabled={sending} onChange={(e) => e.target.value && void send({ model: "", effort: e.target.value })}>
+        <select className="model-picks__effort" aria-label="Switch effort" value={model?.effort ?? ""} disabled={sending || reading} onChange={(e) => e.target.value && void send({ model: "", effort: e.target.value })}>
           {!model?.effort && <option value="">Default effort</option>}
           {model?.effort && !choices.efforts.includes(model.effort) && <option value={model.effort}>{model.effort}</option>}
           {choices.efforts.map((effort) => (

@@ -4,7 +4,7 @@ import * as chat from "../kit/chatState";
 import { stateLabel } from "../kit/models";
 import { parseReference } from "../kit/references";
 import { store, useApp } from "../model/store";
-import { PlaceLine, StateGlyph, cx, usePlace } from "./common";
+import { PlaceLine, TopicGlyph, cx, usePlace } from "./common";
 
 /** Inside the command screen's Master chat: the chat each conversation hash its replies name opens, as their `refs` say. */
 export const AgentRows = createContext<ReadonlyMap<string, string> | null>(null);
@@ -64,7 +64,7 @@ export function AgentRow({ topic, hash }: { topic: string; hash: string }) {
   if (!info) return null;
   return (
     <button type="button" className={cx("agent-row", open && "is-open")} aria-pressed={open} onClick={() => store.lookAt(open ? undefined : { topic, hash })}>
-      <StateGlyph state={info.state} size={16} />
+      <TopicGlyph topic={info} />
       <span className="agent-row__title">{title}</span>
       <span className="agent-row__now">{now}</span>
       <PlaceLine parts={place} provider={info.provider} className="agent-row__place" />
