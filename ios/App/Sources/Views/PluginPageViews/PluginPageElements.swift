@@ -8,9 +8,9 @@ import VendettaKit
 enum UiTone {
     static func color(_ tone: String?) -> Color? {
         switch tone {
-        case "ask": return Quiet.ask
-        case "alarm": return Quiet.alarm
-        case "ok": return Quiet.live
+        case "ask": return Quiet.askInk
+        case "alarm": return Quiet.alarmInk
+        case "ok": return Quiet.liveInk
         case "accent": return Color.app
         case "muted": return Quiet.muted
         default: return nil
@@ -23,18 +23,25 @@ struct UiText: View {
 
     var body: some View {
         let style = node["style"].string
-        let font: Font =
-            switch style {
-            case "title": Quiet.Fonts.heading
-            case "caption": Quiet.Fonts.meta
-            case "mono": Quiet.Fonts.time
-            case "kicker": Quiet.Fonts.kicker
-            default: Quiet.Fonts.rowSecondary
-            }
         Text(node["text"].string ?? "")
-            .font(font)
+            .modifier(UiTextSize(style: style))
             .foregroundStyle(UiTone.color(node["tone"].string) ?? (style == "caption" ? Quiet.muted : Quiet.ink))
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A `text`'s size by its style: a body line is a row's second line.
+private struct UiTextSize: ViewModifier {
+    var style: String?
+
+    func body(content: Content) -> some View {
+        switch style {
+        case "title": content.font(Quiet.Fonts.heading)
+        case "caption": content.font(Quiet.Fonts.meta)
+        case "mono": content.font(Quiet.Fonts.code)
+        case "kicker": content.font(Quiet.Fonts.kicker)
+        default: content.secondFont()
+        }
     }
 }
 
@@ -96,10 +103,10 @@ struct UiButton: View {
                         }
                         Text(label).lineLimit(1)
                     }
-                    .font(Quiet.Fonts.rowSecondary.weight(style == "primary" ? .semibold : .regular))
+                    .secondFont(style == "primary" ? .semibold : .medium)
                     .foregroundStyle(style == "primary" ? Quiet.paper : Quiet.ink)
                     .padding(.horizontal, 12)
-                    .frame(height: 32)
+                    .frame(height: 36)
                     .background(style == "primary" ? Quiet.ink : Color.clear, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
@@ -192,7 +199,7 @@ struct UiSpanLine: View {
         }
         let dot = Text(" · ").foregroundColor(Quiet.faint)
         let line = parts.enumerated().reduce(Text("")) { line, item in item.offset == 0 ? item.element : line + dot + item.element }
-        return line.font(Quiet.Fonts.rowSecondary)
+        return line.secondFont()
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -279,7 +286,7 @@ struct UiRow: View {
                     UiSpanLine(spans: spans, project: project.map { ($0, model.projectColor($0).map(Quiet.project)) }, now: scope.now)
                 }
                 if let text = node["text"].string, !text.isEmpty {
-                    Text(text).font(narrowCards ? Quiet.Fonts.meta : Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink2).lineLimit(2)
+                    Text(text).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(2)
                 }
             }
             .padding(Quiet.Metrics.insetPad)
@@ -342,7 +349,7 @@ struct UiRow: View {
                 .accessibilityIdentifier("ui-row-actions-\(key)")
             }
             if !inline, case .page = scope.read(key).on {
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.faint)
+                RowChevron()
                     .padding(.leading, actions.isEmpty ? 0 : 4)
                     .contentShape(Rectangle())
                     .onTapGesture(perform: open)
@@ -379,19 +386,18 @@ struct UiRow: View {
         } else {
             let project = node["project"]["name"].string
             let icon = node["icon"]["symbol"].string
-            HStack(alignment: tile ? .top : .center, spacing: Quiet.Metrics.markGap) {
-                // An icon leads the row on a quiet tile; the project's name stays on its line.
+            HStack(alignment: .top, spacing: Quiet.Metrics.iconGap) {
+                // An icon leads the row, in the column a chat's state has.
                 if let icon {
                     Image(systemName: UiSymbol.system(icon))
-                        .font(.system(size: 17, weight: .medium))
+                        .font(.system(size: 16))
                         .foregroundStyle(tone ?? Quiet.ink2)
-                        .frame(width: 36, height: 36)
-                        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+                        .frame(width: Quiet.Metrics.icon, height: 21)
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                     if let kicker = node["kicker"].string {
-                        Text(kicker).font(Quiet.Fonts.meta.monospaced()).foregroundStyle(Quiet.muted).lineLimit(1)
+                        Text(kicker).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
                     }
                     if let title = node["title"].string {
                         Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(tone ?? Quiet.ink)
@@ -403,7 +409,7 @@ struct UiRow: View {
                     }
                     if let text = node["text"].string, !text.isEmpty {
                         // A line under the title, two at most.
-                        Text(text).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink2)
+                        Text(text).secondLine()
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
@@ -412,7 +418,7 @@ struct UiRow: View {
                 Spacer(minLength: 0)
             }
             .padding(.vertical, Quiet.Metrics.rowPad)
-            .frame(minHeight: spans.isEmpty && project == nil && node["text"].string == nil ? 44 : Quiet.Metrics.row2 - 8, alignment: .leading)
+            .frame(minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
             // Its words by an identifier of their own: isim gives a page's first control the
             // page's identifier, and a row with actions shows it only its menu's.
@@ -517,6 +523,61 @@ struct UiNotice: View {
     }
 }
 
+/// A phone's notices, a row each so none is cut: the first ones, and the rest once asked.
+struct UiNoticeRows: View {
+    @Environment(AppModel.self) private var model
+    var keys: [String]
+    var scope: UiScope
+    @State private var all = false
+
+    static let first = 2
+
+    var body: some View {
+        let shown = all || keys.count <= Self.first + 1 ? keys : Array(keys.prefix(Self.first))
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(shown, id: \.self) { row($0) }
+            if shown.count < keys.count {
+                Button {
+                    Haptics.select()
+                    withAnimation(.quietMotion) { all = true }
+                } label: {
+                    Text("\(keys.count - shown.count) more").secondLine(weight: .medium).frame(minHeight: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, Quiet.Metrics.side)
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ui-notices")
+    }
+
+    private func row(_ key: String) -> some View {
+        let node = scope.node(key)
+        let about = [node["project"]["name"].string, node["text"].string].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return Button {
+            Haptics.select()
+            if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(node["kicker"].string ?? "").secondLine(UiTone.color(node["tone"].string) ?? Quiet.askInk, weight: .semibold)
+                    if !about.isEmpty { Text(about).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(2) }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                RowChevron()
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .rowRule(leading: 0)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// An `agent` node: the app's own card.
 struct UiAgent: View {
     @Environment(AppModel.self) private var model
@@ -585,7 +646,7 @@ struct UiTeamTree: View {
                     Text(tree.members == 1 ? "1 member" : "\(tree.members) members")
                     if tree.working > 0 {
                         Text("·").foregroundStyle(Quiet.faint)
-                        Text("\(tree.working) working").foregroundStyle(Quiet.live)
+                        Text("\(tree.working) working").foregroundStyle(Quiet.liveInk)
                     }
                     Spacer(minLength: 0)
                 }
