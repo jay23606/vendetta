@@ -11,6 +11,7 @@ use std::{
     },
     path::{Path, PathBuf},
     ptr,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -20,6 +21,8 @@ use std::{
 pub struct Pinned {
     pid: libc::pid_t,
     queue: OwnedFd,
+    /// The queue tells the exit once, however often it is asked.
+    ended: AtomicBool,
 }
 
 impl Pinned {
@@ -56,10 +59,17 @@ impl Pinned {
         if result < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(Self { pid, queue })
+        Ok(Self {
+            pid,
+            queue,
+            ended: AtomicBool::new(false),
+        })
     }
 
     fn exited(&self, timeout: Duration) -> io::Result<bool> {
+        if self.ended.load(Ordering::Acquire) {
+            return Ok(true);
+        }
         let wait = libc::timespec {
             tv_sec: timeout.as_secs().min(i64::MAX as u64) as libc::time_t,
             tv_nsec: timeout.subsec_nanos() as libc::c_long,
@@ -72,7 +82,10 @@ impl Pinned {
         if result < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(result > 0 && event.fflags & libc::NOTE_EXIT != 0)
+        if result > 0 && event.fflags & libc::NOTE_EXIT != 0 {
+            self.ended.store(true, Ordering::Release);
+        }
+        Ok(self.ended.load(Ordering::Acquire))
     }
 
     pub fn terminate(&self) -> io::Result<()> {
