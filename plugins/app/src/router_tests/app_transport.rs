@@ -358,7 +358,8 @@ fn an_answerable_permission_dialog_shows_allow_and_deny_in_the_app() {
         let mut harness = harness.lock();
         harness.agents[0]["state"] = json!("approval");
         harness.approval = Some(json!({"id": "a".repeat(32), "tool": "Bash",
-            "input": {"command": "rm -f /tmp/scratch/archive.zip"}, "reason": null}));
+            "input": {"command": "rm -f /tmp/scratch/archive.zip"},
+            "full": {"command": "rm -f /tmp/scratch/archive.zip"}, "whole": true, "reason": null}));
     }
     router.tick().unwrap();
     let messages = app_messages(&hub);

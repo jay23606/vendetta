@@ -193,7 +193,7 @@ pub fn card(approval: &Approval) -> ApprovalCard {
     } as u32;
     let title = text(&approval.title)
         .or_else(|| path.as_deref().map(|path| file_name(path).to_owned()))
-        .unwrap_or_else(|| approval.tool.clone());
+        .unwrap_or_else(|| visible(&approval.tool));
     ApprovalCard {
         kind: markdown::tool_kind(&approval.tool),
         tool: visible(&approval.tool),
