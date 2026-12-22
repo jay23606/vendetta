@@ -40,7 +40,7 @@ test("shows the overview at home and opens what it lists", async () => {
   await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t2$/));
   await doAction(user, "Overview");
   await waitFor(() => expect(verdict()?.textContent).toMatch(/^3 need you/));
-  await user.click(await waitFor(() => within(overview().getByRole("list", { name: "Notices" })).getByText(/Research Tesla news\./)));
+  await user.click(await waitFor(() => within(overview().getByRole("list", { name: "Notices" })).getByText(/tesla-news: check the last run/)));
   await waitFor(() => expect(location.hash).toMatch(/#\/schedule\/tesla-news$/));
 });
 

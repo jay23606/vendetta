@@ -1,12 +1,13 @@
 //! Diff document rendering: file trees, collapsible files, hunks, and review threads.
 
+use super::tree::{TreeRow, tree_rows};
 use super::{ADD_BG, DEL_BG, OPEN_FILE, Row, focusable, padded, plain, wrap};
 use crate::dialog::{BLUE, FG, GREEN, MUTED, RED, SURFACE, YELLOW};
 use crate::plugin_page::{Look, View, on, strings, text};
 use ratatui::prelude::*;
 use serde_json::Value;
 use std::collections::HashMap;
-use vendetta_kit::diffs::{self, HunkStart, TreeRow};
+use vendetta_kit::diffs::{self, HunkStart};
 
 /// Line continuity and anchored review threads passed into [`View::hunk_rows`].
 pub(super) struct HunkContext<'a> {
@@ -64,7 +65,7 @@ impl View {
 
     pub(super) fn tree_rows(&self, key: &str, node: &Value, width: u16, out: &mut Vec<Row>) {
         let files = self.tree_entries(node);
-        for row in diffs::tree_rows(&files) {
+        for row in tree_rows(&files) {
             match row {
                 TreeRow::Folder { name, depth } => out.push(plain(
                     format!("{}▾ {name}/", "  ".repeat(depth + 1)),

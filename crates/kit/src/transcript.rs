@@ -132,24 +132,37 @@ fn work(parts: &[Part], edits: u32) -> Vec<WorkCount> {
         .collect()
 }
 
+/// What a run did, in words: `6 reads`, `3 edits`. Nothing for a lone thought, which "Thought" says.
+fn work_words(work: &[WorkCount]) -> Vec<String> {
+    if matches!(work, [only] if only.kind == WorkKind::Think && only.count == 1) {
+        return Vec::new();
+    }
+    let words = |item: &WorkCount| {
+        let (_, one, more) = WORK.iter().find(|(kind, ..)| *kind == item.kind)?;
+        let word = if item.count == 1 { one } else { more };
+        Some(format!("{} {word}", item.count))
+    };
+    work.iter().filter_map(words).collect()
+}
+
 /// A run's whole line, read aloud.
 fn spoken(label: &str, work: &[WorkCount], added: u32, removed: u32) -> String {
     let mut said = vec![label.to_owned()];
-    // "Thought" alone already says its one thought.
-    let bare = matches!(work, [only] if only.kind == WorkKind::Think && only.count == 1);
-    for item in work.iter().filter(|_| !bare) {
-        if let Some((_, one, more)) = WORK.iter().find(|(kind, ..)| *kind == item.kind) {
-            said.push(format!(
-                "{} {}",
-                item.count,
-                if item.count == 1 { one } else { more }
-            ));
-        }
-    }
+    said.extend(work_words(work));
     if added + removed > 0 {
         said.push(format!("{added} lines added, {removed} removed"));
     }
     said.join(", ")
+}
+
+/// A run's line where no icons are drawn: `Worked 9m · 6 reads · 3 edits · +14 −2`.
+pub fn line(run: &ToolRun) -> String {
+    let mut said = vec![run.label.clone()];
+    said.extend(work_words(&run.work));
+    if run.added + run.removed > 0 {
+        said.push(format!("+{} −{}", run.added, run.removed));
+    }
+    said.join(" · ")
 }
 
 fn text_part(text: String) -> Part {

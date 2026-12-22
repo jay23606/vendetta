@@ -499,16 +499,28 @@ extension MockSocket {
                 "kind": "row", "title": .string(title), "project": ["name": "vendetta"],
                 "spans": [["text": "link-backoff", "faint": true], ["text": "Open", "tone": "accent"], ["text": .string("+\(add) −\(del)"), "mono": true],
                           ["text": "1 comment", "tone": "ask"], ["time": ago(12), "style": "age"]],
+                "facets": ["state": ["open"], "project": ["vendetta"], "agent": ["t2"]],
                 "search": [.string(title), "link-backoff"], "on": ["page": .string("change-\(diffChange)")],
             ]
             nodes["row:b21e0"] = [
                 "kind": "row", "title": "Checkout totals round per line", "project": ["name": "shop"],
                 "spans": [["text": "totals-per-line", "faint": true], ["text": "Merged", "tone": "ok"], ["text": "+18 −6", "mono": true],
                           ["time": ago(60 * 26), "style": "age"]],
+                "facets": ["state": ["merged"], "project": ["shop"], "agent": []],
                 "search": ["Checkout totals"], "on": ["page": "change-b21e0"],
             ]
             nodes["list"] = ["kind": "list", "children": .array([.string("row:\(diffChange)"), "row:b21e0"]), "empty": "No changes yet"]
-            nodes["top"] = ["kind": "stack", "axis": "column", "children": ["head", "list"]]
+            nodes["filters"] = [
+                "kind": "filter_bar",
+                "facets": [
+                    ["id": "state", "label": "State", "style": "chips",
+                     "options": .array(["Open", "Merged", "Closed"].map { ["value": .string($0.lowercased()), "label": .string($0)] })],
+                    ["id": "project", "label": "Project", "style": "menu",
+                     "options": .array(["shop", "vendetta"].map { ["value": .string($0), "label": .string($0), "project": ["name": .string($0)]] })],
+                    ["id": "agent", "label": "Agent", "style": "menu", "options": [["value": "t2", "label": "Release lead"]]],
+                ],
+            ]
+            nodes["top"] = ["kind": "stack", "axis": "column", "children": ["head", "filters", "list"]]
             return ("Changes", nodes)
         case let page where page == "change-\(diffChange)" || page.hasPrefix("change-\(diffChange)-r"):
             let n = revision(page)

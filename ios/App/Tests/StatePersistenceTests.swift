@@ -44,7 +44,8 @@ final class StatePersistenceTests: XCTestCase {
         XCTAssertEqual(StatePersistence(url: url).load(), state)
 
         state.upsert(Message(id: "4", topic: "t1", from: .agent, ts: 4, text: "four"))
-        state.remove("t2") { _ in true }
+        // A message emptied leaves the chat, and an empty chat its file.
+        state.upsert(Message(id: "2", topic: "t2", from: .agent, ts: 2, text: ""))
         persistence.save(state)
         persistence.saveNow(state)
         XCTAssertEqual(chats(persistence).count, 2)
