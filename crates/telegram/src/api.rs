@@ -606,6 +606,8 @@ impl BotClient {
         }
         if let Some(rid) = reply_to_message_id {
             payload["reply_to_message_id"] = json!(rid);
+            // Its sender may have deleted that message since.
+            payload["allow_sending_without_reply"] = json!(true);
         }
         if disable_notification {
             payload["disable_notification"] = json!(true);
@@ -766,6 +768,7 @@ impl BotClient {
         }
         if let Some(reply_id) = reply_to_message_id {
             push_field("reply_to_message_id", &reply_id.to_string());
+            push_field("allow_sending_without_reply", "true");
         }
         if disable_notification {
             push_field("disable_notification", "true");
@@ -884,7 +887,8 @@ impl BotClient {
         }
         if let Some(reply_id) = reply_to_message_id {
             prefix.push_str(&format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"reply_to_message_id\"\r\n\r\n{reply_id}\r\n"
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"reply_to_message_id\"\r\n\r\n{reply_id}\r\n\
+                 --{boundary}\r\nContent-Disposition: form-data; name=\"allow_sending_without_reply\"\r\n\r\ntrue\r\n"
             ));
         }
         if disable_notification {

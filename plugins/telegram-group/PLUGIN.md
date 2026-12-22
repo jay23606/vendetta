@@ -8,4 +8,4 @@ docs: using/messaging
 turn-on: `[plugins.telegram-group]`
 ---
 
-Bind Telegram group chats 1:1 to Vendetta agents. Mention `@<bot>` or reply to one of the bot's messages to prompt the bound agent; replies come back in the group with Markdown formatting, and `/status` and `/help` answer locally. Bindings live in `config.toml`.
+Bind Telegram group chats 1:1 to Vendetta agents. To prompt the bound agent, mention `@<bot>`, or reply to one of the bot's messages or to your own message that was addressed to it; replies come back in the group with Markdown formatting, and `/status` and `/help` answer locally. Bindings live in `config.toml`.

@@ -1,8 +1,8 @@
 //! Inbound Bot API update filtering, mention stripping, and media/quote decoding.
 
 use super::{
-    AlbumMember, BotMessageTracker, DecodedUpdate, GroupDocument, InboundAction, InboundMedia,
-    InboundMessage, MAX_QUOTED_CHARS,
+    AlbumMember, DecodedUpdate, GroupDocument, InboundAction, InboundMedia, InboundMessage,
+    KnownMessages, MAX_QUOTED_CHARS, RecentMessages,
 };
 use crate::config::{GroupBinding, effective_whitelist};
 use anyhow::Result;
@@ -20,7 +20,7 @@ pub fn decode_update<'a, F>(
     bot: &BotIdentity,
     find_binding: F,
     default_allowed_user_ids: &[i64],
-    tracker: &BotMessageTracker,
+    known: KnownMessages<'_>,
 ) -> Result<DecodedUpdate>
 where
     F: FnOnce(i64) -> Option<&'a GroupBinding>,
@@ -99,10 +99,8 @@ where
     }
 
     // Extract text + entities (or caption + caption_entities), or allow media-only messages.
-    let (raw_text, entities) = if let Some(text) = message["text"].as_str() {
-        (text, message["entities"].as_array())
-    } else if let Some(caption) = message["caption"].as_str() {
-        (caption, message["caption_entities"].as_array())
+    let (raw_text, entities) = if let Some(text) = text_and_entities(message) {
+        text
     } else if [
         "photo",
         "document",
@@ -127,13 +125,24 @@ where
     let (mentioned, strip_spans) = find_bot_mentions(raw_text, entities, bot.username.as_deref());
 
     let reply = &message["reply_to_message"];
-    let is_reply_to_bot = reply.is_object()
+    let has_reply = reply.is_object()
         && reply.get("forum_topic_created").is_none()
-        && reply["chat"]["id"].as_i64().is_none_or(|id| id == chat_id)
-        && (reply["from"]["id"].as_i64() == Some(bot.id)
-            || reply["message_id"]
-                .as_i64()
-                .is_some_and(|id| tracker.contains(chat_id, id)));
+        && reply["chat"]["id"].as_i64().is_none_or(|id| id == chat_id);
+    let reply_in = |ids: &RecentMessages| {
+        reply["message_id"]
+            .as_i64()
+            .is_some_and(|id| ids.contains(chat_id, id))
+    };
+    let is_reply_to_bot =
+        has_reply && (reply["from"]["id"].as_i64() == Some(bot.id) || reply_in(known.bot));
+    // A reply to one's own message that was addressed to the bot goes on with it. Telegram gives
+    // that message's mention, but not what it replied to in turn: its id was kept.
+    let is_follow_up = has_reply
+        && reply["from"]["id"].as_i64() == Some(user_id)
+        && (reply_in(known.addressed)
+            || text_and_entities(reply).is_some_and(|(text, entities)| {
+                find_bot_mentions(text, entities, bot.username.as_deref()).0
+            }));
 
     let media_group_id = message["media_group_id"]
         .as_str()
@@ -146,7 +155,7 @@ where
         });
     }
 
-    let addressed = mentioned || is_reply_to_bot;
+    let addressed = mentioned || is_reply_to_bot || is_follow_up;
     if !addressed && media_group_id.is_none() {
         return Ok(DecodedUpdate {
             update_id,
@@ -164,10 +173,7 @@ where
         });
     }
 
-    let (reply_photo, reply_doc, reply_voice, reply_caption) = if reply.is_object()
-        && reply.get("forum_topic_created").is_none()
-        && reply["chat"]["id"].as_i64().is_none_or(|id| id == chat_id)
-    {
+    let (reply_photo, reply_doc, reply_voice, reply_caption) = if has_reply {
         let (rp, rd, rv) = decode_message_media(reply, true);
         let rc = reply["caption"]
             .as_str()
@@ -258,6 +264,13 @@ where
             action,
         }),
     })
+}
+
+/// A message's text, or its media's caption, with the entities in it.
+fn text_and_entities(message: &Value) -> Option<(&str, Option<&Vec<Value>>)> {
+    let part =
+        |text: &str, entities: &str| Some((message[text].as_str()?, message[entities].as_array()));
+    part("text", "entities").or_else(|| part("caption", "caption_entities"))
 }
 
 pub(crate) fn format_group_prompt(
