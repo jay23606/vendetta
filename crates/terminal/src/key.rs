@@ -16,6 +16,16 @@ pub struct KeyPress {
 }
 
 impl KeyPress {
+    /// The key named `key` alone, as `enter`.
+    pub fn plain(key: &str) -> Self {
+        Self {
+            key: key.into(),
+            ctrl: false,
+            alt: false,
+            shift: false,
+        }
+    }
+
     /// A character with Ctrl, as Ctrl+C.
     pub fn ctrl(character: char) -> Self {
         Self {

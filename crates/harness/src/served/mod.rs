@@ -114,6 +114,15 @@ impl Served {
         served
     }
 
+    fn shares_server(&self) -> Result<()> {
+        ensure!(
+            self.kit.declaration().detect.shared_server.is_some(),
+            "unsupported: {} shares no server",
+            self.kit.id
+        );
+        Ok(())
+    }
+
     pub fn new(plugin: &'static dyn Plugin) -> Self {
         let declaration = plugin.declaration();
         Self {
@@ -323,6 +332,14 @@ impl Harness for Served {
         Ok(self.kit.typed(screen, text))
     }
 
+    fn holds(
+        &self,
+        screen: &crate::native::Drawn,
+        text: &str,
+    ) -> Result<Option<crate::native::Typed>> {
+        Ok(self.kit.holds(screen, text))
+    }
+
     fn launch(&self, launch: &LaunchRequest) -> Result<Arguments> {
         calls::launch(&self.kit, launch)
     }
@@ -380,6 +397,21 @@ impl Harness for Served {
 
     fn tools_import(&self, request: &ImportRequest) -> Result<Imported> {
         central::import(&self.kit, request)
+    }
+
+    fn clients(&self, query: &ClientsQuery) -> Result<Clients> {
+        self.shares_server()?;
+        self.kit.clients(query)
+    }
+
+    fn end_turn(&self, turn: &SharedTurn) -> Result<()> {
+        self.shares_server()?;
+        self.kit.end_turn(turn)
+    }
+
+    fn prompt(&self, prompt: &SharedPrompt) -> Result<Took> {
+        self.shares_server()?;
+        self.kit.prompt(prompt)
     }
 
     fn watch(&self, agents: &[Watched]) -> Result<()> {

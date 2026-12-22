@@ -209,9 +209,134 @@ pub struct Titles {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Watched {
+    /// The process is the background server that holds the transcript open
+    /// for the agents that show it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     pub pid: u32,
     pub start: String,
     pub path: PathBuf,
+}
+
+/// A process by its pid and start time, so a pid used again is never it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Process {
+    pub pid: u32,
+    pub start: String,
+}
+
+impl Process {
+    /// Whether it still runs.
+    pub fn alive(&self) -> bool {
+        !self.start.is_empty()
+            && vendetta_protocol_rt::process::process_start(self.pid) == self.start
+    }
+}
+
+/// A terminal that may be a client of a shared server.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Viewer {
+    pub process: Process,
+    /// The title it set on its terminal, where that can be read: without what
+    /// `pane_title`'s steps take off, and each spinner frame as U+2800.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The conversation it was last certain to show, under this same title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known: Option<String>,
+    /// Its screen, once an answer asked for it ([`Client::look`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<crate::native::Drawn>,
+}
+
+/// Which conversation each terminal shows, asked of one shared server
+/// (`shared_server`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientsQuery {
+    pub server: Process,
+    /// The harness's agents, whether that server's clients or not.
+    pub clients: Vec<Viewer>,
+}
+
+/// What a shared server's clients show.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clients {
+    /// The server's clients alone: an agent that runs its own conversation,
+    /// or is another server's client, is left out.
+    pub clients: Vec<Client>,
+    /// Agents that, just started, may yet turn out to be its clients.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub starting: Vec<Process>,
+    /// The server did not answer, so no client's conversation is known.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub silent: bool,
+    /// A folder that changes whenever the server takes up a conversation or
+    /// lets one go: asked again then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch: Option<PathBuf>,
+}
+
+/// A client of a shared server and what it shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Client {
+    pub process: Process,
+    /// The conversation it certainly shows; none when that is not certain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows: Option<Shown>,
+    /// Its screen may make it certain: it is asked about again with that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub look: bool,
+}
+
+/// A conversation a shared server runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shown {
+    pub session_id: String,
+    /// Its transcript, once it has one: a new conversation has none before
+    /// its first prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<PathBuf>,
+}
+
+/// A turn that a shared server runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedTurn {
+    pub server: Process,
+    pub session_id: String,
+    /// Everything the conversation runs ends too, its sub-agents and its
+    /// background commands, as when its terminal closes.
+    pub all: bool,
+}
+
+/// A prompt for a conversation that a shared server runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedPrompt {
+    pub server: Process,
+    pub session_id: String,
+    pub text: String,
+}
+
+/// What became of a [`SharedPrompt`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Took {
+    /// The conversation has it.
+    Taken,
+    /// The server refused it, for this reason, or was never reached.
+    Refused(String),
+    /// Only a terminal runs it, such as a command: it is still to be typed.
+    Typed {
+        /// It may leave the terminal on another conversation.
+        switches: bool,
+    },
 }
 
 /// A model and an effort, each already checked against the declaration.

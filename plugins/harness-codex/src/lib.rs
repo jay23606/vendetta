@@ -3,8 +3,11 @@
 
 mod blocker;
 mod commands;
+mod composer;
 mod hooks;
 mod models;
+mod server;
+mod shown;
 mod status;
 mod subagents;
 mod tools;
@@ -23,10 +26,13 @@ use vendetta_harness::{
 };
 use vendetta_protocol::{
     Capability, Declaration, Detect, HarnessIcon, Logo, MAX_MESSAGE_ID_BYTES, PaneTitle,
-    ProviderId, TitleStep,
+    ProviderId, Services, SharedServer, TitleStep,
 };
 
 pub struct Codex;
+
+/// The id of the conversation a tool runs for, in its environment.
+const THREAD_VARIABLE: &str = "CODEX_THREAD_ID";
 
 impl Plugin for Codex {
     fn tools_home(&self) -> Result<std::path::PathBuf> {
@@ -63,9 +69,35 @@ impl Plugin for Codex {
         blocker::blocker(screen)
     }
 
+    fn holds(
+        &self,
+        screen: &vendetta_harness::native::Drawn,
+        text: &str,
+    ) -> Option<vendetta_harness::native::Typed> {
+        composer::typed(screen, text)
+    }
+
     fn hook_status(&self, event: &str, value: &Value) -> Option<HookStatus> {
-        let thread = std::env::var("CODEX_THREAD_ID").ok();
+        let thread = std::env::var(THREAD_VARIABLE).ok();
         hooks::status(event, value, thread.as_deref())
+    }
+
+    fn clients(
+        &self,
+        query: &vendetta_harness::wire::ClientsQuery,
+    ) -> Result<vendetta_harness::wire::Clients> {
+        server::clients(query)
+    }
+
+    fn end_turn(&self, turn: &vendetta_harness::wire::SharedTurn) -> Result<()> {
+        server::end_turn(turn)
+    }
+
+    fn prompt(
+        &self,
+        prompt: &vendetta_harness::wire::SharedPrompt,
+    ) -> Result<vendetta_harness::wire::Took> {
+        server::prompt(prompt)
     }
 
     fn declaration(&self) -> Declaration {
@@ -99,6 +131,29 @@ impl Plugin for Codex {
             ],
             detect: Detect {
                 names: vendetta_harness::owned(&["codex"]),
+                // `codex app-server`: the server its terminals share, what
+                // keeps it up to date, or an editor's.
+                services: Some(Services {
+                    commands: vendetta_harness::owned(&["app-server"]),
+                    ends: vendetta_harness::owned(&["--", "--help", "-h", "--version", "-V"]),
+                    value_options: vendetta_harness::owned(&[
+                        "-c", "-i", "-m", "-p", "-s", "-C", "-a",
+                    ]),
+                    switches: vendetta_harness::owned(&[
+                        "--strict-config",
+                        "--oss",
+                        "--approve-for-me",
+                        "--dangerously-bypass-approvals-and-sandbox",
+                        "--dangerously-bypass-hook-trust",
+                        "--search",
+                        "--no-alt-screen",
+                        "--no-daemon",
+                    ]),
+                    ..Services::default()
+                }),
+                shared_server: Some(SharedServer {
+                    session_variable: THREAD_VARIABLE.into(),
+                }),
                 ..Detect::default()
             },
             efforts: vendetta_harness::owned(&["minimal", "low", "medium", "high", "xhigh"]),
@@ -109,9 +164,29 @@ impl Plugin for Codex {
             open_transcript_prefix: Some("rollout-".into()),
             // A spinner over a generic name is no title: the conversation's is.
             pane_title: PaneTitle {
-                steps: vec![TitleStep::Spinner],
+                steps: vec![
+                    // While it listens, then while it asks.
+                    TitleStep::Leading {
+                        chars: "●".into(),
+                        space: true,
+                        repeat: false,
+                    },
+                    TitleStep::Prefix {
+                        any: vendetta_harness::owned(&[
+                            "[ ! ] Action Required | ",
+                            "[ . ] Action Required | ",
+                            "[ ! ] Action Required",
+                            "[ . ] Action Required",
+                        ]),
+                    },
+                    TitleStep::Spinner,
+                ],
                 generic: Some(vendetta_harness::owned(&["codex", "omp"])),
                 empty_keeps_terminal: false,
+                asking: vendetta_harness::owned(&[
+                    "[ ! ] Action Required",
+                    "[ . ] Action Required",
+                ]),
             },
         }
     }
@@ -272,16 +347,13 @@ impl Plugin for Codex {
             .or_else(|| value["id"].as_str())
     }
 
-    /// Its `user_message` event.
     fn user_text(&self, value: &Value) -> Option<String> {
-        (value["type"] == "event_msg" && value["payload"]["type"] == "user_message")
-            .then(|| value["payload"]["message"].as_str().map(str::to_owned))
-            .flatten()
+        prompt_text(prompt(value)?)
     }
 
-    /// Its `user_message` event, never the instructions it logs as user messages.
+    /// The prompt's event, never the instructions it logs as user messages.
     fn is_user_input(&self, value: &Value) -> bool {
-        value["type"] == "event_msg" && value["payload"]["type"] == "user_message"
+        prompt(value).is_some()
     }
 
     /// It logs each prompt twice; the event is the one without injected context.
@@ -312,10 +384,8 @@ impl Plugin for Codex {
             && value["payload"]["role"] == "user"
         {
             Some(&value["payload"]["content"])
-        } else if value["type"] == "event_msg" && value["payload"]["type"] == "user_message" {
-            Some(&value["payload"]["message"])
         } else {
-            None
+            prompt(value)
         }
     }
 
@@ -455,6 +525,35 @@ impl Plugin for Codex {
     fn parse_final(&self, value: &Value, context: &ParseContext<'_>) -> Result<Option<Message>> {
         Ok(parse_final(value, context.line_start, context.line_hash))
     }
+}
+
+/// What the owner's prompt says, from its event: a `user_message`'s text, or
+/// since Codex 0.179 the content of a completed `UserMessage` item.
+fn prompt(event: &Value) -> Option<&Value> {
+    let payload = &event["payload"];
+    if event["type"] != "event_msg" {
+        return None;
+    }
+    match payload["type"].as_str()? {
+        "user_message" => Some(&payload["message"]),
+        "item_completed" if payload["item"]["type"] == "UserMessage" => {
+            Some(&payload["item"]["content"])
+        }
+        _ => None,
+    }
+}
+
+/// The text of what [`prompt`] found, without its images.
+fn prompt_text(said: &Value) -> Option<String> {
+    if let Some(text) = said.as_str() {
+        return Some(text.to_owned());
+    }
+    let text = said
+        .as_array()?
+        .iter()
+        .filter(|part| part["type"] == "text")
+        .filter_map(|part| part["text"].as_str());
+    Some(text.collect())
 }
 
 fn parse_final(value: &Value, line_start: u64, line_hash: u64) -> Option<Message> {

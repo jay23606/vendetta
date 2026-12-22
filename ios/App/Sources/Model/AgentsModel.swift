@@ -495,6 +495,8 @@ extension AppModel {
         case .done(let value):
             // Still running: the chat's `stopping_ms` shows it stopping, then Force stop.
             if value["stopping"].bool != true { Haptics.success() }
+            // Why what it was doing goes on without it.
+            if let why = value["continues"].string { toast = Toast(text: why, isWarning: true) }
         case .failed(let message), .uncertain(let message):
             Haptics.error()
             toast = Toast(text: message, isError: true)
@@ -526,9 +528,10 @@ extension AppModel {
         var args: [String: JSON] = ["topic": .string(topic)]
         if force { args["force"] = .bool(true) }
         switch await request("agents", "restart", .object(args)) {
-        case .done:
+        case .done(let value):
             Haptics.success()
-            say("restart", "done", subject: .about(state.displayName(topic)))
+            let why = value["continues"].string ?? ""
+            say("restart", "done", subject: .about(state.displayName(topic), detail: why))
             return false
         case .failed(let message):
             if !force && restartOffersForce(message: message) { return true }

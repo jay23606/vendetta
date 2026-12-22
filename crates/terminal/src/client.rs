@@ -1159,6 +1159,7 @@ mod tests {
             pid: 7,
             command: "fish".into(),
             title: "t".into(),
+            title_fixed: false,
             cwd: "/".into(),
             dead: false,
             program: None,

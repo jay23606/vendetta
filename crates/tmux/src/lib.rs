@@ -1099,6 +1099,7 @@ fn parse_pane_fields<A>(p: &[&str]) -> Result<Pane<A>> {
         command: p[12].into(),
         dead: p[13] == "1",
         title: p[14].into(),
+        title_fixed: false,
         cwd: p[p.len() - 1].into(),
         program: None,
         agents: vec![],

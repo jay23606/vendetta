@@ -53,6 +53,20 @@ pub fn is_service(harness: &Harness, command_line: &[u8]) -> bool {
     detect::is_service(&harness.declaration.detect, command_line)
 }
 
+/// The harness whose agents share the background server that process `name`
+/// running `command_line` is: their conversations' tools run under it.
+pub fn shared_server(name: &str, command_line: &[u8]) -> Option<&'static Harness> {
+    registry::known()
+        .iter()
+        .copied()
+        .find(|harness| detect::is_shared_server(&harness.declaration.detect, name, command_line))
+}
+
+/// Harness `id` declares such a server.
+pub fn has_shared_server(id: &str) -> bool {
+    registry::get(id).is_some_and(|harness| harness.declaration.detect.shared_server.is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use vendetta_base::harnesses::*;
 use vendetta_harness::Capabilities;
 use vendetta_harness::ResumeTarget;
-use vendetta_layers_testing::{BRIDGED, RECORDED, SCREENED, STORED, STRICT, TITLED, WATCHED};
+use vendetta_layers_testing::{
+    BRIDGED, RECORDED, SCREENED, SHARED, STORED, STRICT, TITLED, WATCHED,
+};
 use vendetta_protocol::Declaration;
 use vendetta_protocol::Runtime;
 
@@ -17,7 +19,8 @@ fn each_harness_registers_under_its_own_id_in_order() {
     assert_eq!(
         ids,
         [
-            "fixture", BRIDGED, STRICT, RECORDED, WATCHED, STORED, TITLED, SCREENED, PROGRAM
+            "fixture", BRIDGED, STRICT, RECORDED, WATCHED, STORED, TITLED, SCREENED, SHARED,
+            PROGRAM
         ]
     );
     for harness in all() {
@@ -127,6 +130,7 @@ fn plugin_declared_harnesses_are_identified_after_this_processs_own() {
             STORED,
             TITLED,
             SCREENED,
+            SHARED,
             PROGRAM,
             "agy",
             "not-a-provider"

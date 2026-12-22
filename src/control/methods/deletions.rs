@@ -5,7 +5,7 @@ use vendetta_protocol::rpc::control::Done;
 use vendetta_protocol::rpc::deletions::{
     AutoDeletePlan, BoundChatsDeleted, DeleteBoundChats, DeleteHistory, DeleteSelection, Deletions,
     DeletionsList, DeletionsRecoverPrepared, DeletionsTransition, HistoryDeletionPlan, HistoryPlan,
-    PlanHistoryDeletion, PlanSelection, PlannedSelection, Recovered,
+    PlanHistoryDeletion, PlanSelection, PlannedSelection, Recovered, SelectionDeleted,
 };
 
 pub(super) const METHODS: &[Method] = &[
@@ -163,8 +163,12 @@ fn delete_selection(control: &mut Control, name: &str, arguments: Value) -> Resu
     let args: DeleteSelection<vendetta_agents::agents::deletion::Deletion> =
         serde_json::from_value(arguments)?;
     control.require_kept_deletion(name, &args.plan)?;
-    vendetta_agents::agents::deletion::carry_out(&args.plan, &control.terminals, control.caller())?;
-    Ok(serde_json::to_value(Done {})?)
+    let continues = vendetta_agents::agents::deletion::carry_out(
+        &args.plan,
+        &control.terminals,
+        control.caller(),
+    )?;
+    Ok(serde_json::to_value(SelectionDeleted { continues })?)
 }
 
 /// What deleting one exited history entry deletes, for the owner to

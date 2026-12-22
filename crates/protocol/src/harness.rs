@@ -311,6 +311,10 @@ pub struct PaneTitle {
     /// A title the steps leave empty stays the terminal's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub empty_keeps_terminal: bool,
+    /// What the title says in place of its spinner while a question waits
+    /// for the owner; a permission is answered once it goes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asking: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -368,6 +372,24 @@ impl TitleStep {
 }
 
 impl PaneTitle {
+    /// `terminal`, a pane's title, without what the harness adds.
+    pub fn stripped<'t>(&self, terminal: &'t str) -> &'t str {
+        self.steps
+            .iter()
+            .fold(terminal.trim(), |title, step| step.apply(title).trim())
+    }
+
+    /// Whether `terminal` says a turn works and asks nothing.
+    pub fn working(&self, terminal: &str) -> bool {
+        let frame = |c: char| ('\u{2800}'..='\u{28ff}').contains(&c);
+        !self.asking.is_empty() && terminal.trim_start().starts_with(frame)
+    }
+
+    /// Whether `terminal` says a question waits for the owner.
+    pub fn asks(&self, terminal: &str) -> bool {
+        self.asking.iter().any(|asking| terminal.contains(asking))
+    }
+
     /// The agent's title from its pane's `terminal` title, the
     /// conversation's own title, and the pane's project and working directory.
     pub fn apply(
@@ -377,10 +399,7 @@ impl PaneTitle {
         project: &str,
         cwd: &str,
     ) -> String {
-        let mut title = terminal.trim();
-        for step in &self.steps {
-            title = step.apply(title).trim();
-        }
+        let title = self.stripped(terminal);
         if title.is_empty() && self.empty_keeps_terminal {
             return terminal.trim().to_owned();
         }
@@ -426,6 +445,18 @@ pub struct Detect {
     /// Its executable's processes that are services, not agents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub services: Option<Services>,
+    /// Its services run its agents' conversations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_server: Option<SharedServer>,
+}
+
+/// A harness whose terminals may be clients of one of its `services`, which
+/// runs their conversations, hooks and tools; it says which each shows
+/// (`clients`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SharedServer {
+    /// The environment variable a conversation's tools run with, its id.
+    pub session_variable: String,
 }
 
 /// A script a runtime runs: the runtime's family, the script's file name,

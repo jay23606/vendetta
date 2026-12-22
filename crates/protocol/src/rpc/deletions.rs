@@ -176,7 +176,15 @@ pub struct DeleteSelection<P = Value> {
 
 impl<P: Serialize> Request for DeleteSelection<P> {
     const METHOD: &'static str = "delete_selection";
-    type Reply = super::control::Done;
+    type Reply = SelectionDeleted;
+}
+
+/// [`DeleteSelection`] carried out.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SelectionDeleted {
+    /// As [`super::agents::Closed::continues`], of one of its conversations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
 }
 
 /// Carries out a conversation's deletion plan the owner confirmed.

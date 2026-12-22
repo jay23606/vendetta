@@ -1022,6 +1022,7 @@ mod tests {
             pid: 1,
             command: "agy".into(),
             title: "agy".into(),
+            title_fixed: false,
             cwd: "/tmp".into(),
             dead: false,
             program: None,

@@ -3,7 +3,7 @@
 //! [`Remote`]. Each side checks the other by its kernel credentials; every
 //! call has a size cap each way and a deadline, and nothing retries.
 
-use crate::{CONTRACT, Harness, wire::*};
+use crate::{CONTRACT, Harness, native::Drawn, wire::*};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -60,7 +60,11 @@ pub enum Request {
     InterruptStep { screen: String },
     ClearKey { screen: String },
     Typed { screen: String, text: String },
+    Holds { screen: Drawn, text: String },
     Watch { agents: Vec<Watched> },
+    Clients(ClientsQuery),
+    EndTurn(SharedTurn),
+    Prompt(SharedPrompt),
     Launch(LaunchRequest),
     VerifyResume { target: ResumeTarget },
     Resume { target: ResumeTarget },
@@ -108,7 +112,11 @@ impl Request {
             Self::InterruptStep { .. } => "interrupt_step",
             Self::ClearKey { .. } => "clear_key",
             Self::Typed { .. } => "typed",
+            Self::Holds { .. } => "holds",
             Self::Watch { .. } => "watch",
+            Self::Clients(_) => "clients",
+            Self::EndTurn(_) => "end_turn",
+            Self::Prompt(_) => "prompt",
             Self::Launch(_) => "launch",
             Self::VerifyResume { .. } => "verify_resume",
             Self::Resume { .. } => "resume",
@@ -154,7 +162,11 @@ impl Request {
             Self::InterruptStep { .. } => limits(256 * KIB, KIB, 2),
             Self::ClearKey { .. } => limits(256 * KIB, 64, 2),
             Self::Typed { .. } => limits(320 * KIB, KIB, 2),
+            Self::Holds { .. } => limits(MIB, KIB, 2),
             Self::Watch { .. } => limits(256 * KIB, 64, 2),
+            Self::Clients(_) => limits(MIB, 256 * KIB, 3),
+            Self::EndTurn(_) => limits(8 * KIB, 64, 5),
+            Self::Prompt(_) => limits(MIB, 8 * KIB, 5),
             Self::Launch(_)
             | Self::VerifyResume { .. }
             | Self::Resume { .. }
@@ -187,6 +199,7 @@ impl Request {
         let (count, max, what) = match self {
             Self::Titles { sessions } => (sessions.len(), MAX_TITLES, "titles"),
             Self::Watch { agents } => (agents.len(), MAX_WATCHED, "watched agents"),
+            Self::Clients(query) => (query.clients.len(), MAX_WATCHED, "terminals"),
             Self::Commands(request) => (
                 request.reported.as_ref().map_or(0, Vec::len),
                 MAX_COMMANDS,
@@ -384,7 +397,11 @@ pub fn answer(harness: &dyn Harness, request: Request) -> Result<Value> {
         Request::InterruptStep { screen } => json(harness.interrupt_step(&screen)?),
         Request::ClearKey { screen } => json(harness.clear_key(&screen)?),
         Request::Typed { screen, text } => json(harness.typed(&screen, &text)?),
+        Request::Holds { screen, text } => json(harness.holds(&screen, &text)?),
         Request::Watch { agents } => json(harness.watch(&agents)?),
+        Request::Clients(query) => json(harness.clients(&query)?),
+        Request::EndTurn(turn) => json(harness.end_turn(&turn)?),
+        Request::Prompt(prompt) => json(harness.prompt(&prompt)?),
         Request::Launch(launch) => json(harness.launch(&launch)?),
         Request::VerifyResume { target } => json(harness.verify_resume(&target)?),
         Request::Resume { target } => json(harness.resume(&target)?),
@@ -621,6 +638,15 @@ macro_rules! by_requests {
                 agents: agents.to_vec(),
             })
         }
+        fn clients(&self, query: &ClientsQuery) -> Result<Clients> {
+            self.call(&Request::Clients(query.clone()))
+        }
+        fn end_turn(&self, turn: &SharedTurn) -> Result<()> {
+            self.call(&Request::EndTurn(turn.clone()))
+        }
+        fn prompt(&self, prompt: &SharedPrompt) -> Result<Took> {
+            self.call(&Request::Prompt(prompt.clone()))
+        }
         fn launch(&self, launch: &LaunchRequest) -> Result<Arguments> {
             self.call(&Request::Launch(launch.clone()))
         }
@@ -688,6 +714,12 @@ macro_rules! by_requests {
         fn typed(&self, screen: &str, text: &str) -> Result<Option<crate::native::Typed>> {
             self.call(&Request::Typed {
                 screen: screen.to_owned(),
+                text: text.to_owned(),
+            })
+        }
+        fn holds(&self, screen: &Drawn, text: &str) -> Result<Option<crate::native::Typed>> {
+            self.call(&Request::Holds {
+                screen: screen.clone(),
                 text: text.to_owned(),
             })
         }

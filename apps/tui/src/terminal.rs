@@ -103,6 +103,7 @@ pub(crate) mod tests {
                 pid: 100 + i,
                 command: "fish".into(),
                 title: "Terminal title".into(),
+                title_fixed: false,
                 cwd: "/tmp/project".into(),
                 dead: false,
                 program: None,
