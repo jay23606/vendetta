@@ -181,13 +181,13 @@ export interface ScheduleRun {
   /** What triggered it: its source and name, such as `webhook deploy`. */
   trigger?: string;
   /** The agent a reusing schedule's run found gone, and started a new one in place of. */
-  replaced?: { sessionId: string; reason: string };
+  replaced?: { sessionId: string; /** What became of it: "was deleted". */ words: string };
   /** The app chat of the conversation this run started or resumed. */
   topic?: string;
 }
 
 export function parseRuns(value: unknown): ScheduleRun[] {
-  type KitRun = { schedule: string; occurrence: string; status: string; startedMs: number; finishedMs: number | null; error: string | null; tmuxSession: string | null; manual: boolean; trigger: string | null; topic: string | null; replaced: string | null; replacedCause: string | null };
+  type KitRun = { schedule: string; occurrence: string; status: string; startedMs: number; finishedMs: number | null; error: string | null; tmuxSession: string | null; manual: boolean; trigger: string | null; topic: string | null; replaced: string | null; replacedReason: string | null };
   const runs = JSON.parse(kit.scheduleRunsRead(JSON.stringify(value ?? null))) as KitRun[];
   return runs.map((r) => ({
     key: `${r.schedule}|${r.occurrence}|${r.startedMs}`,
@@ -201,7 +201,7 @@ export function parseRuns(value: unknown): ScheduleRun[] {
     topic: some(r.topic),
     manual: r.manual,
     ...(r.trigger ? { trigger: r.trigger } : {}),
-    ...(r.replaced ? { replaced: { sessionId: r.replaced, reason: r.replacedCause ?? "missing" } } : {}),
+    ...(r.replaced ? { replaced: { sessionId: r.replaced, words: r.replacedReason ?? "" } } : {}),
   }));
 }
 

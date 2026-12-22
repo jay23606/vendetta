@@ -5,7 +5,7 @@
 // e2e/dashboard.spec.ts.
 import { act } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
-import { all, mock, openApp, poll, reloadApp, screen, sentFrames, waitFor, within, doAction } from "../test/app";
+import { agentsSent, all, go, mock, openApp, poll, reloadApp, screen, sentFrames, waitFor, within, doAction } from "../test/app";
 
 const dashEl = () => screen.getByRole("main", { name: "Overview" });
 const dash = () => within(dashEl());
@@ -449,6 +449,25 @@ describe("desktop", () => {
     // Open project navigates to the agent's project.
     await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Open project" }));
     await waitFor(() => expect(location.hash).toBe("#/project/acme-art.shop"));
+  });
+
+  test("a shared agent's card opens its sharer's project, and starts an agent there", async () => {
+    const creates = agentsSent("create");
+    const { user } = await openApp("#/p/dashboard/overview", { ...DESKTOP, before: () => mock("/sharing?on") });
+    try {
+      const menu = async (name: string | RegExp) => {
+        await user.click(await waitFor(() => within(cardEl("Meal plan")).getByRole("button", { name: "Actions for Meal plan" })));
+        await user.click(await screen.findByRole("menuitem", { name }));
+      };
+      await menu(/^New agent in .* · Ana$/);
+      await poll(() => creates.length, (n) => expect(n).toBe(1));
+      expect(creates[0]).toMatchObject({ group: expect.stringMatching(/^g-peer-ana-/) });
+      go("#/p/dashboard/overview");
+      await menu("Open project");
+      await waitFor(() => expect(decodeURIComponent(location.hash)).toMatch(/^#\/project\/.* · Ana$/));
+    } finally {
+      await mock("/sharing?off");
+    }
   });
 
   test("opens Projects management subpage and pins, opens, or starts an agent in a project", async () => {

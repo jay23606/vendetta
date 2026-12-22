@@ -181,7 +181,7 @@ function RunRow({ run }: { run: ScheduleRun }) {
         {facts.length > 0 && <span className="item__sub">{facts.join(" · ")}</span>}
         {run.replaced && (
           <span className="item__sub is-prose">
-            Started a new agent: the last one {run.replaced.reason === "deleted" ? "was deleted" : run.replaced.reason === "missing" ? "was gone from its harness" : `was replaced (${run.replaced.reason})`}
+            Started a new agent: the last one {run.replaced.words}
           </span>
         )}
         {run.error && <span className="item__sub is-prose run__error">{run.error}</span>}

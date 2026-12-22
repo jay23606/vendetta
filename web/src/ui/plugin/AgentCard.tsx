@@ -3,7 +3,7 @@
 // (its state, what it waits for, the running tool, where it runs, its subagents and
 // manager, the open question's or approval's answers) and the app's own Open chat,
 // Terminal, Stop, and Resume. The plugin's `actions` are extra buttons, such as Show team.
-import { allows } from "../../kit/sharing";
+import { allows, groupTitle } from "../../kit/sharing";
 import { ChevronDown, ChevronUp, Clock, CornerDownLeft, Folder, FolderPlus, Hand, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as chat from "../../kit/chatState";
@@ -16,6 +16,7 @@ import { useAnswerGuard } from "../answerGuard";
 import { deleteConfirmation, forceStopConfirmation, resumeConfirmation, stopConfirmation, useChatActions, useStopControl } from "../chatActions";
 import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, StateGlyph, UnreadBadge, colorStyle, colored, cx, entryPlace, separator, useMenu, usePlace, useProjectColor, useShown } from "../common";
 import { useStrip } from "../chat/strip";
+import { useSharedStart } from "../Sharing";
 import { Markdown } from "../Markdown";
 import { useRowWords } from "../rowWords";
 import { Age } from "./motion";
@@ -231,6 +232,10 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const messages = useApp((s) => (agent.topic ? s.state.messages[agent.topic] : undefined));
   const manager = useApp((s) => (topic && !topic.master ? s.managerNameOf(topic.id) : undefined));
   const unread = useApp((s) => (topic ? chat.unread(s.state, topic.id) : 0));
+  // The chat's own project: another person's may bear the name of one's own, and its agents start at its sharer's.
+  const group = useApp((s) => (topic?.group ? s.state.groups[topic.group] : undefined));
+  const project = group ? groupTitle(group) : groupTitle({ name: agent.project, sharedBy: agent.shared?.by });
+  const shared = useSharedStart(group ?? (agent.shared && { id: "", name: agent.project, sharedBy: agent.shared.by }));
   const menu = useMenu();
   const [replyExpanded, setReplyExpanded] = useState(false);
   const [replying, setReplying] = useState(false);
@@ -295,10 +300,11 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
     ...(ended && agent.id && !resuming ? [{ label: "Resume", icon: <RotateCcw size={15} />, onSelect: resume }] : []),
     ...actions.map((a) => ({ label: a.label, icon: <UiIcon icon={a.icon} size={15} />, onSelect: () => onAction(a) })),
   ];
+  const start = shared.own ? onNewAgent && (() => onNewAgent(agent.project)) : shared.start;
   const projectItems: MenuItem[] = agent.project
     ? [
-        { label: "Open project", icon: <Folder size={15} />, onSelect: () => store.show({ kind: "project", project: agent.project }) },
-        ...(onNewAgent ? [{ label: `New agent in ${agent.project}`, icon: <FolderPlus size={15} />, onSelect: () => onNewAgent(agent.project) }] : []),
+        { label: "Open project", icon: <Folder size={15} />, onSelect: () => store.show({ kind: "project", project }) },
+        ...(start ? [{ label: `New agent in ${project}`, icon: <FolderPlus size={15} />, onSelect: start }] : []),
       ]
     : [];
   const deleteItems: MenuItem[] = ended && (agent.conversation_key || agent.id)

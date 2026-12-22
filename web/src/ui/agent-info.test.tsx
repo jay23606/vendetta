@@ -114,6 +114,12 @@ test("a turn nobody timed counts from when this device first saw it, whatever ch
   await mock("/state?topic=t14&state=idle");
   await waitFor(() => expect(store.runningSince.has("t14")).toBe(false));
   expect(all(".strip__since")).toHaveLength(0);
+  // One deleted as it runs is forgotten too.
+  await mock("/state?topic=t14&state=running");
+  await waitFor(() => expect(store.runningSince.has("t14")).toBe(true));
+  await mock("/forget?topic=t14");
+  await waitFor(() => expect(store.state.topics.t14).toBeUndefined());
+  expect(store.runningSince.has("t14")).toBe(false);
 });
 
 const headGlyph = () => document.querySelector(".chat__glyph [role=img]")?.getAttribute("aria-label");
@@ -131,6 +137,16 @@ test("with its sandbox stopped, neither the title nor the window says it works",
   expect(aboutGlyph()).toBe("Unknown");
   expect(document.querySelector(".about__state strong")).toHaveTextContent(`${inside.sandbox!.name} is stopped`);
   expect(document.querySelector(".chat__title")).toHaveClass("is-dimmed");
+});
+
+test("ended, the window says a message starts it again and when it was last active, its sandbox down or not", async () => {
+  const { user } = await openApp("#/topic/t9");
+  await mock("/state?topic=t9&state=exited");
+  await mock("/sandbox?name=groceries&state=stopped");
+  await waitFor(() => expect(headGlyph()).toBe("Ended"));
+  await openAbout(user, "Pantry sync");
+  expect(document.querySelector(".about__state strong")).toHaveTextContent(/^Ended, a message starts it again$/);
+  expect(document.querySelector(".about__since")).toHaveTextContent(/^last active /);
 });
 
 test("with its sharer out of reach, the title and the window both say so", async () => {

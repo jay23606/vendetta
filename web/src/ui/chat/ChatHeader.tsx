@@ -6,9 +6,8 @@ import { type Topic, startable } from "../../kit/models";
 import { type ChatAction as ShareAction } from "../../kit/sharing";
 import { type HistoryEntry } from "../../kit/support";
 import { type ChatMode, store } from "../../model/store";
-import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, Segmented, Spinner, type useMenu, usePlace, TopicGlyph, cx } from "../common";
+import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, Segmented, Spinner, type useMenu, usePlace, useShown, TopicGlyph, cx } from "../common";
 import { AgentInfoWindow } from "./AgentInfo";
-import { useStanding } from "./strip";
 
 export function ChatHeader({
   topic,
@@ -62,7 +61,7 @@ export function ChatHeader({
   updateLabel?: string;
 }) {
   const place = usePlace(info);
-  const { state, dimmed } = useStanding(topic, info);
+  const { state, dimmed } = useShown(info);
   const title = useRef<HTMLButtonElement>(null);
   const block = useRef<HTMLDivElement>(null);
   const [about, setAbout] = useState<string>();

@@ -5,7 +5,7 @@ import { type StripLine, stripLine } from "../../kit/lists";
 import { type AgentState, type Topic, currentTool, elapsedText, unreachableWorker } from "../../kit/models";
 import { teamStates } from "../../kit/teams";
 import { store, useApp } from "../../model/store";
-import { SANDBOX_DOWN, useShown } from "../common";
+import { SANDBOX_DOWN } from "../common";
 import { useMinute } from "../minute";
 
 /**
@@ -56,14 +56,6 @@ export function useStrip(topic: string | undefined, doing = false): StripLine | 
 
 const unlinked = (info: Topic | undefined): boolean => !!info?.shared && info.shared.state !== "linked";
 
-/** The state a chat's title and its info window draw, and the line that says it. */
-export function useStanding(topic: string | undefined, info: Topic | undefined): { strip: StripLine | null; state: AgentState; dimmed: boolean } {
-  const strip = useStrip(topic);
-  const { state, dimmed } = useShown(info);
-  // Ended, it runs nowhere: its sandbox down says nothing of it.
-  return { strip: state === "exited" ? null : strip, state, dimmed };
-}
-
 /** How long something has gone on, counting while it shows: "40s", then "12m", "1h 5m". */
 export function Since({ ms, className }: { ms: number; className?: string }) {
   const [now, setNow] = useState(Date.now);
@@ -74,6 +66,5 @@ export function Since({ ms, className }: { ms: number; className?: string }) {
     const timer = setInterval(tick, early ? 1000 : 15_000);
     return () => clearInterval(timer);
   }, [early, ms]);
-  const text = elapsedText(Math.max(0, now - ms));
-  return <span className={`num ${className ?? ""}`.trim()}>{early ? text : text.replace(/ \d+s$/, "")}</span>;
+  return <span className={`num ${className ?? ""}`.trim()}>{elapsedText(Math.max(0, now - ms))}</span>;
 }
