@@ -139,6 +139,9 @@ final class UploadTests: XCTestCase {
         model.state.messages["t-running"]?.last { $0.from == .owner && $0.text == text }
     }
 
+    /// The first upload begun: an earlier test's model may still let go of its own uploads here.
+    var started: JSON? { MockSocket.uploads.frames.first { $0["type"] == "upload_start" } }
+
     var offsets: [Int] {
         MockSocket.uploads.frames.filter { $0["type"] == "upload_chunk" }.map { Int($0["offset"].number ?? -1) }
     }
@@ -166,7 +169,7 @@ final class UploadTests: XCTestCase {
         XCTAssertNil(model.uploadProgress[sent.clientId ?? ""])
         // Pieces of the size the server asked for, each from what it held.
         XCTAssertEqual(offsets, [0, 4096, 8192])
-        let start = try XCTUnwrap(MockSocket.uploads.frames.first)
+        let start = try XCTUnwrap(started)
         XCTAssertEqual(start["kind"], "video")
         XCTAssertEqual(start["mime"], "video/quicktime")
         XCTAssertEqual(start["file_name"], "clip.mov")
@@ -226,7 +229,7 @@ final class UploadTests: XCTestCase {
         XCTAssertEqual(sent.kind, .document)
         let blob = try XCTUnwrap(sent.blobs.first)
         XCTAssertTrue(blob.id.hasPrefix("m-up-"))
-        XCTAssertEqual(MockSocket.uploads.frames.first?["kind"], "document")
+        XCTAssertEqual(started?["kind"], "document")
         // Opened from this device's copy, with no request.
         let opened = await model.uploadedDocument(blob)
         XCTAssertEqual(try opened.get().pathExtension, "bin")
