@@ -682,7 +682,7 @@ struct NewAgentSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(session.name).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
                             Text(model.startsOn(session))
-                                .font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1).truncationMode(.middle)
+                                .font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1)
                         }
                         Spacer(minLength: 4)
                         if let count = live[session.name], count > 0 {

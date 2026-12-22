@@ -836,7 +836,7 @@ struct ProjectPickerSheet: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(project.name).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
                                 Text(model.startsOn(project)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
-                                    .lineLimit(1).truncationMode(.middle)
+                                    .lineLimit(1)
                             }
                             Spacer(minLength: 4)
                             if project.name == chosen {
