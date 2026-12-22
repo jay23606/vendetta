@@ -3,7 +3,7 @@
 import { ChevronRight, Pencil, Play, Plus, RotateCw, Trash2 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type RunStatus, type Schedule, type ScheduleConversation, type ScheduleRun, type ScheduleTarget, type TimingPreview, once, parseRuns, runLabel, scheduleConfig, scheduleName, scheduleOn, target, targetLabel, targetProviders } from "../kit/schedules";
-import { dayString, formatDay, formatMoment, formatTime, localZone, stamp } from "../kit/time";
+import { dayString, formatDay, formatMoment, formatTime, localZone, otherClock, stamp } from "../kit/time";
 import { shortPath } from "../kit/launch";
 import { routePath, store, useApp } from "../model/store";
 import { Button, type Confirmation, ConfirmDialog, Dialog, Empty, ProviderIcon, RuledRow, RuledTable, SectionLabel, Segmented, SkeletonRows, Spinner, Switch, TeamTags, cx, providerName } from "./common";
@@ -15,6 +15,9 @@ import { useNarrow } from "./viewport";
 function when(date: Date): string {
   return formatMoment(date).replace(/^(Today|Tomorrow|Yesterday)/, (day) => day.toLowerCase());
 }
+
+/** The zone a repeating schedule's hours are in. */
+const zoneOf = (schedule: Schedule): string | undefined => (schedule.cron ? schedule.timezone || "UTC" : undefined);
 
 /** When it runs, in words, in its own time zone. */
 function timing(schedule: Schedule): string {
@@ -71,12 +74,14 @@ function OutcomeSign({ status }: { status: RunStatus }) {
   );
 }
 
-
 /** One schedule: when it runs next, its name and how its last run ended, then how it repeats and where. */
 function ScheduleRow({ schedule, selected, project }: { schedule: Schedule; selected: boolean; project?: string }) {
   const next = schedule.nextRun;
   const outcome = schedule.lastOutcome;
-  const facts = [timing(schedule), ...(schedule.reuse ? ["Same agent"] : []), ...(project === undefined ? [schedule.tmuxSession] : [])];
+  // Beside a time on the viewer's clock, a rule on another one says whose.
+  const zone = zoneOf(schedule);
+  const rule = zone && otherClock(zone) ? `${timing(schedule)}, ${zone}` : timing(schedule);
+  const facts = [rule, ...(schedule.reuse ? ["Same agent"] : []), ...(project === undefined ? [schedule.tmuxSession] : [])];
   return (
     <a
       className={cx("item", "schedule-row", selected && "is-on", !schedule.enabled && !schedule.recoveryNeeded && "is-off")}
@@ -353,7 +358,7 @@ function Detail({ id, project }: { id: string; project?: string }) {
         <RuledTable>
           <RuledRow label="Runs">
             {timing(schedule)}
-            {schedule.cron && <span className="muted">, {schedule.timezone || "UTC"}</span>}
+            {zoneOf(schedule) && <span className="muted">, {zoneOf(schedule)}</span>}
           </RuledRow>
           {schedule.cron && (
             <RuledRow label="Cron" mono>

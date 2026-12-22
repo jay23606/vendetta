@@ -60,7 +60,7 @@ test("each manager and member shows what its own host says, not this chat's", as
   const team = within(within(window).getByRole("region", { name: "Team" }));
   const state = (name: string) => within(team.getByRole("button", { name: new RegExp(name) })).getByRole("img").getAttribute("aria-label");
   await waitFor(() => expect(state("Web client parity")).toBe("Unknown"));
-  expect(state("Resumed audit")).toBe("Starting");
+  expect(state("Resumed audit")).toBe("Starting…");
 });
 
 test("its changes open their tab even when nothing changed yet", async () => {

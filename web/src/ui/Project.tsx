@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { shownEntry } from "../kit/support";
 import { countIn } from "../kit/tasks";
-import type { AgentState } from "../kit/models";
+import type { SectionKind } from "../kit/lists";
 import { nameMatches } from "../kit/projects";
 import { foldTeams } from "../kit/teams";
 import { filesOf, placeDeclared } from "../kit/projectFiles";
@@ -19,6 +19,7 @@ import { TopicRow, siblingsOf, teamProps } from "./TopicRow";
 import { resumeConfirmation } from "./chatActions";
 import { DeclaredRow, ProjectFileLine } from "./ProjectFiles";
 import { standing } from "./rowWords";
+import { sectionOf, useSections } from "./sections";
 import { SharedMark, useSharedStart } from "./Sharing";
 import { usePhone } from "./viewport";
 import { usePullToRefresh } from "./touch";
@@ -54,6 +55,7 @@ export function Project({ project }: { project: string }) {
   // As iOS lists a project: its chats with their teams beneath them, wherever those run, and its chats whose manager is elsewhere.
   const section = useMemo(() => chat.tree(state, "", true, { starting: resuming.keys(), project }).sections.find((s) => s.title === project), [state, project, resuming]);
   const all = section?.rows ?? [];
+  const sections = useSections();
   // A project another person shares is listed with its sharer; its own name is the group's.
   const group = section?.group ?? Object.values(state.groups).find((g) => g.name === project && !g.sharedBy);
   const name = group?.name ?? project;
@@ -103,11 +105,10 @@ export function Project({ project }: { project: string }) {
         />
       );
     };
-  // Its agents by what they do, in words, whatever is searched for.
-  const count = (...states: AgentState[]) => new Set(all.filter((r) => states.includes(r.topic.state)).map((r) => r.topic.id)).size;
-  const asking = count("question", "approval", "limited");
-  const working = count("running", "team_working", "starting");
-  const counts = standing(asking, working);
+  // Its agents by what they do, in words, whatever is searched for: Home's count, of this project's own.
+  const here = new Set(all.map((r) => r.topic.id));
+  const count = (kind: SectionKind) => (sectionOf(sections, kind)?.rows ?? []).filter((r) => here.has(r.topic)).length;
+  const counts = standing(count("needs_you"), count("working"));
   const search = (
     <span className="search">
       <Search size={14} aria-hidden />

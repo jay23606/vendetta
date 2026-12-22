@@ -999,7 +999,7 @@ button.thinking__label {
   height: 14px;
   padding: 0 3px;
   border-radius: 999px;
-  background: var(--tone-ready);
+  background: var(--tone-ready-ink);
   color: var(--on-tone);
   font-size: 10px;
   font-weight: 700;
