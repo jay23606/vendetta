@@ -28,7 +28,7 @@ use {
 use crate::control::server::Server;
 use anyhow::{Context, Result, ensure};
 use lifecycle::{adopt_handover, handover_before_exit, reload, rescan, restart_worker};
-use router::{Happened, Router, chat_place, sandbox_activity, shown_title};
+use router::{Happened, Router, held_by, sandbox_activity, shown_title};
 use scanner::Scanner;
 use std::{
     collections::BTreeMap,
@@ -407,7 +407,7 @@ pub(crate) fn run(
                     let early = happened.background > 0;
                     let at_ms = happened.updated_ms;
                     if router.route(happened, &mut awaiting) && !early {
-                        transitions.alerted(Some(chat_place(&key)), Instant::now(), at_ms);
+                        transitions.alerted(Some(held_by(&key)), Instant::now(), at_ms);
                     }
                 },
             )?;
@@ -443,7 +443,7 @@ pub(crate) fn run(
             };
             if router.route(happened, &mut awaiting) {
                 transitions.alerted(
-                    Some(chat_place(&entry.conversation_key)),
+                    Some(held_by(&entry.conversation_key)),
                     Instant::now(),
                     entry.at_ms,
                 );

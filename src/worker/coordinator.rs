@@ -331,6 +331,9 @@ pub fn suspend_for_handover() -> Vec<vendetta_link::pipes::SuspendedPipe> {
 /// `coordinator_status`.
 pub fn status() -> CoordinatorStatusReply {
     let mut status = STATUS.lock().unwrap().clone().unwrap_or_default();
+    // As it stands now: the link's loop says it only at its next pass, and
+    // whoever reads none takes this worker for alone.
+    status.worker_id = vendetta_base::enrollment::worker_id();
     status.leases = super::leases::held();
     status.master = enrollment().and_then(|_| told_master());
     status.proxies = vendetta_base::proxies::told().filter(|proxies| proxies.any());

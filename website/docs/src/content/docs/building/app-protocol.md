@@ -138,7 +138,8 @@ Events (`type`):
   names it ([References](#references)), absent while the chat has no conversation bound:
   only links go by it, since a session's copies in other places share it;
   `fleet_key`, absent then too, names this chat alone, alike on every endpoint of a
-  coordinator's fleet ([Workers](#workers)), and `command {looking_at}` names it by that. `created_ms` is when the chat's conversation was created, as the
+  coordinator's fleet ([Workers](#workers)), and changes when its worker joins or leaves
+  one; `command {looking_at}` names it by that. `created_ms` is when the chat's conversation was created, as the
   worker's listings give it ([`created_ms`](/building/protocol/#methods)), else when the chat was made.
   A `topic` event follows each change. `master` marks the Master's chat, by the worker's flag on its
   agent, never its name, and stays once given, as a Master that exits before its first message
@@ -579,7 +580,9 @@ never replaces them.
 Each endpoint numbers its chats itself, so one conversation's topic has another `id`
 on the coordinator than on a worker. A topic's `fleet_key` names its conversation alike
 on every endpoint of the fleet: the hash of its key, an endpoint's own key wrapped with
-its worker's id. Once a switched-to endpoint's snapshot is in, a client moves its open
+its worker's id, or with an empty one while the worker has joined no coordinator. It then
+tells apart the worker's own agents, each sandbox's and each person's, but names no worker.
+Once a switched-to endpoint's snapshot is in, a client moves its open
 chat and its drafts to the topics with the same `fleet_key` through the kit's
 `carry` (`crates/kit/src/carry.rs`, cases in `fixtures/kit/carry.json`). A just-started
 endpoint may name a conversation only after its snapshot, in a later `topic`: the open chat
@@ -1899,7 +1902,8 @@ A reference link names an agent's chat or one final reply in it:
   ([Keys](/building/protocol/#keys)). It is the same in a sandbox, on its host, on every
   worker of a coordinator, and for a person it is shared with. A hash of the
   key with any of those around it names the conversation too, wherever its key
-  still carries them.
+  still carries them. A topic's `fleet_key` as `HASH` opens that chat alone, never a
+  copy of its session in another place: an alert's link has it.
 - `vendetta://conversation/HASH/reply/ANCHOR`, one final reply: `ANCHOR` is
   the first 16 lowercase hex digits of SHA-256 over `agent`, a newline, and
   the reply's trimmed text as `vendetta agent messages` returns it.

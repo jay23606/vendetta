@@ -24,25 +24,19 @@ impl ChatName {
 /// The hashes an agent's chat can have, by its conversation key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct KeyNames {
-    /// Its key's as the fleet sees it and as this worker does.
-    exact: Vec<String>,
+    /// Its own place's: as the app names it once it has read this worker's id,
+    /// or that it has none, and before.
+    exact: [String; 2],
     /// The one links name it by, which its copies elsewhere share.
     link: String,
 }
 
 impl KeyNames {
-    /// `own_worker` is this worker's id in its fleet, which wraps its own keys there.
+    /// `own_worker` is this worker's id in its fleet, while it has one.
     pub(crate) fn of(key: &str, own_worker: Option<&str>) -> Self {
-        use vendetta_protocol::reference::{conversation_hash, key_hash};
-        let fleet = own_worker
-            .filter(|_| vendetta_protocol::worker_identity(key).is_none())
-            .and_then(|own| vendetta_protocol::worker_key(own, key));
+        use vendetta_protocol::reference::{conversation_hash, place_hash};
         Self {
-            exact: fleet
-                .iter()
-                .map(|key| key_hash(key))
-                .chain([key_hash(key)])
-                .collect(),
+            exact: [place_hash(key, own_worker), place_hash(key, None)],
             link: conversation_hash(key),
         }
     }
@@ -91,5 +85,43 @@ impl<T> ByChat<T> {
             .iter()
             .find_map(|key| self.exact.get(key))
             .or_else(|| self.link.get(&names.link))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vendetta_protocol::reference::{conversation_hash, place_hash};
+
+    /// The app names a chat by its worker's id as it reads it; a chooser started
+    /// after each change reads the same, and one still open the id before.
+    #[test]
+    fn an_agent_keeps_its_own_chat_as_its_worker_joins_leaves_and_joins_again() {
+        let key = vendetta_protocol::serialized_key("conversation", &["claude", "s"]);
+        let boxed = vendetta_protocol::sandbox_key("shop", &key).unwrap();
+        let away = vendetta_protocol::worker_key("55e5406ca6170074", &key).unwrap();
+        let chat = |key: &str, joined| ChatName {
+            conversation: Some(conversation_hash(key)),
+            fleet_key: Some(place_hash(key, joined)),
+        };
+        let (first, again) = (Some("90f3161ee73892d5"), Some("0f1e2d3c4b5a6978"));
+        for (app, chooser) in [
+            (None, None),
+            (first, first),
+            (None, first),
+            (None, None),
+            (again, again),
+        ] {
+            for of in [&key, &boxed, &away] {
+                let mut by = ByChat::default();
+                for agent in [&key, &boxed, &away] {
+                    let is = KeyNames::of(agent, chooser).is(&chat(of, app));
+                    assert_eq!(is, agent == of, "{app:?} {chooser:?} {agent} {of}");
+                    by.insert(chat(agent, app), agent.clone());
+                }
+                let found = by.get(&KeyNames::of(of, chooser));
+                assert_eq!(found, Some(of), "{app:?} {chooser:?}");
+            }
+        }
     }
 }

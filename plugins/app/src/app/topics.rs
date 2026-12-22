@@ -101,11 +101,7 @@ impl State {
             shares: self.shares.get(&topic.id).cloned().unwrap_or_default(),
             start: topic.start.as_ref().map(StartRecord::wire),
             conversation: self.conversations.get(&topic.id).cloned(),
-            // A chat its agent's listing does not bind yet, as on a coordinator just
-            // started, keeps the key it had: an app carries it over a switch by that.
-            fleet_key: self
-                .fleet_key(&topic.id)
-                .or_else(|| topic.fleet_key.clone()),
+            fleet_key: self.topic_fleet_key(&topic.id),
             provider: self.providers.get(&topic.id).cloned(),
             snoozed_until_ms: topic.snoozed_until_ms,
             settled: topic.settled,
@@ -221,35 +217,30 @@ impl State {
         }
     }
 
-    /// The `fleet_key` a chat's `topic` carries, which its pushes carry too.
+    /// The `fleet_key` a chat's `topic` carries, which its pushes carry too: its
+    /// conversation's [`place_hash`](vendetta_protocol::reference::place_hash).
+    /// While that is not known, as before a listing binds the chat or this
+    /// worker's id is read, the one it had: an app carries it over a switch by
+    /// that.
     pub(crate) fn topic_fleet_key(&self, topic: &str) -> Option<String> {
-        self.fleet_key(topic).or_else(|| {
-            self.persisted
-                .topics
-                .get(topic)
-                .and_then(|meta| meta.fleet_key.clone())
-        })
+        let key = self.conversation_keys.get(topic);
+        let kept = || self.persisted.topics.get(topic)?.fleet_key.clone();
+        key.and_then(|key| self.place_hash(key))
+            .or_else(kept)
+            .or_else(|| Some(vendetta_protocol::reference::place_hash(key?, None)))
     }
 
-    /// A chat's conversation as every endpoint of the fleet names it: a key
-    /// another worker reported is that worker's already; this endpoint's own
-    /// is wrapped with its worker's id (on the coordinator's app, the worker
-    /// it is relayed through), as any other endpoint sees it.
-    fn fleet_key(&self, topic: &str) -> Option<String> {
-        let key = self.conversation_keys.get(topic)?;
-        if self.own_id().is_none()
-            && vendetta_protocol::worker_identity(key).is_none()
-            && self
-                .persisted
-                .topics
-                .get(topic)
-                .is_some_and(|meta| meta.fleet_key.is_some())
-        {
-            return None;
-        }
-        Some(vendetta_protocol::reference::key_hash(
-            &self.fleet_wide(key),
-        ))
+    /// The name of the conversation `key` in its own place: `None` for this
+    /// endpoint's own while its worker's id is not read yet.
+    fn place_hash(&self, key: &str) -> Option<String> {
+        let own = self.own_id();
+        (own.is_some() || self.worker_read || vendetta_protocol::worker_identity(key).is_some())
+            .then(|| vendetta_protocol::reference::place_hash(key, own))
+    }
+
+    /// Whether a link's `hash` names the conversation `key`.
+    pub(crate) fn names(&self, key: &str, hash: &str) -> bool {
+        vendetta_protocol::reference::names_here(key, self.own_id(), hash)
     }
 
     /// This endpoint's worker's id: on the coordinator's app, that of the
@@ -259,18 +250,6 @@ impl State {
             .as_ref()
             .map(|worker| worker.id.as_str())
             .or(self.worker_id.as_deref())
-    }
-
-    /// A conversation `key` as the rest of the fleet sees it: another
-    /// worker's is already, this endpoint's own is wrapped with its worker's
-    /// id, once that is known.
-    pub(crate) fn fleet_wide<'k>(&self, key: &'k str) -> std::borrow::Cow<'k, str> {
-        if vendetta_protocol::worker_identity(key).is_some() {
-            return key.into();
-        }
-        self.own_id()
-            .and_then(|own| vendetta_protocol::worker_key(own, key))
-            .map_or(key.into(), Into::into)
     }
 
     /// The very chat a client names by its `fleet_key`.
@@ -308,14 +287,6 @@ impl State {
         vendetta_protocol::reference::opened(shown, from)
     }
 
-    /// A conversation `key` as every endpoint of the fleet names it, hashed:
-    /// `None` for this endpoint's own while its worker's id is unknown.
-    pub(crate) fn fleet_hash(&self, key: &str) -> Option<String> {
-        let fleet = self.fleet_wide(key);
-        vendetta_protocol::worker_identity(&fleet)?;
-        Some(vendetta_protocol::reference::key_hash(&fleet))
-    }
-
     /// The chats each link's hash may name, and each bound chat's fleet key,
     /// saved once it changes: read again when the chats or this endpoint's
     /// worker change.
@@ -324,15 +295,18 @@ impl State {
         bound.sort();
         let mut links: HashMap<String, Vec<String>> = HashMap::with_capacity(bound.len());
         for (topic, key) in bound {
-            for hash in vendetta_protocol::reference::link_hashes(&self.fleet_wide(key)) {
-                links.entry(hash).or_default().push(topic.clone());
+            for hash in vendetta_protocol::reference::hashes_here(key, self.own_id()) {
+                let named = links.entry(hash).or_default();
+                if named.last() != Some(topic) {
+                    named.push(topic.clone());
+                }
             }
         }
         self.links = links;
         let keys: Vec<(String, String)> = self
             .conversation_keys
             .iter()
-            .filter_map(|(topic, key)| Some((topic.clone(), self.fleet_hash(key)?)))
+            .filter_map(|(topic, key)| Some((topic.clone(), self.place_hash(key)?)))
             .collect();
         let mut changed = false;
         for (topic, key) in keys {
@@ -385,7 +359,7 @@ impl State {
     /// The chat this app still holds for `agent`'s conversation that the router
     /// binds to none: one it bound before its state was reset.
     pub(crate) fn held_for(&self, agent: &crate::router::Agent) -> Option<&TopicMeta> {
-        let key = self.fleet_hash(&agent.conversation_key)?;
+        let key = self.place_hash(&agent.conversation_key)?;
         self.persisted.topics.values().find(|meta| {
             !meta.deleted
                 && meta.start.is_none()
@@ -395,10 +369,10 @@ impl State {
         })
     }
 
-    /// This worker's id in its coordinator's fleet, while it has one; each
-    /// bound chat's `fleet_key` changes with it.
+    /// This worker's id in its coordinator's fleet as just read, `None` once it
+    /// has joined none or left; each bound chat's `fleet_key` changes with it.
     pub(crate) fn set_worker_id(&mut self, id: Option<String>) {
-        if self.worker_id == id {
+        if self.worker_read && self.worker_id == id {
             return;
         }
         let before: HashMap<String, Option<String>> = self
@@ -407,6 +381,7 @@ impl State {
             .map(|topic| (topic.clone(), self.topic_fleet_key(topic)))
             .collect();
         self.worker_id = id;
+        self.worker_read = true;
         self.remember_fleet_keys();
         let mut changed: Vec<String> = self
             .conversation_keys

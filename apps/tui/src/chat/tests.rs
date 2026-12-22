@@ -304,13 +304,13 @@ fn an_agents_chat_is_found_by_its_conversation_hash() {
 /// agent still opens its own chat.
 #[test]
 fn one_session_in_two_places_opens_each_places_chat() {
-    use vendetta_protocol::reference::{conversation_hash, key_hash};
+    use vendetta_protocol::reference::{conversation_hash, place_hash};
     let own = vendetta_protocol::serialized_key("conversation", &["claude", "one"]);
     let boxed = vendetta_protocol::sandbox_key("shop", &own).unwrap();
     let mut frames = fixture("sync.json")[..1].to_vec();
     for (at, key) in [(1, &own), (2, &boxed)] {
         frames[0]["topics"][at]["conversation"] = json!(conversation_hash(key));
-        frames[0]["topics"][at]["fleet_key"] = json!(key_hash(key));
+        frames[0]["topics"][at]["fleet_key"] = json!(place_hash(key, None));
     }
     let ids = [1, 2].map(|at| frames[0]["topics"][at]["id"].as_str().unwrap().to_owned());
     let mut view = view(&frames);

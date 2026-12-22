@@ -1,7 +1,7 @@
 //! Which chat a conversation link opens, wherever it was written and wherever
 //! this app is.
 use super::*;
-use vendetta_protocol::reference::{conversation_hash, key_hash, link};
+use vendetta_protocol::reference::{conversation_hash, key_hash, link, place_hash};
 
 const ARCH: &str = "00112233aabbccdd";
 const OTHER: &str = "57d7de7dc0f986f4";
@@ -35,7 +35,7 @@ fn opened(worker: Option<&str>, keys: &[&str], hashes: &[String]) -> Vec<Option<
     let reader = chat("✓ shop / CEO");
     let chats: Vec<String> = keys.iter().map(|_| chat("✓ shop / CTO")).collect();
     let mut state = hub.lock();
-    state.worker_id = worker.map(str::to_owned);
+    state.set_worker_id(worker.map(str::to_owned));
     state.set_chats(
         chats
             .iter()
@@ -147,6 +147,91 @@ fn of_two_chats_of_one_session_the_live_one_opens() {
     assert_ne!(shown(&ended).fleet_key, shown(&live).fleet_key);
 }
 
+/// A tapped alert names the agent it is about ([`place_hash`]): its own chat
+/// opens, though it ended and its session's copy in a sandbox or on another
+/// worker still runs, with this worker joined to a coordinator or not.
+#[test]
+fn a_tapped_alert_opens_its_own_agents_chat_past_a_live_copy() {
+    let (_directory, hub, mut app) = hub();
+    let group = app.create_group("shop", "shop").unwrap();
+    let mut chat = |name: &str| app.create(name, Some(&group)).unwrap().thread.unwrap();
+    let chats = [
+        chat("■ shop / CTO"),
+        chat("▶ shop / CTO"),
+        chat("▶ shop / CTO"),
+    ];
+    let mut state = hub.lock();
+    for joined in [None, Some(ARCH)] {
+        state.set_worker_id(joined.map(str::to_owned));
+        state.set_chats(vec![
+            bound(&chats[0], &own()),
+            bound(&chats[1], &boxed()),
+            bound(&chats[2], &on(OTHER, &own())),
+        ]);
+        let alerts = [
+            place_hash(&own(), joined),
+            place_hash(&boxed(), joined),
+            place_hash(&own(), Some(OTHER)),
+        ];
+        for (chat, alert) in chats.iter().zip(&alerts) {
+            assert_eq!(state.linked_chat(alert, None), Some(chat), "{joined:?}");
+        }
+        // One from before it joined still does.
+        let before = place_hash(&own(), None);
+        assert_eq!(state.linked_chat(&before, None), Some(&chats[0]));
+    }
+}
+
+/// A chat's `fleet_key` is its place's name as this worker's id stands: kept
+/// while the id is not read, as when the app starts, and taken again when it is
+/// read to have changed, or to be none.
+#[test]
+fn a_chats_fleet_key_follows_its_worker_as_it_joins_leaves_and_joins_again() {
+    let (directory, hub, mut app) = hub();
+    let group = app.create_group("shop", "shop").unwrap();
+    let mut chat = |name: &str| app.create(name, Some(&group)).unwrap().thread.unwrap();
+    let chats = [
+        chat("▶ shop / CTO"),
+        chat("▶ shop / CTO"),
+        chat("▶ shop / CTO"),
+    ];
+    let keys = [own(), boxed(), on(OTHER, &own())];
+    let bind = |state: &mut State| {
+        let all = chats.iter().zip(&keys);
+        state.set_chats(all.map(|(chat, key)| bound(chat, key)).collect());
+    };
+    let named = |state: &State| {
+        chats.each_ref().map(|chat| {
+            state
+                .wire_topic(state.topic(chat).unwrap())
+                .fleet_key
+                .unwrap()
+        })
+    };
+    let names = |own: Option<&str>| keys.each_ref().map(|key| place_hash(key, own));
+    bind(&mut hub.lock());
+    let again = "0f1e2d3c4b5a6978";
+    for joined in [None, Some(ARCH), None, Some(again), None] {
+        let mut state = hub.lock();
+        state.set_worker_id(joined.map(str::to_owned));
+        assert_eq!(named(&state), names(joined), "{joined:?}");
+        drop(state);
+        // The app started again, before it reads the id.
+        let restarted = Hub::open(directory.path().to_path_buf()).unwrap();
+        let mut state = restarted.lock();
+        assert_eq!(named(&state), names(joined), "{joined:?} unbound");
+        bind(&mut state);
+        assert_eq!(named(&state), names(joined), "{joined:?} unread");
+        // It left while the app was down.
+        state.set_worker_id(None);
+        assert_eq!(named(&state), names(None), "{joined:?} left");
+        drop(state);
+        drop(restarted);
+        // This test's own app saves what it holds again.
+        hub.lock().save().unwrap();
+    }
+}
+
 /// Two chats of one session on `ARCH`, the host's and its sandbox's, and the
 /// Master's, on an app that knows the workers `known`.
 fn copies(known: &[&str]) -> (tempfile::TempDir, Arc<Hub>, [String; 3]) {
@@ -223,10 +308,10 @@ fn a_member_shows_under_its_own_manager_never_the_managers_copy() {
 }
 
 /// The Master acts on whom the owner looks at: one of two copies is named
-/// apart, by its key as the Master's worker lists it and by its place.
+/// apart, by its `fleet_key` and by its place.
 #[test]
 fn looking_at_a_copy_names_that_copy_to_the_master() {
-    let (_directory, hub, [host, boxed_chat, master]) = copies(&[ARCH, OTHER]);
+    let (_directory, hub, [_, boxed_chat, _]) = copies(&[ARCH, OTHER]);
     let mut state = hub.lock();
     let mut marker = |looking_at: String| {
         state.set_command(1, true, Some(looking_at));
@@ -255,18 +340,6 @@ fn looking_at_a_copy_names_that_copy_to_the_master() {
         )),
         "{said}"
     );
-    // A Master on the same worker lists them without the worker's id.
-    let nearby = vendetta_protocol::serialized_key("conversation", &["claude", "near"]);
-    state.set_chats(vec![
-        bound(&host, &host_key),
-        bound(&boxed_chat, &boxed_key),
-        BoundChat {
-            master: true,
-            ..bound(&master, &on(ARCH, &nearby))
-        },
-    ]);
-    let said = state.command_marker(1, None).unwrap();
-    assert!(said.contains(&link(&key_hash(&boxed()), None)), "{said}");
     // With one chat of the session, the link every place writes.
     state.set_chats(vec![bound(&boxed_chat, &boxed_key)]);
     let said = state.command_marker(1, None).unwrap();

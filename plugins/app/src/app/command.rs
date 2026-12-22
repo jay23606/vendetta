@@ -74,7 +74,7 @@ impl State {
                 .map(|meta| self.wire_topic(meta).title)
                 .unwrap_or_default();
             let (link, place) = chat
-                .and_then(|chat| self.named_for(chat, topic))
+                .and_then(|chat| self.named_for(chat))
                 .unwrap_or_else(|| (hash.clone(), String::new()));
             marker.push_str(&format!(
                 " Looking at {} ({}){place}.",
@@ -86,14 +86,13 @@ impl State {
         Some(marker)
     }
 
-    /// The hash that names `chat`'s conversation to the Master of chat
-    /// `master`: the one every link has, unless the session has a copy in
-    /// another place. Then it is the one of its key as the Master's worker
-    /// lists it, with the place in words, so the Master acts on this copy.
-    fn named_for(&self, chat: &str, master: Option<&str>) -> Option<(String, String)> {
-        use vendetta_protocol::{reference, worker_identity};
-        let key = self.conversation_keys.get(chat)?;
-        let hash = reference::conversation_hash(key);
+    /// The hash that names `chat`'s conversation to the Master: the one every
+    /// link has, unless the session has a copy in another place. Then it is the
+    /// chat's `fleet_key`, with the place in words, so the Master acts on this
+    /// copy.
+    fn named_for(&self, chat: &str) -> Option<(String, String)> {
+        use vendetta_protocol::reference;
+        let hash = reference::conversation_hash(self.conversation_keys.get(chat)?);
         let copied =
             self.links.get(&hash).into_iter().flatten().any(|other| {
                 other != chat && self.topic(other).is_some() && !self.worker_gone(other)
@@ -101,16 +100,6 @@ impl State {
         if !copied {
             return Some((hash, String::new()));
         }
-        let master = master
-            .or_else(|| self.masters.iter().min().map(String::as_str))
-            .and_then(|topic| self.conversation_keys.get(topic))
-            .map(|key| self.fleet_wide(key));
-        let fleet = self.fleet_wide(key);
-        let on = |key: &str| worker_identity(key).map(|(id, _)| id.to_owned());
-        let seen = match (worker_identity(&fleet), &master) {
-            (Some((id, own)), Some(master)) if on(master).as_deref() == Some(id) => own,
-            _ => &fleet,
-        };
         let shown = self.wire_topic(self.topic(chat)?);
         let mut place = match (&shown.sandbox, &shown.shared) {
             (Some(sandbox), _) => format!(" in sandbox {}", quoted(&sandbox.name, "")),
@@ -120,7 +109,7 @@ impl State {
         if let Some(worker) = &shown.worker {
             place.push_str(&format!(" on worker {}", quoted(&worker.name, "")));
         }
-        Some((reference::key_hash(seen), format!(", the copy{place}")))
+        Some((self.topic_fleet_key(chat)?, format!(", the copy{place}")))
     }
 }
 

@@ -136,11 +136,12 @@ pub struct Topic {
     /// go by it. Absent while none is bound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
-    /// The chat's conversation as every endpoint of a coordinator's fleet
-    /// names it alike, its worker's id with it: the coordinator's app and
-    /// each worker's give the same chat their own `id`, so a client that
-    /// switches endpoints finds its chats again by this, and what acts on one
-    /// chat names it by this. Absent while none is bound.
+    /// The chat's conversation in its own place, which no copy of its session
+    /// elsewhere shares; every endpoint of a coordinator's fleet names it alike,
+    /// though each gives the chat its own `id`. A client that switches endpoints
+    /// finds its chats again by this, and what acts on one chat names it by
+    /// this. It changes when the worker joins or leaves a coordinator. Absent
+    /// while none is bound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fleet_key: Option<String>,
     /// The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound.

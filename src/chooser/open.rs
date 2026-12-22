@@ -13,10 +13,11 @@ pub(crate) fn command(terminals: &Terminals, client: Option<&str>, link: &str) -
     let worker =
         vendetta_protocol_rt::Client::connect(&vendetta_protocol_rt::socket_path()?, "open")
             .context("The Vendetta worker is not running; start it with `vendetta notify start`")?;
+    let own = vendetta_base::enrollment::worker_id();
     let names = |entry: &&Value| {
         entry["conversation_key"]
             .as_str()
-            .is_some_and(|key| reference::names(key, &wanted.hash))
+            .is_some_and(|key| reference::names_here(key, own.as_deref(), &wanted.hash))
     };
     let listing = worker.call("list_agents", json!({}))?;
     let named = listing["agents"]

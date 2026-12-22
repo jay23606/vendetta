@@ -523,7 +523,8 @@ pub struct Notification {
 pub struct Push {
     pub title: String,
     pub body: String,
-    /// The conversation's hash, or `null`.
+    /// The hash `vendetta://conversation/HASH` opens that very agent's chat by,
+    /// or `null`.
     #[serde(default)]
     pub chat: Option<String>,
     /// When it stops being worth sending.

@@ -93,12 +93,8 @@ fn read_bindings(shared: &Shared) -> (std::collections::HashMap<String, Value>, 
 /// Vendetta does not list, another person's private one included, only
 /// cannot be found.
 pub(super) fn linked_chat(shared: &Shared, hash: &str) -> Result<wire::LinkedChat> {
-    use vendetta_protocol::reference;
     let cached = cached_bindings(shared);
-    let names = |key: &str| {
-        let key = shared.hub.lock().fleet_wide(key).into_owned();
-        reference::names(&key, hash)
-    };
+    let names = |key: &str| shared.hub.lock().names(key, hash);
     let bound = shared.hub.lock().linked_chat(hash, None).cloned();
     // Until the router first reports its chats, as after a restart, its file names them.
     let topic = bound.or_else(|| {

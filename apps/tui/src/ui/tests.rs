@@ -5692,10 +5692,10 @@ fn alt_r_reads_the_selected_agents_chat() {
 
 /// The chat of the agent whose conversation is `key`, as the app names it.
 fn chat_named(key: &str) -> crate::chat::ChatName {
-    use vendetta_protocol::reference::{conversation_hash, key_hash};
+    use vendetta_protocol::reference::{conversation_hash, place_hash};
     crate::chat::ChatName {
         conversation: Some(conversation_hash(key)),
-        fleet_key: Some(key_hash(key)),
+        fleet_key: Some(place_hash(key, None)),
     }
 }
 

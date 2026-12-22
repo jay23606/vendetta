@@ -382,6 +382,9 @@ pub(crate) struct State {
     live_states: HashMap<String, Live>,
     /// On a worker's own app, its id in its coordinator's fleet, while it has one.
     pub(crate) worker_id: Option<String>,
+    /// Whether `worker_id` was read since this app started: `None` then says
+    /// this worker has joined no coordinator.
+    pub(crate) worker_read: bool,
     /// Each project record's name by id, as `list_projects` last gave it.
     project_names: HashMap<String, String>,
     /// The checkout of each chat whose agent works in one.
@@ -618,6 +621,7 @@ impl Hub {
                 conversation_keys: HashMap::new(),
                 live_states: HashMap::new(),
                 worker_id: None,
+                worker_read: false,
                 checkouts: HashMap::new(),
                 project_names: HashMap::new(),
                 shared: HashMap::new(),
