@@ -19,7 +19,7 @@ import { MessageRow, RoutineRunRow } from "./MessageRow";
 import { NewChat } from "./NewChat";
 import { PageViewer } from "./Pages";
 import { PinnedStrip } from "./Pins";
-import { StartCard, useStartView } from "./Start";
+import { useStartView } from "./Start";
 import { TeamChoicesDialog } from "./TeamChoices";
 import { UsageDialog } from "./Usage";
 import { VoicePanel, VoicePill } from "./Voice";
@@ -440,7 +440,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {voiceElsewhere && <VoicePill />}
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}
         <MessageBox topic={topic} info={info} away={!!away} answerable={messages.some((m) => m.approval && !m.approval.decision && showsButtons(m, shared))}>
-          {topic && info?.start && <StartCard topic={topic} start={info.start} />}
           {topic && info?.ended && info.state === "exited" ? (
             <div className="shared-line ended-line" role="status">
               <span>{info.ended}</span>
