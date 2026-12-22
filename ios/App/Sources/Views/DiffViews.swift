@@ -87,7 +87,7 @@ struct UiDocumentView: View {
                             )
                             .padding(.bottom, 12)
                         case .node(let key):
-                            DocNode(key: key, scope: scope, doc: doc, gutter: gutter) { file in
+                            DocNode(key: key, scope: scope, doc: doc, gutter: gutter, split: split) { file in
                                 doc.toggled[file] = true
                                 withAnimation(.snappy) { proxy.scrollTo(file, anchor: .top) }
                             }
@@ -167,6 +167,7 @@ private struct DocNode: View {
     var scope: UiScope
     var doc: DiffDocument
     var gutter: CGFloat = 16
+    var split: Bool
     var go: (String) -> Void
 
     var body: some View {
@@ -175,7 +176,7 @@ private struct DocNode: View {
             switch node["kind"].string {
             case "segmented": UiSegmented(key: key, node: node, scope: scope).padding(.top, 12)
             case "picker": UiPicker(key: key, node: node, scope: scope).padding(.horizontal, gutter).padding(.top, 16)
-            case "file_tree": UiFileTree(key: key, node: node, doc: doc, go: go).padding(.top, 16)
+            case "file_tree": UiFileTree(key: key, node: node, doc: doc, split: split, go: go).padding(.top, 16)
             case "notice": DocNotice(key: key, node: node, scope: scope, gutter: gutter).padding(.top, 12)
             case "thread": UiThread(key: key, node: node).padding(.top, 8)
             case "list" where node["style"] == "notices": DocNotices(node: node, scope: scope, gutter: gutter)
