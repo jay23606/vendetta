@@ -191,7 +191,7 @@
 }
 /* The new-agent dialog's project list scrolls on its own beneath its search, so the fields after it stay in reach. */
 .dialog--create .project-picker {
-  max-height: 268px;
+  max-height: 300px;
   margin-top: calc(-1 * var(--space-xs));
 }
 .dialog--create .project-picker.is-lone {
