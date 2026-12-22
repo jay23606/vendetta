@@ -123,25 +123,29 @@ fn the_masters_messages_keep_their_order_behind_an_approval() {
 /// the message, naming no reason, and the agent reads as asking.
 #[test]
 fn a_message_the_agents_bridge_refuses_for_an_approval_waits() {
-    let (_directory, harness, mut router) = fixture("running");
-    router.tick().unwrap();
-    {
-        let mut harness = harness.lock();
-        harness.input_receipt = Some(json!({"id": "live-a", "submitted": false, "rejected": true}));
+    for reason in [None, Some("native_inspection")] {
+        let (_directory, harness, mut router) = fixture("running");
+        router.tick().unwrap();
+        {
+            let mut harness = harness.lock();
+            harness.input_receipt = Some(
+                json!({"id": "live-a", "submitted": false, "rejected": true, "reason": reason}),
+            );
+        }
+        update(&mut router, &harness, 1, "refused sentinel", false);
+        router.tick().unwrap();
+        assert!(router.held_prompts.is_empty(), "no dialog: refused");
+        harness.lock().agents_on_input = Some(vec![agent("approval")]);
+        update(&mut router, &harness, 2, "overtaken sentinel", false);
+        router.tick().unwrap();
+        assert_eq!(router.held_prompts.len(), 1);
+        harness.lock().input_receipt = None;
+        set_state(&harness, "running");
+        ticks(&mut router, 3);
+        let sent = sent_prompts(&harness);
+        assert_eq!(sent.len(), 3, "{sent:?}");
+        assert!(sent[2].contains("overtaken sentinel"));
     }
-    update(&mut router, &harness, 1, "refused sentinel", false);
-    router.tick().unwrap();
-    assert!(router.held_prompts.is_empty(), "no dialog: refused");
-    harness.lock().agents_on_input = Some(vec![agent("approval")]);
-    update(&mut router, &harness, 2, "overtaken sentinel", false);
-    router.tick().unwrap();
-    assert_eq!(router.held_prompts.len(), 1);
-    harness.lock().input_receipt = None;
-    set_state(&harness, "running");
-    ticks(&mut router, 3);
-    let sent = sent_prompts(&harness);
-    assert_eq!(sent.len(), 3, "{sent:?}");
-    assert!(sent[2].contains("overtaken sentinel"));
 }
 
 #[test]
@@ -224,4 +228,46 @@ fn a_document_an_approval_overtakes_waits_and_goes_once() {
     let sent = sent_prompts(&harness);
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].contains("document sentinel"));
+}
+
+#[test]
+fn a_message_waits_when_an_approval_opens_before_the_chats_first_read() {
+    let (_directory, harness, mut router) = fixture("idle");
+    router.tick().unwrap();
+    router.state.topics[0].cursor = None;
+    update(&mut router, &harness, 1, "early sentinel", false);
+    harness.lock().after_baseline = Some(vec![agent("approval")]);
+    router.tick().unwrap();
+    assert!(harness.lock().after_baseline.is_none(), "it opened there");
+    assert!(mutations(&harness).is_empty());
+    assert_eq!(router.held_prompts.len(), 1);
+    set_state(&harness, "idle");
+    ticks(&mut router, 3);
+    let sent = sent_prompts(&harness);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].contains("early sentinel"));
+}
+
+/// An agent that takes no reset from chat says so at once, held or not.
+#[test]
+fn a_reset_an_agent_never_takes_says_why_while_messages_wait() {
+    let (_directory, harness, mut router) = platform_fixture("approval", true);
+    harness.lock().agents[0]["provider"] = json!("claude");
+    router.tick().unwrap();
+    router.state.topics[0].provider = "claude".into();
+    update(&mut router, &harness, 1, "held sentinel", false);
+    router.tick().unwrap();
+    assert_eq!(router.held_prompts.len(), 1);
+    update(&mut router, &harness, 2, "/new", false);
+    router.tick().unwrap();
+    assert_eq!(router.held_prompts.values().next().unwrap().len(), 1);
+    let refusal = router
+        .harnesses()
+        .get("claude")
+        .unwrap()
+        .reset_refusal
+        .clone()
+        .unwrap();
+    let said = sent_texts(&harness);
+    assert!(said.iter().any(|text| text.contains(&refusal)), "{said:?}");
 }

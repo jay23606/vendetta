@@ -285,7 +285,7 @@ impl Router {
         {
             return done(self.rejected_input(update, Refusal::InvalidText, "Your message was not sent: use at most 65536 UTF-8 bytes and no control characters other than tabs/newlines."));
         }
-        let baseline = (|| -> Result<()> {
+        let baseline = (|| -> Result<bool> {
             // Establish a baseline before accepting a prompt, so its response cannot be mistaken for startup history.
             if self.has(current.provider.as_str(), Capability::Transcripts)
                 && self.state.topics[index].cursor.is_none()
@@ -311,6 +311,15 @@ impl Router {
                     "Agent transcript is not ready; input was not sent"
                 );
                 let fresh = self.target(&key, root && initial.is_none())?;
+                // An approval opened meanwhile: it waits behind it.
+                if fresh.id == current.id
+                    && fresh.process_key == current.process_key
+                    && fresh.conversation_key == current.conversation_key
+                    && fresh.state == AgentState::Approval
+                    && self.holds_behind_approval(index, update)
+                {
+                    return Ok(true);
+                }
                 ensure!(
                     fresh.id == current.id
                         && fresh.process_key == current.process_key
@@ -323,9 +332,11 @@ impl Router {
                     "Agent changed while baselining; input was not sent"
                 );
             }
-            Ok(())
+            Ok(false)
         })();
-        self.input_preflight(update, baseline)?;
+        if self.input_preflight(update, baseline)? {
+            return done(self.hold_behind_approval(update, &current));
+        }
         // A Retry goes only to the exact agent its voice was for.
         if let Some(expected) = &update.expected_agent
             && (current.id != expected.0

@@ -208,6 +208,14 @@ impl Router {
                 .marks
                 .as_ref()
                 .is_some_and(|pending| pending.heard.is_some());
+        if matches!(text.split_whitespace().next(), Some("/new" | "/clear"))
+            && let Some(refusal) = self
+                .harnesses()
+                .get(&provider)
+                .and_then(|harness| harness.reset_refusal.clone())
+        {
+            return done(self.rejected_input(update, Refusal::LocalReset, &refusal));
+        }
         // Nothing overtakes what this chat sent before it.
         if self.held_prompts.contains_key(&key)
             && message
@@ -255,15 +263,6 @@ impl Router {
             || (self.state.topics[index].superseded && command != Some("/delete"))
         {
             return done(self.rejected_input(update, Refusal::Blocked, "This agent topic is blocked by an uncertain operation or superseded identity. Nothing was sent. Inspect its terminal and messaging state before recovery."));
-        }
-        if matches!(text.split_whitespace().next(), Some("/new" | "/clear"))
-            && let provider = self.state.topics[index].provider.clone()
-            && let Some(refusal) = self
-                .harnesses()
-                .get(&provider)
-                .and_then(|harness| harness.reset_refusal.clone())
-        {
-            return done(self.rejected_input(update, Refusal::LocalReset, &refusal));
         }
         if initial.is_none()
             && self.transport.capabilities().owner_chat
