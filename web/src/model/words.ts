@@ -128,9 +128,10 @@ export class Transcriber {
     }
   }
 
-  /** A turn begins: what was heard before is not part of it, but a result still being heard is (speech that barged in). */
+  /** A turn begins: what was heard before is not part of it, but a result still being heard is (speech that barged in),
+   * unless the turn before took its words already. */
   begin(keepCurrent = false) {
-    const pending = keepCurrent ? this.results.findIndex((r) => !r.final) : -1;
+    const pending = keepCurrent ? this.results.findIndex((r, i) => i >= this.from && r?.final === false) : -1;
     this.from = pending >= 0 ? pending : this.results.length;
     this.live = "";
     this.onChange?.();
