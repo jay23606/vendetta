@@ -7312,7 +7312,7 @@
     "others": 0
    },
    "deletesMs": null,
-   "label": "Running",
+   "label": "Working",
    "picture": {
     "emoji": "🚀"
    },
@@ -7450,7 +7450,7 @@
     "others": 0
    },
    "deletesMs": null,
-   "label": "Running",
+   "label": "Working",
    "picture": null,
    "read": 3,
    "state": "running",

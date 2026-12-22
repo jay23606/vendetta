@@ -100,7 +100,7 @@ test("stops an agent after confirming, without a message in its chat", async () 
   await pick(user, "Stop agent");
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Stop agent" }));
   await waitFor(() => expect(document.querySelector(".toast--error")).toHaveTextContent(/^Nothing was stopped: answer its question first\.$/));
-  expect(state()).toHaveAccessibleName("Running");
+  expect(state()).toHaveAccessibleName("Working");
 });
 
 test("an agent on an older build says so and restarts; a busy one restarts after confirming", async () => {
@@ -165,7 +165,7 @@ test("shows why an interrupt was refused, and the turn goes on", async () => {
   await user.click(screen.getByRole("textbox", { name: "Message" }));
   await user.paste("Shorter please");
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(state()).toHaveAccessibleName("Running"));
+  await waitFor(() => expect(state()).toHaveAccessibleName("Working"));
   await more(user, "Checkout copy");
   await pick(user, "Interrupt");
   await waitFor(() => expect(all(".message--agent").some((el) => el.textContent?.includes("Here is my answer"))).toBe(true), { timeout: 8000 });

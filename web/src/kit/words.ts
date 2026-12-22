@@ -66,7 +66,7 @@ function remembered<K>(ask: (key: K) => string): (key: K) => string {
 
 /** A login by the computer it is on: "Claude on desk", "Codex on the coordinator"; `host` the agent's own computer, when known. */
 export const loginWords = (login: Wire.AgentLogin, host?: string): string => kit.wordsLogin(login.provider, login.source, host);
-/** A subagent's status: "Starting", "Waiting", "Running". */
+/** A subagent's status: "Starting", "Waiting", "Working". */
 export const subagentStatus: (status: Wire.SubagentStatus) => string = remembered((status) => kit.wordsSubagentStatus(status));
 /** A file's size, 1000-based: "512 bytes", "2 KB", "3.4 MB". */
 export const fileSize: (bytes: number) => string = remembered((bytes) => kit.wordsFileSize(bytes));

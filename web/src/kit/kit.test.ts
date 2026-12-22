@@ -701,7 +701,7 @@ describe("subagents", () => {
   it("read their heading, status, line, and current call", () => {
     expect(subagentsLabel(1)).toBe("1 subagent working");
     expect(subagentsLabel(3)).toBe("3 subagents working");
-    expect(subagentStatus("running")).toBe("Running");
+    expect(subagentStatus("running")).toBe("Working");
     expect(subagentStatus("waiting")).toBe("Waiting");
     expect(subagentStatus("pending")).toBe("Starting");
     expect(subagentTool(explore)).toEqual({ name: "Read", detail: "web/src/ui/Composer.tsx" });

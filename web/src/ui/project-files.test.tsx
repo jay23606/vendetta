@@ -317,7 +317,7 @@ test("a declared agent out of reach or in a stopped sandbox reads as unknown", a
   const { DeclaredRow } = await import("./ProjectFiles");
   const shown = render(<DeclaredRow file={file} agent={file.agents.find((a) => a.id === "lead")!} depth={0} onConfirm={() => {}} />);
   const mark = () => must(".row__glyph [role=img]", shown.container).getAttribute("aria-label");
-  await waitFor(() => expect(mark()).toBe("Running"));
+  await waitFor(() => expect(mark()).toBe("Working"));
   expect(norm(must(".row__top", shown.container))).toBe("Billing leadlead");
   await mock("/fleet?vm=unreachable");
   await waitFor(() => expect(mark()).toBe("Unknown"));

@@ -119,7 +119,7 @@ describe("project summaries", () => {
     const state = world();
     const all = projectSummaries(state, listed(state), history);
     // The kit's wording (fixtures/kit/chat_row.json).
-    expect(all.find((p) => p.name === "vendetta")!.spoken).toBe("1 approval required, 3 running, 1 ready, 2 ended");
+    expect(all.find((p) => p.name === "vendetta")!.spoken).toBe("1 approval required, 3 working, 1 ready, 2 ended");
   });
 });
 
