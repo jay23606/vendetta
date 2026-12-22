@@ -74,8 +74,7 @@ Alt+Up go through the chats in the order the list shows them.
 
 On the iPhone and iPad, a tab bar holds Inbox (with how many agents need you), Tasks, Voice, and
 More: every plugin screen (Overview, Changes, Issues, Resources, Apps, Usage, …) with its figure or
-what it has new, then Calendar, Schedules, History, Pins, Command mode and Settings. More's own
-number counts what the plugins' screens have new, except Overview, whose agents Inbox counts. Tap
+what it has new, then Calendar, Schedules, History, Pins, Command mode and Settings. Tap
 **Tasks** for the list or the calendar. A project's screen has its `vendetta.toml` (the row says when
 it waits for you, and opens its details with Trust or Untrust), its tasks and schedules as rows,
 then its agents; **New agent** and its menu are at the top. Swiping a row left shows Delete, Stop,

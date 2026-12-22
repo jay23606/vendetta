@@ -395,8 +395,10 @@ private struct ChatsTabView: View, Equatable {
                     section: section, folded: folded, fold: { withAnimation(.quietMotion) { toggle(section.title) } },
                     open: { tapHeader(section.title) }, newAgent: { newAgent = .init(project: section.title, here: true) }
                 )
-                .padding(.top, rowSize.headerAbove)
+                .padding(.top, rowSize.headerAbove / 2)
                 .quietHeaderSurface()
+                // From edge to edge, where the rows' own start at their words: a project ends here.
+                .overlay(alignment: .top) { Hairline(color: Quiet.rule2).padding(.horizontal, -Quiet.Metrics.side) }
                 .contextMenu {
                     ProjectMenu(project: section.title, group: section.id) { newAgent = .init(project: section.title, here: true) }
                 }

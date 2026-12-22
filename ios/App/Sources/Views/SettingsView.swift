@@ -374,9 +374,9 @@ enum RowSize: String, CaseIterable, Identifiable {
     /// Above a section's header.
     var headerAbove: CGFloat {
         switch self {
-        case .compact: return 6
-        case .regular: return 10
-        case .large: return 16
+        case .compact: return 4
+        case .regular: return 8
+        case .large: return 14
         }
     }
 }

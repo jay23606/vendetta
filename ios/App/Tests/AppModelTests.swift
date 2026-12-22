@@ -4169,15 +4169,6 @@ extension AppModelTests {
         XCTAssertTrue(folds.open(review))
     }
 
-    func testMoreCountsWhatItsScreensHaveNewAndLeavesOutTheHomesAndFigures() {
-        func entry(_ name: String, badge: Int, status: UiStatus? = nil, home: Bool = false) -> UiContribution {
-            UiContribution(
-                plugin: "p", name: name, slot: "nav", label: name, badge: badge, status: status, home: home, on: .page(name))
-        }
-        XCTAssertEqual(MoreCount.of([]), 0)
-        XCTAssertEqual(MoreCount.of([entry("issues", badge: 3), entry("overview", badge: 5, home: true)]), 3)
-    }
-
     func testTheKitSectionsFoldSnoozedAndSettledAndSnoozeOffersItsChoices() async throws {
         MockSocket.snoozed = ["t-pantry": MockSocket.base + 3_600_000]
         MockSocket.settledChats = ["t-docs"]

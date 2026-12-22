@@ -166,7 +166,6 @@ struct StateHeader: View {
         Button(action: toggle) {
             ListLabel(group.title, count: group.topics.count, open: open)
                 .padding(.top, size.headerAbove)
-                .frame(minHeight: 44, alignment: .bottom)
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain)
@@ -308,14 +307,6 @@ struct MoreContent: View {
     }
 }
 
-/// What More's tab counts: what the plugins' screens have new or asking. The home page counts what
-/// Inbox's own number does, and a status says itself.
-enum MoreCount {
-    static func of(_ entries: [UiContribution]) -> Int {
-        entries.filter { !$0.home && $0.status == nil }.map(\.badge).reduce(0, +)
-    }
-}
-
 extension AppModel {
     /// Does a More entry that is not a screen of its own.
     func perform(_ action: MoreAction) {
@@ -355,6 +346,7 @@ struct MoreTab: View {
                 if let route = AppModel.route(action) { model.morePath.append(route) } else { model.perform(action) }
             }
             .safeAreaInset(edge: .top, spacing: 0) { TabTitle("More") }
+            .tabBarGround()
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
         }
@@ -388,6 +380,88 @@ extension TabTitle where Trailing == EmptyView {
     init(_ title: String) { self.init(title) { EmptyView() } }
 }
 
+/// Keeps the tab bar out of a chat. The system now and then drops that change while it lays the tabs out, as when a
+/// notice opens a chat at launch, and the bar stood over the message box.
+private struct TabBarKeeper: UIViewControllerRepresentable {
+    let hidden: Bool
+
+    func makeUIViewController(context: Context) -> Keeper { Keeper() }
+
+    func updateUIViewController(_ keeper: Keeper, context: Context) {
+        if keeper.hidden != hidden { keeper.hidden = hidden }
+    }
+
+    final class Keeper: UIViewController {
+        var hidden = false { didSet { look() } }
+        private var looking: Task<Void, Never>?
+
+        private func look() {
+            looking?.cancel()
+            guard hidden else { return }
+            looking = Task { [weak self] in
+                // Once the push is over, and once more after a slow launch.
+                for pause in [600, 1_500] {
+                    try? await Task.sleep(for: .milliseconds(pause))
+                    guard !Task.isCancelled, let self, let tabs = tabBarController, shown(in: tabs) else { return }
+                    if #available(iOS 18, *) {
+                        if !tabs.isTabBarHidden { tabs.setTabBarHidden(true, animated: true) }
+                    } else {
+                        tabs.tabBar.isHidden = true
+                    }
+                }
+            }
+        }
+
+        /// Whether its tab is the one shown.
+        private func shown(in tabs: UITabBarController) -> Bool {
+            sequence(first: self as UIViewController, next: \.parent).contains { $0 === tabs.selectedViewController }
+        }
+    }
+}
+
+private struct OverTabBarKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether the phone's tab bar floats on this screen.
+    fileprivate(set) var overTabBar: Bool {
+        get { self[OverTabBarKey.self] }
+        set { self[OverTabBarKey.self] = newValue }
+    }
+}
+
+/// The ground under the tab bar: rows fade out over it and never show through its glass.
+private struct TabBarGround: ViewModifier {
+    /// Between the end of the rows and the bar.
+    static let fade: CGFloat = 10
+    @Environment(\.overTabBar) private var over
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if over {
+                GeometryReader { space in
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        LinearGradient(colors: [Quiet.paper.opacity(0), Quiet.paper], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Self.fade)
+                        Quiet.paper.frame(height: max(0, space.safeAreaInsets.bottom - Self.fade))
+                    }
+                    .ignoresSafeArea(edges: .bottom)
+                }
+                .ignoresSafeArea(.keyboard)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+extension View {
+    /// A screen the phone's tab bar floats on: every one but a chat.
+    func tabBarGround() -> some View { modifier(TabBarGround()) }
+}
+
 /// The phone's root: Inbox, Tasks, Voice, More. The bar stays on each tab's screens and goes only inside a chat.
 struct CompactTabs: View {
     @Environment(AppModel.self) private var model
@@ -402,16 +476,19 @@ struct CompactTabs: View {
         TabView(selection: Binding(get: { model.tab }, set: { choose($0) })) {
             NavigationStack(path: $model.path) {
                 TopicListView()
+                    .tabBarGround()
                     .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
             }
             // On the stack itself: a chat opened by a link says it too late for the bar.
             .toolbar(inChat ? .hidden : .automatic, for: .tabBar)
+            .background(TabBarKeeper(hidden: inChat))
             .tabItem { Label("Inbox", systemImage: "tray") }
             .badge(model.needsYou)
             .tag(HomeTabID.inbox)
             if listing.personalHub {
                 NavigationStack {
                     TasksView(tab: true)
+                        .tabBarGround()
                         .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
                 }
                 .tabItem { Label("Tasks", systemImage: "checklist") }
@@ -424,9 +501,9 @@ struct CompactTabs: View {
             }
             MoreTab()
                 .tabItem { Label("More", systemImage: "ellipsis") }
-                .badge(MoreCount.of(model.uiSlot("nav")))
                 .tag(HomeTabID.more)
         }
+        .environment(\.overTabBar, true)
         .tint(Quiet.ink)
     }
 
@@ -467,7 +544,7 @@ struct HomeTabBar: View {
                     model.startVoiceMode(topic: listing.topics.values.first { $0.master }?.id)
                 }
             }
-            tab("More", symbol: "ellipsis", id: "more", badge: MoreCount.of(model.uiSlot("nav")), badgeSays: "new", action: more)
+            tab("More", symbol: "ellipsis", id: "more", action: more)
         }
         .padding(.top, 6)
         .frame(maxWidth: .infinity)
@@ -475,8 +552,7 @@ struct HomeTabBar: View {
     }
 
     private func tab(
-        _ label: String, symbol: String, id: String, selected: Bool = false, badge: Int = 0, badgeSays: String = "need you",
-        action: @escaping () -> Void
+        _ label: String, symbol: String, id: String, selected: Bool = false, badge: Int = 0, action: @escaping () -> Void
     ) -> some View {
         Button {
             Haptics.select()
@@ -497,7 +573,7 @@ struct HomeTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-        .accessibilityValue(badge > 0 ? "\(badge) \(badgeSays)" : "")
+        .accessibilityValue(badge > 0 ? "\(badge) need you" : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("tab-\(id)")
     }

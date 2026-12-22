@@ -231,8 +231,16 @@ struct RouteDestination: View {
     let route: Route
 
     var body: some View {
+        if case .topic(let topic) = route {
+            ChatView(topic: topic).id(topic).toolbar(.hidden, for: .tabBar)
+        } else {
+            screen.tabBarGround()
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
         switch route {
-        case .topic(let topic): ChatView(topic: topic).id(topic).toolbar(.hidden, for: .tabBar)
+        case .topic: EmptyView()
         case .project(let project): ProjectView(project: project)
         case .tasks: TasksView()
         case .task(let id): TasksView(open: id)

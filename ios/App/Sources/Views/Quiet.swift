@@ -63,8 +63,8 @@ enum Quiet {
         tabs.shadowColor = .clear
         for item in [tabs.stackedLayoutAppearance, tabs.inlineLayoutAppearance, tabs.compactInlineLayoutAppearance] {
             for state in [item.normal, item.selected] {
-                state.badgeBackgroundColor = askInkUI
-                state.badgeTextAttributes = [.foregroundColor: paperUI]
+                state.badgeBackgroundColor = askUI
+                state.badgeTextAttributes = [.foregroundColor: onAskUI]
             }
         }
         return tabs
@@ -87,6 +87,9 @@ enum Quiet {
     static let liveInkUI = dynamicUI(0x0e7747, 0x3ecf8e)
     static let readyInk = Color(uiColor: readyInkUI)
     static let readyInkUI = dynamicUI(0x1f62d0, 0x5b9eff)
+    /// Digits on a number's amber, light and dark alike.
+    static let onAsk = Color(uiColor: onAskUI)
+    static let onAskUI = UIColor(rgb: 0x15171b)
     static let askInk = Color(uiColor: askInkUI)
     static let askInkUI = dynamicUI(0x8f5e00, 0xf2b63c)
     static let alarmInk = Color(uiColor: alarmInkUI)
@@ -187,6 +190,8 @@ enum Quiet {
     enum Fonts {
         static let title = Font.title.weight(.bold)
         static let heading = Font.headline
+        /// A project over its agents, whose titles are a size smaller.
+        static let project = Font.headline.weight(.bold)
         static let section = Font.footnote.weight(.semibold)
         static let rowTitle = Font.callout.weight(.medium)
         /// A row that needs the owner, or holds something unread.
@@ -212,7 +217,7 @@ enum Quiet {
         static let icon: CGFloat = 18
         static let iconGap: CGFloat = 12
         /// The room above a section's label.
-        static let labelAbove: CGFloat = 14
+        static let labelAbove: CGFloat = 8
         static let rowPad: CGFloat = 10
         static let lineGap: CGFloat = 3
         static let taskRow: CGFloat = 44
@@ -416,7 +421,7 @@ struct ListLabel<Trailing: View>: View {
             trailing
         }
         .textCase(nil)
-        .frame(minHeight: 28)
+        .frame(minHeight: 26)
         .contentShape(Rectangle())
     }
 }
@@ -993,10 +998,10 @@ struct DockBadge: View {
     var body: some View {
         Text("\(count)")
             .font(Quiet.Fonts.count).monospacedDigit()
-            .foregroundStyle(Quiet.paper)
+            .foregroundStyle(Quiet.onAsk)
             .padding(.horizontal, 4)
             .frame(minWidth: 16, minHeight: 16)
-            .background(Quiet.askInk, in: Capsule())
+            .background(Quiet.ask, in: Capsule())
             .contentTransition(.numericText())
             .animation(.dashboardMove, value: count)
     }

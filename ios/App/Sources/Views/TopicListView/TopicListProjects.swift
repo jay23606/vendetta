@@ -285,7 +285,7 @@ struct ProjectHeader: View {
 
     private var name: some View {
         HStack(spacing: 6) {
-            Text(section.title).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink).lineLimit(1)
+            Text(section.title).font(Quiet.Fonts.project).foregroundStyle(Quiet.ink).lineLimit(1)
             if pinned { PinnedMark() }
         }
     }

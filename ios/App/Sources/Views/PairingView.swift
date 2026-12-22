@@ -79,12 +79,17 @@ struct PairingView: View {
                         }
                     }
                     Section {
-                        Button { pair(entered) } label: { Text("Pair").frame(maxWidth: .infinity) }
-                            .buttonStyle(QuietButtonStyle(primary: true))
-                            .disabled(entered == nil || connecting)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                            .accessibilityIdentifier("pair")
+                        // The row itself is the button: one inside it would be cut by the group's round corners.
+                        let ready = entered != nil && !connecting
+                        Button { pair(entered) } label: {
+                            Text(connecting ? "Pairing…" : "Pair")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(ready ? Quiet.paper : Quiet.muted)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .disabled(!ready)
+                        .listRowBackground(ready ? Quiet.ink : Quiet.paper2)
+                        .accessibilityIdentifier("pair")
                     }
                     if let error = model.pairingError {
                         Section {
