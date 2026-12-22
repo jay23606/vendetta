@@ -12,9 +12,6 @@
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>
     <key>AbandonProcessGroup</key><true/>
-    <!-- launchd starts a job with 256 open files, which many agents and apps pass. -->
-    <key>SoftResourceLimits</key>
-    <dict><key>NumberOfFiles</key><integer>10240</integer></dict>
     <key>ThrottleInterval</key><integer>5</integer>
 </dict>
 </plist>

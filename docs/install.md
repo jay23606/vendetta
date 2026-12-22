@@ -223,6 +223,7 @@ need, such as ffmpeg; `install.sh` finds it in `/opt/homebrew` even when it is n
 
 launchd runs the worker and the scheduler from login, as `dev.vendetta.notify` and
 `dev.vendetta.schedule` in `~/Library/LaunchAgents`, with the `PATH` you install from.
+They, and what they start, may each have 10240 files open.
 Sockets live in `~/.local/state`, as macOS has no `XDG_RUNTIME_DIR`. Desktop alerts go
 to Notification Center. Kitty's HUD and the Hyprland pieces are Linux-only. The Vendetta
 menu-bar app (`plugins/dictation-macos`) adds hotkey dictation and draws the
