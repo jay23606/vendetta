@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { describeQuestion, nativeAnswer, questionRace, sameNativeAnswer } from '../hooks/questions.js';
 import { TaskSnapshots } from '../hooks/tasks.js';
-import { NativeBridge, ComposerReadiness, approvalText, commandList, describeConfirmation, describeElicitation, heldBand, sharedPluginDirs, shownInput, shownUsage, skillDescription, skillsReminder } from '../hooks/bridge.js';
+import { NativeBridge, ComposerReadiness, approvalText, commandList, describeConfirmation, describeElicitation, heldBand, sharedPluginDirs, shownInput, shownUsage, skillDescription, skillsReminder, watchStop } from '../hooks/bridge.js';
 import { register } from '../hooks/register.js';
 import { cleanTitle, fallbackTitle } from '../hooks/titles.js';
 import { CONTINUE } from '../hooks/continuation.js';
@@ -2601,13 +2601,13 @@ async function approvedTurn() {
     harness,
     minutes(count) { harness.clockNow.value += count * 60_000; },
     // Claude's next request, whose response takes this many minutes.
-    async step(e = {}, takes = 0, stopReason = 'tool_use') {
+    async step(e = {}, takes = 0, stopReason = 'tool_use', cut = false) {
       const answer = deferred();
       const stepping = step(harness, answer.promise, { index: ++index, ...e });
       await settle();
       harness.clockNow.value += takes * 60_000;
-      answer.resolve({ stopReason });
-      await stepping;
+      answer.resolve({ stopReason, cut });
+      assert.deepEqual(await stepping, { stopReason }, 'the response passes on as it came');
     },
     async asks(id, command) {
       const call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: id, command }, async () => {
@@ -2687,14 +2687,15 @@ test('an approval left unused while its response\'s calls ran is over at the nex
 });
 
 test('a response cut off, refused, or already streaming as the owner approved starts no two minutes', { timeout: 2000 }, async () => {
-  for (const stopReason of [null, 'refusal', 'max_tokens', 'model_context_window_exceeded']) {
+  // Claude's result of a response cut off after its last block reads as ended.
+  for (const [stopReason, cut] of [[null, true], ['end_turn', true], ['tool_use', true], ['refusal'], ['max_tokens'], ['model_context_window_exceeded']]) {
     const turn = await approvedTurn();
     try {
       await turn.asks('first', 'make release');
-      await turn.step({}, 0, stopReason);
+      await turn.step({}, 0, stopReason, cut);
       turn.minutes(5);
       await turn.step({}, 5);
-      assert.equal(await turn.repeat('again', 'make release'), 'allow', `after ${stopReason}`);
+      assert.equal(await turn.repeat('again', 'make release'), 'allow', `after ${stopReason}${cut ? ', cut' : ''}`);
     } finally { await turn.harness.close(); }
   }
   const turn = await approvedTurn();
@@ -2709,6 +2710,18 @@ test('a response cut off, refused, or already streaming as the owner approved st
     await turn.step();
     assert.equal(await turn.repeat('again', 'make release'), 'allow');
   } finally { await turn.harness.close(); }
+});
+
+test('a watched response that its reader leaves, or that fails, ends as it does unwatched', async () => {
+  let ended = 0;
+  const source = async function* () { try { yield { kind: 'text' }; yield { kind: 'text' }; } finally { ended++; } };
+  const stream = watchStop(source(), () => assert.fail('it never came whole'));
+  await stream.next();
+  await stream.return();
+  assert.equal(ended, 1);
+  const failing = watchStop((async function* () { yield { kind: 'engine' }; throw new Error('lost'); })(), () => {});
+  await failing.next();
+  await assert.rejects(failing.next(), /lost/);
 });
 
 test('an error Vendetta continues keeps the approval for that turn alone, within its hour', { timeout: 4000 }, async () => {
@@ -2735,7 +2748,8 @@ test('an error Vendetta continues keeps the approval for that turn alone, within
     const turn = await approvedTurn();
     const { harness } = turn;
     const fails = async turnId => {
-      await turn.step({ turnId }, 0, null);
+      await turn.step({ turnId }, 0, 'end_turn', true);
+      turn.minutes(3);
       const stop = () => harness.invoke('classic.StopFailure', { hook_event_name: 'StopFailure', error }, async () => ({}));
       if (stopFirst) await stop();
       await harness.invoke('turn.complete', { turnId, reason, isAborted: false }, async () => ({ text: '' }));
@@ -3090,10 +3104,16 @@ async function coveredTurn(turnId = 'turn') {
   return { harness, fills, says, beat, told: () => harness.states.filter(state => state.dialog || state.state === 'input') };
 }
 
-// Pumps a turn.step whose request ends only when `answer` settles.
+// Pumps a turn.step whose request ends only when `answer` settles; its stream
+// says why the model stopped unless it was `cut`.
 function step(harness, answer, e = {}) {
   const stream = harness.invoke('turn.step', { turnId: 'turn', index: 0, model: 'm', messageCount: 1, ...e },
-    async function* () { yield { kind: 'engine', ref: 1 }; return await answer; });
+    async function* () {
+      yield { kind: 'engine', ref: 1 };
+      const { cut, ...result } = (await answer) ?? {};
+      if (result.stopReason && !cut) yield { kind: 'stop', stopReason: result.stopReason, usage: null, ref: 2 };
+      return result;
+    });
   return (async () => { for (;;) { const { done, value } = await stream.next(); if (done) return value; } })();
 }
 

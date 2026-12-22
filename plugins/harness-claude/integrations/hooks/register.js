@@ -1,4 +1,4 @@
-import { NativeBridge, ComposerReadiness, heldBand, describeConfirmation, describeElicitation, brokenLinks, linksNotice, writtenProjectFile, projectFileError, projectFileNotice, Workflows, limitHit, authFailed } from './bridge.js';
+import { NativeBridge, ComposerReadiness, heldBand, describeConfirmation, describeElicitation, brokenLinks, linksNotice, writtenProjectFile, projectFileError, projectFileNotice, Workflows, limitHit, authFailed, watchStop } from './bridge.js';
 import { CONTINUE, Continuation, isContinuation } from './continuation.js';
 
 // The native compiler follows $ only into same-file top-level functions.
@@ -325,9 +325,10 @@ export const register = on => {
   on('turn.step', async function* ($, e, next) {
     if (bridge.interruptsStep(e)) return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: null, usage: null };
     const api = nativeApi($);
-    if (e.agentId === undefined) bridge.stepStarted();
-    const result = yield* next(e);
-    if (e.agentId === undefined) await bridge.stepAnswered(api, result);
+    const approvals = e.agentId === undefined && bridge.stepStarted();
+    let stopReason = null;
+    const result = yield* (approvals ? watchStop(next(e), reason => { stopReason = reason; }) : next(e));
+    if (approvals) await bridge.stepAnswered(api, stopReason);
     void bridge.responded(api);
     return result;
   });

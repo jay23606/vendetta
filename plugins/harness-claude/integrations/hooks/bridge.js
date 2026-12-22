@@ -41,8 +41,8 @@ const DECLINED = 'The owner declined this call from Vendetta.';
 const APPROVAL_MS = 120000;
 // The longest it waits in all, from the owner's answer.
 const APPROVAL_BOUND_MS = 3600000;
-// What a response that Claude ended itself stopped for: not one cut off,
-// refused, or out of room.
+// What a response that Claude ended itself stopped for: not one refused or out
+// of room.
 const ANSWERED = new Set(['tool_use', 'end_turn', 'stop_sequence']);
 // Tools whose dialog only a person in the terminal settles: a hook's allow
 // does not dismiss it.
@@ -70,6 +70,21 @@ const DIALOG_CLOSED_LOOKS = 2;
 const WAITING_BEATS = 4;
 // Dialogs closed lately, by what raised them, never told again.
 const MAX_CLOSED_DIALOGS = 32;
+
+/** Passes a turn.step's stream on as it is, telling `heard` why the model
+ * stopped once the response is whole. One cut off never says so, though its
+ * result can read as if it had ended. */
+export async function* watchStop(stream, heard) {
+  let over = false;
+  try {
+    for (;;) {
+      const { done, value } = await stream.next();
+      if (done) { over = true; return value; }
+      if (value?.kind === 'stop') heard(value.stopReason);
+      yield value;
+    }
+  } finally { if (!over) await stream.return?.(); }
+}
 
 /** A dialog's first question as Claude's AskUserQuestion dialog draws it:
  * its header, question, and options, each clipped; null for none. */
@@ -664,16 +679,18 @@ export class NativeBridge {
   }
   // The main loop's next request goes out: every call of the step before has
   // ended, so its answer is the first Claude gives knowing what was approved.
+  // True while an approval waits, whose response is to be watched.
   stepStarted() {
     this.steps++;
     this.answeredAt = null;
     for (const approved of this.approved) approved.told = true;
+    return this.approved.length > 0;
   }
   // Its response is in whole: the two minutes of the approvals it is the first
-  // to know of start, and only expired ones are dropped. One cut off or refused
-  // starts nothing.
-  async stepAnswered(api, result) {
-    if (!this.approved.length || !ANSWERED.has(result?.stopReason)) return;
+  // to know of start, and only expired ones are dropped. One cut off (null) or
+  // refused starts nothing.
+  async stepAnswered(api, stopReason) {
+    if (!this.approved.length || !ANSWERED.has(stopReason)) return;
     const step = this.steps;
     let now;
     // Unread, they keep waiting, within their bound.
