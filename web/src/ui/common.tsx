@@ -22,7 +22,6 @@ export {
 } from "./common/quiet";
 export {
   Avatar,
-  ChatMark,
   ChatPicture,
   DeclaredMark,
   DeletesIn,
@@ -31,18 +30,14 @@ export {
   LimitedWords,
   MemberTag,
   MutedMark,
-  PlaceMark,
   ProjectBar,
   ProjectTile,
   RELOAD_WORDS,
-  RowHost,
-  RowMark,
   SandboxMark,
   StaleFor,
   TeamTags,
   UnreadBadge,
   WorkerGlyph,
-  WorkerMark,
 } from "./common/status";
 export {
   ProviderIcon,

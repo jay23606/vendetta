@@ -1,4 +1,4 @@
-/* People, shares, sandbox projects, and jobs: monochrome, with colour only for state. */
+/* What another person shares: grey, with colour only for state. */
 
 /* A sharer's mark: data, in the quiet ink, as the sandbox mark is. */
 .shared-mark {
@@ -23,15 +23,6 @@
 .shared-mark.is-down {
   opacity: 0.6;
 }
-.chat__shared::before {
-  content: "";
-  display: inline-block;
-  width: 1px;
-  height: 10px;
-  margin: 0 6px 0 var(--space-3xs);
-  background: var(--line);
-  vertical-align: -1px;
-}
 
 /* In place of the composer: why a shared chat takes no input. */
 .shared-line {
@@ -49,38 +40,7 @@
   color: var(--tone-alarm-ink);
 }
 
-/* Share sheet. */
-/* Connections: each provider a ruled row, its flow set in beneath it. */
-.settings > .panel > .provider {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-  display: grid;
-  gap: var(--space-xs);
-}
-.settings > .panel > .provider:last-child {
-  border-bottom: 0;
-}
-.provider > .setting > svg {
-  flex: none;
-  color: var(--ink-2);
-}
-
-/* A provider's rows (`items`), and a page's switches: grouped, searchable, each with its status. */
-.entries {
-  display: grid;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-.provider > .entries {
-  margin: var(--space-xs) 0 0 calc(18px + var(--space-sm));
-}
-.entries ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  max-height: 360px;
-  overflow-y: auto;
-}
+/* A page's switches: grouped, searchable, each with its status. */
 .entry {
   display: flex;
   align-items: center;

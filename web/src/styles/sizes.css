@@ -77,10 +77,6 @@
   color: var(--ink-2);
 }
 
-/* A chat's own picture inside its mark. */
-.chat-mark .avatar__emoji {
-  font-size: calc(var(--mark) * 0.52);
-}
 
 /* A turn this device interrupted: said under it, quietly. */
 .interrupted-mark {
@@ -97,19 +93,6 @@
   place-items: center;
 }
 
-/* A way to the other choice, as a quiet line of text: Simple mode's New project. */
-.link-button {
-  justify-self: start;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
-  cursor: pointer;
-}
 
 /* Simple: a project's name shows whole, wrapping before it is cut. */
 .project.is-simple .project__name {

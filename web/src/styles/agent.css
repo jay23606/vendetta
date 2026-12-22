@@ -78,9 +78,7 @@
 }
 
 /* A project's sandbox, an agent's worker: an icon and a name; one that takes no input says why. */
-.sandbox-mark,
-.worker-mark,
-.place-mark {
+.sandbox-mark {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -91,20 +89,15 @@
   line-height: 1.2;
   white-space: nowrap;
 }
-:is(.sandbox-mark, .worker-mark, .place-mark) svg {
+.sandbox-mark svg {
   flex: none;
 }
-.worker-mark__icon {
-  display: inline-flex;
-}
-.sandbox-mark__name,
-.worker-mark__name,
-.place-mark__name {
+.sandbox-mark__name {
   max-width: 16ch;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-:is(.sandbox-mark, .worker-mark).is-down {
+.sandbox-mark.is-down {
   color: var(--tone-alarm-ink);
 }
 .sandbox-mark__state::before {
@@ -151,27 +144,17 @@ a.team-tag--member:hover {
 a.team-tag--member:hover {
   text-decoration: underline;
 }
-.team-list__who,
-.pins__who,
 .preview__title {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
-.team-list__who,
-.pins__who {
-  flex: 1;
-}
-:is(.preview__name, .project-option__title, .team-list__name, .pins__name) {
+:is(.preview__name, .project-option__title) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.managers-dialog__head {
-  margin: var(--space-md) 0 var(--space-xs);
-  font-size: var(--text-sm);
 }
 
 /* The end of a conversation, beside its row's menu. */

@@ -1,41 +1,4 @@
-/* wp-chat: the new-agent dialog from a project, the Overview's projects, a project's search, and the alert banner. */
-
-/* Opened from a project: that one alone, with Start, until the owner asks for another. */
-/* The one project offered keeps its row: short of room, the dialog scrolls instead of squeezing it to a sliver. */
-.dialog--create .project-picker.is-lone {
-  min-height: 0;
-  flex: none;
-}
-.project-option__start {
-  flex: none;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--ink);
-}
-.project-picker__more {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 7px var(--space-xs);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.4;
-  text-align: left;
-  cursor: pointer;
-}
-.project-picker__more:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--ink);
-}
-.project-picker__more:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
+/* wp-chat: the Overview's projects, a project's search, and the alert banner. */
 
 /*
  * An agent's alert, or a message for another chat, over a screen that hides its chat: a quiet card at the top, a hairline
