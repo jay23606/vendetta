@@ -53,8 +53,8 @@ impl OwnedChild {
     }
 
     /// One whose work counts without this process, which restarts at any time:
-    /// a sandbox made, files copied, a login refreshed. Cut off by that it would
-    /// leave them half done, so it goes on, and what it started stays when it fails.
+    /// a sandbox made, files copied, a login refreshed. It goes on then, as cut it
+    /// would leave them half done, and what it started stays when it fails.
     pub fn spawn_lasting(command: &mut Command) -> std::io::Result<Self> {
         Self::start(command, false)
     }
