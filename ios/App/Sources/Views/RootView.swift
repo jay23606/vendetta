@@ -121,7 +121,7 @@ struct RootView: View {
                     // its conversation's hash, as notification taps do.
                     Task { await model.openReference(reference) }
                 } else if let route = Route(url: url) {
-                    model.show(route)
+                    model.openLink(route)
                 }
             }
     }
