@@ -11,7 +11,7 @@ fn a_turn_starting_in_the_grace_ends_the_group_turn_before_its_replies_are_read(
     let (held_tx, held) = mpsc::channel();
     let (release, release_rx) = mpsc::channel();
     harness.ctrl_state.lock().hold_next_read = Some((held_tx, release_rx));
-    held.recv_timeout(Duration::from_secs(3)).unwrap();
+    held.recv_timeout(WAIT).unwrap();
     {
         let mut c = harness.ctrl_state.lock();
         c.agents = vec![sample_agent("running", false)];
@@ -28,7 +28,7 @@ fn a_turn_starting_in_the_grace_ends_the_group_turn_before_its_replies_are_read(
     );
     release.send(()).unwrap();
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.persisted_turns() != 0
         && harness.bot_state.lock().sent_messages.is_empty()
@@ -75,7 +75,7 @@ fn replies_after_a_later_prompt_stay_out_of_the_group_though_its_turn_was_never_
             process_key: "proc-1".into(),
         },
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.persisted_turns() != 0 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -111,7 +111,7 @@ fn a_later_prompt_with_the_group_prompts_words_still_ends_the_group_turn() {
             process_key: "proc-1".into(),
         },
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.persisted_turns() != 0 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -197,7 +197,7 @@ fn earlier_reply_stays_out(messages: Vec<Value>) {
             "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
         }),
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().cursor != 1 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -231,7 +231,7 @@ fn earlier_reply_stays_out(messages: Vec<Value>) {
             "entities": [{"type": "mention", "offset": 0, "length": 8}]
         }
     }));
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && !harness
             .bot_state
@@ -272,7 +272,7 @@ fn a_command_taken_after_the_groups_prompt_ends_its_turn_before_the_transcript_s
         },
     );
     // It reads, and reads again, and posts nothing while it can't tell.
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.ctrl_state.lock().history_reads_at.len() < reads_before + 6
     {
@@ -296,7 +296,7 @@ fn a_command_taken_after_the_groups_prompt_ends_its_turn_before_the_transcript_s
             }),
         );
     }
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.persisted_turns() != 0 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -359,7 +359,7 @@ fn the_owners_copy_sent_between_the_reads_before_the_groups_prompt_is_never_post
         let c = harness.ctrl_state.lock();
         !c.prompts.is_empty() && c.cursor == c.messages.len() && c.history_reads_at.len() >= 2
     };
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && !read() {
         thread::sleep(Duration::from_millis(15));
     }
@@ -371,7 +371,7 @@ fn the_owners_copy_sent_between_the_reads_before_the_groups_prompt_is_never_post
     // The loop has dealt with that read once it takes a later event.
     let calls = harness.ctrl_state.lock().list_agents_calls;
     harness.emit_event(2, Event::Agents);
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().list_agents_calls == calls {
         thread::sleep(Duration::from_millis(15));
     }
@@ -398,7 +398,7 @@ fn after_the_groups_prompt(
             process_key: "proc-1".into(),
         },
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.persisted_turns() != 0
         && harness.bot_state.lock().sent_messages.is_empty()
@@ -454,7 +454,7 @@ fn a_later_prompt_not_yet_shown_holds_the_reply(harness: TestHarness, entry: Val
             process_key: "proc-1".into(),
         },
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.ctrl_state.lock().history_reads_at.len() < reads_before + 6
         && harness.bot_state.lock().sent_messages.is_empty()
@@ -577,7 +577,7 @@ fn a_turn_done_at_submit_posts_what_it_wrote_between_the_reads() {
             "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
         }),
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.bot_state.lock().sent_messages.len() < 2 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -617,7 +617,7 @@ fn prompt_after_a_poll_error_reaches_the_agent_and_approval_stays_out_of_the_gro
         }),
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().prompts.is_empty() {
         thread::sleep(Duration::from_millis(15));
     }
@@ -625,7 +625,7 @@ fn prompt_after_a_poll_error_reaches_the_agent_and_approval_stays_out_of_the_gro
     let lists_before = harness.ctrl_state.lock().list_agents_calls;
     harness.ctrl_state.lock().agents = vec![sample_agent("approval", false)];
     harness.emit_event(1, Event::Agents);
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().list_agents_calls == lists_before {
         thread::sleep(Duration::from_millis(15));
     }

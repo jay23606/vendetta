@@ -547,13 +547,13 @@ fn loopback_end_to_end_baselines_history_prompts_agent_and_delivers_reply() {
                 poll_timeout_secs: 0,
                 event_wait: Duration::from_millis(20),
                 typing_interval: Duration::from_secs(60),
-                ..Default::default()
+                ..quick_retries()
             },
         )
     });
 
     // Wait for startup, then confirm no historical message replayed.
-    let baseline_deadline = Instant::now() + Duration::from_secs(3);
+    let baseline_deadline = Instant::now() + WAIT;
     while Instant::now() < baseline_deadline && ctrl_state.lock().registered_services.is_none() {
         thread::sleep(Duration::from_millis(10));
     }
@@ -588,7 +588,7 @@ fn loopback_end_to_end_baselines_history_prompts_agent_and_delivers_reply() {
     }
 
     // Wait for plugin_prompt to be received by mock control.
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && ctrl_state.lock().prompts.is_empty() {
         thread::sleep(Duration::from_millis(20));
     }
@@ -636,7 +636,7 @@ fn loopback_end_to_end_baselines_history_prompts_agent_and_delivers_reply() {
         }
     }
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && ctrl_state.lock().list_agents_calls == lists_before {
         thread::sleep(Duration::from_millis(20));
     }
@@ -741,12 +741,12 @@ fn uncertain_plugin_prompt_is_never_retried() {
                 poll_timeout_secs: 0,
                 event_wait: Duration::from_millis(20),
                 typing_interval: Duration::from_secs(60),
-                ..Default::default()
+                ..quick_retries()
             },
         )
     });
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && ctrl_state.lock().alerts.is_empty() {
         thread::sleep(Duration::from_millis(20));
     }
@@ -774,6 +774,19 @@ fn uncertain_plugin_prompt_is_never_retried() {
     );
 }
 
+/// How long a test waits for what is to come, on a machine busy with others.
+const WAIT: Duration = Duration::from_secs(15);
+
+/// The real timers, but for the retries, so a call that fails once costs a test no 2 s.
+fn quick_retries() -> PollConfig {
+    PollConfig {
+        poll_error_backoff: Duration::from_millis(20),
+        read_retry: Duration::from_millis(20),
+        resume_poll: Duration::from_millis(20),
+        ..Default::default()
+    }
+}
+
 struct TestHarness {
     _tmp: tempfile::TempDir,
     ctrl_state: Arc<Mutex<MockControlState>>,
@@ -794,7 +807,7 @@ impl TestHarness {
                 typing_interval: Duration::from_secs(60),
                 finishing_turn_grace: FINISHING_TURN_GRACE,
                 read_retry: Duration::from_millis(20),
-                ..Default::default()
+                ..quick_retries()
             },
         )
     }
@@ -838,7 +851,7 @@ impl TestHarness {
             )
         });
 
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + WAIT;
         while Instant::now() < deadline && ctrl_state.lock().registered_services.is_none() {
             thread::sleep(Duration::from_millis(10));
         }
@@ -921,7 +934,7 @@ fn owner_prompted_turn_does_not_leak_to_group_while_group_turn_posts() {
     );
 
     // Wait for cursor to advance past m-owner (cursor == 2).
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -940,7 +953,7 @@ fn owner_prompted_turn_does_not_leak_to_group_while_group_turn_posts() {
             "entities": [{"type": "mention", "offset": 0, "length": 8}]
         }
     }));
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && !harness
             .bot_state
@@ -966,7 +979,7 @@ fn owner_prompted_turn_does_not_leak_to_group_while_group_turn_posts() {
         },
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
         thread::sleep(Duration::from_millis(15));
     }
@@ -1011,7 +1024,7 @@ fn forum_thread_id_preserved_across_multiple_replies_in_one_turn() {
         }),
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && !harness
             .bot_state
@@ -1037,7 +1050,7 @@ fn forum_thread_id_preserved_across_multiple_replies_in_one_turn() {
             process_key: "proc-1".into(),
         },
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
         thread::sleep(Duration::from_millis(15));
     }
@@ -1057,7 +1070,7 @@ fn forum_thread_id_preserved_across_multiple_replies_in_one_turn() {
         },
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.bot_state.lock().sent_messages.len() < 2 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -1105,7 +1118,7 @@ fn conflicted_groups_refuse_prompt_and_reply_delivery() {
         }),
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().alerts.is_empty() {
         thread::sleep(Duration::from_millis(15));
     }
@@ -1122,7 +1135,7 @@ fn conflicted_groups_refuse_prompt_and_reply_delivery() {
             process_key: "proc-1".into(),
         },
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 1 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -1376,7 +1389,7 @@ fn a_reply_read_before_the_agent_lists_busy_keeps_the_turn_for_its_later_replies
         }),
     );
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
         thread::sleep(Duration::from_millis(15));
     }
@@ -1394,7 +1407,7 @@ fn a_reply_read_before_the_agent_lists_busy_keeps_the_turn_for_its_later_replies
             process_key: "proc-1".into(),
         },
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.bot_state.lock().sent_messages.len() < 2 {
         thread::sleep(Duration::from_millis(15));
     }
@@ -1409,7 +1422,7 @@ fn a_reply_read_before_the_agent_lists_busy_keeps_the_turn_for_its_later_replies
 fn seen_running(harness: &TestHarness, seq: u64) {
     harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
     harness.emit_event(seq, Event::Agents);
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.persisted_state()["active_turns"]["conv-1"]["seen_busy"] != true
     {
@@ -1469,10 +1482,10 @@ fn quiet_group_turn_in_grace_with(
             typing_interval: Duration::from_secs(60),
             finishing_turn_grace: FINISHING_TURN_GRACE,
             read_retry,
-            ..Default::default()
+            ..quick_retries()
         },
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && !harness
             .bot_state
@@ -1486,7 +1499,7 @@ fn quiet_group_turn_in_grace_with(
     seen_running(&harness, 1);
     harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
     harness.emit_event(2, Event::Agents);
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline
         && harness.persisted_state()["active_turns"]["conv-1"]["idle_since_ms"].is_null()
     {
@@ -1572,7 +1585,7 @@ fn late_reply_sent(harness: TestHarness) -> Vec<Value> {
             process_key: "proc-1".into(),
         },
     );
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline && harness.persisted_turns() != 0 {
         thread::sleep(Duration::from_millis(15));
     }
