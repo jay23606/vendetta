@@ -484,7 +484,7 @@ struct TaskWords {
         if named, let project = task.project { words.append((project, Quiet.ink2)) }
         // Its first line, without a list's dash.
         let notes = task.details.trimmingCharacters(in: .whitespacesAndNewlines).prefix { !$0.isNewline }
-            .replacing(/^[-*]\s+/, with: "")
+            .replacing(#/^[-*]\s+/#, with: "")
         if !notes.isEmpty { words.append((String(notes), Quiet.muted)) }
         return words
     }

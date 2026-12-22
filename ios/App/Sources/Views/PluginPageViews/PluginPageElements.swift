@@ -253,7 +253,7 @@ struct UiSpanLine: View {
 
     /// Lines added and removed, as a plugin words them: "+12 −3".
     private static func stats(_ span: JSON) -> Text? {
-        guard let match = span["text"].string?.wholeMatch(of: /(\+\d+) (−\d+)/) else { return nil }
+        guard let match = span["text"].string?.wholeMatch(of: #/(\+\d+) (−\d+)/#) else { return nil }
         return (Text(match.1).foregroundStyle(Quiet.liveInk) + Text(" ") + Text(match.2).foregroundStyle(Quiet.alarmInk)).monospacedDigit()
     }
 }
