@@ -529,6 +529,14 @@ private struct SymbolSize: ViewModifier {
     func body(content: Content) -> some View { content.font(.system(size: size * min(scale, 2), weight: weight)) }
 }
 
+/// A drawn mark's square beside words, growing as `SymbolSize` does.
+private struct SymbolFrame: ViewModifier {
+    var side: CGFloat
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    func body(content: Content) -> some View { content.frame(width: side * min(scale, 2), height: side * min(scale, 2)) }
+}
+
 /// The hairline under a list row, from past its icon unless told where, to the screen's edge.
 private struct RowRule: ViewModifier {
     var shown: Bool
@@ -563,6 +571,9 @@ extension View {
         modifier(SymbolSize(size: size, weight: weight))
     }
 
+    /// A spinner's or a picture's `side` beside words, growing with them.
+    func symbolFrame(_ side: CGFloat) -> some View { modifier(SymbolFrame(side: side)) }
+
     /// Takes a finger's taps this far past what is drawn; the layout around it leaves that room free.
     func tapArea(above: CGFloat = 0, below: CGFloat = 0, sides: CGFloat = 0) -> some View {
         contentShape(TapArea(above: above, below: below, sides: sides))
@@ -572,6 +583,9 @@ extension View {
     func secondLine(_ ink: Color = Quiet.ink2, weight: Font.Weight = .regular) -> some View {
         secondFont(weight).foregroundStyle(ink)
     }
+
+    /// Command mode's words, read from arm's length.
+    func largeWords(_ size: CGFloat) -> some View { modifier(SizedFont(size: size, weight: .semibold, style: .title)) }
 
     /// The middle line's size alone, for words that bring their own ink.
     func secondFont(_ weight: Font.Weight = .regular) -> some View {
@@ -1006,6 +1020,13 @@ extension Quiet {
         }
     }
 
+    /// Black or white, whichever reads on that colour.
+    static func onProject(_ index: UInt32) -> Color {
+        let ink = { (dark: Bool) in ContextAccent.foreground(on: ProjectColor.rgb(index, dark: dark)).r == 0 ? UIColor.black : .white }
+        let (light, dark) = (ink(false), ink(true))
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+
     static func project(_ index: UInt32) -> Color {
         Color(uiColor: projectUI(index))
     }
@@ -1096,9 +1117,9 @@ struct ProjectColorMenu: View {
 /// VoiceOver reads.
 struct ProviderIcon: View {
     var provider: String
-    /// The mark's side; by default about a caption's cap height, following the reader's text size.
-    var size: CGFloat? = nil
-    @ScaledMetric(relativeTo: .footnote) private var standard: CGFloat = 11
+    /// The mark's side at the standard text size, growing with it; by default about a caption's cap height.
+    var size: CGFloat = 11
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
 
@@ -1119,7 +1140,7 @@ struct ProviderIcon: View {
 
     var body: some View {
         if !provider.isEmpty {
-            let side = size ?? standard
+            let side = size * scale
             Group {
                 if let image = model.logos.image(model.harnesses.harness(provider), dark: scheme == .dark) {
                     Image(uiImage: image)

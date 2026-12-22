@@ -1326,7 +1326,7 @@ final class AppModelTests: XCTestCase {
             model.listing.tree().sections.first { $0.title == "vendetta" }?.rows.map(\.id) ?? []
         }
         let rows = try XCTUnwrap(model.listing.tree().sections.first { $0.title == "vendetta" }?.rows)
-        let lines = rows.flatMap { $0.lines(folded: FoldedTeams(), searching: false) }
+        let lines = rows.flatMap { $0.lines(folded: FoldedTeams()) }
         let run = try XCTUnwrap(lines.indices.map { TreeSection.siblings(lines, at: $0) }.first { $0.count > 2 })
         let moved = Array(run.reversed())
         let others = vendetta().filter { !run.contains($0) }
@@ -2742,8 +2742,8 @@ final class AppModelTests: XCTestCase {
         // In the server's order: Checkout lead, then Holiday banner.
         XCTAssertEqual(store.team.map(\.id), ["t-checkout", "t-banner"])
         XCTAssertEqual(Set(store.team[0].team.map(\.id)), ["t-payments", "t-tax"])
-        XCTAssertEqual(store.lines(folded: FoldedTeams(), searching: false).map(\.depth), [0, 1, 2, 2, 1])
-        XCTAssertEqual(store.lines(folded: FoldedTeams("t-checkout"), searching: false).map(\.id), ["t-store", "t-store/t-checkout", "t-store/t-banner"])
+        XCTAssertEqual(store.lines(folded: FoldedTeams()).map(\.depth), [0, 1, 2, 2, 1])
+        XCTAssertEqual(store.lines(folded: FoldedTeams("t-checkout")).map(\.id), ["t-store", "t-store/t-checkout", "t-store/t-banner"])
         // A sub-manager released leaves its team and keeps its own.
         let left = await model.release(["t-checkout"])
         XCTAssertTrue(left)
@@ -2867,7 +2867,7 @@ final class AppModelTests: XCTestCase {
         _ = await wait { model.isOnline && model.synced }
         XCTAssertEqual(model.state.topics["t-checklist"]?.managers, ["t-lead", "t-boss"])
         let mux = try XCTUnwrap(model.state.tree().sections.first { $0.title == "vendetta" })
-        let lines = mux.rows.flatMap { $0.lines(folded: FoldedTeams(), searching: false) }
+        let lines = mux.rows.flatMap { $0.lines(folded: FoldedTeams()) }
         let checklist = lines.filter { $0.topic.id == "t-checklist" }
         XCTAssertEqual(Set(checklist.map(\.parent)), ["t-lead", "t-boss"])
         XCTAssertEqual(Set(lines.map(\.id)).count, lines.count)
@@ -3898,6 +3898,39 @@ extension AppModelTests {
         model.homeCovered = false
         let caughtUp = await wait { model.homeListing == model.listing && homeReads.count > 0 }
         XCTAssertTrue(caughtUp)
+    }
+
+    /// A chat over the list holds the list still, never the Inbox tab's number.
+    func testTheInboxNumberMovesWhileAChatCoversTheList() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced && model.needsYou > 0 }
+        let socket = try XCTUnwrap(MockSocket.live)
+        guard case .object(var coach) = socket.snapshot()["topics"].array?.first(where: { $0["id"] == "t-coach" }) else {
+            return XCTFail("no coach")
+        }
+        let before = model.needsYou, shown = model.stateGroups
+        model.homeCovered = true
+        coach["state"] = "question"
+        socket.event(["type": "topic", "topic": .object(coach)])
+        let counted = await wait { model.needsYou == before + 1 }
+        XCTAssertTrue(counted, "\(before) then \(model.needsYou)")
+        XCTAssertEqual(model.stateGroups, shown, "the covered list stays")
+        model.homeCovered = false
+        let caughtUp = await wait { model.stateGroups == model.liveGroups }
+        XCTAssertTrue(caughtUp)
+    }
+
+    /// A snoozed chat's row rests on its title, and says the rest again as its snooze ends.
+    func testARowChangesAsItsSnoozeEnds() async throws {
+        MockSocket.snoozed = ["t-coach": (Date().timeIntervalSince1970 * 1000).rounded() + 3000]
+        defer { MockSocket.snoozed = [:] }
+        let model = model()
+        model.start()
+        let rested = await wait { model.isOnline && model.synced && model.feed("t-coach").words.rests == true }
+        XCTAssertTrue(rested)
+        let woke = await wait(6) { model.feed("t-coach").words.rests != true }
+        XCTAssertTrue(woke)
     }
 
     func testHistoryProviderIndexTracksHistoryAndClearsOnUnpair() async throws {

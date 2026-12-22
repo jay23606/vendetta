@@ -23,7 +23,7 @@ struct ChatListRow: View {
     var team: TeamFold? = nil
     var choice: Choice? = nil
     /// The rows a drag may move it among, itself included, read when a drag starts; nil when it
-    /// does not move, as while choosing or searching.
+    /// does not move, as while choosing.
     var siblings: (() -> [String])? = nil
     /// Under its project's heading, which says the project.
     var inProject = false
@@ -86,7 +86,7 @@ struct ChatListRow: View {
         }
     }
 
-    /// Its title; beneath a manager, whose team it is listed in, as the row no longer says it.
+    /// Its title, and the team it is listed in beneath its manager, which only its indent shows.
     private var spoken: String {
         guard let manager = ancestors.last.flatMap({ model.listing.topics[$0] }) else { return title }
         return "\(title), in \(manager.title)'s team"
@@ -127,15 +127,15 @@ struct RowDrag: Equatable {
     }
 }
 
-/// Drags a chat row among its siblings, through the server's list order: a press lifts it, a
-/// line on a sibling's top or bottom edge shows where it lands. Rows it may not land beside
-/// take no drop.
 /// Reference box for row drop height so reading it on drag never invalidates rows while scrolling.
 @MainActor
 private final class RowHeightBox {
     var value: CGFloat = 0
 }
 
+/// Drags a chat row among its siblings, through the server's list order: a press lifts it, a
+/// line on a sibling's top or bottom edge shows where it lands. Rows it may not land beside
+/// take no drop.
 struct RowReorder: ViewModifier {
     @Environment(AppModel.self) private var model
     var topic: String
@@ -269,6 +269,8 @@ struct SelectionBar: View {
                     "Delete", symbol: "trash", id: "selection-delete",
                     enabled: joinable && selected.allSatisfy(\.access.manages), delete)
             }
+            // Five names side by side: like the tab bar's, they stop growing where they would no longer fit.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
@@ -292,8 +294,7 @@ struct SelectionBar: View {
         Button(action: run) {
             VStack(spacing: 3) {
                 Image(systemName: symbol).font(.title3)
-                // Four actions share the bar: a long name takes a second line.
-                Text(title).font(.caption.weight(.medium)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
+                Text(title).font(.caption.weight(.medium)).lineLimit(3).multilineTextAlignment(.center).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 48)
             .foregroundStyle(enabled ? Quiet.ink : Quiet.faint)
@@ -301,6 +302,7 @@ struct SelectionBar: View {
         }
         .buttonStyle(.borderless)
         .disabled(!enabled)
+        .accessibilityShowsLargeContentViewer()
         .accessibilityIdentifier(id)
     }
 }

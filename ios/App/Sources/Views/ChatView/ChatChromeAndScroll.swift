@@ -128,7 +128,7 @@ private struct ChatTitleWords: View {
                         .accessibilityLabel(busy)
                 }
                 if topic != nil {
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Quiet.muted)
+                    Image(systemName: "chevron.down").symbolSize(9, .bold).foregroundStyle(Quiet.muted)
                         .accessibilityHidden(true)
                 }
             }
@@ -162,9 +162,9 @@ struct LimitClock: ViewModifier {
 }
 
 extension AppModel {
-    /// The state a chat's title shows: none known while its worker is out of reach.
+    /// The state a chat's title shows, its row's: none known while its host, sandbox or share is out of reach.
     func headState(_ info: Topic) -> AgentState {
-        unreachableWorker(info) != nil ? .unknown : shownState(info)
+        feed(info.id).look.state
     }
 }
 

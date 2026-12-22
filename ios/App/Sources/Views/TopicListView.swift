@@ -170,8 +170,8 @@ struct TopicListView: View {
                 Button("Resume") { Task { await model.resume(entry) } }
             }
         }
-        .task(id: model.isOnline) {
-            // Project headers show task and schedule buttons when a project has any.
+        .task(id: [model.isOnline, model.listing.personalHub]) {
+            // Project headings show how many tasks and schedules a project has.
             // Each connection reloads them: changes made while away arrive
             // only this way; while connected, the server pushes task changes.
             guard model.isOnline else { return }
@@ -360,29 +360,24 @@ private struct ChatsTabView: View, Equatable {
     /// Every project's chats in its tree: teams nested under their managers, each project folding.
     @ViewBuilder
     private func projectRows(_ tree: Tree) -> some View {
-        // Each project's agents by state, exited ones counted too.
-        let summaries = model.summaries
         ForEach(tree.sections) { section in
             let folded = collapsed.contains(section.title)
             Section {
                 if !folded {
                     // A team counts as one: its members show with their manager.
                     let limit = projectLimit <= 0 ? section.rows.count : projectLimit
-                    // Folded teams unfold while the titles filter the list, so matches show.
                     // A dragged manager's team folds until the drop.
                     let folds = FoldedTeams(foldedRaw + (model.rowDrag.flatMap { $0.shown ? "\n\($0.id)" : nil } ?? ""))
-                    let filtered = false
                     // A project's chats beneath it, whatever checkout or worktree each runs in;
                     // a manager's team beneath it, a sub-manager's beneath that.
-                    let lines = section.rows.prefix(limit).flatMap { $0.lines(folded: folds, searching: filtered) }
+                    let lines = section.rows.prefix(limit).flatMap { $0.lines(folded: folds) }
                     // Each row moves only among its siblings: its level, beneath the same manager, in its group.
-                    let moves = !filtered && !selecting
                     ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
-                        let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: section.teams) { fold(line.row.id) }
+                        let team = TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: section.teams) { fold(line.row.id) }
                         chatRow(
                             line.topic, depth: line.depth, ancestors: line.ancestors, team: team, inProject: true,
                             rule: at + 1 < lines.count,
-                            siblings: moves ? { TreeSection.siblings(lines, at: at) } : nil)
+                            siblings: selecting ? nil : { TreeSection.siblings(lines, at: at) })
                     }
                     if section.rows.count > limit {
                         RouteLink(route: .project(section.title), button: true) {
@@ -396,40 +391,17 @@ private struct ChatsTabView: View, Equatable {
                     }
                 }
             } header: {
-                HStack(spacing: 0) {
-                    Button {
-                        tapHeader(section.title)
-                    } label: {
-                        ProjectHeader(
-                            section: section, summary: summaries[section.title],
-                            pinned: model.pins.pinned(project: section.title), folded: folded, need: model.projectFiles.need(project: section.title))
-                    }
-                    .buttonStyle(.plain)
-                    .layoutPriority(1)
-                    .accessibilityHint("Opens the project and shows its agents; on the open project, hides them")
-                    if !section.topics.isEmpty {
-                        FoldChevron(project: section.title, folded: folded, noun: "agents") {
-                            withAnimation(.quietMotion) { toggle(section.title) }
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    // A shared project's agents start at its sharer's: none while they are out of reach.
-                    if model.listing.groups[section.id]?.startsAgents ?? true {
-                        NewAgentHere(project: section.title) { newAgent = .init(project: section.title, here: true) }
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                ProjectHeading(
+                    section: section, folded: folded, fold: { withAnimation(.quietMotion) { toggle(section.title) } },
+                    open: { tapHeader(section.title) }, newAgent: { newAgent = .init(project: section.title, here: true) }
+                )
                 .padding(.top, rowSize.headerAbove)
                 .quietHeaderSurface()
-                .contextMenu { projectMenu(section.title, group: section.id) }
+                .contextMenu {
+                    ProjectMenu(project: section.title, group: section.id) { newAgent = .init(project: section.title, here: true) }
+                }
             }
         }
-    }
-
-    /// A project's actions, from its heading's long press: a view of their
-    /// own, as whether the project has unread chats changes with any new message.
-    private func projectMenu(_ project: String, group: String) -> some View {
-        ProjectMenu(project: project, group: group) { newAgent = .init(project: project, here: true) }
     }
 
     private func chatRow(

@@ -162,7 +162,7 @@ final class AppModel {
         didSet {
             lateListing = nil
             members = nil
-            if !homeCovered && homeListing != listing { homeListing = listing }
+            if homeCovered { regroup() } else if homeListing != listing { homeListing = listing }
             placeDeclared()
             // Pins, managers' names and voice are in every row's menu.
             refreshMenus(feeds.keys)
@@ -170,17 +170,19 @@ final class AppModel {
         }
     }
 
-    /// What a row reads of the kit once for each value, its harness's name and a
-    /// manager's colour, and the listing's tree a manager's header counts its team
-    /// in, asked as the listing, history, harnesses or colours change: never as a
+    /// The home list's snapshot: held still while covered on a phone so background
+    /// chat traffic never invalidates the hidden home rows, while `listing` stays live
+    /// for pushed screens (`ProjectView`, `ChatTitle`).
     var homeListing = Listing() {
         didSet {
             summarize()
             regroup()
         }
     }
-    /// The By state list's sections, worked out when the home list's chats, their states, unread or newest
-    /// messages change, never while drawing.
+    /// The By state sections as they are now, for the Inbox tab's number and a project's screen: worked out when
+    /// the chats, their states, unread or newest messages change, never while drawing.
+    var liveGroups: [StateGroup] = []
+    /// The same as the By state list shows them, held still while a chat covers it.
     var stateGroups: [StateGroup] = []
     /// The By project list as the kit orders it, worked out with the counts.
     var projectLayout = ProjectLayout()

@@ -16,6 +16,7 @@ enum HomeGrouping: String, CaseIterable, Identifiable {
     }
     var id: Self { self }
 
+    var title: String { self == .state ? "Inbox" : "Projects" }
     var menu: String { self == .state ? "By state" : "By project" }
     var symbol: String { self == .state ? "circle.dotted" : "folder" }
 }
@@ -40,14 +41,14 @@ struct ProjectLayout: Equatable {
 
 enum HomeGroups {
     /// What the kit reads of every chat the home list shows.
-    @MainActor private static func chats(_ listing: Listing, model: AppModel) -> [StateChat] {
+    @MainActor private static func chats(_ listing: Listing, model: AppModel, unread: (ChatFeed) -> Int) -> [StateChat] {
         var chats: [StateChat] = []
         for topic in listing.topics.values where !topic.master {
             let feed = model.feed(topic.id)
             chats.append(
                 StateChat(
                     topic: topic.id, state: WireTopicState(rawValue: model.shownState(topic).rawValue),
-                    unread: feed.homeUnread > 0, sinceMs: feed.lines.sinceMs ?? topic.createdMs,
+                    unread: unread(feed) > 0, sinceMs: feed.lines.sinceMs ?? topic.createdMs,
                     snoozedUntilMs: topic.snoozedUntilMs, settled: topic.settled != nil, group: topic.group, muted: topic.muted))
         }
         return chats
@@ -60,9 +61,9 @@ enum HomeGroups {
         return StateGroup(id: section.kind.rawValue, title: section.title, topics: rows.map(\.topic), folds: section.folded)
     }
 
-    /// The sections for what the home list shows. Worked out by the model, never while drawing.
+    /// The sections of the chats as they are. Worked out by the model, never while drawing.
     @MainActor static func byState(_ listing: Listing, model: AppModel, now: Date = Date()) -> [StateGroup] {
-        let out = ListSections.sections(.state, list: listing.list, chats: chats(listing, model: model), nowMs: ms(now))
+        let out = ListSections.sections(.state, list: listing.list, chats: chats(listing, model: model, unread: \.unread), nowMs: ms(now))
         return out.sections.filter { !$0.rows.isEmpty }.map { group($0, rows: $0.rows) }
     }
 
@@ -77,7 +78,7 @@ enum HomeGroups {
     @MainActor static func byProject(_ listing: Listing, model: AppModel, now: Date = Date()) -> ProjectLayout {
         let tree = listing.tree(exited: true, starting: model.resumingTopics, once: true).withStatuses(groups: listing.groups)
         let at = ms(now)
-        let out = ListSections.sections(.project, list: listing.list, chats: chats(listing, model: model), nowMs: at)
+        let out = ListSections.sections(.project, list: listing.list, chats: chats(listing, model: model, unread: \.homeUnread), nowMs: at)
         var layout = ProjectLayout(tree: tree)
         for section in out.sections where section.kind == .snoozed || section.kind == .settled {
             let rows = section.rows.filter { parked(listing.topics[$0.topic], at) }
@@ -104,22 +105,20 @@ enum HomeGroups {
 extension AppModel {
     /// How the agents of `chats` stand, counted by the By state sections: "2 need you · 3 working"; empty when none does.
     func standing(_ chats: Set<String>) -> String {
-        let groups = HomeGroups.byState(listing, model: self)
-        func count(_ id: String) -> Int { groups.first { $0.id == id }?.topics.count { chats.contains($0) } ?? 0 }
+        func count(_ id: String) -> Int { liveGroups.first { $0.id == id }?.topics.count { chats.contains($0) } ?? 0 }
         let asking = count("needs_you"), working = count("working")
         return [asking > 0 ? "\(asking) \(asking == 1 ? "needs" : "need") you" : nil, working > 0 ? "\(working) working" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
     /// How many chats the Needs you section holds: the number on the Inbox tab, and the same everywhere.
-    var needsYou: Int { stateGroups.first { $0.id == "needs_you" }?.topics.count ?? 0 }
+    var needsYou: Int { liveGroups.first { $0.id == "needs_you" }?.topics.count ?? 0 }
 
-    /// Works the By state sections out again from what the home list shows, keeping them when nothing changed,
-    /// and again when the next snooze ends.
+    /// Works the By state sections out again, keeping them when nothing changed, and again when the next snooze ends.
     func regroup() {
-        guard !homeCovered else { return }
-        let next = HomeGroups.byState(homeListing, model: self)
-        if next != stateGroups { setStateGroups(next) }
+        let next = HomeGroups.byState(listing, model: self)
+        if next != liveGroups { liveGroups = next }
+        if !homeCovered, next != stateGroups { stateGroups = next }
         wakeSnoozed()
     }
 
@@ -165,8 +164,9 @@ struct StateHeader: View {
 
     var body: some View {
         Button(action: toggle) {
-            ListLabel(group.title, count: group.topics.count, open: open ? nil : false)
+            ListLabel(group.title, count: group.topics.count, open: open)
                 .padding(.top, size.headerAbove)
+                .frame(minHeight: 44, alignment: .bottom)
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain)
@@ -177,7 +177,7 @@ struct StateHeader: View {
     }
 }
 
-/// The home screen's top: "Inbox", whose menu holds how the list is grouped, History, Select agents and
+/// The home screen's top: "Inbox", or "Projects" by project, whose menu holds how the list is grouped, History, Select agents and
 /// Mark all as read; then search and a new chat.
 struct HomeHeader: View {
     @Environment(AppModel.self) private var model
@@ -201,15 +201,15 @@ struct HomeHeader: View {
             } else {
                 Menu { items } label: {
                     HStack(spacing: 6) {
-                        Text("Inbox").screenTitle()
-                        Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(Quiet.muted)
+                        Text(grouping.title).screenTitle()
+                        Image(systemName: "chevron.down").symbolSize(14, .semibold).foregroundStyle(Quiet.muted)
                             .padding(.top, 4)
                     }
                     .lineLimit(1)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Inbox")
+                .accessibilityLabel(grouping.title)
                 .accessibilityValue(grouping.menu)
                 .accessibilityHint("How the list is grouped, and what to do with it")
                 .accessibilityAddTraits(.isHeader)
@@ -538,7 +538,8 @@ struct HistoryScreen: View {
     }
 }
 
-/// The times Snooze offers, from the kit, and a time of the owner's own. Sized to its content.
+/// The times Snooze offers, from the kit, and a time of the owner's own. Sized to its content, and scrolls where that
+/// is taller than the screen.
 struct SnoozeSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -548,8 +549,8 @@ struct SnoozeSheet: View {
     @State private var detent: PresentationDetent?
 
     var body: some View {
-        let small = PresentationDetent.height(Self.header + CGFloat(pick.choices.count) * Self.row + 20)
-        let tall = PresentationDetent.height(Self.header + CGFloat(pick.choices.count + 2) * Self.row + 20)
+        let small = PresentationDetent.height(header + CGFloat(pick.choices.count) * row + 20)
+        let tall = PresentationDetent.height(header + CGFloat(pick.choices.count + 2) * row + 20)
         VStack(spacing: 0) {
             ZStack {
                 Text("Snooze until").font(.headline).foregroundStyle(Quiet.ink)
@@ -561,7 +562,8 @@ struct SnoozeSheet: View {
                 }
             }
             .padding(.horizontal, Quiet.Metrics.side)
-            .frame(height: Self.header)
+            .frame(minHeight: header)
+            ScrollView {
             VStack(spacing: 0) {
                 ForEach(pick.choices) { choice in
                     Button {
@@ -579,7 +581,7 @@ struct SnoozeSheet: View {
                             }
                         }
                         .padding(.horizontal, Quiet.Metrics.side)
-                        .frame(height: Self.row)
+                        .frame(minHeight: row)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -592,16 +594,17 @@ struct SnoozeSheet: View {
                             .accessibilityIdentifier("snooze-picker")
                     }
                     .padding(.horizontal, Quiet.Metrics.side)
-                    .frame(height: Self.row)
+                    .frame(minHeight: row)
                     Button("Snooze") { snooze(custom) }
                         .fontWeight(.semibold)
                         .foregroundStyle(Quiet.ink)
-                        .frame(maxWidth: .infinity, minHeight: Self.row, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: row, alignment: .leading)
                         .padding(.horizontal, Quiet.Metrics.side)
                         .accessibilityIdentifier("snooze-custom-done")
                 }
             }
-            Spacer(minLength: 0)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .background(Quiet.paper)
         .presentationDetents([small, tall], selection: Binding(get: { detent ?? small }, set: { detent = $0 }))
@@ -609,8 +612,8 @@ struct SnoozeSheet: View {
         .tint(Quiet.ink)
     }
 
-    private static let header: CGFloat = 56
-    private static let row: CGFloat = 48
+    @ScaledMetric(relativeTo: .headline) private var header: CGFloat = 56
+    @ScaledMetric(relativeTo: .body) private var row: CGFloat = 48
 
     private func snooze(_ until: Date) {
         Haptics.select()

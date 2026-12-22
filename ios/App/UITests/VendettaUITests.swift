@@ -549,6 +549,23 @@ final class VendettaUITests: XCTestCase {
         }
     }
 
+    /// A project's heading in the list: its tasks and schedules a tap away, everything else in its menu.
+    func testAProjectsHeadingLeadsToItsTasksAndSchedules() {
+        let app = launch()
+        let tasks = app.buttons["project-tasks-vendetta"]
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["project-schedules-vendetta"].exists)
+        XCTAssertGreaterThanOrEqual(tasks.frame.height, 44)
+        screenshot(app, "project-heading")
+        app.buttons["project-menu-vendetta"].tap()
+        XCTAssertTrue(app.buttons["Project schedules"].waitForExistence(timeout: 5))
+        app.buttons["Open project"].tap()
+        XCTAssertTrue(app.buttons["project-pin"].waitForExistence(timeout: 5), "Pin is a button of its own")
+        app.buttons["project-pin"].tap()
+        expectation(for: NSPredicate(format: "label == 'Unpin project'"), evaluatedWith: app.buttons["project-pin"])
+        waitForExpectations(timeout: 5)
+    }
+
     /// A project's screen: new agent in its bar, its tasks and schedules as rows.
     func testAProjectScreenHasItsAgentsTasksAndSchedules() {
         let app = launch()

@@ -200,15 +200,15 @@ struct TasksView: View {
                 ForEach(finished) { task in
                     HStack(spacing: 0) {
                         TaskCheck(done: true)
-                            .frame(width: TaskRow.check, height: 44)
                         Text(task.title)
                             .font(Quiet.Fonts.rowTitle)
                             .strikethrough(color: Quiet.faint)
                             .foregroundStyle(Quiet.muted)
                         Spacer()
-                        Button("Reopen") { reopen(task) }
+                        Button { reopen(task) } label: {
+                            Text("Reopen").secondFont().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }
                             .buttonStyle(.borderless)
-                            .secondFont()
                             .disabled(working.contains(task.id))
                     }
                     .quietTaskRow()
@@ -303,7 +303,7 @@ enum SnoozeChoice: CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .hour: return "1 Hour"
+        case .hour: return "1 hour"
         case .evening: return "This evening"
         case .tomorrowMorning: return "Tomorrow morning"
         case .nextWeek: return "Next week"
@@ -383,23 +383,16 @@ struct TaskRow: View {
     var busy = false
     let complete: () -> Void
     let edit: () -> Void
-    /// The checkbox's tap area: its circle stands in the lists' icon column, the words where theirs start.
-    static let check: CGFloat = 42
 
     var body: some View {
         let now = Date()
         let snoozed = task.snoozed(at: now) && !task.overdue(at: now)
         HStack(alignment: .top, spacing: 0) {
             Button(action: complete) {
-                ZStack {
-                    if busy {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        TaskCheck(done: false)
-                    }
-                }
-                .frame(width: Self.check, height: Quiet.Metrics.taskRow)
-                .contentShape(Rectangle())
+                TaskCheck(done: false)
+                    .opacity(busy ? 0 : 1)
+                    .overlay { if busy { ProgressView().controlSize(.small) } }
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(busy)
@@ -429,7 +422,8 @@ struct TaskRow: View {
     }
 }
 
-/// A task's checkbox: a hollow circle, or a filled disc with a check once done.
+/// A task's checkbox: a hollow circle, or a filled disc with a check once done, in the room a tap takes:
+/// the circle stands in the lists' icon column and on the title's first line, the words where theirs start.
 struct TaskCheck: View {
     var done: Bool
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 20
@@ -446,6 +440,7 @@ struct TaskCheck: View {
             }
         }
         .frame(width: size, height: size)
+        .frame(width: size + 22, height: size + 24)
         .accessibilityHidden(true)
     }
 }
@@ -900,8 +895,7 @@ struct TaskCalendar: View {
     }
 }
 
-/// A timed item on the hours: a soft block with its title, and its time in mono
-/// with what kind of date it is (due in the alarm tone once overdue).
+/// A timed item on the hours: a soft block with its title, and its time with what kind of date it is (due in the alarm tone once overdue).
 struct EntryBlock: View {
     let entry: AgendaEntry
     let zone: String
@@ -950,14 +944,16 @@ struct WeekStrip: View {
         let load = tasks.load(from: week, days: 7)
         VStack(spacing: 8) {
             HStack {
-                Button { move(-7) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous week")
+                Button { move(-7) } label: { arrow("chevron.left") }.accessibilityLabel("Previous week")
                 Spacer()
                 Text(day.formatted(.dateTime.month(.wide).year())).font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
                 Spacer()
                 if !calendar.isDateInToday(day) {
-                    Button("Today") { withAnimation(Quiet.motion(reduceMotion)) { day = Date() } }.secondFont()
+                    Button { withAnimation(Quiet.motion(reduceMotion)) { day = Date() } } label: {
+                        Text("Today").secondFont().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
                 }
-                Button { move(7) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next week")
+                Button { move(7) } label: { arrow("chevron.right") }.accessibilityLabel("Next week")
             }
             .buttonStyle(.borderless)
             HStack(spacing: 4) {
@@ -996,13 +992,17 @@ struct WeekStrip: View {
         .padding(.vertical, 8)
     }
 
+    private func arrow(_ symbol: String) -> some View {
+        Image(systemName: symbol).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }
+
     private func move(_ days: Int) {
         Haptics.select()
         withAnimation(Quiet.motion(reduceMotion)) { day = tasks.calendar.date(byAdding: .day, value: days, to: day) ?? day }
     }
 }
 
-/// One task on the calendar: its time in mono, its title, and what kind of
+/// One task on the calendar: its time, its title, and what kind of
 /// date it is as a word (due in the alarm tone once overdue).
 struct EntryRow: View {
     let entry: AgendaEntry

@@ -13,6 +13,7 @@ struct TopicRow: View, Equatable {
     }
     @Environment(AppModel.self) private var model
     @Environment(\.rowSize) private var size
+    @Environment(\.dynamicTypeSize) private var typeSize
     var topic: Topic
     var title: String
     /// How deep beneath a top-level chat: a member is indented under its manager.
@@ -47,15 +48,13 @@ struct TopicRow: View, Equatable {
             first(feed, look, shrunk: shrunk)
             if !shrunk {
                 Group {
-                    if topic.master {
-                        if let said = said(feed) { Text(said).secondLine().lineLimit(1) }
-                    } else if !resting(look) {
+                    if feed.words.rests != true {
                         if let ask = feed.words.ask {
                             Text(ask).secondLine(Quiet.ink).lineLimit(1)
-                        } else if look.unread, look.state == .idle || look.state == .unknown, let said = said(feed) {
-                            Text(said).secondLine().lineLimit(1)
+                        } else if let last = feed.words.last {
+                            Text(last).secondLine().lineLimit(1)
                         }
-                        last(feed)
+                        if !topic.master { last(feed) }
                     }
                 }
                 .padding(.leading, words)
@@ -67,17 +66,6 @@ struct TopicRow: View, Equatable {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(spoken(feed, look))
-    }
-
-    /// Settled, snoozed or ended: nothing more to say than its name.
-    private func resting(_ look: RowLook) -> Bool {
-        look.state == .exited || topic.settled != nil || (topic.snoozedUntilMs ?? 0) > Int64(Date().timeIntervalSince1970 * 1000)
-    }
-
-    /// Its last words; nil while the line would only name its state.
-    private func said(_ feed: ChatFeed) -> String? {
-        let words = feed.lines.subtitle
-        return words.isEmpty || words == feed.look.state.label ? nil : words
     }
 
     private func first(_ feed: ChatFeed, _ look: RowLook, shrunk: Bool) -> some View {
@@ -108,7 +96,7 @@ struct TopicRow: View, Equatable {
                             .accessibilityHidden(true)
                     }
                     // A row of one line has its team's fold here, before the time, which keeps its column.
-                    if folded != nil, topic.master || resting(look) { TeamFoldMark(folded: folded) }
+                    if folded != nil, topic.master || feed.words.rests == true { TeamFoldMark(folded: folded) }
                     if let waited = feed.right.waited {
                         Text(waited).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1).fixedSize()
                             .frame(minWidth: timeWidth, alignment: .trailing)
@@ -118,19 +106,37 @@ struct TopicRow: View, Equatable {
         }
     }
 
-    /// Where it runs, whole for its host; at the end who works with it, then what it changed. Its manager's
-    /// name stands where all of it fits, else not at all: the branch goes before it.
+    /// Where it runs, whole for its host; at the end who works with it, then what it changed, on a line of their
+    /// own at accessibility sizes. Its manager's name stands where all of it fits, else not at all: the branch
+    /// goes before it.
+    @ViewBuilder
     private func last(_ feed: ChatFeed) -> some View {
         let alone = feed.words.team == nil && feed.words.subagents == nil && !inProject
         let manager = alone ? feed.place.first { $0.kind == .manager }?.text : nil
-        return HStack(spacing: 8) {
-            PlaceLine(parts: feed.place, provider: provider, without: inProject ? [.project, .manager] : [.manager])
-                .layoutPriority(1)
-            ViewThatFits(in: .horizontal) {
-                if let manager { Text(manager).foregroundStyle(Quiet.muted).fixedSize() }
-                Color.clear.frame(width: 0, height: 0)
+        let place = PlaceLine(parts: feed.place, provider: provider, without: inProject ? [.project, .manager] : [.manager])
+        Group {
+            if typeSize.isAccessibilitySize {
+                place
+                if !alone || folded != nil || feed.right.git != nil { ends(feed) }
+            } else {
+                HStack(spacing: 8) {
+                    place.layoutPriority(1)
+                    ViewThatFits(in: .horizontal) {
+                        if let manager { Text(manager).foregroundStyle(Quiet.muted).fixedSize() }
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    ends(feed)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .font(Quiet.Fonts.time)
+        .lineLimit(1)
+    }
+
+    /// Who works with it, then what it changed.
+    private func ends(_ feed: ChatFeed) -> some View {
+        HStack(spacing: 8) {
             if feed.words.team == nil, let subagents = feed.words.subagents {
                 Text(subagents).foregroundStyle(Quiet.ink2).fixedSize()
             }
@@ -139,12 +145,10 @@ struct TopicRow: View, Equatable {
             }
             if let git = feed.right.git { Text(git).foregroundStyle(Quiet.muted).fixedSize() }
         }
-        .font(Quiet.Fonts.time)
-        .lineLimit(1)
     }
 
     private func spoken(_ feed: ChatFeed, _ look: RowLook) -> String {
-        guard !resting(look) else { return look.spoken }
+        guard feed.words.rests != true else { return look.spoken }
         let place = feed.place.filter { !(inProject && $0.kind == .project) }.map(\.text).joined(separator: ", ")
         return [look.spoken, feed.words.ask, place, feed.words.team?.text ?? feed.words.subagents, feed.right.git]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ". ")
@@ -163,11 +167,11 @@ struct TopicRow: View, Equatable {
             RowStartMark(topic: topic)
         case .failed(let label):
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .symbolSize(11, .semibold)
                 .foregroundStyle(Quiet.alarm)
                 .accessibilityLabel(label)
         case .busy(let label):
-            Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
+            Spinner(color: Quiet.muted, lineWidth: 1.5).symbolFrame(11)
                 .accessibilityLabel(label)
         case nil:
             EmptyView()
@@ -177,8 +181,11 @@ struct TopicRow: View, Equatable {
 
 /// An agent in any list that is not the chat list: its state, its name and what the list adds after it; beneath,
 /// where it runs and on what, then what else the list says of it.
-struct AgentRow<Trailing: View, Detail: View>: View {
+struct AgentRow<Marks: View, Trailing: View, Detail: View>: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The first line's height, its state centred on it.
+    @ScaledMetric(relativeTo: .body) private var line: CGFloat = 21
     var topic: Topic?
     var title: String
     var state: AgentState
@@ -186,6 +193,9 @@ struct AgentRow<Trailing: View, Detail: View>: View {
     var picture: ChatPicture? = nil
     var place: [PlacePart] = []
     var provider: String? = nil
+    /// Right after its name.
+    @ViewBuilder var marks: Marks
+    /// At the end of its name's line; with `detail` on a line of their own at accessibility sizes.
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var detail: Detail
 
@@ -198,31 +208,44 @@ struct AgentRow<Trailing: View, Detail: View>: View {
                     StateGlyph(state: state, size: Quiet.Metrics.icon)
                 }
             }
-            .frame(minHeight: 21)
+            .frame(minHeight: line)
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                 HStack(spacing: 6) {
                     if let picture = picture ?? topic?.picture { OwnPicture(picture: picture, size: 20) }
                     Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
+                    marks
                     Spacer(minLength: 4)
-                    trailing
+                    if !typeSize.isAccessibilitySize { trailing }
                 }
                 HStack(spacing: 8) {
                     PlaceLine(
                         parts: topic.map { model.feed($0.id).place } ?? place,
                         provider: provider ?? topic?.provider ?? topic.flatMap { model.historyProvider(for: $0.id) })
                     Spacer(minLength: 0)
-                    detail
+                    if !typeSize.isAccessibilitySize { detail }
                 }
                 .font(Quiet.Fonts.time)
                 .foregroundStyle(Quiet.ink2)
                 .lineLimit(1)
+                if typeSize.isAccessibilitySize {
+                    HStack(spacing: 8) { trailing; detail }.font(Quiet.Fonts.time).foregroundStyle(Quiet.ink2).lineLimit(1)
+                }
             }
         }
         .contentShape(Rectangle())
     }
 }
 
-extension AgentRow where Detail == EmptyView {
+extension AgentRow where Marks == EmptyView {
+    init(
+        topic: Topic?, title: String, state: AgentState, provider: String? = nil, @ViewBuilder trailing: () -> Trailing,
+        @ViewBuilder detail: () -> Detail
+    ) {
+        self.init(topic: topic, title: title, state: state, provider: provider, marks: { EmptyView() }, trailing: trailing, detail: detail)
+    }
+}
+
+extension AgentRow where Marks == EmptyView, Detail == EmptyView {
     init(topic: Topic, title: String? = nil, state: AgentState? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.init(topic: topic, title: title ?? topic.title, state: state ?? topic.state, trailing: trailing) { EmptyView() }
     }
@@ -235,10 +258,10 @@ struct OwnPicture: View {
 
     var body: some View {
         switch picture {
-        case .emoji(let emoji): Text(emoji).font(.system(size: size * 0.85)).accessibilityHidden(true)
+        case .emoji(let emoji): Text(emoji).symbolSize(size * 0.85).accessibilityHidden(true)
         case .image(let id):
             PictureImage(id: id) { Quiet.paper3 }
-                .frame(width: size, height: size)
+                .symbolFrame(size)
                 .clipShape(RoundedRectangle(cornerRadius: size * Quiet.Metrics.pictureCorner, style: .continuous))
                 .accessibilityHidden(true)
         case .generated: EmptyView()

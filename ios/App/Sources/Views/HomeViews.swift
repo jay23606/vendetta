@@ -171,12 +171,13 @@ struct HistoryRow: View {
         AgentRow(
             topic: topic, title: entry.title, state: state, picture: entry.picture, place: entry.place, provider: entry.provider
         ) {
+            if entry.muted { MutedMark() }
             KeptMark(kept: entry.kept, ephemeral: entry.ephemeral)
             if model.keeping.contains(model.keepKey(entry)) {
-                Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
+                Spinner(color: Quiet.muted, lineWidth: 1.5).symbolFrame(11)
                     .accessibilityLabel(RowLook.words.keeping(kept: entry.kept))
             }
-            if entry.muted { MutedMark() }
+        } trailing: {
             // One still starting has none yet.
             let active = model.active(entry)
             if active.timeIntervalSince1970 > 0 {
@@ -185,13 +186,10 @@ struct HistoryRow: View {
                         .font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).fixedSize()
                 }
             }
-            if entry.deletesMs != nil {
-                Text("·").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).accessibilityHidden(true)
-                DeletesIn(deletesMs: entry.deletesMs, font: Quiet.Fonts.time)
-            }
         } detail: {
+            DeletesIn(deletesMs: entry.deletesMs, font: Quiet.Fonts.time)
             if model.deletingAgents.contains(entry.id) {
-                Spinner(color: Quiet.alarm, lineWidth: 1.5).frame(width: 13, height: 13)
+                Spinner(color: Quiet.alarm, lineWidth: 1.5).symbolFrame(13)
                     .accessibilityLabel(RowLook.words.deleting)
             } else if exited {
                 Text("Resume").fontWeight(.medium).foregroundStyle(Quiet.ink2)

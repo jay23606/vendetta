@@ -124,7 +124,7 @@ struct StartMark: View {
                     .foregroundStyle(view.tone.mark)
             }
         }
-        .frame(width: size, height: size)
+        .symbolFrame(size)
         .accessibilityHidden(true)
     }
 }

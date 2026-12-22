@@ -286,7 +286,7 @@ final class ChatStateTests: XCTestCase {
         let tree = Tree(
             list: .written([("g1", "p", rows)]), topics: topics, groups: ["g1": ProjectGroup(id: "g1", name: "p")], filter: "",
             exited: true, starting: [], project: nil)
-        let lines = tree.sections[0].rows[0].lines(folded: FoldedTeams(), searching: false)
+        let lines = tree.sections[0].rows[0].lines(folded: FoldedTeams())
         XCTAssertEqual(lines.count, length + 1, "nobody is lost")
         XCTAssertEqual(lines.map(\.depth).max(), Tree.deepest)
         XCTAssertEqual(lines.filter { $0.depth == Tree.deepest }.count, length + 1 - Tree.deepest)
