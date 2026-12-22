@@ -28,10 +28,10 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
     private var scrolls: [(view: UIScrollView, text: TextTiles)] = []
     private var copies: [UIButton] = []
     private var marks: [StepMark] = []
-    private var replies: [UIButton] = []
+    private var replies: [ReachButton] = []
     /// The plan item each reply button quotes, by its tag.
     private var quoted: [ProgressReply] = []
-    private var linkButtons: [UIButton] = []
+    private var linkButtons: [ReachButton] = []
     /// What each link button opens, by its tag.
     private var linked: [ChatBubble.StepLink] = []
     #if targetEnvironment(simulator) && arch(x86_64)
@@ -287,7 +287,8 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
                     for link in step.links {
                         guard let frame = links.next() else { break }
                         if linked.count == linkButtons.count {
-                            let button = UIButton(type: .custom)
+                            let button = ReachButton(type: .custom)
+                            button.reach = UIEdgeInsets(top: 10, left: 6, bottom: 10, right: 6)
                             button.contentHorizontalAlignment = .leading
                             button.titleLabel?.lineBreakMode = .byTruncatingTail
                             button.addTarget(self, action: #selector(openLink(_:)), for: .touchUpInside)
@@ -307,7 +308,9 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
                     }
                     if step.reply, let tap = taps.next() {
                         if quoted.count == replies.count {
-                            let button = UIButton(type: .custom)
+                            let button = ReachButton(type: .custom)
+                            button.reach = UIEdgeInsets(
+                                top: ProgressItemRow.reach.above, left: 6, bottom: ProgressItemRow.reach.below, right: 6)
                             button.setImage(
                                 UIImage(systemName: "arrowshape.turn.up.left", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)),
                                 for: .normal)
@@ -593,5 +596,14 @@ final class StepMark: UIView {
             bar.backgroundColor = Quiet.mutedUI
             bar.frame = CGRect(x: (size - size * 0.4) / 2, y: (size - 1.5) / 2, width: size * 0.4, height: 1.5)
         }
+    }
+}
+
+/// A button that takes taps past what it draws, as `tapArea` does.
+private final class ReachButton: UIButton {
+    var reach = UIEdgeInsets.zero
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.inset(by: UIEdgeInsets(top: -reach.top, left: -reach.left, bottom: -reach.bottom, right: -reach.right)).contains(point)
     }
 }

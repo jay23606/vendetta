@@ -440,12 +440,28 @@ struct ToolIcon: View {
         }
     }
 
+    /// How much larger icons beside words stand at the owner's text size, as `StateGlyph` does.
+    @MainActor static var scale: CGFloat { min(UIFontMetrics(forTextStyle: .body).scaledValue(for: 100) / 100, 2) }
+
     var body: some View {
         let kind = ToolCalls.kind(name)
-        Image(systemName: Self.symbol(kind))
-            .font(.system(size: 13))
-            .foregroundStyle(Color(uiColor: Quiet.kindUI(kind)))
-            .frame(width: Self.side, height: Self.side)
+        KindIcon(symbol: Self.symbol(kind), color: Color(uiColor: Quiet.kindUI(kind)))
+    }
+}
+
+/// An outline icon in the column a tool's icon has, growing with the words after it.
+struct KindIcon: View {
+    let symbol: String
+    let color: Color
+    var size: CGFloat = 13
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    var body: some View {
+        let side = ToolIcon.side * min(scale, 2)
+        Image(systemName: symbol)
+            .symbolSize(size)
+            .foregroundStyle(color)
+            .frame(width: side, height: side)
             .accessibilityHidden(true)
     }
 }

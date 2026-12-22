@@ -37,14 +37,14 @@ struct PageCard: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .secondFont(.semibold).foregroundStyle(Quiet.ink2)
-                        .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
+                        .frame(minWidth: 40, minHeight: 40).tapArea(above: 2, below: 2, sides: 2)
                 }
                 .accessibilityLabel("Page actions")
                 .accessibilityIdentifier("page-menu")
                 Button { full = true } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.footnote.weight(.semibold)).foregroundStyle(Quiet.ink2)
-                        .frame(minWidth: 44, minHeight: 40).contentShape(Rectangle())
+                        .frame(minWidth: 44, minHeight: 40).tapArea(above: 2, below: 2)
                 }
                 .accessibilityLabel("Open page full screen")
             }
@@ -235,7 +235,7 @@ struct PageSendPanel: View {
                     .foregroundStyle(Quiet.ink2)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Button("Open chat", action: openChat)
+                Button(action: openChat) { Text("Open chat").frame(minHeight: 36).tapArea(above: 4, below: 4, sides: 6) }
                     .font(Quiet.Fonts.section)
                     .accessibilityIdentifier("page-open-chat")
                 Button(action: close) {
@@ -244,8 +244,9 @@ struct PageSendPanel: View {
                         .foregroundStyle(Quiet.ink2)
                         .frame(width: 26, height: 26)
                         .background(Quiet.paper3, in: Circle())
+                        .frame(width: 36, height: 36)
+                        .tapArea(above: 4, below: 4, sides: 4)
                 }
-                .frame(minWidth: 36, minHeight: 36)
                 .accessibilityLabel("Close")
             }
             if let sent {

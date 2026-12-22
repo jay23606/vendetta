@@ -512,7 +512,7 @@ struct VoiceModeButton: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Quiet.ink2)
                 .frame(width: 40, height: 44)
-                .contentShape(Rectangle())
+                .tapArea(sides: 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Voice")

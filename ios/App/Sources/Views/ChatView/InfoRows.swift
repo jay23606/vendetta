@@ -48,7 +48,7 @@ struct FactRow<Value: View>: View {
             HStack(spacing: 8) { value }.secondLine(Quiet.ink).frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minHeight: 40)
-        .contentShape(Rectangle())
+        .tapArea(above: 2, below: 2)
         .accessibilityElement(children: control ? .contain : .combine)
     }
 }
@@ -171,11 +171,11 @@ struct InfoLimits: View {
                 Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 0) {
                     GridRow(alignment: .firstTextBaseline) {
                         heading(shared(now)).gridColumnAlignment(.leading).gridCellColumns(2)
-                        Text("used").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-                        Text("resets in").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                        // Each line says both itself.
+                        Text("used").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).accessibilityHidden(true)
+                        Text("resets in").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).accessibilityHidden(true)
                     }
                     .padding(.top, 6)
-                    .accessibilityHidden(true)
                     ForEach(limits) { line($0, now) }
                 }
             }
@@ -186,6 +186,7 @@ struct InfoLimits: View {
         (Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.ink2)
             + Text(age.map { " · \($0)" } ?? "").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted))
             .lineLimit(1).minimumScaleFactor(0.8)
+            .accessibilityAddTraits(.isHeader)
     }
 
     /// The age all the figures share, said once beside the plan's name.

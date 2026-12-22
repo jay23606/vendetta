@@ -196,16 +196,26 @@ extension AppModel {
         refreshMenus(chats)
     }
 
+    private func membersByManager() -> [String: [String]] {
+        if let members { return members }
+        var members: [String: [String]] = [:]
+        for topic in listing.topics.values { for id in topic.managers { members[id, default: []].append(topic.id) } }
+        self.members = members
+        return members
+    }
+
+    /// The agents `manager` manages directly, by id.
+    func members(of manager: String) -> [Topic] {
+        // Read so a view redraws as the chats change, the index kept or not.
+        let topics = listing.topics
+        return (membersByManager()[manager] ?? []).filter { $0 != manager }.compactMap { topics[$0] }.sorted { $0.id < $1.id }
+    }
+
     /// The states of everyone in `manager`'s team, at any depth; ended ones left out. It walks that
     /// team alone.
     func teamStates(_ manager: String) -> [String] {
         let topics = listing.topics
-        let members = members ?? {
-            var members: [String: [String]] = [:]
-            for topic in topics.values { for id in topic.managers { members[id, default: []].append(topic.id) } }
-            self.members = members
-            return members
-        }()
+        let members = membersByManager()
         guard var below = members[manager] else { return [] }
         var seen: Set<String> = []
         var states: [String] = []

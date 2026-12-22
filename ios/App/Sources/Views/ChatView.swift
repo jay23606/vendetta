@@ -138,9 +138,6 @@ struct ChatView: View {
         let threads = drawn.threads
         let found = matches(in: messages, runs: drawn.routine)
         let rows = drawn.rows
-        // Where an app interrupted a turn: under the last shown message at or before it.
-        let interruptMarks = drawn.interrupted
-        let lastMarked = messages.last.map { interruptMarks.contains($0.id) } ?? false
         let items = chatItems(drawn, away: away, starting: starting, found: found)
         let _ = prerender(rows)
         decorated(
@@ -198,7 +195,7 @@ struct ChatView: View {
             .background { Quiet.paper.ignoresSafeArea(edges: .top) }
         }
         .toolbarBackground(.hidden, for: .navigationBar)
-        // The chat's width, which the bars below never change: the Progress line fits itself to it.
+        // The chat's width, which the bars below never change: its title fits itself to it.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chatWidth = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
@@ -536,9 +533,12 @@ struct ChatView: View {
         } else if kind == "loading history" {
             ProgressView("Loading history")
                 .padding(.top, 120)
-        } else if kind.hasPrefix("starting") {
-            // The message box's strip says it starts.
+        } else if kind == "starting" {
+            // Its start's card says so, over the message box.
             Color.clear.frame(height: 120)
+        } else if kind == "starting state" {
+            ProgressView(AgentState.starting.label)
+                .padding(.top, 120)
         } else if kind == "loading" {
             ProgressView("Loading messages")
                 .padding(.top, 120)
@@ -629,7 +629,6 @@ struct ChatView: View {
             hidesToolCalls: !showToolCalls, dark: colorScheme == .dark, sender: sender, replies: look.replies, names: names(message))
     }
 
-    /// What the rows UIKit draws do, as `MessageRow` does.
     /// The chats a plan's items link to, by their names here.
     private func names(_ message: Message) -> [String: String] {
         guard let progress = message.progress else { return [:] }
@@ -642,6 +641,7 @@ struct ChatView: View {
         return names
     }
 
+    /// What the rows UIKit draws do, as `MessageRow` does.
     var bubbleActions: ChatBubble.Actions {
         ChatBubble.Actions(
             reply: { replyTo = $0 },

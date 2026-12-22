@@ -2,7 +2,7 @@ import SwiftUI
 import VendettaKit
 
 /// How often a start is worded again, so a slow one says so.
-private let startTick: TimeInterval = 2
+let startTick: TimeInterval = 2
 
 extension StartView.Tone {
     /// Quiet while starting, the question's tone while it needs the owner, the alarm once failed.

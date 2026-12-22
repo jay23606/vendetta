@@ -98,7 +98,7 @@ struct Composer: View {
                             self.replyTo = nil
                         } label: {
                             Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Quiet.ink2)
-                                .frame(width: 36, height: 36).contentShape(Rectangle())
+                                .frame(width: 36, height: 36).tapArea(above: 4, below: 4, sides: 4)
                         }
                         .accessibilityLabel("Cancel reply")
                     }
@@ -113,7 +113,7 @@ struct Composer: View {
                             self.replyItem = nil
                         } label: {
                             Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Quiet.ink2)
-                                .frame(width: 36, height: 36).contentShape(Rectangle())
+                                .frame(width: 36, height: 36).tapArea(above: 4, below: 4, sides: 4)
                         }
                         .accessibilityLabel("Cancel reply")
                         .accessibilityIdentifier("cancel-progress-reply")
@@ -198,7 +198,7 @@ struct Composer: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 } else {
                     if !queues { AttachButton(attachments: $attachments) }
-                    ComposerSettings(facts: facts, open: inspect).padding(.leading, queues ? 10 : 0)
+                    ComposerSettings(facts: facts, mode: model.feed(topic).topic?.permissionMode, open: inspect).padding(.leading, queues ? 10 : 0)
                     Spacer(minLength: 4)
                     if offersVoice { VoiceModeButton(topic: topic) }
                 }

@@ -235,9 +235,7 @@ final class ChatFeed {
     private func waitingWords() -> String? {
         let items = UInt32(queue?.items.count ?? 0)
         if queueStopped { return queueSummary(items: items, paused: queue?.paused == true, dropped: UInt32(dropped?.count ?? 0)) }
-        // The message an agent starts with stands in the chat already.
-        let waiting = cards?.cards.filter { topic?.start == nil || $0.waits == .queue } ?? []
-        if !waiting.isEmpty { return queueSummary(items: UInt32(waiting.count), paused: false, dropped: 0) }
+        if let waiting = cards?.cards, !waiting.isEmpty { return queueSummary(items: UInt32(waiting.count), paused: false, dropped: 0) }
         return queue != nil && topic?.state != .running ? queueSummary(items: items, paused: false, dropped: 0) : nil
     }
 

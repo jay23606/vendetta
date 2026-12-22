@@ -86,6 +86,8 @@ struct ProgressItemRow: View {
     var item: WireProgressItem
     var last = false
     var replies = true
+    /// A step that takes a reply is `row` tall under another, 4 apart, so its button takes 44 points.
+    static let reach: (row: CGFloat, above: CGFloat, below: CGFloat) = (40, 4, 12)
     @ScaledMetric(relativeTo: .subheadline) private var marker = Quiet.Metrics.stepMarker
 
     var body: some View {
@@ -141,9 +143,11 @@ struct ProgressItemRow: View {
                         .font(.footnote)
                         .foregroundStyle(Quiet.muted)
                         .frame(width: 32, height: 28)
-                        .contentShape(Rectangle())
+                        .tapArea(above: ProgressItemRow.reach.above, below: ProgressItemRow.reach.below, sides: 6)
                 }
                 .buttonStyle(.plain)
+                // The next step's is as far below as a finger needs.
+                .padding(.bottom, last ? 0 : ProgressItemRow.reach.row - 28)
                 .accessibilityLabel("Reply to \(item.text)")
                 .accessibilityIdentifier("progress-reply-\(item.id)")
             }
@@ -164,7 +168,7 @@ struct ProgressItemRow: View {
         switch item.status {
         case .done, .abandoned: Quiet.muted
         case .active: Quiet.ink
-        case .blocked: Quiet.alarm
+        case .blocked: Quiet.alarmInk
         case .pending: Quiet.ink2
         }
     }
@@ -185,7 +189,7 @@ private struct ProgressLinkLabel: LabelStyle {
         }
         .foregroundStyle(Quiet.muted)
         .frame(minHeight: 24)
-        .contentShape(Rectangle())
+        .tapArea(above: 10, below: 10, sides: 6)
     }
 }
 
@@ -238,7 +242,7 @@ struct ProgressUpdateLine: View {
     }
 }
 
-/// `Progress 3/7`: the word in sans, the figures in mono.
+/// `Progress 3/7`: the word, then the count.
 struct ProgressHeading: View {
     var done: UInt32
     var total: UInt32
@@ -321,18 +325,10 @@ extension Subagent.Status {
         case .waiting: .question
         }
     }
-
-    var tone: Color {
-        switch self {
-        case .pending: Quiet.muted
-        case .running: Quiet.live
-        case .waiting: Quiet.ask
-        }
-    }
 }
 
 extension Subagent {
-    /// Its type and model, as the strip's second line begins.
+    /// Its type and model, under its task.
     var about: String? {
         let parts = [kind, model].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -355,7 +351,7 @@ struct SubagentRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(subagent.description).secondFont().foregroundStyle(Quiet.ink).lineLimit(1)
                     Spacer(minLength: 4)
-                    if let started = subagent.started { SubagentTime(started: started) }
+                    if let started = subagent.started { RunningTime(since: started) }
                 }
                 if let about = subagent.about { Text(about).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(1) }
                 if let call = subagent.currentTool {
@@ -372,16 +368,40 @@ struct SubagentRow: View {
     }
 }
 
-/// How long a subagent has run, each second.
-struct SubagentTime: View {
-    let started: Date
+/// How long something has run, moving with the clock.
+struct RunningTime: View {
+    let since: Date
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            Text(Elapsed.text(max(0, context.date.timeIntervalSince(started))))
-                .font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.muted)
-                .fixedSize()
+        TimelineView(RunningSchedule(since: since)) { context in
+            Text(Elapsed.text(max(0, context.date.timeIntervalSince(since) + RunningSchedule.slack)))
         }
+        .font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.muted)
+        .fixedSize()
+    }
+}
+
+/// The moments its words change: each second of its first minute, then as each minute is full.
+struct RunningSchedule: TimelineSchedule {
+    let since: Date
+
+    func entries(from start: Date, mode: TimelineScheduleMode) -> AnySequence<Date> {
+        AnySequence {
+            var next: Date? = start
+            return AnyIterator {
+                defer { next = next.map(after) }
+                return next
+            }
+        }
+    }
+
+    /// A moment worked out from `since` reads back a hair short of it.
+    static let slack: TimeInterval = 0.001
+
+    func after(_ date: Date) -> Date {
+        let run = date.timeIntervalSince(since) + Self.slack
+        let step: TimeInterval = run < 60 ? 1 : 60
+        return since.addingTimeInterval(((run / step).rounded(.down) + 1) * step)
     }
 }
 
@@ -446,7 +466,7 @@ struct SubagentDetail: View {
                             HStack {
                                 Text("Running for").secondFont().foregroundStyle(Quiet.muted)
                                 Spacer()
-                                SubagentTime(started: started)
+                                RunningTime(since: started)
                             }
                             .padding(.vertical, 10)
                             field("Started", started.formatted(date: .omitted, time: .standard))
