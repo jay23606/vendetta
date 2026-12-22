@@ -1448,6 +1448,121 @@ fn a_picker_only_codexs_screen_shows_becomes_a_card_and_holds_messages_until_it_
 }
 
 #[test]
+fn a_card_stays_while_its_terminal_cannot_be_read_and_goes_once_it_shows_no_dialog() {
+    let (_directory, harness, mut router) = fixture("idle");
+    // Codex's state never tells of a dialog: only its screen does.
+    {
+        let mut h = harness.lock();
+        h.question_cards = true;
+        h.holds_behind_questions = true;
+        h.agents[0]["provider"] = json!("codex");
+    }
+    router.tick().unwrap();
+    let destination = router.state.topics[0].destination.clone().unwrap();
+    harness.lock().dialog_on_input = Some(screen_dialog(&"e".repeat(32)));
+    let cleared = harness.lock().cleared_keyboards.len();
+    let mut message = rich_update(1, destination.clone());
+    message.text = Some("sent while it is open".into());
+    harness.lock().rich_updates.push(message);
+    router.tick().unwrap();
+    assert_eq!(cards(&harness).len(), 1, "its card");
+    harness.lock().unread_terminals = vec!["live-a".into()];
+    let mut again = rich_update(2, destination.clone());
+    again.text = Some("sent while it is unread".into());
+    harness.lock().rich_updates.push(again);
+    for _ in 0..3 {
+        router.tick().unwrap();
+    }
+    assert_eq!(
+        harness.lock().cleared_keyboards.len(),
+        cleared,
+        "it keeps its buttons"
+    );
+    assert!(router.state.topics[0].question_pending);
+    assert_eq!(sent_prompts(&harness).len(), 1, "held behind it");
+    // An answer meanwhile types nothing, says why, and leaves the card.
+    harness.lock().dialog_receipt = Some(
+        json!({"id": "live-a", "answered": false, "rejected": true, "reason": "screen_unread"}),
+    );
+    click(&harness, 3, destination, &button(&harness, "1"));
+    router.tick().unwrap();
+    let said = format!("{:?}", harness.lock().callbacks);
+    assert!(
+        said.contains("could not read the agent's terminal"),
+        "{said}"
+    );
+    assert_eq!(harness.lock().cleared_keyboards.len(), cleared);
+    // Read again and closed: the card goes, the messages follow.
+    harness.lock().unread_terminals.clear();
+    harness.lock().dialog = None;
+    for _ in 0..4 {
+        router.tick().unwrap();
+    }
+    assert!(!router.state.topics[0].question_pending);
+    assert_eq!(harness.lock().cleared_keyboards.len(), cleared + 1);
+    let sent = sent_prompts(&harness);
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    assert!(sent[2].contains("sent while it is unread"));
+}
+
+#[test]
+fn a_message_goes_to_the_worker_though_the_terminal_cannot_be_read() {
+    let (_directory, harness, mut router) = fixture("idle");
+    router.tick().unwrap();
+    harness.lock().unread_terminals = vec!["live-a".into()];
+    update(&mut router, &harness, 1, "hello", false);
+    router.tick().unwrap();
+    assert_eq!(sent_prompts(&harness).len(), 1);
+    // What the worker refuses it for is what the owner reads.
+    harness.lock().input_receipt = Some(
+        json!({"id": "live-a", "submitted": false, "rejected": true, "reason": "screen_unread"}),
+    );
+    update(&mut router, &harness, 2, "again", false);
+    router.tick().unwrap();
+    let sent = sent_texts(&harness);
+    assert!(
+        sent.iter()
+            .any(|text| text.contains("could not read the agent's terminal")),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn a_chat_whose_agent_cannot_be_read_never_holds_back_the_others_messages() {
+    let (_directory, harness, mut router) = fixture("idle");
+    let mut other = agent("idle");
+    other["id"] = json!("live-b");
+    other["conversation_key"] = json!("conversation-b");
+    other["process_key"] = json!("process-b");
+    harness.lock().agents.push(other);
+    router.tick().unwrap();
+    let topics: Vec<_> = router
+        .state
+        .topics
+        .iter()
+        .map(|topic| {
+            (
+                topic.conversation_key.clone(),
+                topic.process_key.clone(),
+                topic.destination.clone().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(topics.len(), 2);
+    for (sequence, (key, process, destination)) in topics.into_iter().enumerate() {
+        let mut update = rich_update(sequence as i64 + 1, destination);
+        update.text = Some(format!("for {key}"));
+        router.hold_question_input(&update, &key, &process).unwrap();
+    }
+    for failing in ["live-a", "live-b"] {
+        harness.lock().failing_reads = vec![failing.into()];
+        router.retry_held_prompts().unwrap();
+    }
+    let sent = sent_prompts(&harness);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+}
+
+#[test]
 fn a_reply_to_a_dialogs_card_picks_the_option_it_names_or_is_the_text_its_field_takes() {
     let (_directory, harness, mut router, destination) = dialog_chat(mods_dialog(&"d".repeat(32)));
     let card = harness.lock().tracked[0].1.clone();

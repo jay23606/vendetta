@@ -324,6 +324,11 @@ pub fn open_with(
             "list_agents" => {
                 ensure!(!harness.fail_discovery, "discovery unavailable");
                 if let Some(listing) = harness.listings.pop_front() {
+                    if harness.listings.is_empty()
+                        && let Some(stop) = &harness.stop_after_listings
+                    {
+                        stop.store(true, Ordering::Release);
+                    }
                     return Ok(json!({"agents":listing}));
                 }
                 Ok(json!({"agents":harness.agents}))
@@ -383,6 +388,15 @@ pub fn open_with(
                 Ok(json!({"target":"$1:@1.%1","server_key":"server-exact"}))
             }
             "read_agent" => {
+                ensure!(
+                    !harness.failing_reads.iter().any(|id| args["id"] == *id),
+                    "Agent control operation failed; inspect the provider terminal"
+                );
+                let unread = harness.unread(&args);
+                ensure!(
+                    !unread || args["check_input"] == true,
+                    "This terminal cannot be read"
+                );
                 // As the worker: an agent outside tmux has no terminal, so
                 // only a readiness check answers for it, with no text.
                 let terminal = harness
@@ -411,6 +425,7 @@ pub fn open_with(
                     let block = harness
                         .readiness_block
                         .clone()
+                        .or_else(|| unread.then(|| "screen_unread".into()))
                         .or_else(|| harness.dialog.is_some().then(|| "terminal_prompt".into()));
                     snapshot["input_ready"] = json!(block.is_none());
                     snapshot["input_blocked_reason"] = json!(block);
@@ -467,6 +482,9 @@ pub fn open_with(
                 Ok(result)
             }
             "agent_info" => harness.info.clone().context("No agent info scripted"),
+            "read_agent_dialog" if harness.unread(&args) => {
+                Ok(json!({"id":args["id"],"dialog":null,"unread":true}))
+            }
             "read_agent_dialog" => Ok(json!({"id":args["id"],"dialog":harness.dialog.clone()})),
             "answer_agent_dialog" => {
                 if let Some(receipt) = &harness.dialog_receipt {

@@ -127,16 +127,13 @@ impl Router {
                 &format!("{}\n{idle}", agent_status(&agent)),
             ));
         }
-        // An agent outside tmux has no terminal to read; its input goes through
-        // its native channel, which send_message guards.
-        if command == Some("/read") || !agent.pane.is_empty() {
+        // Only `/read` needs the terminal: whether input can go is for
+        // send_message to say, which reads the screen where it is typed.
+        if command == Some("/read") {
             let snapshot = self.read_snapshot(&agent);
             let snapshot = self.input_preflight(update, snapshot)?;
-            if command == Some("/read") {
-                return done(self.notice(&update.destination, &format!("Terminal snapshot (untrusted; read-only, not a completed assistant reply):\n{}", if snapshot.is_empty() { "(empty)" } else { &snapshot })));
-            }
+            return done(self.notice(&update.destination, &format!("Terminal snapshot (untrusted; read-only, not a completed assistant reply):\n{}", if snapshot.is_empty() { "(empty)" } else { &snapshot })));
         }
-        // Exact list/read/list: the snapshot is data, never authorization or a prompt.
         let current = self.target(&key, root && initial.is_none());
         let current = self.input_preflight(update, current)?;
         if current.id != agent.id

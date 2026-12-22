@@ -218,6 +218,12 @@ pub struct Harness {
     pub fail_send_at: Option<usize>,
     pub refuse_send_at: Option<(usize, Option<Duration>)>,
     pub stop_on_read: Option<Arc<AtomicBool>>,
+    /// What the agents become once the owner's next message was matched to
+    /// its agent, which takes this many listings, before that agent is
+    /// checked again to send it.
+    pub change_before_send: Option<(usize, Vec<Value>)>,
+    /// Set as the last of `listings` is given.
+    pub stop_after_listings: Option<Arc<AtomicBool>>,
     pub stop_after_input: Option<Arc<AtomicBool>>,
     pub break_store_after_input: Option<PathBuf>,
     pub stop_after_send: Option<Arc<AtomicBool>>,
@@ -342,6 +348,11 @@ pub struct Harness {
     pub approval: Option<Value>,
     /// The answer's receipt; else accepted for the open dialog.
     pub approval_receipt: Option<Value>,
+    /// The agents, by id, whose terminal cannot be read: what is open there
+    /// is not known, and a typed prompt is refused.
+    pub unread_terminals: Vec<String>,
+    /// The agents, by id, `read_agent` fails for whatever it is asked.
+    pub failing_reads: Vec<String>,
     /// The dialog `read_agent_dialog` answers with.
     pub dialog: Option<Value>,
     /// `answer_agent_dialog`'s receipt; else answered for the open dialog.
@@ -378,6 +389,19 @@ pub fn destination(thread: Option<&str>) -> Destination {
 }
 
 impl Harness {
+    /// The owner's messages were handed over: `change_before_send` takes hold.
+    pub fn handed_over(&mut self) {
+        if let Some((matching, changed)) = self.change_before_send.take() {
+            let now = std::mem::replace(&mut self.agents, changed);
+            self.listings = vec![now; matching].into();
+        }
+    }
+
+    /// Whether the terminal of the agent `args` names cannot be read.
+    fn unread(&self, args: &Value) -> bool {
+        self.unread_terminals.iter().any(|id| args["id"] == *id)
+    }
+
     fn record_effect(&mut self, effect: &str) {
         let Some(path) = self.effect_state.clone() else {
             return;

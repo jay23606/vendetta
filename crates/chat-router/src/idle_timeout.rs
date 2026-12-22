@@ -803,10 +803,14 @@ impl Router {
             {
                 continue;
             }
-            let checked = self.call(
+            // Not known to be ready: it waits, and the other chats' go on.
+            let Ok(checked) = self.call(
                 "read_agent",
                 json!({"id":agent.id,"lines":1,"check_input":true}),
-            )?;
+            ) else {
+                self.active()?;
+                continue;
+            };
             if checked["id"] != agent.id
                 || checked["untrusted"] != true
                 || checked["input_ready"] != true

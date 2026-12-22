@@ -246,7 +246,9 @@ fn status_controls_reject_stale_unauthorized_question_pending_and_replacement() 
     let mut replacement = agent("running");
     replacement["process_key"] = json!("replacement");
     replacement["id"] = json!("new-handle");
-    harness.lock().after_read = Some(vec![replacement]);
+    // Replaced between the press's own check and its last one.
+    let now = std::mem::replace(&mut harness.lock().agents, vec![replacement]);
+    harness.lock().listings = [now].into();
     assert!(router.status_callback(&valid).is_err());
     assert!(
         !harness

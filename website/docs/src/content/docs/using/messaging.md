@@ -184,8 +184,9 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   numbered options becomes a card with those options and Cancel (Esc). Anything else
   Claude reports, and Codex's `/resume` list, shows the terminal's text with Dismiss
   (Esc) and Leave it. Your message waits until it closes; nothing is typed into it. A
-  screen Vendetta does not recognise holds nothing. If Vendetta cannot read the terminal at
-  all, your message is not sent and the chat says why; send it again, or type it there. In omp and OpenCode your
+  screen Vendetta does not recognise holds nothing. If Vendetta cannot read the terminal, a
+  message it has to type is not sent and the chat says why; send it again, or type it there.
+  A card already shown stays until the terminal shows its dialog closed. In omp and OpenCode your
   messages go past anything open in their terminal; only a slash command waits behind one of
   their selectors or dialogs, on a card with its text, Dismiss (Esc), and Leave it. Other MCP forms, such as one of
   several fields or a number, and Claude outside tmux and Kitty get a message instead,

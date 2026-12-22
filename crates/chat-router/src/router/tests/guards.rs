@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn input_rechecks_state_and_identity_after_untrusted_read() {
+fn input_rechecks_state_and_identity_before_it_is_sent() {
     for race in ["approval", "unknown", "restart", "duplicate"] {
         let (_directory, harness, mut router) = fixture("idle");
         router.tick().unwrap();
@@ -21,7 +21,7 @@ fn input_rechecks_state_and_identity_after_untrusted_read() {
             changed["id"] = json!("duplicate");
             agents.push(changed);
         }
-        harness.lock().after_read = Some(agents);
+        harness.lock().change_before_send = Some((2, agents));
         update(&mut router, &harness, 1, "owner input", false);
         let _ = router.tick();
         assert!(mutations(&harness).is_empty(), "{race}");
@@ -413,7 +413,7 @@ fn native_queue_requires_an_authorized_live_omp_topic_without_questions() {
             let mut replacement = agent("running");
             replacement["id"] = json!("replacement");
             replacement["process_key"] = json!("replacement-process");
-            harness.lock().after_read = Some(vec![replacement]);
+            harness.lock().change_before_send = Some((1, vec![replacement]));
         }
         let text = match blocked {
             "empty" => "/queue   ",
@@ -524,7 +524,7 @@ fn commands_work_without_master_and_unknown_providers_are_ignored() {
 }
 
 #[test]
-fn root_master_requires_a_unique_master_on_both_sides_of_read() {
+fn root_master_requires_a_unique_master_until_it_is_sent() {
     let (_directory, harness, mut router) = fixture("idle");
     configure_master(&harness, &mut router);
     router.tick().unwrap();
@@ -538,7 +538,7 @@ fn root_master_requires_a_unique_master_on_both_sides_of_read() {
     make_master(&mut another);
     let mut master = agent("idle");
     make_master(&mut master);
-    harness.lock().after_read = Some(vec![master, another]);
+    harness.lock().change_before_send = Some((2, vec![master, another]));
     update(&mut router, &harness, 2, "racing root input", true);
     // Refused before anything was sent: settled, the router goes on.
     router.tick().unwrap();
@@ -547,10 +547,15 @@ fn root_master_requires_a_unique_master_on_both_sides_of_read() {
 }
 
 #[test]
-fn stop_flag_between_snapshot_and_mutation_prevents_input() {
+fn stop_flag_between_the_listing_and_the_send_prevents_input() {
     let (_directory, harness, mut router) = fixture("idle");
     router.tick().unwrap();
-    harness.lock().stop_on_read = Some(router.stop.clone());
+    {
+        let mut h = harness.lock();
+        let agents = h.agents.clone();
+        h.change_before_send = Some((2, agents));
+        h.stop_after_listings = Some(router.stop.clone());
+    }
     update(&mut router, &harness, 1, "do not send", false);
     assert!(router.tick().is_err());
     assert!(mutations(&harness).is_empty());

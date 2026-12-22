@@ -129,11 +129,6 @@ impl Router {
             !self.sync_question(index, &agent, false)?,
             "Question is pending"
         );
-        // An agent outside tmux has no terminal to read; the worker ends its
-        // turn natively or refuses.
-        if !agent.pane.is_empty() {
-            self.read_snapshot(&agent)?;
-        }
         let current = self.target(&key, false)?;
         ensure!(
             current.id == agent.id

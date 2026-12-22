@@ -17,6 +17,37 @@ fn refused_as(reason: &Value) -> Option<Answerable> {
     }
 }
 
+/// A dialog of the agent's terminal as the question its card asks.
+fn asked_as(dialog: &vendetta_protocol::Dialog) -> Result<vendetta_protocol::Question> {
+    let (header, question) = match (&dialog.header, &dialog.question) {
+        (header, Some(question)) => (header.clone(), question.clone()),
+        (Some(header), None) => (None, header.clone()),
+        (None, None) => (None, "Answer the dialog in its terminal.".to_owned()),
+    };
+    let question = vendetta_protocol::Question {
+        id: dialog.id.clone(),
+        questions: vec![vendetta_protocol::QuestionItem {
+            id: "dialog".into(),
+            question,
+            header,
+            options: dialog
+                .options
+                .iter()
+                .map(|option| vendetta_protocol::QuestionOption {
+                    label: option.label.clone(),
+                    description: option.description.clone(),
+                    preview: None,
+                })
+                .collect(),
+            multi: false,
+            recommended: None,
+            custom: dialog.takes_text(),
+        }],
+    };
+    question.validate()?;
+    Ok(question)
+}
+
 impl Router {
     /// Why the process that asked can no longer take an answer from here:
     /// it exited, or another process took its conversation over.
@@ -94,11 +125,12 @@ impl Router {
         if !self.has(agent.provider.as_str(), Capability::NativeInteraction)
             && self.screen_held.contains(&agent.conversation_key)
         {
-            let question = self.dialog_question(agent)?;
+            let (question, unread) = self.dialog_question(agent)?;
             return Ok(QuestionState {
                 id: agent.id.clone(),
                 question,
                 images_supported: false,
+                unread,
             });
         }
         if !self.has(agent.provider.as_str(), Capability::NativeInteraction)
@@ -111,6 +143,7 @@ impl Router {
                 id: agent.id.clone(),
                 question: None,
                 images_supported: false,
+                unread: false,
             });
         }
         let mut state: QuestionState =
@@ -121,7 +154,7 @@ impl Router {
             question.validate()?;
             self.dialogs.remove(&agent.conversation_key);
         } else {
-            state.question = self.dialog_question(agent)?;
+            (state.question, state.unread) = self.dialog_question(agent)?;
         }
         Ok(state)
     }
@@ -130,19 +163,27 @@ impl Router {
     /// (its harness's own confirmation, an MCP server's form, a panel or
     /// dialog someone opened there), as the question the owner answers here,
     /// in every chat: only one its terminal takes an answer to, and none the
-    /// owner chose to leave open.
-    fn dialog_question(&mut self, agent: &Agent) -> Result<Option<vendetta_protocol::Question>> {
+    /// owner chose to leave open. And whether the terminal could not be read:
+    /// the question is then the one it last showed, which may still be open.
+    fn dialog_question(
+        &mut self,
+        agent: &Agent,
+    ) -> Result<(Option<vendetta_protocol::Question>, bool)> {
         let key = &agent.conversation_key;
         let screen = self.screen_held.contains(key);
         if (agent.state != AgentState::Input && !screen) || agent.question_pending {
             self.dialogs.remove(key);
-            return Ok(None);
+            return Ok((None, false));
         }
         let read = self.call(
             "read_agent_dialog",
             json!({"id": agent.id, "screen": screen}),
         )?;
         ensure!(read["id"] == agent.id, "Dialog target changed");
+        if read["unread"] == true {
+            let last = self.dialogs.get(key).map(asked_as).transpose()?;
+            return Ok((last, true));
+        }
         if read["dialog"].is_null() {
             self.screen_held.remove(key);
         }
@@ -156,36 +197,11 @@ impl Router {
                 })
         else {
             self.dialogs.remove(key);
-            return Ok(None);
+            return Ok((None, false));
         };
-        let (header, question) = match (&dialog.header, &dialog.question) {
-            (header, Some(question)) => (header.clone(), question.clone()),
-            (Some(header), None) => (None, header.clone()),
-            (None, None) => (None, "Answer the dialog in its terminal.".to_owned()),
-        };
-        let question = vendetta_protocol::Question {
-            id: dialog.id.clone(),
-            questions: vec![vendetta_protocol::QuestionItem {
-                id: "dialog".into(),
-                question,
-                header,
-                options: dialog
-                    .options
-                    .iter()
-                    .map(|option| vendetta_protocol::QuestionOption {
-                        label: option.label.clone(),
-                        description: option.description.clone(),
-                        preview: None,
-                    })
-                    .collect(),
-                multi: false,
-                recommended: None,
-                custom: dialog.takes_text(),
-            }],
-        };
-        question.validate()?;
+        let question = asked_as(&dialog)?;
         self.dialogs.insert(key.clone(), dialog);
-        Ok(Some(question))
+        Ok((Some(question), false))
     }
 
     pub(super) fn clear_question_menus(&mut self, index: usize) -> Result<bool> {
@@ -391,6 +407,10 @@ impl Router {
         announce: bool,
     ) -> Result<bool> {
         let state = self.question_state(agent)?;
+        // Not known: whatever card shows stays until a reading says otherwise.
+        if state.unread {
+            return Ok(state.question.is_some() || self.state.topics[index].question_pending);
+        }
         let key = &agent.conversation_key;
         let pending = state.question.is_some()
             || (agent.question_pending
@@ -610,6 +630,17 @@ impl Router {
                 .ok()
                 .flatten()
                 .filter(|dialog| dialog.validate().is_ok());
+        // Not known: what the chat was told of it stays. One only its bridge
+        // tells of is told below, unless it had its card or notice, whose id
+        // the screen may have given, or was left open.
+        if read["unread"] == true
+            && (open.is_none()
+                || self.state.topics[index].dialog.is_some()
+                || self.dialogs.contains_key(&key)
+                || self.left_dialogs.contains_key(&key))
+        {
+            return Ok(());
+        }
         let Some(open) = open else {
             self.young_dialogs.remove(&key);
             return Ok(());
@@ -1171,7 +1202,15 @@ impl Router {
                     "The dialog is not on the agent's screen right now. Nothing was typed.",
                 ),
                 None => {
-                    self.callback_refusal(update, "That answer was refused. Nothing was typed.")
+                    let unknown = serde_json::from_value(receipt["reason"].clone())
+                        .map(vendetta_protocol::InputBlockReason::message);
+                    self.callback_refusal(
+                        update,
+                        &match unknown {
+                            Ok(why) => format!("Nothing was typed. {why}"),
+                            Err(_) => "That answer was refused. Nothing was typed.".to_owned(),
+                        },
+                    )
                 }
             }
             self.sync_question(index, agent, true)?;
