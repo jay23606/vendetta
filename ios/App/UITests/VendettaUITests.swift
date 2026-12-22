@@ -242,8 +242,8 @@ final class VendettaUITests: XCTestCase {
         app.buttons["action-Done"].firstMatch.tap()
         XCTAssertTrue(app.buttons["action-Submit"].waitForExistence(timeout: 5))
         app.buttons["action-Submit"].tap()
-        // One card for the exchange, with what was picked and nothing left to press.
-        XCTAssertTrue(app.otherElements["answered-card"].waitForExistence(timeout: 5))
+        // One line for the exchange, with what was picked and nothing left to press.
+        XCTAssertTrue(app.buttons["answer-receipt"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["option-1"].exists)
         screenshot(app, "question-answered")
     }
@@ -268,7 +268,8 @@ final class VendettaUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Allow once"].exists)
         XCTAssertFalse(app.otherElements["approval-banner"].exists)
         screenshot(app, "approval-sandbox-stopped")
-        app.open(URL(string: "vendetta://topic/t-question")!)
+        app.buttons["BackButton"].firstMatch.tap()
+        openChat(app, "topic-t-question")
         XCTAssertTrue(app.buttons["option-1"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["option-1"].isEnabled)
         screenshot(app, "question-sandbox-stopped")

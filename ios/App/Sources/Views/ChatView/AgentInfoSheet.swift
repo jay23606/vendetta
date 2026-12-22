@@ -212,7 +212,7 @@ struct AgentInfoSheet: View {
                 if let host { FactRow(label: "Host", control: true) { self.host(host, info) } }
                 if let sandbox {
                     FactRow(label: "Sandbox") {
-                        Text(sandbox.text).lineLimit(1)
+                        Text(info.sandbox?.name ?? sandbox.text).lineLimit(1)
                         Text(info.sandbox?.stateLabel ?? "running").foregroundStyle(sandbox.down ? Quiet.alarmInk : Quiet.muted)
                     }
                 }
