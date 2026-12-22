@@ -42,71 +42,111 @@ impl Secrets {
         if matches!(who, Who::Plugin { .. }) {
             bail!("owner_only: secret_save is for agents and the owner");
         }
-        let mut id = None;
-        if let Some(request) = &ask.request
-            && let Some(requester) = self.requests.kept_for(request, now_ms())
-        {
-            if !is_mine(who, &requester) {
-                return Err(error(ErrorCode::NotFound, "no such request"));
-            }
-            // A failed save's values, saved as this call says.
-            if let Some(kept) = self.requests.take_kept(request) {
-                id = ask.request.take();
-                ask.held = Held {
-                    fields: kept.fields,
-                    username: ask.held.username.or(kept.username),
-                    urls: if ask.held.urls.is_empty() {
-                        kept.urls
-                    } else {
-                        ask.held.urls
-                    },
-                    note: ask.held.note.or(kept.note),
-                };
-            }
+        let valued = |held: &Held| held.fields.values().any(|value| !value.expose().is_empty());
+        // Whether the caller has the value too, and not the worker alone.
+        let sent = valued(&ask.held);
+        if !sent && ask.request.is_some() {
+            ask.named = std::mem::take(&mut ask.held.fields).into_keys().collect();
         }
-        let mut unsaved = (!ask.held.fields.is_empty()).then(|| ask.held.clone());
-        let outcome = if ask.hold {
-            Err(error(
+        let mut unsaved = sent.then(|| ask.held.clone());
+        let mut id = None;
+        let taken = if ask.hold {
+            Ok(())
+        } else {
+            self.take_again(who, &mut ask, sent)
+        };
+        let outcome = match taken {
+            Err(error) => Err(error),
+            Ok(()) if ask.hold => Err(error(
                 ErrorCode::Failed,
                 "what became of the save is unknown: search before saving it again",
-            ))
-        } else {
-            self.save_values(who, ask, &mut unsaved, stop)
+            )),
+            Ok(()) => {
+                if !sent && valued(&ask.held) {
+                    unsaved = Some(ask.held.clone());
+                    id = ask.request.take();
+                }
+                self.save_values(who, ask, &mut unsaved, stop)
+            }
         };
+        if unsaved.is_none()
+            && let Some(id) = &id
+        {
+            self.requests.forget_kept(id);
+        }
         outcome.map_err(|failed| match unsaved {
-            Some(held) => self.kept(who, id, held, failed),
+            Some(held) => self.kept(who, id, held, sent, failed),
             None => failed,
         })
     }
 
+    /// Puts a failed save's values in the call that names their request, to be
+    /// saved as it says.
+    fn take_again(&self, who: &Who, ask: &mut SaveAsk, sent: bool) -> Result<()> {
+        let now = now_ms();
+        let Some(request) = &ask.request else {
+            return Ok(());
+        };
+        let Some((requester, fields)) = self.requests.kept_for(request, now) else {
+            return Ok(());
+        };
+        if !is_mine(who, &requester) {
+            return Err(error(ErrorCode::NotFound, "no such request"));
+        }
+        ensure!(
+            !sent,
+            "secrets_failed: request {request} keeps a value already; leave --request out to save another"
+        );
+        let names = kept_as(fields, &ask.named)?;
+        // Another call may have taken them just now.
+        let Some(kept) = self.requests.take_kept(request, now) else {
+            return Ok(());
+        };
+        let given = std::mem::take(&mut ask.held);
+        ask.held = Held {
+            fields: names.into_iter().zip(kept.fields.into_values()).collect(),
+            username: given.username.or(kept.username),
+            urls: if given.urls.is_empty() {
+                kept.urls
+            } else {
+                given.urls
+            },
+            note: given.note.or(kept.note),
+        };
+        Ok(())
+    }
+
+    fn is_stopping(&self) -> bool {
+        self.stopping
+            .lock()
+            .unwrap()
+            .is_some_and(|stopping| stopping())
+    }
+
     /// `failed` with the request its values wait under, so a save that failed
     /// loses none: in memory only, for the same caller, as long as a request
-    /// lives. An undecided save's wait on its card; a denied one's are dropped.
+    /// lives. `sent`: the caller has them too.
     fn kept(
         &self,
         who: &Who,
         id: Option<String>,
         held: Held,
+        sent: bool,
         failed: anyhow::Error,
     ) -> anyhow::Error {
         let text = format!("{failed:#}");
-        let bounded = held.fields.len() <= MAX_REFERENCES
-            && held
-                .fields
-                .values()
-                .all(|value| (1..=MAX_VALUE).contains(&value.expose().len()));
-        let code = ErrorCode::of(&text);
-        let stopping = *self.stopping.lock().unwrap();
-        if code != Some(ErrorCode::Denied) && stopping.is_some_and(|stopping| stopping()) {
-            // No code: the caller hands its value to the next worker (`hold`).
-            return anyhow::anyhow!("worker_stopping: the worker is restarting ({text})");
+        if self.is_stopping() {
+            // No code: the caller hands the value it sent to the next worker (`hold`).
+            let lost = if sent {
+                ""
+            } else {
+                "; the value it kept is lost, unless the vault has it"
+            };
+            return anyhow::anyhow!("worker_stopping: the worker is restarting ({text}){lost}");
         }
-        match code {
-            Some(ErrorCode::Pending) => return failed,
-            Some(ErrorCode::Denied) => return anyhow::anyhow!("{text}; the value is dropped"),
-            _ if !bounded => return failed,
-            _ => {}
-        }
+        let Some(held) = keepable(held) else {
+            return anyhow::anyhow!("{text}; the value is lost: no vault takes it");
+        };
         let id = id.unwrap_or_else(|| new_id("r-"));
         if self.requests.keep(&id, actor_of(who), held, now_ms()) {
             anyhow::anyhow!("{text}; {KEPT}{id}")
@@ -130,12 +170,16 @@ impl Secrets {
             // owner's pick.
             let open = self.own_request(id, |requester| is_mine(who, requester))?;
             let save = saves(&open)?;
-            if open
-                .held
-                .as_ref()
-                .is_some_and(|held| held.fields.is_empty())
-            {
-                same_save(&save, &ask.title, ask.held.fields.keys())?;
+            match &open.held {
+                Some(held) if held.fields.is_empty() => {
+                    same_save(&save, &ask.title, ask.held.fields.keys())?;
+                }
+                // Held already: a field named now is the one the owner was asked for.
+                Some(_) if !(ask.named.is_empty() && ask.held.fields.is_empty()) => {
+                    let names = ask.named.iter().chain(ask.held.fields.keys());
+                    same_save(&save, &save.title, names)?;
+                }
+                _ => {}
             }
             let (vault, held, granted) =
                 self.saved_after(open, ask.held.fields, until, unsaved, stop)?;
@@ -154,6 +198,8 @@ impl Secrets {
         )?;
         let effective = self.effective()?;
         let target = self.save_target(who, &effective, ask.scheme.as_deref(), &ask.vault, stop)?;
+        let fields: Vec<String> = ask.held.fields.keys().cloned().collect();
+        self.provider_takes(who, &target, &ask.title, &fields, stop)?;
         let chosen = name_of(&target.vault);
         if let Some(granted) = self.save_at_once(who, &effective, &target) {
             return Ok(Placed {
@@ -171,7 +217,7 @@ impl Secrets {
             agent,
             &target,
             &ask.title,
-            ask.held.fields.keys().cloned().collect(),
+            fields,
             ask.held,
             ask.reason.as_deref(),
         )?;
@@ -355,7 +401,25 @@ impl Secrets {
         stop: &AtomicBool,
     ) -> Result<(Option<VaultName>, Held, GrantedBy)> {
         let id = open.request.id.clone();
-        let (vault, granted) = self.save_decided(open, until, stop)?;
+        let (vault, granted) = match self.save_decided(open, until, stop) {
+            Ok(decided) => decided,
+            Err(failed) => {
+                match ErrorCode::of(&failed.to_string()) {
+                    // The owner's word, unlike a provider's: the values go.
+                    Some(ErrorCode::Denied) => {
+                        *unsaved = None;
+                        return Err(error(
+                            ErrorCode::Denied,
+                            "the owner said no; the value is dropped",
+                        ));
+                    }
+                    // They wait on the card, as long as this worker runs.
+                    Some(ErrorCode::Pending) if !self.is_stopping() => *unsaved = None,
+                    _ => {}
+                }
+                return Err(failed);
+            }
+        };
         // The grant is used up here, before the provider is called.
         let stands = self.save_stands(&granted, true);
         let Some(mut held) = self.requests.take_held(&id) else {
@@ -394,11 +458,39 @@ pub(crate) fn same_save<'a>(
     let fields: std::collections::BTreeSet<&String> = fields.collect();
     ensure!(
         save.title == title && fields == save.fields.iter().collect(),
-        "secrets_failed: the owner was asked to save “{}”, field {}; leave --request out to ask for another save",
+        "secrets_failed: the owner was asked to save “{}”, field {}: give the same --title and --field, or leave --request out to ask for another save",
         save.title,
         save.fields.join(", ")
     );
     Ok(())
+}
+
+/// The names a kept value's `fields` are saved under: their own, or the one
+/// `named` for a single field.
+pub(crate) fn kept_as(fields: Vec<String>, named: &[String]) -> Result<Vec<String>> {
+    if named.is_empty()
+        || named.iter().all(|name| fields.contains(name)) && named.len() == fields.len()
+    {
+        return Ok(fields);
+    }
+    ensure!(
+        named.len() == 1 && fields.len() == 1,
+        "secrets_failed: the request keeps the fields {}; only a single one can be saved under another name",
+        fields.join(", ")
+    );
+    Ok(named.to_vec())
+}
+
+/// What is kept of a failed save, within a save's bounds: `None` when a field is not,
+/// and without the username, URLs, and note when one of those is not.
+fn keepable(mut held: Held) -> Option<Held> {
+    let fields = std::mem::take(&mut held.fields);
+    if check_details(&held).is_err() {
+        held = Held::default();
+    }
+    held.fields = fields;
+    check_fields(held.fields.keys().map(String::as_str), &held).ok()?;
+    Some(held)
 }
 
 /// A save's own bounds: a title, 1 to 8 fields of at most 16 KiB each, and what
@@ -408,11 +500,20 @@ pub(crate) fn check_save<'a>(
     fields: impl Iterator<Item = &'a str>,
     held: &Held,
 ) -> Result<()> {
-    let plain = |text: &str| !text.is_empty() && !text.chars().any(char::is_control);
     ensure!(
         !title.trim().is_empty() && title.len() <= 256 && plain(title),
         "secrets_failed: a save's title is 1 to 256 bytes, no control characters"
     );
+    check_fields(fields, held)?;
+    check_details(held)
+}
+
+/// No control characters, and not empty.
+fn plain(text: &str) -> bool {
+    !text.is_empty() && !text.chars().any(char::is_control)
+}
+
+fn check_fields<'a>(fields: impl Iterator<Item = &'a str>, held: &Held) -> Result<()> {
     let fields: Vec<&str> = fields.collect();
     ensure!(
         (1..=MAX_REFERENCES).contains(&fields.len()),
@@ -429,6 +530,10 @@ pub(crate) fn check_save<'a>(
     {
         return Err(error(ErrorCode::TooLarge, ""));
     }
+    Ok(())
+}
+
+fn check_details(held: &Held) -> Result<()> {
     ensure!(
         held.note.as_ref().is_none_or(|note| note.len() <= 1024),
         "secrets_failed: a note is at most 1,024 bytes"

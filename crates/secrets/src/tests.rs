@@ -938,8 +938,7 @@ pub(crate) fn save(vault: &str, title: &str) -> SaveAsk {
         },
         reason: Some("new deploy token".into()),
         wait_ms: Some(0),
-        request: None,
-        hold: false,
+        ..SaveAsk::default()
     }
 }
 

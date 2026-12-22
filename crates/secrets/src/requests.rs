@@ -74,14 +74,27 @@ pub(crate) struct Open {
     pub used: bool,
 }
 
-/// How many failed saves' values are kept for one requester.
-const KEPT_MOST: usize = 16;
+/// How many failed saves' values are kept for one requester, a sandbox's agents
+/// together: which of them asks is the sandbox's word.
+pub(crate) const KEPT_MOST: usize = 16;
+/// How many are kept in all, each within a save's bounds: some 9 MiB.
+pub(crate) const KEPT_TOTAL: usize = 64;
 
 /// A failed save's values, for whoever asked to save them.
 struct Unsaved {
     requester: Actor,
-    held: Held,
+    /// `None` while a call saves them again: the place is theirs meanwhile.
+    held: Option<Held>,
     expires_ms: u64,
+}
+
+/// Whether `a` and `b` share one limit of kept values.
+fn together(a: &Actor, b: &Actor) -> bool {
+    match (a, b) {
+        (Actor::Agent(a), Actor::Agent(b)) if a.sandbox.is_some() => a.sandbox == b.sandbox,
+        (Actor::Agent(a), Actor::Agent(b)) => a.conversation_key == b.conversation_key,
+        (a, b) => a == b,
+    }
 }
 
 #[derive(Default)]
@@ -98,15 +111,10 @@ impl Requests {
     pub(crate) fn keep(&self, id: &str, requester: Actor, held: Held, now_ms: u64) -> bool {
         let mut unsaved = self.unsaved.lock().unwrap();
         unsaved.retain(|_, kept| kept.expires_ms > now_ms);
-        let same = |other: &Actor| match (&requester, other) {
-            (Actor::Agent(a), Actor::Agent(b)) => a.conversation_key == b.conversation_key,
-            (a, b) => a == b,
-        };
-        if unsaved
+        let theirs = unsaved
             .values()
-            .filter(|kept| same(&kept.requester))
-            .count()
-            >= KEPT_MOST
+            .filter(|kept| together(&requester, &kept.requester));
+        if !unsaved.contains_key(id) && (theirs.count() >= KEPT_MOST || unsaved.len() >= KEPT_TOTAL)
         {
             return false;
         }
@@ -114,23 +122,60 @@ impl Requests {
             id.to_owned(),
             Unsaved {
                 requester,
-                held,
+                held: Some(held),
                 expires_ms: now_ms + KEPT_MS,
             },
         );
         true
     }
 
-    /// Who the values kept as `id` are for, if any are.
-    pub(crate) fn kept_for(&self, id: &str, now_ms: u64) -> Option<Actor> {
+    /// Who the values kept as `id` are for, and their fields' names, if any are.
+    pub(crate) fn kept_for(&self, id: &str, now_ms: u64) -> Option<(Actor, Vec<String>)> {
         let unsaved = self.unsaved.lock().unwrap();
         let kept = unsaved.get(id).filter(|kept| kept.expires_ms > now_ms)?;
-        Some(kept.requester.clone())
+        let held = kept.held.as_ref()?;
+        Some((
+            kept.requester.clone(),
+            held.fields.keys().cloned().collect(),
+        ))
     }
 
-    /// The values kept as `id`, taken to be saved again.
-    pub(crate) fn take_kept(&self, id: &str) -> Option<Held> {
-        Some(self.unsaved.lock().unwrap().remove(id)?.held)
+    /// The values kept as `id`, taken to be saved again: [`Self::keep`] puts them
+    /// back, [`Self::forget_kept`] ends them.
+    pub(crate) fn take_kept(&self, id: &str, now_ms: u64) -> Option<Held> {
+        let mut unsaved = self.unsaved.lock().unwrap();
+        let kept = unsaved.get_mut(id)?;
+        kept.expires_ms = now_ms + KEPT_MS;
+        kept.held.take()
+    }
+
+    pub(crate) fn forget_kept(&self, id: &str) {
+        self.unsaved.lock().unwrap().remove(id);
+    }
+
+    /// Agents whose provider named their conversation keep their requests and their
+    /// failed saves' values; whether any request moved.
+    pub(crate) fn rename(&self, pairs: &[(String, String)]) -> bool {
+        let moved = |requester: &mut Actor| {
+            let Actor::Agent(agent) = requester else {
+                return false;
+            };
+            let to = pairs
+                .iter()
+                .find(|(from, to)| *from == agent.conversation_key && from != to);
+            if let Some((_, to)) = to {
+                agent.conversation_key.clone_from(to);
+            }
+            to.is_some()
+        };
+        for kept in self.unsaved.lock().unwrap().values_mut() {
+            moved(&mut kept.requester);
+        }
+        let mut any = false;
+        for open in self.open.lock().unwrap().values_mut() {
+            any |= moved(&mut open.request.requester);
+        }
+        any
     }
 
     pub(crate) fn add(&self, open: Open) {

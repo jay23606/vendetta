@@ -1,9 +1,10 @@
 //! Saves where several providers run, asked ahead of the command that makes
 //! the value, and after one that failed. Every value here is a fixture.
 use super::*;
+use crate::requests::{KEPT_MOST, KEPT_TOTAL};
 use crate::tests::{Setup, VALUE, agent, code, decide, save, setup, stop, stored, vault};
 use vendetta_protocol::secrets::{
-    KEPT, ProviderState, SecretSaveCheckAnswer, SecretSaveCheckArgs, Vault,
+    KEPT, MAX_VALUE, ProviderState, SecretSaveCheckAnswer, SecretSaveCheckArgs, Vault,
 };
 
 /// Beside `test`, whose Agents, Builds and read-only Archive an agent sees and
@@ -480,17 +481,214 @@ fn a_kept_value_ends_with_its_time_and_few_are_kept() {
     assert!(check(&setup, &me(), ahead.clone()).unwrap().held);
     setup.secrets.upkeep(now_ms() + REQUEST_LIFETIME_MS + 1);
     assert_eq!(code(check(&setup, &me(), ahead)), Some(ErrorCode::Expired));
-    for _ in 0..16 {
-        kept(&words(setup.secrets.save(&me(), hold.clone(), &stop())));
+    let holds = |who: &Who| words(setup.secrets.save(who, hold.clone(), &stop()));
+    let first = kept(&holds(&me()));
+    for _ in 1..KEPT_MOST {
+        kept(&holds(&me()));
     }
-    let text = words(setup.secrets.save(&me(), hold.clone(), &stop()));
-    assert!(text.contains("the value is lost"), "{text}");
-    // Another agent's are its own.
-    kept(&words(setup.secrets.save(
-        &Who::Agent(agent("c2")),
-        hold,
-        &stop(),
-    )));
+    assert!(holds(&me()).contains("the value is lost"));
+    // One tried again keeps its place.
+    let again = SaveAsk {
+        request: Some(first.clone()),
+        held: Held::default(),
+        ..plain("Nowhere")
+    };
+    let text = words(setup.secrets.save(&me(), again, &stop()));
+    assert_eq!(kept(&text), first);
+    // Another agent's are its own; a sandbox's agents, whom it names itself, share
+    // one limit; and all have one.
+    let sandboxed = |name: &str, key: usize| {
+        Who::Agent(AgentRef {
+            sandbox: Some(name.into()),
+            ..agent(&format!("sandbox:{name}:{key}"))
+        })
+    };
+    for key in 0..KEPT_MOST {
+        kept(&holds(&sandboxed("pinebox", key)));
+    }
+    assert!(holds(&sandboxed("pinebox", KEPT_MOST)).contains("the value is lost"));
+    for key in 2 * KEPT_MOST..KEPT_TOTAL {
+        kept(&holds(&Who::Agent(agent(&format!("other-{key}")))));
+    }
+    assert!(holds(&Who::Agent(agent("last"))).contains("the value is lost"));
+}
+
+#[test]
+fn what_is_kept_is_within_a_saves_bounds() {
+    let setup = setup();
+    let hold = |change: &dyn Fn(&mut Held)| {
+        let mut ask = SaveAsk {
+            hold: true,
+            ..plain("Agents")
+        };
+        change(&mut ask.held);
+        words(setup.secrets.save(&me(), ask, &stop()))
+    };
+    // The value stays; what is told with it is given again.
+    let text = hold(&|held| {
+        held.note = Some("n".repeat(1025));
+        held.username = Some("bot".into());
+    });
+    let held = setup
+        .secrets
+        .requests
+        .take_kept(&kept(&text), now_ms())
+        .unwrap();
+    assert_eq!(
+        (held.note, held.username, held.fields.len()),
+        (None, None, 1)
+    );
+    let named = |name: String| {
+        move |held: &mut Held| {
+            held.fields = [(name.clone(), SecretValue::new(VALUE.into()))].into();
+        }
+    };
+    let many = |held: &mut Held| {
+        held.fields = (0..9)
+            .map(|n| (n.to_string(), SecretValue::new(VALUE.into())))
+            .collect();
+    };
+    let long = |held: &mut Held| {
+        let value = SecretValue::new("x".repeat(MAX_VALUE + 1));
+        held.fields = [("password".to_owned(), value)].into();
+    };
+    for change in [&named("f".repeat(65)) as &dyn Fn(&mut Held), &many, &long] {
+        let text = hold(change);
+        assert!(
+            text.contains("the value is lost") && !text.contains(KEPT),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn only_the_owners_denial_drops_a_value() {
+    let setup = setup();
+    // A provider's codes are not the owner's, nor a request's.
+    for theirs in [ErrorCode::Denied, ErrorCode::Pending, ErrorCode::Expired] {
+        *setup.fails.lock().unwrap() = Some(error(theirs, "the password manager refused it"));
+        let text = words(setup.secrets.save(&Who::Owner, plain("Agents"), &stop()));
+        assert!(text.starts_with(theirs.as_str()), "{text}");
+        kept(&text);
+    }
+    let card = asked(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    decide(&setup, &card, false, None);
+    let again = SaveAsk {
+        request: Some(card),
+        ..plain("Agents")
+    };
+    let text = words(setup.secrets.save(&me(), again, &stop()));
+    assert_eq!(
+        text,
+        "secrets_denied: the owner said no; the value is dropped"
+    );
+}
+
+#[test]
+fn kept_values_and_requests_follow_a_renamed_conversation() {
+    let setup = setup();
+    let process = Who::Agent(agent("process"));
+    let conversation = Who::Agent(agent("conv"));
+    let hold = SaveAsk {
+        hold: true,
+        ..plain("Agents")
+    };
+    let held = kept(&words(setup.secrets.save(&process, hold, &stop())));
+    let card = asked(setup.secrets.save(&process, plain("Agents"), &stop()));
+    setup.secrets.renamed(&[("process".into(), "conv".into())]);
+    decide(&setup, &card, true, None);
+    for request in [held, card] {
+        let again = SaveAsk {
+            request: Some(request.clone()),
+            held: Held::default(),
+            ..plain("Agents")
+        };
+        assert_eq!(
+            code(setup.secrets.save(&process, again.clone(), &stop())),
+            Some(ErrorCode::NotFound)
+        );
+        let result = setup.secrets.save(&conversation, again, &stop());
+        if let Err(error) = &result {
+            // The kept one asks the owner as any save, for the conversation.
+            assert!(
+                error.to_string().starts_with("secrets_pending: "),
+                "{error}"
+            );
+        }
+    }
+    assert_eq!(saved(&setup).len(), 1);
+}
+
+#[test]
+fn a_retry_names_the_field_only_as_far_as_the_owner_allowed() {
+    let setup = providers(ProviderState::Ready, &["Work"]);
+    let hold = |names: &[&str]| {
+        let mut ask = SaveAsk {
+            hold: true,
+            ..plain("Agents")
+        };
+        ask.held.fields = names
+            .iter()
+            .map(|name| ((*name).to_owned(), SecretValue::new(VALUE.into())))
+            .collect();
+        kept(&words(setup.secrets.save(&me(), ask, &stop())))
+    };
+    let named = |request: &str, names: &[&str]| SaveAsk {
+        request: Some(request.to_owned()),
+        held: Held {
+            fields: names
+                .iter()
+                .map(|name| ((*name).to_owned(), SecretValue::new(String::new())))
+                .collect(),
+            ..Held::default()
+        },
+        ..plain("Agents")
+    };
+    let ahead = |request: &str, names: &[&str]| SecretSaveCheckArgs {
+        request: Some(request.to_owned()),
+        fields: names.iter().map(|name| (*name).to_owned()).collect(),
+        ..args("Agents")
+    };
+    // A kept value's one field takes another name, which the owner is asked for.
+    let id = hold(&["a.b"]);
+    assert!(check(&setup, &me(), ahead(&id, &["token"])).unwrap().held);
+    let card = asked(setup.secrets.save(&me(), named(&id, &["token"]), &stop()));
+    let shown = setup.secrets.requests(&Who::Owner)[0].clone().save.unwrap();
+    assert_eq!(shown.fields, ["token"]);
+    // Asked, no other: neither the check nor the save goes on, and the card stays.
+    for text in [
+        words(check(&setup, &me(), ahead(&card, &["other"]))),
+        words(setup.secrets.save(&me(), named(&card, &["other"]), &stop())),
+    ] {
+        assert!(text.contains("field token: give the same"), "{text}");
+    }
+    decide(&setup, &card, true, None);
+    let text = words(setup.secrets.save(&me(), named(&card, &["other"]), &stop()));
+    assert!(text.contains("field token: give the same"), "{text}");
+    assert!(saved(&setup).is_empty());
+    assert!(check(&setup, &me(), ahead(&card, &["token"])).unwrap().held);
+    let (_, item, _) = setup
+        .secrets
+        .save(&me(), named(&card, &[]), &stop())
+        .unwrap();
+    assert_eq!(item.fields, ["token"]);
+    // Several fields keep their names, and the value waits on.
+    let id = hold(&["one", "two"]);
+    for text in [
+        words(check(&setup, &me(), ahead(&id, &["token"]))),
+        words(setup.secrets.save(&me(), named(&id, &["token"]), &stop())),
+    ] {
+        assert!(text.contains("keeps the fields one, two"), "{text}");
+    }
+    assert!(check(&setup, &me(), ahead(&id, &[])).unwrap().held);
+    // A new value is not taken for the kept one: it waits as its own.
+    let other = SaveAsk {
+        request: Some(id.clone()),
+        ..plain("Agents")
+    };
+    let text = words(setup.secrets.save(&me(), other, &stop()));
+    assert!(text.contains("keeps a value already"), "{text}");
+    assert_ne!(kept(&text), id);
 }
 
 #[test]
@@ -560,4 +758,22 @@ fn a_stopping_worker_promises_to_keep_nothing() {
     // A card with the value on it ends with this worker too.
     let text = words(setup.secrets.save(&me(), plain("Agents"), &stop()));
     assert!(text.starts_with("worker_stopping: "), "{text}");
+    assert!(!text.contains("lost"), "its caller has the value: {text}");
+    // One that waited here goes with it, and is said to.
+    *setup.secrets.stopping.lock().unwrap() = Some(|| false);
+    let hold = SaveAsk {
+        hold: true,
+        ..plain("Agents")
+    };
+    let id = kept(&words(setup.secrets.save(&Who::Owner, hold, &stop())));
+    *setup.secrets.stopping.lock().unwrap() = Some(|| true);
+    *setup.fails.lock().unwrap() = Some(error(ErrorCode::Unavailable, "it stopped"));
+    let again = SaveAsk {
+        request: Some(id),
+        held: Held::default(),
+        ..plain("Agents")
+    };
+    let text = words(setup.secrets.save(&Who::Owner, again, &stop()));
+    assert!(text.starts_with("worker_stopping: "), "{text}");
+    assert!(text.contains("the value it kept is lost"), "{text}");
 }

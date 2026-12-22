@@ -351,6 +351,8 @@ pub(crate) struct SaveAsk {
     pub request: Option<String>,
     /// Only keep the values: see [`vendetta_protocol::secrets::SecretSaveArgs::hold`].
     pub hold: bool,
+    /// The fields named without a value, for one the worker holds as `request`.
+    pub named: Vec<String>,
 }
 
 /// What became of an [`Ask`].
@@ -428,10 +430,14 @@ impl Secrets {
         Ok(())
     }
 
-    /// Process keys whose provider named their conversation: their grants follow.
+    /// Process keys whose provider named their conversation: their grants, requests,
+    /// and kept values follow.
     pub fn renamed(&self, pairs: &[(String, String)]) {
         if pairs.is_empty() {
             return;
+        }
+        if self.requests.rename(pairs) {
+            self.changed(&[Changed::Requests]);
         }
         let changed = self
             .with_store(|store| {
@@ -679,7 +685,10 @@ impl Secrets {
     /// no longer knows (it expired long ago, or the worker restarted) expired.
     pub(crate) fn own_request(&self, id: &str, mine: impl Fn(&Actor) -> bool) -> Result<Open> {
         match self.requests.get(id) {
-            None => Err(error(ErrorCode::Expired, "")),
+            None => Err(error(
+                ErrorCode::Expired,
+                "the worker has neither this request nor a value for it any more: it expired, was used, or the worker restarted",
+            )),
             Some(open) if mine(&open.request.requester) => Ok(open),
             Some(_) => Err(error(ErrorCode::NotFound, "no such request")),
         }

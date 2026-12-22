@@ -11,8 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::secrets::{
-    Actor, AgentRef, DEFAULT_WAIT_MS, ErrorCode, GrantedBy, MAX_SEARCH, MAX_WAIT_MS, Policy,
-    ProviderState, ProviderStatus, SaveTarget, Scope, SearchArgs, SecretSaveCheckAnswer,
+    Actor, AgentRef, DEFAULT_FIELD, DEFAULT_WAIT_MS, ErrorCode, GrantedBy, MAX_SEARCH, MAX_WAIT_MS,
+    Policy, ProviderState, ProviderStatus, SaveTarget, Scope, SearchArgs, SecretSaveCheckAnswer,
     SecretSaveCheckArgs, Vault, VaultName, VaultSelector, login_takes_field, valid_local_vault,
 };
 
@@ -380,7 +380,7 @@ impl Secrets {
     }
 
     /// What `scheme`'s own provider would refuse of a save, where it is known.
-    fn provider_takes(
+    pub(crate) fn provider_takes(
         &self,
         who: &Who,
         target: &Target,
@@ -430,21 +430,21 @@ impl Secrets {
         };
         let effective = self.effective()?;
         let mut kept = None;
+        let mut fields = args.fields.clone();
         if let Some(id) = &args.request {
             match self.requests.kept_for(id, vendetta_protocol::now_ms()) {
-                Some(requester) if save::is_mine(who, &requester) => kept = Some(id.clone()),
+                Some((requester, names)) if save::is_mine(who, &requester) => {
+                    fields = save::kept_as(names, &fields)?;
+                    kept = Some(id.clone());
+                }
                 Some(_) => return Err(error(ErrorCode::NotFound, "no such request")),
                 None => return self.check_asked(who, &effective, id, &args, stop),
             }
         }
-        check_save(
-            &args.title,
-            args.fields.iter().map(String::as_str),
-            &details,
-        )?;
+        check_save(&args.title, fields.iter().map(String::as_str), &details)?;
         let target =
             self.save_target(who, &effective, args.scheme.as_deref(), &args.vault, stop)?;
-        self.provider_takes(who, &target, &args.title, &args.fields, stop)?;
+        self.provider_takes(who, &target, &args.title, &fields, stop)?;
         let answer = SecretSaveCheckAnswer {
             scheme: target.scheme.clone(),
             vault: name_of(&target.vault),
@@ -462,7 +462,7 @@ impl Secrets {
             agent,
             &target,
             &args.title,
-            args.fields.clone(),
+            fields,
             details,
             args.reason.as_deref(),
         )?;
@@ -490,6 +490,9 @@ impl Secrets {
         let save = save::saves(&open)?;
         let valued = open.held.as_ref().map(|held| !held.fields.is_empty());
         if valued == Some(true) {
+            if !args.fields.is_empty() {
+                save::same_save(&save, &save.title, args.fields.iter())?;
+            }
             return Ok(SecretSaveCheckAnswer {
                 scheme: save.scheme,
                 vault: open.vault.unwrap_or(save.vault),
@@ -501,7 +504,14 @@ impl Secrets {
         if valued.is_none() {
             return Err(error(ErrorCode::Expired, ""));
         }
-        save::same_save(&save, &args.title, args.fields.iter())?;
+        // None named: the field every command names by itself.
+        let default = [DEFAULT_FIELD.to_owned()];
+        let fields = if args.fields.is_empty() {
+            &default[..]
+        } else {
+            &args.fields
+        };
+        save::same_save(&save, &args.title, fields.iter())?;
         self.save_stands(&granted, false)?;
         let vault = vault.unwrap_or(save.vault);
         // Asked a while ago: it may be locked by now.

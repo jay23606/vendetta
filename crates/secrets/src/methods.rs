@@ -301,6 +301,7 @@ pub fn serve_as(
                     wait_ms: args.wait_ms,
                     request: args.request,
                     hold: args.hold,
+                    named: Vec::new(),
                 },
                 stop,
             )?;
