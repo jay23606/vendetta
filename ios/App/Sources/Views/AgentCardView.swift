@@ -20,6 +20,7 @@ struct CardAction: Equatable {
 }
 
 /// The agent's newest completed reply text from chat history, falling back to `overview`'s `peek`.
+@MainActor
 private func latestFullReply(_ feed: ChatFeed?, agent: WireOverviewAgent) -> (text: String, fromMessagesOrPeek: Bool) {
     if let reply = feed?.lastReply { return (reply, true) }
     if let peek = agent.peek?.last(where: { !$0.owner && !$0.response && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
