@@ -34,6 +34,7 @@ const FAILING: Duration = Duration::from_secs(60);
 /// title may still name the one before.
 pub const SWITCHING: Duration = Duration::from_millis(500);
 /// How long a terminal whose title changed may be switching still.
+/// `VENDETTA_TEST_RETITLED_MS` in a test.
 const RETITLED: Duration = Duration::from_secs(3);
 /// How long a terminal that started may take to say what it shows.
 const STARTING: Duration = Duration::from_secs(10);
@@ -182,8 +183,9 @@ impl Server {
     /// Whether `client`, titled `now` where that was read, changed its title
     /// lately.
     fn retitled(&self, client: &Process, now: Option<&Title>) -> bool {
+        let lately = vendetta_protocol::deadline("RETITLED", RETITLED);
         now.is_some_and(|now| self.asked_of.get(client) != Some(now))
-            || (self.retitled.get(client)).is_some_and(|at| at.elapsed() < RETITLED)
+            || (self.retitled.get(client)).is_some_and(|at| at.elapsed() < lately)
     }
 
     /// Forgets what a client showed that is titled otherwise in `titles`.
