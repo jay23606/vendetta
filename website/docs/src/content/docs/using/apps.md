@@ -48,15 +48,17 @@ section's name to fold it.
 Within a project: pinned agents, then those its `vendetta.toml` declares, then other live agents,
 then exited ones; a new agent shows at the top of its group. Rows stay put as messages arrive and
 states change: only pinning, reordering, and an agent starting, exiting, being created, or deleted
-move one. A project's header shows how many chats it has and its most urgent state; folded, also how
-many of its agents work. Click or tap it to open the project and its rows, and again to fold them;
-its chevron folds and unfolds without opening. A project stays listed once all its chats are gone;
-open it to see its history and start a New Agent there. A manager's team folds under it: tap the line
-under its row, which holds its members' counts by state. A member of several managers shows beneath
-each.
+move one. A project's header shows how many live agents it has and what its `vendetta.toml` needs. On
+the iPhone it also counts those that need you, by state, open or folded; on the web it has the most
+urgent state and, folded, how many agents work. Click or tap it to open the project and its rows,
+and again to fold them; its chevron folds and unfolds without opening. A project stays listed once all
+its chats are gone; open it to see its history and start a New Agent there. A manager's team folds
+under it: on the iPhone tap the chevron at the end of the manager's row, after its team's words
+("1 needs you"), on the web the one under its state. A member of several managers shows beneath each.
 
 Pin or unpin a project or a chat from its menu; pins are the same on every device and in the
-chooser. **Edit pins**, in the web client's Ctrl+K, reorders pinned projects. A dragged chat moves
+chooser. **Edit pins**, in the web client's Ctrl+K, and **More → Pins** on the iPhone reorder pinned
+projects. A dragged chat moves
 only among its group's rows, a dragged manager among its peers with its team folded.
 
 In the web client, a rail at the left holds every screen, the plugins' and the app's own, each with
@@ -72,11 +74,12 @@ actions, which include every screen. Ctrl+1 to 9 open the numbered chats.
 
 On the iPhone and iPad, a tab bar holds Inbox (with how many agents need you), Tasks, Voice, and
 More: every plugin screen (Overview, Changes, Issues, Resources, Apps, Usage, …) with its figure or
-what it has new, then Schedules, History and Settings. More's own number counts what those screens
-have new. Tap **Tasks** for the list or the calendar. A project's screen has its `vendetta.toml` (the
-row says when it waits for you, and opens its details with Trust or Untrust), its tasks and schedules
-as rows, then its agents; New Agent and its menu are at the top. Swiping a row left shows Delete,
-Stop, and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
+what it has new, then Calendar, Schedules, History, Pins, Command Mode and Settings. More's own
+number counts what the plugins' screens have new, except Overview, whose agents Inbox counts. Tap
+**Tasks** for the list or the calendar. A project's screen has its `vendetta.toml` (the row says when
+it waits for you, and opens its details with Trust or Untrust), its tasks and schedules as rows,
+then its agents; New Agent and its menu are at the top. Swiping a row left shows Delete, Stop, and
+Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
 **Row size** in Settings (Compact, Regular, or Large) sets how tall the list's rows are on
 this device: agents, team members, and project headers. Chats keep their size.
