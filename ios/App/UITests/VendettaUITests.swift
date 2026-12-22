@@ -291,13 +291,13 @@ final class VendettaUITests: XCTestCase {
         let dialog = app.alerts["Allow a request you can’t see all of?"]
         XCTAssertTrue(dialog.waitForExistence(timeout: 5))
         screenshot(app, "approval-partial")
-        dialog.buttons["Cancel"].tap()
+        dialog.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
         press(allow)
         XCTAssertTrue(dialog.waitForExistence(timeout: 5))
         // Its Allow holds as the card's does.
         Thread.sleep(forTimeInterval: 1)
-        dialog.buttons["Allow once"].tap()
+        dialog.buttons["Allow once"].firstMatch.tap()
         XCTAssertTrue(allow.waitForNonExistence(timeout: 5))
         XCTAssertFalse(dialog.exists)
     }

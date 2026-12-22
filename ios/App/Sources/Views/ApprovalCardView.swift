@@ -171,6 +171,7 @@ struct ApprovalCall: View {
                 Label {
                     Text(path)
                         .font(.system(.footnote, design: .monospaced))
+                        .unhyphenated()
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("approval-path")
@@ -278,6 +279,7 @@ struct ApprovalCode: View {
             Text(open || folded == nil ? code : folded!)
                 .font(.system(.footnote, design: .monospaced))
                 .foregroundStyle(Quiet.ink)
+                .unhyphenated()
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -319,7 +321,8 @@ struct ApprovalDiff: View {
                 .font(.system(.footnote, design: .monospaced))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 1)
-                .background(line.sign == "+" ? Quiet.diffAdd : line.sign == "-" ? Quiet.diffRemove : .clear)
+                // A shape of its own: a plain colour takes the block's round corners, line by line.
+                .background { Rectangle().fill(line.sign == "+" ? Quiet.diffAdd : line.sign == "-" ? Quiet.diffRemove : .clear) }
             }
             if lines.count > folded {
                 FoldToggle(open: open, hidden: lines.count - folded) {
@@ -331,11 +334,18 @@ struct ApprovalDiff: View {
             }
         }
         .padding(.vertical, 8)
+        .unhyphenated()
         .textSelection(.enabled)
         .background(Quiet.codeGround, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).strokeBorder(Quiet.rule))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("approval-diff")
     }
+}
+
+private extension View {
+    /// Breaks a long word without a hyphen, which would read as part of a command or a path: the words are in no language.
+    func unhyphenated() -> some View { typesettingLanguage(Locale.Language(identifier: "zxx")) }
 }
 
 private struct FoldToggle: View {

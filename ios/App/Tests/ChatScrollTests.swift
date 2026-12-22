@@ -324,34 +324,36 @@ final class ChatScrollTests: XCTestCase {
     /// A card opened in a row waits for its new height to reveal it; the reader taking hold of the list
     /// ends that wait, and so does the reveal itself.
     func testARevealEndsWhenTheReaderTakesHoldAndOnceItHasScrolled() {
-        /// A chat scrolled up, the row near its screen's bottom that a card opens in, and its height.
-        func scrolledUp() -> (Chat, String, CGFloat) {
+        /// A chat scrolled up, the row near its screen's bottom that a card opens in, its height, and where it
+        /// stands on the screen: the offset also counts the rows above, whose heights are still being measured.
+        func scrolledUp() -> (Chat, String, CGFloat, CGFloat) {
             let chat = Chat(rows: 100)
             chat.drag(up: 4000)
             let row = chat.scroll.layout.ids[chat.scroll.layout.first(below: chat.bottom - 300)!]
-            return (chat, row, chat.scroll.layout.frame(of: row)!.height)
+            return (chat, row, chat.scroll.layout.frame(of: row)!.height, chat.screenY(row)!)
         }
-        // Without a reveal, a row growing moves the list to here.
-        let (plain, plainRow, plainHeight) = scrolledUp()
+        // Without a reveal, a row growing stays where it is.
+        let (plain, plainRow, plainHeight, plainPlace) = scrolledUp()
         plain.resize(plainRow, to: plainHeight + 1200)
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(plain.screenY(plainRow)!, plainPlace, accuracy: 0.5)
 
         // The reader takes hold while it waits: the row growing afterwards is not revealed.
-        let (held, heldRow, heldHeight) = scrolledUp()
+        let (held, heldRow, heldHeight, heldPlace) = scrolledUp()
         held.scroll.reveal(row: heldRow)
         XCTAssertNotNil(held.scroll.revealing, "the row still fits: the reveal waits for its height")
         held.scroll.scrollViewWillBeginDragging(held.view)
         XCTAssertNil(held.scroll.revealing)
         held.resize(heldRow, to: heldHeight + 1200)
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertEqual(held.offset, plain.offset, accuracy: 0.5)
+        XCTAssertEqual(held.screenY(heldRow)!, heldPlace, accuracy: 0.5)
 
         // Waiting, the row grows below the screen: it scrolls into view once and the reveal ends.
-        let (waiting, waitingRow, waitingHeight) = scrolledUp()
+        let (waiting, waitingRow, waitingHeight, waitingPlace) = scrolledUp()
         waiting.scroll.reveal(row: waitingRow)
         waiting.resize(waitingRow, to: waitingHeight + 1200)
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertGreaterThan(waiting.offset, plain.offset)
+        XCTAssertLessThan(waiting.screenY(waitingRow)!, waitingPlace - 100)
         XCTAssertNil(waiting.scroll.revealing)
         XCTAssertLessThanOrEqual(ChatScroll.revealWait, 10)
     }
