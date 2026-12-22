@@ -423,6 +423,11 @@ extension AppModel {
         guard asked.until > Date() else { return forgetAsked() }
         guard offersKnown else { return }
         forgetAsked()
+        // Beneath a sheet or a picture nobody would see the microphone start; an open line's own screen is in sight.
+        guard command != nil || !UIApplication.shared.covered else {
+            toast = Toast(text: "Listening didn't start: another screen was open", isError: true)
+            return
+        }
         asked.run()
     }
 
@@ -441,6 +446,14 @@ extension AppModel {
         pending.expiry.cancel()
         pendingPush = nil
         if place == pending.from { show(.topic(topic)) }
+    }
+
+    /// Moves what is open for the app's own reasons, as another layout or another endpoint's names for the same chats:
+    /// the owner went nowhere, and a push that waits still opens its chat.
+    func movingScreens(_ move: () -> Void) {
+        let stayed = pendingPush?.from == place
+        move()
+        if stayed { pendingPush?.from = place }
     }
 
     /// Opens a route in whichever layout is active; unknown topics are ignored.

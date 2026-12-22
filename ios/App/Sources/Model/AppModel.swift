@@ -283,11 +283,13 @@ final class AppModel {
         didSet {
             guard wide != oldValue else { return }
             // Carry the open screen across the layout change.
-            if wide {
-                selection = path.last
-                path = []
-            } else {
-                path = selection.map { [$0] } ?? []
+            movingScreens {
+                if wide {
+                    selection = path.last
+                    path = []
+                } else {
+                    path = selection.map { [$0] } ?? []
+                }
             }
         }
     }

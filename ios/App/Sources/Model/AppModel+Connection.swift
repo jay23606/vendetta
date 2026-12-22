@@ -405,8 +405,10 @@ extension AppModel {
             guard !Task.isCancelled, let self else { return }
             // Still named by none: gone from this endpoint, so the list shows instead.
             let gone = carry.giveUp().filter { self.state.topics[$0] == nil }
-            path.removeAll { if case .topic(let id?) = $0 { return gone.contains(id) } else { return false } }
-            if case .topic(let id?) = selection, gone.contains(id) { selection = nil }
+            movingScreens {
+                path.removeAll { if case .topic(let id?) = $0 { return gone.contains(id) } else { return false } }
+                if case .topic(let id?) = selection, gone.contains(id) { selection = nil }
+            }
         }
     }
 
@@ -428,10 +430,12 @@ extension AppModel {
             guard case .topic(let id?) = route else { return route }
             return moves.waits(id) ? route : moves.open(id).map { .topic($0) }
         }
-        if routes != path { path = routes }
-        if case .topic(let id?) = selection, !moves.waits(id) {
-            let to = moves.open(id)
-            if to != id { selection = to.map { .topic($0) } }
+        movingScreens {
+            if routes != path { path = routes }
+            if case .topic(let id?) = selection, !moves.waits(id) {
+                let to = moves.open(id)
+                if to != id { selection = to.map { .topic($0) } }
+            }
         }
     }
 

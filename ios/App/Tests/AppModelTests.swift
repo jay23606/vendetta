@@ -919,6 +919,35 @@ final class AppModelTests: XCTestCase {
         }
     }
 
+    /// Beneath a sheet nobody would see the microphone start: what waits as one opens is dropped, and said.
+    func testNothingStartsToListenBeneathASheet() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let screen = UIViewController()
+        window.rootViewController = screen
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        MockSocket.commandFrames = []
+        let asks: [(AppModel) -> Void] = [{ $0.openVoice(topic: nil) }, { $0.openCommand(input: FakeWordInput()) }]
+        for (index, ask) in asks.enumerated() {
+            let model = model()
+            ask(model)
+            screen.present(UIViewController(), animated: false)
+            model.start()
+            let dropped = await wait { model.offersKnown && model.synced && model.asked == nil }
+            XCTAssertTrue(dropped, "\(index)")
+            XCTAssertNil(model.voiceMode, "\(index)")
+            XCTAssertNil(model.command, "\(index)")
+            XCTAssertEqual(model.toast?.text, "Listening didn't start: another screen was open", "\(index)")
+            screen.dismiss(animated: false)
+            let closed = await wait { screen.presentedViewController == nil }
+            XCTAssertTrue(closed, "\(index)")
+            ask(model)
+            XCTAssertTrue(model.voiceMode != nil || model.command != nil, "\(index)")
+            if model.command == nil { model.endVoiceMode() } else { await endLine(model) }
+        }
+    }
+
     /// A server that does not answer in time is said, on screen alone, and nothing starts once it does.
     func testAVoiceLinkSaysWhenVendettaCannotBeReached() async throws {
         let limit = AppModel.pushWaitLimit
@@ -989,6 +1018,21 @@ final class AppModelTests: XCTestCase {
             model.start()
             _ = await wait { model.isOnline && model.synced && model.state.topics["t-coach"] != nil && model.pendingPush == nil }
             XCTAssertEqual(model.place, AppModel.Place(tab: tab, path: path, more: more, selection: nil))
+        }
+    }
+
+    /// A phone turned on its side, or an iPad's window resized, while it waits is no place the owner went to.
+    func testAPushWaitingForItsChatOpensItAfterTheLayoutChanged() async throws {
+        for wide in [true, false] {
+            let model = model()
+            model.wide = !wide
+            model.show(.settings)
+            model.openPush(["topic": "t-coach", "message": "1"])
+            model.wide = wide
+            XCTAssertEqual(model.current, .settings)
+            model.start()
+            let opened = await wait { model.current == .topic("t-coach") }
+            XCTAssertTrue(opened, "\(wide)")
         }
     }
 
