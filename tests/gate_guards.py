@@ -370,6 +370,23 @@ def after_cases():
           and 'ios/scripts/isim-smoke.sh --build' in checks(after), after)
 
 
+def plan_cases():
+    """ci.yml's plan: the groups with a check to run, and by name what the change selects that no hosted
+    gate runs."""
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / 'plan.json'
+        done = subprocess.run([sys.executable, str(ROOT / 'tests/run.py'), '--hosted', '--plan', str(file),
+                               'ios/App/Sources/Model/AppModel.swift', 'crates/tmux/src/lib.rs'],
+                              cwd=ROOT, capture_output=True, text=True, timeout=60)
+        plan = json.loads(file.read_text())
+        named = done.stdout.partition("Left to run here, on the owner's host:")[2].partition('Left to nightly or Deploy:')
+        check('the plan has the groups the change needs', plan['groups'] == ['lint', 'rust', 'other'], plan)
+        check('it names the checks for the owner\'s host', 'ios/scripts/linux-check.sh' in plan['host']
+              and '  ios/scripts/linux-check.sh\n' in named[0], done.stdout)
+        check('and those left to nightly', 'python3 tests/tmux_history.py' in plan['later']
+              and 'python3 tests/tmux_history.py' in named[2], done.stdout)
+
+
 def tools_cases():
     """A change to the tools plugin or the worker's tools module selects the tools checks: no hub of
     run.py's map leaves it with none."""
@@ -421,6 +438,7 @@ def main():
     temporary_folder_cases()
     sleeps_cases()
     after_cases()
+    plan_cases()
     budget_cases()
     trend_cases()
     run_cases()

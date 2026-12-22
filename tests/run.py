@@ -964,7 +964,7 @@ def group(entry):
         return 'lint'
     if run.startswith(('cargo ', 'tests/rust-tests', 'swift ')):
         return 'rust'
-    if run.startswith(('cd web', 'cd website', 'bun ', 'node ')):
+    if run.startswith(('cd web', 'cd website', 'bun ', 'node ')) and not run.startswith('node tests/'):
         return 'web'
     if entry.get('exclusive') == 'kvm' or '/dev/kvm' in entry.get('needs', ''):
         return 'vm'
