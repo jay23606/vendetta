@@ -11,7 +11,7 @@ lead: false
 ![iPhone chat with an agent's replies, its message box saying what it is at](../../../assets/product/ios-chat.png)
 ![iPhone question card with a recommended option](../../../assets/product/ios-question.png)
 
-![The web client: a transcript of a running agent with its working line and the chat list](../../../assets/product/web-chat.png)
+![The web client: a running agent's chat between the list and its changes](../../../assets/product/web-chat.png)
 
 The iPhone app and the web client show the Master and each project's agents as chats:
 live state, replies as they stream, questions and approvals as cards, voice notes,
