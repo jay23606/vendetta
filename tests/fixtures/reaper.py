@@ -109,18 +109,20 @@ def kill_marked(name, token, grace=3.0):
     """Stops every process of this user whose environment has `name=token`: SIGTERM once,
     as a second one cuts some programs' cleaning up short, then SIGKILL `grace` seconds later.
     Returns the command name of each process it signalled, by PID."""
-    signalled, asked = {}, {}
+    signalled, asked, killed = {}, {}, {}
     while found := _marked(name, token):
         # Each has its own time: `ps` can take seconds on a loaded Mac, and miss one at first.
         now = time.monotonic()
-        if all(now - asked.get(pid, now) > grace + 2 for pid in found):
-            break
+        if all(now - killed.get(pid, now) > 2 for pid in found):
+            break  # They cannot be.
         for pid, comm in found.items():
-            if pid in asked and now - asked[pid] < grace:
+            if pid not in asked:
+                number, asked[pid] = signal.SIGTERM, now
+            elif pid not in killed and now - asked[pid] >= grace:
+                number, killed[pid] = signal.SIGKILL, now
+            else:
                 continue
-            number = signal.SIGKILL if pid in asked else signal.SIGTERM
             signalled[pid] = comm
-            asked.setdefault(pid, now)
             try:
                 os.kill(pid, number)
             except OSError:
