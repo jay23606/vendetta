@@ -242,6 +242,9 @@ struct MockBotState {
     files: HashMap<String, (String, Vec<u8>)>,
     fail_get_file: VecDeque<(u16, Value)>,
     send_scripted_errors: VecDeque<(u16, Value)>,
+    /// Messages their sender deleted: Telegram refuses a reply to one, unless told to send it
+    /// without.
+    deleted: Vec<i64>,
     sent_messages: Vec<Value>,
     uploads: Vec<RecordedUpload>,
     reactions: Vec<Value>,
@@ -509,8 +512,18 @@ fn handle_http_connection(
                 }
             }
             "sendMessage" => {
+                let to_deleted = payload["reply_to_message_id"]
+                    .as_i64()
+                    .is_some_and(|id| g.deleted.contains(&id))
+                    && payload["allow_sending_without_reply"] != true;
                 if let Some((s, b)) = g.send_scripted_errors.pop_front() {
                     (s, b)
+                } else if to_deleted {
+                    (
+                        400u16,
+                        json!({"ok": false, "error_code": 400,
+                            "description": "Bad Request: message to be replied not found"}),
+                    )
                 } else {
                     let id = 800 + g.sent_messages.len() as i64;
                     let mut recorded = payload.clone();
@@ -3243,4 +3256,15 @@ fn e2e_a_reply_to_any_message_of_ones_own_album_reaches_the_agent() {
         "{given:?}"
     );
     assert!(given[1].contains(".png"), "with its photo: {given:?}");
+}
+
+#[test]
+fn e2e_the_answer_to_a_message_deleted_meanwhile_is_still_posted() {
+    let harness = one_group(fast_poll_config());
+    harness
+        .bot
+        .push_update(message(1, CHATS[0], "first request", None));
+    working(&harness, 1);
+    harness.bot.snapshot().deleted.push(101);
+    answers(&harness, 1, "first answer", 101);
 }
