@@ -439,7 +439,7 @@ struct Composer: View {
 extension View {
     /// A round button of the message box: drawn at 34 points, tapped at 44.
     func composerDisc(_ fill: Color) -> some View {
-        frame(width: 34, height: 34).background(fill, in: Circle()).frame(width: 40, height: 44).contentShape(Rectangle())
+        frame(width: 34, height: 34).background(fill, in: Circle()).frame(width: 44, height: 44).contentShape(Rectangle())
     }
 }
 

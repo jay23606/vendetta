@@ -218,9 +218,11 @@ struct ChatView: View {
                 .padding(.bottom, MessageBox<EmptyView>.above)
                 .modifier(GivesWay(part: .bars, space: pickerSpace))
                 if let call = model.voiceCall, model.callTalks(to: topic) {
+                    WorkEdge(topic: topic, alone: true)
                     VoiceCallBar(call: call)
                         .transition(.opacity)
                 } else if let voice = model.voiceMode, voice.topic == topic {
+                    WorkEdge(topic: topic, alone: true)
                     VoiceModeBar(voice: voice)
                         .transition(.opacity)
                 } else {
@@ -278,6 +280,7 @@ struct ChatView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { chatToolbar(title: title, running: running) }
+        .modifier(LimitClock(topic: topic))
         .modifier(ChatAlerts(
             topic: topic ?? "", title: title, stoppingMs: info?.stoppingMs, renaming: $renaming, stopNow: $stopNow,
             restartAsking: $restartAsking))

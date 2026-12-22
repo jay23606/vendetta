@@ -155,9 +155,13 @@ final class AppModel {
     @ObservationIgnored var heldList: KitChatList?
     @ObservationIgnored var holding = 0
 
+    /// Who works directly for each manager, read from the listing once until it changes.
+    @ObservationIgnored var members: [String: [String]]?
+
     var listing = Listing() {
         didSet {
             lateListing = nil
+            members = nil
             if !homeCovered && homeListing != listing { homeListing = listing }
             placeDeclared()
             // Pins, managers' names and voice are in every row's menu.
