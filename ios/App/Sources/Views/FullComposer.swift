@@ -190,6 +190,8 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     var attaches = true
     /// A finished voice note; nil offers none.
     var voice: ((OutgoingAttachment) -> Void)?
+    /// Why a voice note can't be sent now, whatever is written; nil when it can.
+    var voiceWaits: String? = nil
     /// Shown before voice or the actions whether or not there is anything to
     /// send, as a new agent's To Master.
     var beside: ((_ canSend: Bool) -> AnyView)? = nil
@@ -206,6 +208,14 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     @State private var cancelRecording = false
     @State private var recordingSlide: CGFloat = 0
     @State private var editing: EditingPhoto?
+    /// The microphone was tapped while it waits: a line says why.
+    @State private var askedVoice = false
+
+    /// Why the microphone records nothing now.
+    private var waits: String? {
+        if recorder.active { return nil }
+        return canSend ? "A voice note goes alone: clear the message to record one" : voiceWaits
+    }
 
     private var canSend: Bool {
         // A video still preparing goes with the message, so it waits for it.
@@ -237,6 +247,16 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             middle()
+            if askedVoice, let waits {
+                Text(waits)
+                    .font(Quiet.Fonts.meta)
+                    .foregroundStyle(Quiet.ink2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("voice-waits")
+                    .transition(.opacity)
+            }
             FormatBar(editor: editor)
                 .padding(.horizontal, 4)
             HStack(alignment: .center, spacing: 4) {
@@ -255,8 +275,19 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
                     VoiceButton(recorder: recorder, cancelling: $cancelRecording, slide: $recordingSlide, boxed: true) { note in
                         voice(note)
                     }
-                    .disabled(canSend && !recorder.active)
-                    .opacity(canSend && !recorder.active ? 0.4 : 1)
+                    .disabled(waits != nil)
+                    .opacity(waits == nil ? 1 : 0.4)
+                    .accessibilityHint(waits ?? "")
+                    .overlay {
+                        if let waits {
+                            Color.clear.contentShape(Rectangle())
+                                .onTapGesture {
+                                    askedVoice = true
+                                    UIAccessibility.post(notification: .announcement, argument: waits)
+                                }
+                                .accessibilityHidden(true)
+                        }
+                    }
                     .transition(.scale.combined(with: .opacity))
                     if actionsStay { actions(canSend && !recorder.active) }
                 } else {
@@ -268,6 +299,8 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
         }
         .background(Quiet.paper)
         .animation(.quietMotion, value: canSend)
+        .animation(.quietMotion, value: askedVoice)
+        .onChange(of: waits) { askedVoice = false }
         .animation(.quietMotion, value: recorder.active)
         .animation(.quietMotion, value: attachments.count)
         .onDisappear { _ = recorder.finish(cancel: true) }

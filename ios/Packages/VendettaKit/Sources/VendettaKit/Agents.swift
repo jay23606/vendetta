@@ -261,9 +261,18 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
             ?? places.first { $0.place == defaultPlace } ?? places.first
     }
 
+    /// The place a chat runs on, by its worker (`own`: the one the app talks
+    /// to) and sandbox; nil when the project has none there.
+    public func place(ofChat worker: WireTopicWorker?, own: Bool, sandbox: String?) -> WireProjectPlace? {
+        guard let json = try? JSONEncoder().encode(places) else { return nil }
+        let chat = KitChatPlace(worker: worker?.id, name: worker?.name, own: own, sandbox: sandbox)
+        let place = placementOfChat(places: String(decoding: json, as: UTF8.self), chat: chat)
+        return places.first { $0.place == place }
+    }
+
     /// What `create` names for an agent on `place`: its record and, away from
-    /// the default, the place; Chats names nothing but another worker's place,
-    /// and a project with no record its folder.
+    /// the default, the place; Chats names nothing but the place shown when it
+    /// is not the worker's own, and a project with no record its folder.
     public func createArgs(place chosen: String?) -> [String: JSON] {
         let json = kitJSON
         let args = launchCreateArgs(project: json, chosen: chosen)

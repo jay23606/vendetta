@@ -88,7 +88,7 @@ struct AgentInfoSheet: View {
             if let info = feed.topic {
                 NewChatScreen(
                     project: model.listing.projectName(info), started: { dismiss() },
-                    opensAt: info.sandbox?.name ?? info.checkout?.place
+                    opensAt: model.beside(info)?.place.place
                 ).environment(model)
             }
         }
@@ -244,10 +244,15 @@ struct AgentInfoSheet: View {
         let others = model.listing.topics.values
             .filter { $0.id != topic && $0.state != .exited && model.hostName($0) == host.text }
             .sorted { model.listing.lastActive($0) > model.listing.lastActive($1) }
-        let project = info.group != nil && info.shared == nil ? model.listing.projectName(info) : nil
+        let beside = host.down ? nil : model.beside(info)
         Menu {
-            if let project, !host.down {
-                Button { starting = true } label: { Label("New \(project) agent on \(host.text)", systemImage: "plus") }
+            if let beside {
+                let sandbox = beside.place.sandboxName.map { ", sandbox \($0)" } ?? ""
+                Button { starting = true } label: {
+                    Label("New \(beside.project.name) agent on \(host.text)\(sandbox)", systemImage: "plus")
+                    if !beside.place.starts { Text(beside.place.status) }
+                }
+                .disabled(!beside.place.starts)
             }
             if others.isEmpty {
                 Text("Nothing else runs on \(host.text)")
@@ -266,6 +271,8 @@ struct AgentInfoSheet: View {
         .accessibilityLabel(host.text)
         .accessibilityHint("Shows what runs there")
         .accessibilityIdentifier("agent-info-host")
+        // Which places its project has.
+        .task { if !model.projectsLoaded { await model.refreshProjects() } }
         if host.down {
             Text("Unreachable").foregroundStyle(Quiet.alarmInk)
         } else if let system = model.hostSystem(info) {

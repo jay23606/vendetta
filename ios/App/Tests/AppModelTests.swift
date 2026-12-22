@@ -3512,6 +3512,42 @@ extension AppModelTests {
         XCTAssertEqual([build.host, build.sandboxName], ["vm", "build"])
     }
 
+    /// Another agent beside a chat's starts on its own host, in its own sandbox; on a host its
+    /// project has no place on, none does.
+    func testAnotherAgentBesideAChatStartsOnItsHost() async throws {
+        let model = await fleetModel()
+        await model.refreshProjects()
+        var topic = try XCTUnwrap(model.state.topics["t-running"])
+        XCTAssertEqual(topic.worker?.name, "vm")
+        XCTAssertNil(model.beside(topic), "vm is no place of vendetta")
+        let index = try XCTUnwrap(model.projects.firstIndex { $0.name == "vendetta" })
+        let vm = try JSON.parse(#"{"place":"vm","os":"linux","tags":[],"clonable":false,"refused":"project_unreachable","reason":"No way there"}"#)
+        let box = try JSON.parse(#"{"place":"vm/build","kind":"sandbox","on":"vm","os":"linux","tags":[],"clonable":false,"checkout":"/work"}"#)
+        model.projects[index].places += [try vm.decode(WireProjectPlace.self), try box.decode(WireProjectPlace.self)]
+        let beside = try XCTUnwrap(model.beside(topic))
+        XCTAssertEqual([beside.project.name, beside.place.place, beside.place.status], ["vendetta", "vm", "No way there"])
+        XCTAssertFalse(beside.place.starts)
+        topic.sandbox = try JSON.parse(#"{"name":"build","state":"running"}"#).decode(WireAgentSandbox.self)
+        XCTAssertEqual(model.beside(topic)?.place.place, "vm/build")
+        topic.sandbox = try JSON.parse(#"{"name":"other","state":"running"}"#).decode(WireAgentSandbox.self)
+        XCTAssertNil(model.beside(topic))
+    }
+
+    /// Every project's row says the host it starts on, with its folder or what stands in for it.
+    func testAProjectsRowSaysItsHost() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        await model.refreshProjects()
+        let said = Dictionary(uniqueKeysWithValues: launchable(model).map { ($0.name, model.startsOn($0)) })
+        XCTAssertEqual(said["Chats"], "This computer · A new folder for each chat")
+        XCTAssertEqual(said["shop"], "gpu-box · Clones it there first")
+        XCTAssertEqual(said["peak-coach"], "mac-mini · forge.example does not answer from mac-mini")
+        XCTAssertEqual(said["vendetta"], "This computer · ~/projects/vendetta")
+        XCTAssertEqual(
+            model.startsOn(ProjectSession(name: "soup", cwd: "", group: "g1", sharedBy: "Ana")), "Shared by Ana, in their sandbox")
+    }
+
     /// Its projects never read, a new chat says why where its place goes, and Try Again reads them.
     func testANewChatWhoseProjectsFailedSaysWhyAndReadsThemAgain() async throws {
         MockSocket.projectsFailing = 1
