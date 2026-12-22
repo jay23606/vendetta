@@ -394,10 +394,11 @@ waits up to 5 s for its exit: `{id, terminated: true}` once it exited, `{id, ter
 false, rejected: true}` when nothing was signaled, and `{id, terminated: false, stopping:
 true}` when the SIGTERM went and the process runs on. For a harness whose terminals share a
 background server (Codex), what the agent's conversation runs there ends first, unless
-another terminal shows it; `continues` says why it goes on, or may. From then until it exits, its
-`list_agents` entry carries `stopping_ms`, when the first Stop reached it; another Stop
-keeps that time. Surfaces show it stopping, with the time since, and after
-`FORCE_STOP_AFTER_MS` (10 s) offer Force stop: `kill_agent {id}` sends SIGKILL to that
+another terminal shows it, or may: one that started or changed its title within the last
+seconds, or whose conversation is not known. `continues` says why it goes on, or may. From
+then until it exits, its `list_agents` entry carries `stopping_ms`, when the first Stop
+reached it; another Stop keeps that time. Surfaces show it stopping, with the time since, and
+after `FORCE_STOP_AFTER_MS` (10 s) offer Force stop: `kill_agent {id}` sends SIGKILL to that
 process alone and replies `{id, killed: true}` once it exited. It is refused, `{id, killed:
 false, rejected: true, reason}`, for a process no Stop reached, a new run of the same
 conversation included; an exit it cannot confirm is an error, never retried.

@@ -30,6 +30,14 @@ const RETRIES: u32 = 3;
 const FAILED: Duration = Duration::from_secs(2);
 const FAILING: Duration = Duration::from_secs(60);
 
+/// How long after the key that switches a terminal to another conversation its
+/// title may still name the one before.
+pub const SWITCHING: Duration = Duration::from_millis(500);
+/// How long a terminal whose title changed may be switching still.
+const RETITLED: Duration = Duration::from_secs(3);
+/// How long a terminal that started may take to say what it shows.
+const STARTING: Duration = Duration::from_secs(10);
+
 /// The detail of a client whose conversation is not known.
 pub(super) const UNSURE: &str = "Which conversation it shows is not known";
 
@@ -57,6 +65,8 @@ const LAST_LINES: usize = 6;
 struct Server {
     /// Every agent it was last asked about, with the title it had.
     asked_of: HashMap<Process, Title>,
+    /// When it was found titled otherwise than before, or new.
+    retitled: HashMap<Process, Instant>,
     /// What its clients show, and by which title.
     shows: HashMap<Process, (Title, Option<Shown>)>,
     /// The folder whose change asks again, as it was before the last ask.
@@ -139,11 +149,11 @@ impl Server {
                     let stamp = was.and_then(|(_, stamp)| stamp);
                     (path, stamp)
                 });
-                self.asked_of = asked_of;
+                self.asked_about(asked_of);
                 return;
             }
             Ok(silent) => {
-                self.asked_of = asked_of.clone();
+                self.asked_about(asked_of.clone());
                 silent
             }
             Err(_) => Clients::default(),
@@ -153,6 +163,27 @@ impl Server {
             self.shows.entry(client.process).or_default();
         }
         self.unsay(&asked_of);
+    }
+
+    fn asked_about(&mut self, titles: HashMap<Process, Title>) {
+        self.retitled
+            .retain(|client, _| titles.contains_key(client));
+        // Every one is new to a worker that has just started.
+        if !self.asked_of.is_empty() {
+            for (client, title) in &titles {
+                if self.asked_of.get(client) != Some(title) {
+                    self.retitled.insert(client.clone(), Instant::now());
+                }
+            }
+        }
+        self.asked_of = titles;
+    }
+
+    /// Whether `client`, titled `now` where that was read, changed its title
+    /// lately.
+    fn retitled(&self, client: &Process, now: Option<&Title>) -> bool {
+        now.is_some_and(|now| self.asked_of.get(client) != Some(now))
+            || (self.retitled.get(client)).is_some_and(|at| at.elapsed() < RETITLED)
     }
 
     /// Forgets what a client showed that is titled otherwise in `titles`.
@@ -507,41 +538,188 @@ impl Ended {
     }
 }
 
-/// Ends what the conversation that `client` of harness `id` shows runs in the
-/// server it shares, before `client` is stopped, unless it goes on elsewhere
-/// ([`stopping::goes_on`]). None for an agent that runs its own.
-pub(crate) fn end_conversation(id: &str, client: &Process) -> Option<Ended> {
-    if !shares(id) {
-        return None;
+/// Ends what the conversations that `closing`, agents each of a harness, show
+/// run in the servers they share, before those agents are stopped: all of them
+/// together, in the time one takes. What another terminal shows, or may, goes
+/// on there. None for an agent that runs its own.
+pub(crate) fn end_conversations(
+    closing: &[(&str, &Process)],
+    looks: &(impl Looks + Sync + ?Sized),
+) -> Vec<Option<Ended>> {
+    let mut servers: BTreeMap<(&str, Process), Vec<usize>> = BTreeMap::new();
+    let mut ended: Vec<Option<Ended>> = Vec::new();
+    for (at, (id, client)) in closing.iter().enumerate() {
+        ended.push(match shares(id).then(|| tie(id, client)) {
+            None | Some(Tie::Own) => None,
+            Some(Tie::Unasked) => known(|known| known.of(id).next().map(|_| Ended::Unknown)),
+            Some(Tie::Unsure) => Some(Ended::Unknown),
+            Some(Tie::Shows(server, _)) => {
+                servers.entry((id, server)).or_default().push(at);
+                Some(Ended::Refused)
+            }
+        });
     }
-    let (server, shown) = match tie(id, client) {
-        Tie::Own => return None,
-        Tie::Unasked => return known(|known| known.of(id).next().map(|_| Ended::Unknown)),
-        Tie::Unsure => return Some(Ended::Unknown),
-        Tie::Shows(server, shown) => (server, shown),
+    if servers.is_empty() {
+        return ended;
+    }
+    let others: Vec<Vec<Process>> = servers
+        .keys()
+        .map(|(id, server)| {
+            let mut others = others(id, server);
+            others.retain(|other| stopping::goes_on(server, std::slice::from_ref(other)));
+            others
+        })
+        .collect();
+    // One switching now says so by then.
+    let before = looks.panes();
+    let panes = if others.iter().all(Vec::is_empty) {
+        before.clone()
+    } else {
+        std::thread::sleep(SWITCHING);
+        looks.panes()
     };
-    let mut showing = showing(id, &shown.session_id);
-    // One not known may show it too.
-    showing.extend(known(|known| {
-        let unknown = |(_, shows): &(&Process, &(Title, Option<Shown>))| shows.1.is_none();
-        let its = known.of(id).filter(|(of, _)| **of == server);
-        its.flat_map(|(_, one)| one.shows.iter().filter(unknown))
-            .map(|(other, _)| other.clone())
-            .collect::<Vec<_>>()
-    }));
-    if stopping::goes_on(client, &showing) {
-        return Some(Ended::ShownElsewhere);
-    }
-    Some(match end_turn(id, server, shown.session_id, true) {
-        Ok(()) => Ended::Yes,
-        Err(error) => {
-            eprintln!(
-                "vendetta: ending a turn of {id} {} failed: {error:#}",
-                client.pid
-            );
-            Ended::Refused
+    let (before, panes) = (&before, &panes);
+    std::thread::scope(|scope| {
+        let ends: Vec<_> = servers
+            .iter()
+            .zip(&others)
+            .map(|(((id, server), at), others)| {
+                let clients: Vec<&Process> = at.iter().map(|at| closing[*at].1).collect();
+                let end = move || end_there(id, server, &clients, others, (before, panes), looks);
+                (at, vendetta_instance::scoped(scope, end))
+            })
+            .collect();
+        for (at, end) in ends {
+            let its = end.join().unwrap_or_default();
+            for (at, its) in at.iter().zip(its) {
+                ended[*at] = Some(its);
+            }
         }
+    });
+    ended
+}
+
+/// Every other live agent that may show a conversation `server` runs: those it
+/// was asked about, and those of its harness that started since.
+fn others(id: &str, server: &Process) -> Vec<Process> {
+    let (mut others, servers) = known(|known| {
+        let its = known.servers.get(&(id.to_owned(), server.clone()));
+        let asked: Vec<Process> = its
+            .into_iter()
+            .flat_map(|its| its.asked_of.keys().cloned())
+            .collect();
+        let servers: Vec<u32> = known.of(id).map(|(server, _)| server.pid).collect();
+        (asked, servers)
+    });
+    for (pid, (_, name)) in vendetta_protocol_rt::process::table() {
+        if servers.contains(&pid)
+            || others.iter().any(|other| other.pid == pid)
+            || detect::named(&name).is_none_or(|harness| harness.id().as_str() != id)
+        {
+            continue;
+        }
+        let one = running(pid);
+        // What the server runs is no terminal.
+        if young(&one) && !super::lineage(pid).contains(&server.pid) {
+            others.push(one);
+        }
+    }
+    others
+}
+
+/// Whether `agent` started too lately to have said what it shows.
+fn young(agent: &Process) -> bool {
+    vendetta_protocol_rt::process::started_ms(&agent.start).is_some_and(|started| {
+        chrono::Utc::now().timestamp_millis() - started < STARTING.as_millis() as i64
     })
+}
+
+/// [`end_conversations`] of `closing` in one `server`, whose `others` stay, by
+/// the panes a moment ago and now.
+fn end_there(
+    id: &str,
+    server: &Process,
+    closing: &[&Process],
+    others: &[Process],
+    (before, panes): (&[Pane], &[Pane]),
+    looks: &(impl Looks + Sync + ?Sized),
+) -> Vec<Ended> {
+    let titled = |process: &Process, panes: &[Pane]| {
+        let pane = pane_of(process.pid, panes);
+        (pane.as_ref().and_then(|pane| title(id, pane)), pane)
+    };
+    let clients: Vec<_> = closing
+        .iter()
+        .copied()
+        .chain(others)
+        .map(|process| {
+            let (title, pane) = titled(process, panes);
+            (process.clone(), title, pane)
+        })
+        .collect();
+    let answer = asked(id, server, &clients, &|pane| looks.screen(pane));
+    let Some(answer) = answer.ok().filter(|answer| !answer.silent) else {
+        return vec![Ended::Refused; closing.len()];
+    };
+    let shows = |process: &Process| {
+        let its = answer.clients.iter().find(|one| one.process == *process)?;
+        Some(its.shows.as_ref().map(|shown| shown.session_id.as_str()))
+    };
+    let unsettled = |other: &Process| match shows(other) {
+        None => young(other) && answer.starting.contains(other),
+        Some(None) => true,
+        Some(Some(_)) => {
+            let (title, pane) = titled(other, panes);
+            title != titled(other, before).0
+                || known(|known| {
+                    let its = known.servers.get(&(id.to_owned(), server.clone()));
+                    its.is_none_or(|its| its.retitled(other, pane.is_some().then_some(&title)))
+                })
+        }
+    };
+    let unsettled = others.iter().any(unsettled);
+    let goes_on = |client: &Process, session: &str| {
+        let mut showing = showing(id, session);
+        let fresh = others
+            .iter()
+            .filter(|one| shows(one) == Some(Some(session)));
+        showing.extend(fresh.cloned());
+        unsettled || stopping::goes_on(client, &showing)
+    };
+    let ends: Vec<Result<&str, Ended>> = closing
+        .iter()
+        .map(|client| match shows(client).flatten() {
+            None => Err(Ended::Unknown),
+            Some(session) if goes_on(client, session) => Err(Ended::ShownElsewhere),
+            Some(session) => Ok(session),
+        })
+        .collect();
+    let sessions: std::collections::BTreeSet<&str> = ends.iter().flatten().copied().collect();
+    let done: BTreeMap<&str, Ended> = std::thread::scope(|scope| {
+        let end = |session: &str| match end_turn(id, server.clone(), session.into(), true) {
+            Ok(()) => Ended::Yes,
+            Err(error) => {
+                eprintln!("vendetta: ending a turn of {id} failed: {error:#}");
+                Ended::Refused
+            }
+        };
+        let ending: Vec<_> = sessions
+            .into_iter()
+            .map(|session| {
+                (
+                    session,
+                    vendetta_instance::scoped(scope, move || end(session)),
+                )
+            })
+            .collect();
+        ending
+            .into_iter()
+            .map(|(session, end)| (session, end.join().unwrap_or(Ended::Refused)))
+            .collect()
+    });
+    ends.into_iter()
+        .map(|end| end.map_or_else(|not| not, |session| done[session]))
+        .collect()
 }
 
 /// Ends the turn of conversation `session_id` of harness `id`, which its
@@ -727,6 +905,7 @@ mod tests {
 
     fn answers(of: &[(u32, Option<Shown>)], silent: bool) -> Result<Clients> {
         Ok(Clients {
+            starting: Vec::new(),
             clients: of
                 .iter()
                 .map(|(pid, shows)| Client {

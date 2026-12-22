@@ -931,10 +931,10 @@ mod shared;
 mod turns;
 
 pub use live::rewatch;
-pub(crate) use shared::end_conversation;
+pub(crate) use shared::end_conversations;
 pub use shared::{
-    Ended, Looks, Runs, above_server, conversation_unknown, end_turn, look_through, prompt,
-    still_shows,
+    Ended, Looks, Runs, SWITCHING, above_server, conversation_unknown, end_turn, look_through,
+    prompt, still_shows,
 };
 pub use turns::failed as failed_turn;
 

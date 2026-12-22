@@ -192,6 +192,7 @@ impl Harness for Echo {
         });
         Ok(crate::wire::Clients {
             clients: clients.collect(),
+            starting: vec![query.server.clone()],
             silent: false,
             watch: Some("/t/locks".into()),
         })

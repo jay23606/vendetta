@@ -79,13 +79,24 @@ pub(crate) fn clients(query: &ClientsQuery) -> Result<Clients> {
         let pid = viewer.process.pid;
         viewer.process.alive() && self::home(pid).as_ref() == Some(&home) && !runs_its_own(pid)
     };
-    let mut viewers: Vec<&Viewer> = query.clients.iter().filter(theirs).collect();
+    let viewers: Vec<&Viewer> = query.clients.iter().filter(theirs).collect();
     let pids: Vec<u32> = viewers.iter().map(|viewer| viewer.process.pid).collect();
     let ports = serving::ports(&pids);
-    // One that hosts nothing is an older Codex before its first prompt.
-    viewers.retain(|viewer| !ports[&viewer.process.pid].is_empty());
+    // One that hosts nothing is an older Codex before its first prompt, or one
+    // that has yet to start its own.
+    let (hosting, starting) = viewers
+        .into_iter()
+        .partition(|viewer| !ports[&viewer.process.pid].is_empty());
+    let (viewers, starting): (Vec<&Viewer>, Vec<&Viewer>) = (hosting, starting);
+    let starting = starting
+        .into_iter()
+        .map(|one| one.process.clone())
+        .collect();
     if viewers.is_empty() {
-        return Ok(Clients::default());
+        return Ok(Clients {
+            starting,
+            ..Clients::default()
+        });
     }
     let answer = connect(server.pid, &home, deadline).and_then(|stream| {
         let Some(stream) = stream else {
@@ -113,6 +124,7 @@ pub(crate) fn clients(query: &ClientsQuery) -> Result<Clients> {
     };
     Ok(Clients {
         clients: viewers.into_iter().map(client).collect(),
+        starting,
         silent,
         watch: Some(home.join(LOCKS)),
     })

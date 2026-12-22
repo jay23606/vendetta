@@ -325,13 +325,12 @@ pub fn carry_out(
             (crate::agents::lifecycle::process(entry), process, entry)
         })
         .collect();
-    // All of them first: work goes on in none of the others deleted with it.
-    for (key, process, _) in &stopped {
-        stopping::record(key, process.pid, &process.start);
-    }
+    let begun: Vec<(&str, &str, &Process)> = stopped
+        .iter()
+        .map(|(key, process, entry)| (key.as_str(), entry.provider.as_str(), process))
+        .collect();
     let mut continues = None;
-    for (key, process, entry) in &stopped {
-        let ended = stopping::begin(key, &entry.provider, process);
+    for (ended, (_, _, entry)) in stopping::begin_all(&begun, terminals).iter().zip(&stopped) {
         let idle = matches!(entry.state, State::Idle | State::Input | State::Limited);
         let its = ended.and_then(|ended| ended.continues(idle));
         continues = continues.or(its.map(str::to_owned));

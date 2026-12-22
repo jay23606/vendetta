@@ -38,8 +38,9 @@ apps, and the Master all use the same launcher, unless you ask for a
 - A message goes to its conversation through the server, even as the terminal switches to
   another. A `/command` or `!` line is typed: when the terminal switched meanwhile, the
   reply says that which conversation took it is not known.
-- Stopping such an agent ends its turn in the server too, unless another terminal has the
-  conversation open; the reply says when work goes on.
+- Stopping or restarting such an agent ends its turn in the server too, unless another
+  terminal has the conversation open, or may be switching to it; the reply says when work
+  goes on.
 - Background launches never take your focus. A missing project session is created.
 - Closing the Agents tab or its session ends its agents. The tab closes itself when its
   last agent exits.

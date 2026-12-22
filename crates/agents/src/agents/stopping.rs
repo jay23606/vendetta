@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use vendetta_harness::wire::Process;
 
-pub use super::discovery::Ended;
+pub use super::discovery::{Ended, Looks};
 
 /// The most pending stops kept; the oldest go first.
 const MOST: usize = 256;
@@ -28,10 +28,32 @@ use vendetta_protocol::now_ms_i64 as now_ms;
 /// unless it [`goes_on`] elsewhere; None for an agent that runs its own. Best
 /// effort: a server that does not answer never keeps an agent from being
 /// stopped. [`forget`] it if the process is not stopped after all.
-pub fn begin(key: &str, provider: &str, process: &Process) -> Option<Ended> {
+pub fn begin(
+    key: &str,
+    provider: &str,
+    process: &Process,
+    looks: &(impl Looks + Sync + ?Sized),
+) -> Option<Ended> {
+    begin_all(&[(key, provider, process)], looks)
+        .pop()
+        .flatten()
+}
+
+/// [`begin`] for every one of `stopped`, together, in the time one takes: work
+/// goes on in none of the others stopped with it.
+pub fn begin_all(
+    stopped: &[(&str, &str, &Process)],
+    looks: &(impl Looks + Sync + ?Sized),
+) -> Vec<Option<Ended>> {
     // Before looking for others: of two stopped at once, the later sees the earlier.
-    record(key, process.pid, &process.start);
-    super::discovery::end_conversation(provider, process)
+    for (key, _, process) in stopped {
+        record(key, process.pid, &process.start);
+    }
+    let agents: Vec<_> = stopped
+        .iter()
+        .map(|(_, id, process)| (*id, *process))
+        .collect();
+    super::discovery::end_conversations(&agents, looks)
 }
 
 /// Whether the work of the conversation that `stopped` shows goes on without

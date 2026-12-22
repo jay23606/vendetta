@@ -68,6 +68,11 @@ pub static SHOWN: Mutex<BTreeMap<u32, Option<Shown>>> = Mutex::new(BTreeMap::new
 /// conversation [`ENDLESS`] never does.
 pub static ENDED: Mutex<Vec<SharedTurn>> = Mutex::new(Vec::new());
 pub const ENDLESS: &str = "endless";
+/// Ending one of the conversations this starts the name of waits for another.
+pub const TOGETHER: &str = "together";
+static ENDING: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
+/// The agents that may yet turn out to be [`SHARED`]'s server's clients.
+pub static STARTING: Mutex<Vec<vendetta_harness::wire::Process>> = Mutex::new(Vec::new());
 /// The [`SHARED`] clients whose title does not settle what they show: a screen
 /// of `Sure` does.
 pub static UNREAD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
@@ -352,12 +357,24 @@ impl Plugin for Shared {
         });
         Ok(Clients {
             clients: clients.collect(),
+            starting: STARTING.lock().unwrap().clone(),
             silent: false,
             watch: None,
         })
     }
     fn end_turn(&self, turn: &SharedTurn) -> anyhow::Result<()> {
         anyhow::ensure!(turn.session_id != ENDLESS, "The turn did not end");
+        if turn.session_id.starts_with(TOGETHER) {
+            let (ending, another) = &ENDING;
+            let mut ending = ending.lock().unwrap();
+            *ending += 1;
+            another.notify_all();
+            let limit = std::time::Duration::from_secs(10);
+            let (_ending, alone) = another
+                .wait_timeout_while(ending, limit, |ending| *ending < 2)
+                .unwrap();
+            anyhow::ensure!(!alone.timed_out(), "No other was ended meanwhile");
+        }
         ENDED.lock().unwrap().push(turn.clone());
         Ok(())
     }

@@ -382,9 +382,10 @@ impl Control {
         }
         let idle = matches!(agent.state, State::Idle | State::Input | State::Limited)
             && agent.background.is_none();
+        let terminals = self.terminals.clone();
         // Its conversation's work ends with it; not stopped after all, it is not stopping.
         let terminate = || {
-            let ended = stopping::begin(&key, &provider, &stopped);
+            let ended = stopping::begin(&key, &provider, &stopped, &*terminals);
             process
                 .terminate()
                 .inspect_err(|_| stopping::forget(&key))?;
@@ -786,7 +787,7 @@ impl Control {
             }
             None => Vec::new(),
         };
-        stopping::begin(&stop, agent.provider.as_str(), &stopped);
+        stopping::begin(&stop, agent.provider.as_str(), &stopped, &*self.terminals);
         if let Err(error) = process.terminate() {
             stopping::forget(&stop);
             let _ = vendetta_agents::agents::bindings::idle_unstop(&marked);

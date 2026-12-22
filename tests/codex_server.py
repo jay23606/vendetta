@@ -20,7 +20,8 @@ keeps the ones terminals left.
   runs, is never said to be sent when the terminal switched meanwhile.
 - A permission answered in the terminal reads so before the command ends.
 - One of two terminals on a conversation closed leaves its turn running, and
-  the reply says so; the last one closed ends it, as deleting does.
+  the reply says so, as does one closed while another switches to its
+  conversation; the last one closed ends it, as deleting does.
 - A conversation whose terminal quit shows in the one that resumes it.
 - Another home's server that hangs costs this one's terminals nothing.
 - The server gone, no terminal keeps a conversation.
@@ -58,6 +59,7 @@ mcp = socket.create_server(("127.0.0.1", 0))
 port = mcp.getsockname()[1]
 # The conversation that has the keyboard, and the one drawn and in the title.
 shows = drawn = None
+ran = ""
 
 def ask(**request):
     with socket.socket(socket.AF_UNIX) as peer:
@@ -77,18 +79,21 @@ def draw():
         if view["asks"]:
             parts.insert(0, "[ ! ] Action Required")
         text = ("⠙ " if view["runs"] and not view["asks"] else "") + " | ".join(filter(None, parts))
-        if text != said:
-            said = text
+        if (text, ran) != said:
+            said = (text, ran)
             footer = " · ".join(filter(None, ["  gpt-6", "~/project", view["name"]]))
-            print("\x1b]0;" + text + "\x07\x1b[H\x1b[2J>_ OpenAI Codex (v0.179.0)\n\n› Ask Codex to do anything\n\n" + footer, flush=True)
+            print("\x1b]0;" + text + "\x07\x1b[H\x1b[2J>_ OpenAI Codex (v0.179.0)\n\n" + ran + "› Ask Codex to do anything\n\n" + footer, flush=True)
         time.sleep(.03)
 
 def switch(to):
     """What is typed goes to `to` at once; the title and screen follow, after
-    the seconds in the file `lag`."""
+    the seconds in the file `lag`, or just after a command when it says so."""
     global shows, drawn
-    shows = to
-    time.sleep(float(open(HOME + "/lag").read()))
+    shows, was = to, ran
+    lag = open(HOME + "/lag").read()
+    while lag == "command" and ran == was:
+        time.sleep(.01)
+    time.sleep(.2 if lag == "command" else float(lag))
     drawn = to
 
 try:
@@ -116,6 +121,8 @@ while True:
         ask(view=shows, allow=True)
     elif typed:
         ask(view=shows, prompt=typed)
+        if typed.startswith("/"):
+            ran += "› " + typed + "\n"
 '''
 
 # The background server, by the name Codex gives it.
@@ -465,7 +472,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
             assert not send(left, '/early')['submitted'] and not got('BETA', '/early'), shown()
             say('first', '/resume GAMMA')
             left = reads('first', 'running', 'GAMMA')
-            (home / 'lag').write_text('1.5')
+            (home / 'lag').write_text('command')
             say('first', '/resume BETA')
             sent = send(left, '/late')
             assert not sent['submitted'] and 'not known' in sent['message'], sent
@@ -490,6 +497,21 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
             assert alive(background), 'closing the terminals ended the server'
             print('PASS the last terminal closed ends its turn, one of two leaves it')
 
+            start('left')
+            mark = project / 'taken'
+            work('left', 'THETA', mark)
+            start('right')
+            say('right', '/resume THETA')
+            closed = control.call('close_agent', {'id': agent('left')['id']})
+            assert closed['terminated'] and 'Another terminal' in closed['continues'], closed
+            reads('right', 'running', 'THETA')
+            was = ticks(mark)
+            wait_for(lambda: ticks(mark) > was + 2, 'the turn a terminal had just switched to ended')
+            closed = control.call('close_agent', {'id': agent('right')['id']})
+            assert closed['terminated'] and 'continues' not in closed, closed
+            stopped(mark)
+            print('PASS a terminal closed as another switches to its conversation leaves the turn running')
+
             start('third')
             mark = project / 'alone'
             work('third', 'DELTA', mark)
@@ -502,6 +524,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
             assert interrupted['interrupt_sent'], interrupted
             stopped(mark)
             wait_for(lambda: agent('fourth')['state'] in ('idle', 'input'), lambda: f'still working: {shown()}')
+            settled = time.monotonic() + 4
             print("PASS a conversation whose terminal quit shows where it is resumed, and its turn ends there")
 
             start('one')
@@ -534,6 +557,8 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
                 raise AssertionError('a selection that changed was deleted')
             was = ticks(mark)
             wait_for(lambda: ticks(mark) > was + 2, 'a deletion that was refused ended the turn')
+            # A terminal whose title just changed may be switching.
+            wait_for(lambda: time.monotonic() > settled, 'the clock stands still')
             deleted = control.call('delete_selection', {'plan': plan})
             assert 'continues' not in deleted, deleted
             wait_for(lambda: not agent('one') and not agent('two'), lambda: f'deleted, still listed: {shown()}')

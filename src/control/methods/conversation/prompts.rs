@@ -267,9 +267,6 @@ fn still_shown(
     discovery::still_shows(agent.provider.as_str(), agent.pid, host, &agent.session_id)
 }
 
-/// How long after the key that switches a terminal to another conversation
-/// its title may still name the one before.
-const SWITCHING: Duration = Duration::from_millis(500);
 /// How long a terminal may take to draw what a typed command did, and then to
 /// say which conversation it shows.
 const DRAWN: Duration = Duration::from_secs(3);
@@ -295,7 +292,7 @@ pub(in crate::control::methods) fn submit_guarded(
     let shared = matches!(runs, discovery::Runs::Shared { .. });
     let shows = || still_shown(agent, host).as_ref() == Some(runs);
     if shared {
-        std::thread::sleep(SWITCHING);
+        std::thread::sleep(discovery::SWITCHING);
         if !shows() {
             return Err(InputBlockReason::ConversationUnknown);
         }
@@ -329,7 +326,7 @@ pub(in crate::control::methods) fn submit_guarded(
         )));
     }
     if !switches {
-        std::thread::sleep(SWITCHING);
+        std::thread::sleep(discovery::SWITCHING);
         if !within(NAMED, shows) {
             return Ok(Err(anyhow::anyhow!(
                 "The terminal may have switched to another conversation as this was typed, so which one took it is not known; look at the terminal"

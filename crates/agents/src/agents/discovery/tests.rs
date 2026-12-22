@@ -1054,12 +1054,11 @@ fn clients_of_one_server_each_show_their_own_conversation_or_none() {
 
     // Ended where another terminal left it, which this one now shows.
     sharing.show(1, Some("b"), Some("idle"));
-    let mine = [("a", State::Running), ("b", State::Idle)];
-    sharing.until("its transcript", &mine);
     let mut ended = sharing.recorded(server, true, "b", "idle");
     ended["activity"] = "stopped".into();
     ended["detail"] = "Session ended".into();
     write_record(server, "b", &ended);
+    let mine = [("a", State::Running), ("b", State::Idle)];
     sharing.until("ended elsewhere", &mine);
     assert_eq!(sharing.found()[1].detail, "Ready for a prompt");
     sharing.record(server, true, "b", "approval");
@@ -1164,8 +1163,8 @@ fn a_closing_client_ends_only_what_nothing_else_shows() {
         start: process_start(pid),
     };
     // Each stop fails, so the next one starts from two running clients.
-    let stop = |pid: u32| {
-        let ended = stopping::begin("stop", SHARED, &process(pid));
+    let stop = |sharing: &Sharing, pid: u32| {
+        let ended = stopping::begin("stop", SHARED, &process(pid), sharing);
         stopping::forget("stop");
         ended
     };
@@ -1173,8 +1172,8 @@ fn a_closing_client_ends_only_what_nothing_else_shows() {
     sharing.show(1, Some(ENDLESS), Some("running"));
     let each = [("ended", State::Running), (ENDLESS, State::Running)];
     sharing.until("each its own", &each);
-    assert_eq!(stop(first), Some(Ended::Yes));
-    assert_eq!(stop(second), Some(Ended::Refused));
+    assert_eq!(stop(&sharing, first), Some(Ended::Yes));
+    assert_eq!(stop(&sharing, second), Some(Ended::Refused));
     // An interrupt ends the turn of the very conversation it saw there.
     let Some(Runs::Shared { server, session_id }) = still_shows(SHARED, first, &sharing, "ended")
     else {
@@ -1193,11 +1192,13 @@ fn a_closing_client_ends_only_what_nothing_else_shows() {
 
     sharing.show(1, Some("ended"), Some("running"));
     sharing.until("both", &[("ended", State::Running); 2]);
-    assert_eq!(stop(first), Some(Ended::ShownElsewhere));
+    assert_eq!(stop(&sharing, first), Some(Ended::ShownElsewhere));
     // Both stopped at once: the later one ends it.
     let two = [("first", first), ("second", second)];
-    let ended = two.map(|(key, pid)| stopping::begin(key, SHARED, &process(pid)));
-    assert_eq!(ended, [Some(Ended::ShownElsewhere), Some(Ended::Yes)]);
+    let processes = two.map(|(key, pid)| (key, process(pid)));
+    let both = processes.each_ref().map(|(key, one)| (*key, SHARED, one));
+    let ended = stopping::begin_all(&both, &sharing);
+    assert_eq!(ended, [Some(Ended::Yes); 2]);
     for (key, _) in two {
         stopping::forget(key);
     }
@@ -1205,9 +1206,72 @@ fn a_closing_client_ends_only_what_nothing_else_shows() {
     sharing.show(1, None, None);
     let unsure = [("ended", State::Running), ("", State::Unknown)];
     sharing.until("one may", &unsure);
-    assert_eq!(stop(first), Some(Ended::ShownElsewhere));
-    assert_eq!(stop(second), Some(Ended::Unknown));
-    assert_eq!(stopping::begin("fixture", "fixture", &process(first)), None);
+    assert_eq!(stop(&sharing, first), Some(Ended::ShownElsewhere));
+    assert_eq!(stop(&sharing, second), Some(Ended::Unknown));
+    let own = stopping::begin("fixture", "fixture", &process(first), &sharing);
+    assert_eq!(own, None);
+}
+
+/// What the others show is asked as one closes, not taken from the last scan:
+/// one that switches meanwhile, or has yet to say, keeps the turn running.
+#[test]
+fn a_closing_client_leaves_what_another_may_just_have_switched_to() {
+    use vendetta_layers_testing::{ENDED, SHARED, STARTING};
+    let mut sharing = Sharing::with(2);
+    let process = |pid: u32| Process {
+        pid,
+        start: process_start(pid),
+    };
+    let first = process(sharing.client(0));
+    let stop = |sharing: &Sharing| {
+        let ended = stopping::begin("stop", SHARED, &first, sharing);
+        stopping::forget("stop");
+        ended
+    };
+    sharing.show(0, Some("a"), Some("running"));
+    sharing.show(1, Some("b"), Some("running"));
+    let each = [("a", State::Running), ("b", State::Running)];
+    sharing.until("each its own", &each);
+    let mut fresh = shared_agent(sharing.dir.path(), false);
+    STARTING.lock().unwrap().push(process(fresh.id()));
+    assert_eq!(stop(&sharing), Some(Ended::ShownElsewhere), "one started");
+    fresh.kill().unwrap();
+    fresh.wait().unwrap();
+    // Switched, and not scanned since.
+    sharing.show(1, Some("a"), Some("running"));
+    assert_eq!(stop(&sharing), Some(Ended::ShownElsewhere));
+    sharing.show(1, Some("c"), Some("running"));
+    assert_eq!(stop(&sharing), Some(Ended::ShownElsewhere), "switching");
+    sharing.until("switched", &[("a", State::Running), ("c", State::Running)]);
+    assert_eq!(stop(&sharing), Some(Ended::ShownElsewhere), "just switched");
+    assert!(ENDED.lock().unwrap().is_empty());
+    sharing.clients[1].kill().unwrap();
+    sharing.clients[1].wait().unwrap();
+    assert_eq!(stop(&sharing), Some(Ended::Yes));
+}
+
+/// Several closed at once end their turns together, in the time of one.
+#[test]
+fn clients_closing_together_end_their_turns_together() {
+    use vendetta_layers_testing::{SHARED, TOGETHER};
+    let mut sharing = Sharing::with(2);
+    let sessions = [1, 2].map(|n| format!("{TOGETHER}-{n}"));
+    for (index, session) in sessions.iter().enumerate() {
+        sharing.show(index, Some(session), Some("running"));
+    }
+    let each = sessions.each_ref();
+    let each = each.map(|session| (session.as_str(), State::Running));
+    sharing.until("each its own", &each);
+    let closing = [0, 1].map(|index| Process {
+        pid: sharing.client(index),
+        start: process_start(sharing.client(index)),
+    });
+    let both = [
+        ("first", SHARED, &closing[0]),
+        ("second", SHARED, &closing[1]),
+    ];
+    let ended = stopping::begin_all(&both, &sharing);
+    assert_eq!(ended, [Some(Ended::Yes); 2]);
 }
 
 /// A harness whose title says when a question waits: the permission it was

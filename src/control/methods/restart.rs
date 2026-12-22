@@ -153,7 +153,7 @@ impl Control {
             pid: agent.pid,
             start: identity.start.clone(),
         };
-        stopping::begin(keys[1], agent.provider.as_str(), &stopped);
+        stopping::begin(keys[1], agent.provider.as_str(), &stopped, &*self.terminals);
         if let Err(error) = process.terminate() {
             stopping::forget(keys[1]);
             let _ = vendetta_agents::agents::bindings::unpause(

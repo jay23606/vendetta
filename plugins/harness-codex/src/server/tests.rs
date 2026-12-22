@@ -395,7 +395,12 @@ fn a_terminal_that_runs_its_own_conversation_is_left_out() {
         (&starting, "a | app"),
         (&older, "a | app"),
     ];
-    assert_eq!(ask(&server, &asked), Clients::default());
+    // Hosting nothing, the last may be one that has just started.
+    let answer = Clients {
+        starting: vec![older.process.clone()],
+        ..Clients::default()
+    };
+    assert_eq!(ask(&server, &asked), answer);
 }
 
 #[test]

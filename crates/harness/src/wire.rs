@@ -269,6 +269,9 @@ pub struct Clients {
     /// The server's clients alone: an agent that runs its own conversation,
     /// or is another server's client, is left out.
     pub clients: Vec<Client>,
+    /// Agents that, just started, may yet turn out to be its clients.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub starting: Vec<Process>,
     /// The server did not answer, so no client's conversation is known.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub silent: bool,
