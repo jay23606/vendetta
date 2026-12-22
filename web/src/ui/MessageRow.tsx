@@ -610,16 +610,18 @@ function OriginCard({ message, origin, onLink, gallery, highlighted, preview }: 
         gallery={gallery}
         onLink={onLink}
         fold={(words) => (
-          <div ref={body} className={cx("origin__body", !open && "is-clamped", !open && overflows && "is-faded")}>
-            {words}
-          </div>
+          <>
+            <div ref={body} className={cx("origin__body", !open && "is-clamped", !open && overflows && "is-faded")}>
+              {words}
+            </div>
+            {!preview && (open || overflows) && (
+              <MoreButton expand={!open} onClick={() => store.toggleCollapsed(message.id)}>
+                {open ? "Show less" : "Show more"}
+              </MoreButton>
+            )}
+          </>
         )}
       />
-      {!preview && (open || overflows) && (
-        <MoreButton expand={!open} onClick={() => store.toggleCollapsed(message.id)}>
-          {open ? "Show less" : "Show more"}
-        </MoreButton>
-      )}
     </div>
   );
 }

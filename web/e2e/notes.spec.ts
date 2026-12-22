@@ -1,5 +1,5 @@
 import { test, online } from "./helpers";
-// Shared chats on a phone: another person's photo and voice note whole on their cards, and pictures of notes between
+// Shared chats on a phone: another person's photos and voice note whole on their cards, and pictures of notes between
 // people, with NOTE_SHOTS; what notes do: src/ui/notes.test.tsx.
 // Notes between people in a shared chat (docs/app-protocol.md "Notes between people"),
 // against the mock's sharing world (mock/sharing.ts): Ana shares recipes with this
@@ -29,7 +29,7 @@ test.afterAll(async () => {
   await fetch(`${MOCK}/sharing?off`);
 });
 
-test("another person's photo and voice note are whole on their cards", async ({ page }) => {
+test("another person's photos and voice note are whole on their cards, and only their words fold", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 1000 });
   await open(page, "#/topic/ts2");
   const cards = page.getByRole("main", { name: "Shopping list" }).getByRole("group", { name: "From Ana", exact: true });
@@ -43,6 +43,17 @@ test("another person's photo and voice note are whole on their cards", async ({ 
   expect(drawn.y + drawn.height).toBeLessThan(card.y + card.height);
   await expect(note.getByRole("button", { name: /Play/ })).toBeInViewport({ ratio: 1 });
   for (const one of [photo, note]) await expect(one.getByRole("button", { name: "Show more" })).toHaveCount(0);
+  // Long words fold, and what opens them stands right under them, over the photo she marked.
+  const marked = cards.filter({ hasText: "Is this still good?" });
+  const words = marked.getByText("Leave out what we have already.");
+  const parts = [marked.locator(".origin__body"), marked.getByRole("button", { name: "Show more" }), marked.getByRole("button", { name: "Marked photo" })];
+  const tops = await Promise.all(parts.map(async (part) => (await part.boundingBox())!.y));
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  const folded = (await parts[0].boundingBox())!.height;
+  expect((await words.boundingBox())!.height).toBeGreaterThan(folded + 40);
+  await parts[1].click();
+  await expect(marked.getByRole("button", { name: "Show less" })).toBeVisible();
+  expect((await parts[0].boundingBox())!.height).toBeGreaterThan(folded + 40);
 });
 
 test("on a phone: people first, the warning, and the note", async ({ page }) => {
