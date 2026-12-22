@@ -55,7 +55,7 @@ pub enum Command {
         yes: bool,
     },
     /// Turn a plugin on: the worker starts it. At a terminal it is installed
-    /// first when it is not here; a setting it needs is named, with its command.
+    /// first when it is not here, and you are asked for the settings it needs.
     Enable {
         /// The plugin, as `vendetta plugin list` names it.
         name: String,
@@ -129,8 +129,14 @@ fn show(reviewed: &Reviewed, before: Option<&Record>) {
     eprintln!();
 }
 
-pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
+pub fn run(command: Option<Command>, config: Option<PathBuf>) -> Result<()> {
     let (config_path, _) = vendetta_protocol_rt::config_path(config);
+    let Some(command) = command else {
+        if !crate::interactive::allowed() {
+            return crate::subcommand_help("plugin");
+        }
+        return crate::interactive::plugins(&config_path);
+    };
     super::sweep_staging();
     match command {
         Command::Install {

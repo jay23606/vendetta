@@ -1874,6 +1874,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "inquire"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8740906750ed5eebb24721bc5261928ed39ac9fb3b7ac78d2d2486f8037c8ab"
+dependencies = [
+ "bitflags 2.13.1",
+ "crossterm",
+ "dyn-clone",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
 name = "instability"
 version = "0.3.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4520,6 +4533,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "clap",
+ "inquire",
  "jsonschema",
  "libc",
  "png",
@@ -4529,12 +4543,14 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "shlex 2.0.1",
  "similar",
  "strsim",
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
  "toml_edit",
  "tungstenite",
+ "unicode-width",
  "vendetta-agents",
  "vendetta-app-wire",
  "vendetta-base",

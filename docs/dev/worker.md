@@ -6,7 +6,6 @@ The worker (`src/worker/`), its control socket (`src/control/server.rs`), plugin
 
 - `vendetta_protocol::timer`: product timers an owned test shortens with `VENDETTA_TEST_<NAME>_MS`. Only tests set them; unit tests keep the real durations.
 - `crates/plugins/src/ui.rs`: plugin UI (docs/dev/plugin-ui.md). `services.rs`: services (docs/protocol.md, "Services"). Plugins' own schedules go through `vendetta-scheduler`'s `plugin_upsert`/`plugin_remove`.
-- `docs/protocol.md` changes with any method or event.
 
 ## Rules
 
@@ -17,7 +16,6 @@ The worker (`src/worker/`), its control socket (`src/control/server.rs`), plugin
 - A plugin's manifest (`SHIPPED` for Vendetta's own, the table's otherwise) decides what it is: roles (`exposes`, `proxies`, `serves_apps`, `harness`, `approves_secrets`), `host_only`, `on_demand`, `live_keys`. The core names a plugin nowhere else. `crates/plugins` takes the `[plugins]` tables, never the worker's `Config`.
 - State and runtime record folders stay 0700 (`keep_state_private`, `records_directory`).
 - A new socket exchange ends by one deadline through `vendetta_protocol_rt::bounded` (`Within`, `connect`, `CutOff`): a socket timeout alone restarts on every byte a trickling peer sends.
-- Plugin commands: built-ins first; a clash is reported and never registered.
 - The core and clients name no task plugin; they find the `tasks` service in `services {}`.
 - Control connections wait for requests parked in one poller (`crates/base/src/park.rs`, shared with the coordinator) and hold a `control-connection` pool thread only while answered; the pool grows, so a long call blocks no other connection. Events go out from one `control-subscriber` thread that never waits on a reader (`crates/base/src/conduit.rs`): write a connection's frames only through its `Conduit`. A coordinator link reads its channels' streams on one `link channels` thread and copies and joins its pipes on one `link pipes` thread (`crates/link/src/pipes.rs`), which outlives its last pipe by `PIPES_LINGER` (10 s) and ends with its link; mirrored proxy sockets share one `proxy accept` thread.
 - Personal Hub: each adapter call starts the hub's program, so `gate.rs` skips passes while what it reads is unchanged (a minute at most).
@@ -26,10 +24,13 @@ The worker (`src/worker/`), its control socket (`src/control/server.rs`), plugin
 
 Settings the worker holds are applied by `reload` in `src/worker/notifications.rs`; everything
 else reads the config where it is used. A new setting the worker reads once at startup
-needs a line there, or a reason in `Plan::new` to restart the worker. Fallible steps come
+needs a line there, or a `Plan::new` reason to restart the worker. Fallible steps come
 before any change, so a failed reload leaves the running config whole. Plugins read
 `[master]` and `icons` besides their own table (`SHARED` in `config_reload.rs`); a plugin that reads another
 section must add it there.
+
+`vendetta config` and `vendetta plugin` write only through `config_edit::set`. A key changed
+day to day gets a row in `EVERYDAY`.
 
 ## Validation
 
