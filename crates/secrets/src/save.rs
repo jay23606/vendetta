@@ -51,10 +51,7 @@ impl Secrets {
         let mut unsaved = sent.then(|| ask.held.clone());
         let mut id = None;
         let outcome = if ask.hold {
-            Err(error(
-                ErrorCode::Failed,
-                "what became of the save is unknown: search before saving it again",
-            ))
+            Err(self.unknown(who, &ask, &mut unsaved))
         } else {
             self.take_again(who, &mut ask, sent).and_then(|()| {
                 if !sent && valued(&ask.held) {
@@ -73,6 +70,46 @@ impl Secrets {
             Some(held) => self.kept(who, id, held, sent, failed),
             None => failed,
         })
+    }
+
+    /// What a value handed over (`hold`) is answered: its card, when an earlier
+    /// call left one open that holds it, so that no second is opened; else that
+    /// what became of the save is unknown, and it is kept.
+    fn unknown(&self, who: &Who, ask: &SaveAsk, unsaved: &mut Option<Held>) -> anyhow::Error {
+        let theirs = |open: &Open| {
+            is_mine(who, &open.request.requester)
+                && open.request.save.as_ref().is_some_and(|save| {
+                    save.title == ask.title
+                        && (save.vault.id == ask.vault || save.vault.name == ask.vault)
+                        && ask
+                            .scheme
+                            .as_ref()
+                            .is_none_or(|scheme| *scheme == save.scheme)
+                })
+        };
+        let mut cards = self.requests.holding(now_ms());
+        cards.retain(theirs);
+        let same = |open: &&Open| {
+            let held = open.held.as_ref();
+            held.is_some_and(|held| held.fields == ask.held.fields)
+        };
+        // A stopping worker's cards end with it.
+        if let Some(card) = cards.iter().find(same)
+            && !self.is_stopping()
+        {
+            *unsaved = None;
+            return error(ErrorCode::Pending, &format!("request {}", card.request.id));
+        }
+        let other = cards.last().map_or(String::new(), |card| {
+            format!(
+                ". Request {} saves another value under this title, not this one",
+                card.request.id
+            )
+        });
+        error(
+            ErrorCode::Failed,
+            &format!("what became of the save is unknown: search before saving it again{other}"),
+        )
     }
 
     /// Puts a failed save's values in the call that names their request, to be
@@ -453,8 +490,7 @@ impl Secrets {
         // The grant is used up here, before the provider is called.
         let stands = self.save_stands(&granted, true);
         let Some(mut held) = self.requests.take_held(&id) else {
-            stands?;
-            return Err(error(ErrorCode::Expired, "its values were saved already"));
+            return Err(spent());
         };
         if held.fields.is_empty() {
             held.fields = made;
@@ -471,6 +507,15 @@ fn sure_reference(scheme: &str, vault: &VaultName, title: &str) -> Result<Secret
     SecretRef::new(scheme, &vault.id, title, None)
         .or_else(|_| SecretRef::new(scheme, &vault.name, title, None))
         .map_err(|_| error(ErrorCode::Failed, "no reference can name the item"))
+}
+
+/// A save's request whose values are gone from it: a call took them, such as the
+/// one that opened the card, or its time is over.
+pub(crate) fn spent() -> anyhow::Error {
+    error(
+        ErrorCode::Expired,
+        "the request ended, and its value may be saved: search before making another",
+    )
 }
 
 /// Whether `requester` is `who`.

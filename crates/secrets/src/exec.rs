@@ -555,8 +555,9 @@ fn send(params: SecretSaveArgs, held: bool, wait: Option<u64>) -> Result<serde_j
             .and_then(|client| call(&client, wire::SECRET_SAVE, hold.clone(), Some(0)));
         let last = match held {
             Err(error) => match Answer::of(&error) {
-                Answer::Kept(_) => return Err(error),
-                Answer::Final | Answer::Undecided(_) => Some(error),
+                // Kept, or on the card an earlier call of this save left open.
+                Answer::Kept(_) | Answer::Undecided(_) => return Err(error),
+                Answer::Final => Some(error),
                 Answer::Lost | Answer::Stopping | Answer::HostAway => None,
             },
             Ok(_) => None,

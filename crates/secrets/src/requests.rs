@@ -207,6 +207,18 @@ impl Requests {
         open
     }
 
+    /// The saves whose values wait on their card, oldest first: undecided, or
+    /// allowed and not taken yet.
+    pub(crate) fn holding(&self, now_ms: u64) -> Vec<Open> {
+        let mut open: Vec<Open> = self.open.lock().unwrap().values().cloned().collect();
+        open.retain(|open| {
+            let held = open.held.as_ref();
+            held.is_some_and(|held| !held.fields.is_empty()) && open.request.expires_ms > now_ms
+        });
+        open.sort_by_key(|open| (open.request.at_ms, open.request.id.clone()));
+        open
+    }
+
     /// Settles an undecided request; `None` when there is none such.
     pub(crate) fn settle(&self, id: &str, decision: Decision, now_ms: u64) -> Option<Open> {
         self.settle_save(id, decision, now_ms, None)

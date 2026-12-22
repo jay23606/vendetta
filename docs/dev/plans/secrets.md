@@ -102,7 +102,8 @@ vendetta secret grants | revoke ID | status
   owner's card first, so CMD runs only for a save that will be taken. A save that fails
   with a value in hand leaves it in the worker's memory, for its caller alone, as long as a
   request lives; `--request ID` saves it. Nothing saves again by itself: a provider that
-  did not answer may have saved. The owner may put it in another vault than `--vault` (below). It makes a new item; changing an existing one is not offered (pass-cli has no
+  did not answer may have saved. A save whose connection failed while its card was open
+  stays on that card. The owner may put it in another vault than `--vault` (below). It makes a new item; changing an existing one is not offered (pass-cli has no
   stdin update).
 - Waiting: calls wait 90 s for the owner (`--wait`, up to 10 min). Undecided, the CLI
   prints the request id and exits 75; running it again with `--request ID` picks the

@@ -549,7 +549,7 @@ impl Secrets {
         }
         let (vault, granted) = self.save_decided(open, until(args.wait_ms), stop)?;
         if valued.is_none() {
-            return Err(error(ErrorCode::Expired, ""));
+            return Err(save::spent());
         }
         // None named: the field every command names by itself.
         let default = [DEFAULT_FIELD.to_owned()];

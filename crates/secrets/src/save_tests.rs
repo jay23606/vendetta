@@ -240,6 +240,55 @@ fn an_item_no_reference_could_name_is_refused_before_it_is_saved() {
 }
 
 #[test]
+fn a_value_handed_over_while_its_card_is_open_waits_on_that_card() {
+    let setup = setup();
+    let hold = |who: &Who, vault: &str, value: &str| {
+        let mut ask = SaveAsk {
+            hold: true,
+            ..plain(vault)
+        };
+        ask.held.fields = [("password".to_owned(), SecretValue::new(value.into()))].into();
+        setup.secrets.save(who, ask, &stop())
+    };
+    let card = asked(setup.secrets.save(&me(), plain("Agents"), &stop()));
+    // By either name of the vault, and as often as it is handed over.
+    assert_eq!(asked(hold(&me(), "Agents", VALUE)), card);
+    assert_eq!(asked(hold(&me(), "v-a", VALUE)), card);
+    assert_eq!(setup.secrets.requests(&Who::Owner).len(), 1);
+    // Another value is not the card's, which is said, and waits as its own.
+    let text = words(hold(&me(), "Agents", "fixture-other-4567"));
+    let says = format!("Request {card} saves another value under this title, not this one; ");
+    assert!(text.contains(&says), "{text}");
+    assert_ne!(kept(&text), card);
+    // Another agent, or another vault, learns nothing of the card.
+    for text in [
+        words(hold(&Who::Agent(agent("c2")), "Agents", VALUE)),
+        words(hold(&me(), "Builds", VALUE)),
+    ] {
+        assert!(!text.contains(&card), "{text}");
+        kept(&text);
+    }
+    // Allowed and not saved yet, it is still the one; saved, it is not.
+    decide(&setup, &card, true, None);
+    assert_eq!(asked(hold(&me(), "Agents", VALUE)), card);
+    let own = SaveAsk {
+        request: Some(card.clone()),
+        held: Held::default(),
+        ..plain("Agents")
+    };
+    setup.secrets.save(&me(), own, &stop()).unwrap();
+    assert_eq!(saved(&setup).len(), 1);
+    kept(&words(hold(&me(), "Agents", VALUE)));
+    // An agent that comes back for it is not told to make another.
+    let again = SecretSaveCheckArgs {
+        request: Some(card),
+        ..args("Agents")
+    };
+    let text = words(check(&setup, &me(), again));
+    assert!(text.contains("may be saved: search"), "{text}");
+}
+
+#[test]
 fn a_provider_that_does_not_answer_is_said_in_place_of_no_such_vault() {
     let setup = providers(ProviderState::Locked, &[]);
     let text = words(check(&setup, &me(), args("Work")));

@@ -15,6 +15,8 @@ worker's Claude proxy. The agent inside runs `vendetta secret` there:
 - a vault agents do not see is not found;
 - an item the sharing store gives the sandbox project shows to its agent,
   and no other item of its vault; unsharing takes it away;
+- a save the sandbox's worker restarts under, while the owner decides, stays on its one
+  card and is saved once;
 - the host's audit has the reveal with the sandbox and the program; the grant
   is under the wrapped key; the value is in no file inside the sandbox and in
   no host log or state.
@@ -202,12 +204,40 @@ listen = "{relay_socket}"
             assert 'Bank' not in gone, gone
             print('PASS an item the store gives the sandbox project shows to its agent alone, and goes with it')
 
+            # The sandbox's worker restarts while its agent's save waits on the owner: the host's
+            # card stays, with the value, so the value handed over again opens no second.
+            minted = hashlib.sha256(b'a sandbox token').hexdigest()
+            made = "printf 'a sandbox token' | sha256sum | cut -d' ' -f1"
+            saves = lambda: [call for call in fake.calls(vault, 'save') if call['args']['title'] == 'Sandbox token']
+            save = 'vendetta secret save --vault Agents --title "Sandbox token"'
+            saved_out = ran(f'{made} | {save} --wait 100', f'{clone}/.save.out')
+            waiting = wait(card, 'the save\'s card on the host', timeout=120)
+            assert waiting['access'] == 'save', waiting
+            # The same socket by another path: a change only a new worker applies.
+            changed = run([*inside, 'sh', '-c', 'sed -i "s|^socket = \\"/tmp/|socket = \\"/tmp/../tmp/|" '
+                           '~/.config/vendetta/config.toml && cat ~/.config/vendetta/config.toml']).stdout
+            assert '"/tmp/../tmp/' in changed, changed
+            text = read(saved_out, 'the save over the restart')
+            assert 'does not answer' in text, f'the sandbox\'s worker did not restart: {text}'
+            assert f'--request {waiting["id"]}`' in text and 'lost, unless' not in text, text
+            cards = [r['id'] for r in client.call('secret_requests')['requests']]
+            assert cards == [waiting['id']] and not saves(), (cards, saves())
+            client.call('secret_decide', {'request': waiting['id'], 'allow': True})
+            wait(saves, 'the host to save it once allowed')
+            again = read(ran(f'{save} --request {waiting["id"]}', f'{clone}/.again.out'), 'the save picked up')
+            assert 'may be saved: search' in again, again
+            [saved] = saves()
+            assert saved['args']['fields']['password']['sha256'] == hashlib.sha256(minted.encode()).hexdigest()
+            assert card() is None, 'a second card for one save'
+            print('PASS a save whose sandbox restarts while the owner decides keeps its one card, and saves once')
+
             entries = client.call('secret_audit', {'limit': 50})['entries']
             assert any(e['action'] == 'reveal' and e['outcome'] == 'ok' and e['actor'].get('sandbox') == name
                        and e.get('program') == 'sh' for e in entries), entries
-            leaked = run([*inside, 'grep', '-rlF', value, '/home/agent', '/tmp', '/run'], check=False).stdout.strip()
-            assert not leaked, f'the value is in files inside: {leaked}'
-            found = fake.leaks([log, scratch / 'state'], fake.values())
+            for text in (value, minted):
+                leaked = run([*inside, 'grep', '-rlF', text, '/home/agent', '/tmp', '/run'], check=False).stdout
+                assert not leaked.strip(), f'the value is in files inside: {leaked}'
+            found = fake.leaks([log, scratch / 'state'], {**fake.values(), 'minted': minted})
             assert not found, f'values in host files: {found}'
             print('PASS the host audits the sandbox\'s reveal; the value is in no file inside or on the host')
     finally:
