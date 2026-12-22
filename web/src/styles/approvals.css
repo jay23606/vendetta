@@ -67,10 +67,10 @@
   content: counter(line);
   content: counter(line) / "";
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   width: calc(var(--digits) * 1ch);
   color: var(--ink-3);
-  text-align: right;
+  text-align: end;
   white-space: nowrap;
 }
 .approval-card__diff {
@@ -82,7 +82,7 @@
 .approval-card__diff-line {
   --from: 10px;
   --before: calc(10px + 1.5ch);
-  padding-right: 10px;
+  padding-inline-end: 10px;
 }
 .approval-card__diff-line.is-added {
   background: var(--add-ground);

@@ -104,16 +104,17 @@ kbd,
   position: relative;
   display: block;
   min-height: 1lh;
-  padding-left: calc(var(--before, 0ch) + var(--deeper, 0ch) + min(var(--in, 0) * 1ch, 50%));
+  padding-inline-start: calc(var(--before, 0ch) + var(--deeper, 0ch) + min(var(--in, 0) * 1ch, 50%));
   overflow-wrap: anywhere;
+  overflow-x: clip;
   tab-size: 4;
   text-indent: calc(-1 * var(--deeper, 0ch));
   white-space: pre-wrap;
 }
-/* The blanks themselves stand in that room. A word joiner holds the first word to them: a long one breaks inside, and
-   leaves no empty row above it. */
+/* The blanks themselves stand in that room, cut where they are more. A word joiner holds the first word to them: a long
+   one breaks inside, and leaves no empty row above it. */
 .code-line__blanks {
-  margin-left: calc(var(--in) * -1ch);
+  margin-inline-start: calc(var(--in) * -1ch);
   white-space: pre;
 }
 .code-line__blanks::after {
@@ -121,7 +122,7 @@ kbd,
 }
 .code-line__sign {
   position: absolute;
-  left: var(--from, 0);
+  inset-inline-start: var(--from, 0);
   color: var(--ink-3);
   text-indent: 0;
   user-select: none;

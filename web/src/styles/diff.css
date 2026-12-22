@@ -426,7 +426,7 @@ button.ui-line__nums:focus-visible {
   --before: calc(var(--from, 0px) + 2ch);
   --deeper: 2ch;
   min-width: 0;
-  padding-right: var(--side);
+  padding-inline-end: var(--side);
 }
 
 /* Unwrapped, a file's lines go past the edge together, the numbers staying. */
@@ -444,7 +444,7 @@ button.ui-line__nums:focus-visible {
   grid-template-columns: var(--numbers) max-content;
 }
 .ui-file.is-unwrapped .ui-line__code {
-  padding-left: calc(var(--before) + var(--in, 0) * 1ch);
+  padding-inline-start: calc(var(--before) + var(--in, 0) * 1ch);
   text-indent: 0;
   white-space: pre;
 }
