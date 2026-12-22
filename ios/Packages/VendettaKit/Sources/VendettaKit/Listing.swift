@@ -47,6 +47,15 @@ public struct Listing: Equatable, Sendable {
             && a.transcription == b.transcription && a.admin == b.admin && a.list == b.list && a.pins == b.pins
     }
 
+    /// A listing told from the next one shown at once, where `==` compares every chat: equal only to itself.
+    public struct Shown: Equatable, Sendable {
+        public let listing: Listing
+
+        public static func == (a: Shown, b: Shown) -> Bool { a.listing.words === b.listing.words }
+    }
+
+    public var shown: Shown { Shown(listing: self) }
+
     /// Whether this listing differs from `other` only in when chats were last active,
     /// as with every new message: the lists' order of history moves, nothing else.
     public func differsOnlyInActivity(from other: Listing) -> Bool {

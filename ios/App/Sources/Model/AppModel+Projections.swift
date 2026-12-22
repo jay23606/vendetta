@@ -416,10 +416,13 @@ extension AppModel {
         if feeds[ChatState.rootKey] == nil { feeds[ChatState.rootKey] = ChatFeed(topic: nil, state: chat) }
         let every = changes.queues || changes.dropped
         var updated: [String] = []
+        var marked = false
         for (key, feed) in feeds where every || changes.chats.contains(key) || changes.topics.contains(key) || key == ChatState.rootKey {
+            let before = feed.homeMarkable
             feed.update(
                 chat, messages: changes.chats.contains(key), home: !homeCovered || isViewing(feed.id),
                 deliversNow: deliversNow(key))
+            if feed.homeMarkable != before { marked = true }
             updated.append(key)
         }
         // Every screen's rows, a pushed project's too: their unread is the home list's (`homeUnread`).
@@ -434,7 +437,7 @@ extension AppModel {
             let many = Self.onWorkers(chat.topics.values, worker: resolve)
             if many != onWorkers { onWorkers = many }
         }
-        findUnread()
+        if marked { findUnread() }
         if synced != !chat.epoch.isEmpty { synced = !chat.epoch.isEmpty }
         if chat.epoch != goneEpoch { refreshGone() }
         // A pushed list replaces the one shown; a read sets it directly.

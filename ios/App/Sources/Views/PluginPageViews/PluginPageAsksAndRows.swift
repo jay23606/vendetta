@@ -399,8 +399,8 @@ struct ForwardSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
-        .onChange(of: ChatsAsked(listing: model.listing, query: query), initial: true) { _, asked in
-            live = asked.agents(exited: false).filter { $0.state != .exited }
+        .worksOut($live) { ChatsAsked(chats: $0.listing.shown, query: query) } as: { asked in
+            asked.agents(exited: false).filter { $0.state != .exited }
         }
     }
 

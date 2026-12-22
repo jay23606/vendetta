@@ -564,7 +564,7 @@ struct TaskEditor: View {
     /// The project it's filed under; empty is personal.
     @State private var project = ""
     /// The projects to file it under, worked out as they change and never while drawing.
-    @State private var projectChoices: [String] = []
+    @State private var projectChoices: [String]?
     @State private var saving = false
     @FocusState private var titleFocused: Bool
 
@@ -630,7 +630,7 @@ struct TaskEditor: View {
                         }
                         Picker("Project", selection: $project) {
                             Text("Personal").tag("")
-                            ForEach(projectChoices, id: \.self) { Text($0).tag($0) }
+                            ForEach(projectChoices ?? [], id: \.self) { Text($0).tag($0) }
                         }
                         .accessibilityIdentifier("task-project")
                         if target.task != nil {
@@ -683,11 +683,9 @@ struct TaskEditor: View {
             }
             .interactiveDismissDisabled(saving)
             .onAppear(perform: load)
-            .onChange(
-                of: Asked(listing: model.listing, projects: model.projects, tasks: model.tasks?.tasks ?? [], project: project), initial: true
-            ) { _, asked in
-                projectChoices = Self.choices(asked)
-            }
+            .worksOut($projectChoices) {
+                Asked(chats: $0.listing.shown, projects: $0.projects, tasks: $0.tasks?.tasks ?? [], project: project)
+            } as: { Self.choices($0) }
             .keepsDraft(draftName) { opened.flatMap { $0 == draft ? nil : draft } }
         }
     }
@@ -714,12 +712,12 @@ struct TaskEditor: View {
     private var trimmedNotes: String { notes.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private struct Asked: Equatable {
-        var listing: Listing, projects: [ProjectSession], tasks: [PersonalTask], project: String
+        var chats: Listing.Shown, projects: [ProjectSession], tasks: [PersonalTask], project: String
     }
 
     /// Projects with agents or sessions, and any a task already names.
     private static func choices(_ asked: Asked) -> [String] {
-        let names = asked.listing.tree().sections.map(\.title) + asked.projects.map(\.name)
+        let names = asked.chats.listing.tree().sections.map(\.title) + asked.projects.map(\.name)
             + asked.tasks.flatMap(\.projectIds) + [asked.project]
         return Set(names.filter { !$0.isEmpty && $0 != "Master" }).sorted {
             $0.localizedCaseInsensitiveCompare($1) == .orderedAscending

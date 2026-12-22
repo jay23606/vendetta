@@ -14,32 +14,35 @@ struct ProjectView: View {
     @State private var settings = false
     /// Filters the project's agents by name.
     @State private var query = ""
-    /// How its agents stand, whatever is searched for: worked out as chats change, never while drawing.
-    @State private var standing = ""
-    /// Its agents and ended conversations that match, likewise; nil before the first look.
+    /// Its agents and ended conversations that match; nil before the first look.
     @State private var found: Found?
 
     private struct Asked: Equatable {
-        var project: String, listing: Listing, groups: [StateGroup], resuming: Set<String>, placed: TreeSection?
+        var project: String, chats: Listing.Shown, groups: [StateGroup], resuming: Set<String>, placed: TreeSection?
         var history: [HistoryEntry], query: String
 
         /// Declared agents with no chat yet show from the project's file, in their teams.
         var whole: TreeSection? {
-            placed ?? listing.tree(starting: resuming, project: project).sections.first { $0.title == project }
+            placed ?? chats.listing.tree(starting: resuming, project: project).sections.first { $0.title == project }
         }
     }
 
-    private struct Found {
+    private struct Found: Equatable {
         var section: TreeSection?
+        /// How its agents stand, whatever is searched for.
+        var standing: String
         /// Its chats, each once, by id.
         var chats: [String]
         /// Exited conversations without a chat here, ready to resume.
         var ended: [HistoryEntry]
 
-        init(_ asked: Asked, whole: TreeSection?) {
-            section = whole.map { $0.matching(asked.query) }
-            chats = section?.topics.map(\.id) ?? []
+        @MainActor
+        init(_ asked: Asked, in model: AppModel) {
+            let whole = asked.whole
             let held = Set((whole?.topics ?? []).map(\.id))
+            section = whole.map { $0.matching(asked.query) }
+            standing = model.standing(held)
+            chats = section?.topics.map(\.id) ?? []
             ended = asked.history.filter { entry in
                 entry.exited && entry.projectTitle == asked.project && !(entry.topic.map(held.contains) ?? false)
                     && TreeSection.matches(entry.title, asked.query)
@@ -47,11 +50,6 @@ struct ProjectView: View {
         }
     }
 
-    private var asked: Asked {
-        Asked(
-            project: project, listing: model.listing, groups: model.liveGroups, resuming: model.resumingTopics,
-            placed: model.placed[project], history: model.history, query: query)
-    }
     /// Managers whose teams are folded, as the chat list keeps them.
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
 
@@ -96,7 +94,7 @@ struct ProjectView: View {
                         }
                     } header: {
                         let label = ListLabel("Agents", count: chats.count)
-                        let said = Text(standing).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
+                        let said = Text(found?.standing ?? "").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
                             .accessibilityIdentifier("project-standing")
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 6) { label; said }
@@ -219,11 +217,11 @@ struct ProjectView: View {
         } message: {
             Text(model.resumeWording(project))
         }
-        .onChange(of: asked, initial: true) { _, asked in
-            let whole = asked.whole
-            found = Found(asked, whole: whole)
-            standing = model.standing(Set(whole?.topics.map(\.id) ?? []))
-        }
+        .worksOut($found) {
+            Asked(
+                project: project, chats: $0.listing.shown, groups: $0.liveGroups, resuming: $0.resumingTopics,
+                placed: $0.placed[project], history: $0.history, query: query)
+        } as: { Found($0, in: model) }
         .refreshable { await model.refreshHistory() }
         .task { await model.refreshHistory() }
         .animation(.quietMotion, value: chats)

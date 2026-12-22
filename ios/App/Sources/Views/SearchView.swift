@@ -26,7 +26,7 @@ struct SearchSheet: View {
     }
 
     /// What the sheet offers, in order: chats and projects, messages, ended conversations.
-    private enum Option: Identifiable {
+    private enum Option: Identifiable, Equatable {
         case choice(SearchChoice)
         case hit(SearchHit)
         case resume(HistoryEntry)
@@ -44,12 +44,12 @@ struct SearchSheet: View {
     private var titles: Bool { !searching || scope.findsTitles }
 
     private struct Asked: Equatable {
-        var listing: Listing, resuming: Set<String>, history: [HistoryEntry]
+        var chats: Listing.Shown, resuming: Set<String>, history: [HistoryEntry]
         var visits: [String: Int64], current: String?
         var query: String, titles: Bool, searching: Bool
     }
 
-    private struct Offered {
+    private struct Offered: Equatable {
         /// The chats and projects by name, ranked as the web ranks them.
         var named: [Option] = []
         /// Ended conversations without a chat, ready to resume; one whose chat is listed is found as its chat.
@@ -57,7 +57,7 @@ struct SearchSheet: View {
 
         init(_ asked: Asked) {
             guard asked.titles else { return }
-            let listing = asked.listing
+            let listing = asked.chats.listing
             let choices = Switcher.choices(listing.tree(starting: asked.resuming), listing: listing)
             named = Switcher.ranked(choices, query: asked.query, visits: asked.visits, current: asked.current).map(Option.choice)
             guard asked.searching else { return }
@@ -65,16 +65,9 @@ struct SearchSheet: View {
         }
     }
 
-    private var asked: Asked {
-        Asked(
-            listing: model.listing, resuming: model.resumingTopics, history: model.history, visits: model.visits,
-            current: model.currentVisit, query: query, titles: titles, searching: searching)
-    }
-
     private var hits: [SearchHit] {
         searching && scope.findsMessages ? found.hits : []
     }
-
 
     var body: some View {
         let (named, hits, exited) = (offered?.named ?? [], hits.map(Option.hit), offered?.ended ?? [])
@@ -148,7 +141,11 @@ struct SearchSheet: View {
         .accessibilityIdentifier("search-sheet")
         .presentationDetents([.large])
         .onAppear { focused = true }
-        .onChange(of: asked, initial: true) { _, asked in offered = Offered(asked) }
+        .worksOut($offered) {
+            Asked(
+                chats: $0.listing.shown, resuming: $0.resumingTopics, history: $0.history, visits: $0.visits,
+                current: $0.currentVisit, query: query, titles: titles, searching: searching)
+        } as: { Offered($0) }
         .onChange(of: query) { _, text in
             active = 0
             if text.isEmpty { scope = .initial }

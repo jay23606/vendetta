@@ -15,7 +15,7 @@ struct HistoryList: View {
 
     /// What the sections are worked out from: again when any changes, never while drawing.
     private struct From: Equatable {
-        var history: [HistoryEntry], listing: Listing, resuming: Set<String>, query: String
+        var history: [HistoryEntry], chats: Listing.Shown, resuming: Set<String>, query: String
     }
 
     var body: some View {
@@ -51,8 +51,10 @@ struct HistoryList: View {
         .listSectionSpacing(0)
         .environment(\.defaultMinListHeaderHeight, 0)
         .environment(\.defaultMinListRowHeight, 0)
-        .onChange(of: From(history: model.history, listing: model.listing, resuming: model.resumingConversations, query: query), initial: true) {
-            sections = model.historySections(query)
+        .worksOut($sections) {
+            From(history: $0.history, chats: $0.listing.shown, resuming: $0.resumingConversations, query: query)
+        } as: { asked in
+            model.historySections(asked.query)
         }
         .refreshable {
             await model.refreshHistory()
@@ -932,10 +934,42 @@ struct TeamChoicesSheet: View {
     }
 }
 
-/// What a searchable list of agents is worked out from, as either changes and never while drawing.
+extension View {
+    /// Works out what a screen shows of all the chats (`found`, nil before the first look), as what it is
+    /// `asked` from changes and never while drawing. The model is read beside the screen's own body, so the
+    /// screen redraws only when `found` comes out different.
+    func worksOut<Asked: Equatable, Found: Equatable>(
+        _ found: Binding<Found?>, from asked: @escaping @MainActor (AppModel) -> Asked, as work: @escaping @MainActor (Asked) -> Found
+    ) -> some View {
+        background(WorkedOut(found: found, asked: asked, work: work))
+    }
+}
+
+private struct WorkedOut<Asked: Equatable, Found: Equatable>: View {
+    @Environment(AppModel.self) private var model
+    @Binding var found: Found?
+    let asked: @MainActor (AppModel) -> Asked
+    let work: @MainActor (Asked) -> Found
+
+    var body: some View {
+        Color.clear.accessibilityHidden(true)
+            .onChange(of: asked(model), initial: true) { _, asked in
+                let next = work(asked)
+                guard next != found else { return }
+                // The first rows are there as the screen opens; only later ones move in.
+                var transaction = Transaction()
+                transaction.disablesAnimations = found == nil
+                withTransaction(transaction) { found = next }
+            }
+    }
+}
+
+/// What a searchable list of agents is worked out from.
 struct ChatsAsked: Equatable {
-    var listing: Listing
+    var chats: Listing.Shown
     var query: String
+
+    var listing: Listing { chats.listing }
 
     /// The agents that match, as the chat list orders them, but `left`.
     func agents(exited: Bool = true, but left: Set<String> = []) -> [Topic] {
@@ -954,17 +988,24 @@ struct ManagerPicker: View {
     var done: () -> Void
     @State private var query = ""
     @State private var assigning: String?
-    /// Those who can, managers and others; nil before the first look.
-    @State private var found: (managers: [Topic], others: [Topic])?
+    @State private var found: Found?
+
+    private struct Found: Equatable {
+        /// The names of those joining.
+        var joining: String
+        /// Those who can manage them.
+        var managers, others: [Topic]
+        /// How many each manager has.
+        var teams: [String: Int]
+    }
 
     var body: some View {
-        let state = model.listing
-        let (managers, others) = found ?? ([], [])
+        let (managers, others) = (found?.managers ?? [], found?.others ?? [])
         let searched = !query.trimmingCharacters(in: .whitespaces).isEmpty
         NavigationStack {
             List {
                 Section(label: members.count == 1 ? "Joining" : "Joining · \(members.count)") {
-                    Text(ListFormatter.localizedString(byJoining: members.map(state.displayName))).secondLine()
+                    Text(found?.joining ?? "").secondLine()
                 }
                 .quietFormRows()
                 if !managers.isEmpty {
@@ -998,14 +1039,19 @@ struct ManagerPicker: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
-        .onChange(of: ChatsAsked(listing: state, query: query), initial: true) { _, asked in
-            let candidates = asked.agents(but: asked.listing.roll.beneath(members).union(members))
-            found = (candidates.filter(\.manager), candidates.filter { !$0.manager })
+        .worksOut($found) { ChatsAsked(chats: $0.listing.shown, query: query) } as: { asked in
+            let listing = asked.listing
+            let candidates = asked.agents(but: listing.roll.beneath(members).union(members))
+            let managers = candidates.filter(\.manager)
+            return Found(
+                joining: ListFormatter.localizedString(byJoining: members.map(listing.displayName)),
+                managers: managers, others: candidates.filter { !$0.manager },
+                teams: Dictionary(managers.map { ($0.id, listing.roll.members[$0.id]?.count ?? 0) }) { $1 })
         }
     }
 
     private func row(_ topic: Topic) -> some View {
-        let team = model.listing.roll.members[topic.id]?.count ?? 0
+        let team = found?.teams[topic.id] ?? 0
         return Button {
             assigning = topic.id
             Task {
@@ -1070,15 +1116,18 @@ struct ManagersSheet: View {
     @State private var chosen: [String]?
     @State private var query = ""
     @State private var saving = false
-    /// The other agents that can manage it; nil before the first look.
-    @State private var found: [Topic]?
+    @State private var found: Found?
+
+    private struct Found: Equatable {
+        /// Its managers' ids, and those of them this list shows.
+        var current: [String], theirs: [Topic]
+        /// The other agents that can manage it.
+        var others: [Topic]
+    }
 
     var body: some View {
-        let state = model.listing
-        let current = state.topics[topic]?.managers ?? []
+        let current = found?.current ?? [], theirs = found?.theirs ?? [], others = found?.others ?? []
         let picked = chosen ?? current
-        let theirs = current.compactMap { state.topics[$0] }
-        let others = found ?? []
         let searched = !query.trimmingCharacters(in: .whitespaces).isEmpty
         NavigationStack {
             List {
@@ -1123,10 +1172,12 @@ struct ManagersSheet: View {
                 }
             }
         }
-        .onChange(of: ChatsAsked(listing: state, query: query), initial: true) { _, asked in
+        .worksOut($found) { ChatsAsked(chats: $0.listing.shown, query: query) } as: { asked in
             let listing = asked.listing
-            found = asked.agents(but: listing.roll.beneath([topic]).union([topic]).union(listing.topics[topic]?.managers ?? []))
-                .filter { !$0.master }
+            let current = listing.topics[topic]?.managers ?? []
+            return Found(
+                current: current, theirs: current.compactMap { listing.topics[$0] },
+                others: asked.agents(but: listing.roll.beneath([topic]).union([topic]).union(current)).filter { !$0.master })
         }
     }
 
