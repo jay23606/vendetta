@@ -498,7 +498,7 @@ struct DurationPill: View {
 
     var body: some View {
         Text(MarkFormat.duration(ms))
-            .font(.caption2.weight(.semibold).monospacedDigit())
+            .font(.caption.weight(.semibold).monospacedDigit())
             .foregroundStyle(.white)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

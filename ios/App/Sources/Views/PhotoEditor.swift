@@ -162,7 +162,7 @@ struct PhotoEditor: View {
                         .fill(Color(uiColor: PhotoRender.color(hex)))
                         .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
                         .frame(width: 20, height: 20)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 32, height: 44)
                         .overlay(Circle().strokeBorder(.white.opacity(hex == color ? 1 : 0), lineWidth: 2))
                         .contentShape(Circle())
                 }
@@ -215,9 +215,9 @@ struct PhotoEditor: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: item.symbol).font(.system(size: 17))
-                        Text(item.label).font(.caption2)
+                        Text(item.label).font(.caption)
                     }
-                    .foregroundStyle(item == tool ? Color.white : .white.opacity(0.55))
+                    .foregroundStyle(item == tool ? Color.white : .white.opacity(0.7))
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .contentShape(Rectangle())
                 }
