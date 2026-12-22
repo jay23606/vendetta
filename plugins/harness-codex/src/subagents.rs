@@ -88,10 +88,10 @@ impl Thread {
                     self.model = Some(model);
                 }
             }
-            (Some("event_msg"), Some("user_message")) if self.description.is_none() => {
-                self.description = payload["message"]
-                    .as_str()
-                    .and_then(|text| first_line(text, 300));
+            _ if self.description.is_none() => {
+                self.description = crate::prompt(record)
+                    .and_then(crate::prompt_text)
+                    .and_then(|text| first_line(&text, 300));
             }
             _ => {}
         }

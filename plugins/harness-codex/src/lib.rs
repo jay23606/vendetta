@@ -272,16 +272,13 @@ impl Plugin for Codex {
             .or_else(|| value["id"].as_str())
     }
 
-    /// Its `user_message` event.
     fn user_text(&self, value: &Value) -> Option<String> {
-        (value["type"] == "event_msg" && value["payload"]["type"] == "user_message")
-            .then(|| value["payload"]["message"].as_str().map(str::to_owned))
-            .flatten()
+        prompt_text(prompt(value)?)
     }
 
-    /// Its `user_message` event, never the instructions it logs as user messages.
+    /// The prompt's event, never the instructions it logs as user messages.
     fn is_user_input(&self, value: &Value) -> bool {
-        value["type"] == "event_msg" && value["payload"]["type"] == "user_message"
+        prompt(value).is_some()
     }
 
     /// It logs each prompt twice; the event is the one without injected context.
@@ -312,10 +309,8 @@ impl Plugin for Codex {
             && value["payload"]["role"] == "user"
         {
             Some(&value["payload"]["content"])
-        } else if value["type"] == "event_msg" && value["payload"]["type"] == "user_message" {
-            Some(&value["payload"]["message"])
         } else {
-            None
+            prompt(value)
         }
     }
 
@@ -455,6 +450,35 @@ impl Plugin for Codex {
     fn parse_final(&self, value: &Value, context: &ParseContext<'_>) -> Result<Option<Message>> {
         Ok(parse_final(value, context.line_start, context.line_hash))
     }
+}
+
+/// What the owner's prompt says, from its event: a `user_message`'s text, or
+/// since Codex 0.179 the content of a completed `UserMessage` item.
+fn prompt(event: &Value) -> Option<&Value> {
+    let payload = &event["payload"];
+    if event["type"] != "event_msg" {
+        return None;
+    }
+    match payload["type"].as_str()? {
+        "user_message" => Some(&payload["message"]),
+        "item_completed" if payload["item"]["type"] == "UserMessage" => {
+            Some(&payload["item"]["content"])
+        }
+        _ => None,
+    }
+}
+
+/// The text of what [`prompt`] found, without its images.
+fn prompt_text(said: &Value) -> Option<String> {
+    if let Some(text) = said.as_str() {
+        return Some(text.to_owned());
+    }
+    let text = said
+        .as_array()?
+        .iter()
+        .filter(|part| part["type"] == "text")
+        .filter_map(|part| part["text"].as_str());
+    Some(text.collect())
 }
 
 fn parse_final(value: &Value, line_start: u64, line_hash: u64) -> Option<Message> {

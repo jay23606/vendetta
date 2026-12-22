@@ -61,7 +61,10 @@ fn turn_id(payload: &Value) -> Option<String> {
 impl Rollout {
     fn event(&mut self, value: &Value) {
         let p = &value["payload"];
-        let kind = p["type"].as_str().unwrap_or_default();
+        let kind = match crate::prompt(value) {
+            Some(_) => "user_message",
+            None => p["type"].as_str().unwrap_or_default(),
+        };
         let record = value["type"].as_str().unwrap_or_default();
         if record == "event_msg" && matches!(kind, "task_started" | "turn_started") {
             // A turn record that names none is a turn with no id, never the last one's.

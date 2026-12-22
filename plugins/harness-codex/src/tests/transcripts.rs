@@ -177,6 +177,12 @@ both! {
         )
     )
     .unwrap();
+    // The next prompt as Codex 0.179 logs it.
+    writeln!(file, "{}", json!({"timestamp":"2026-12-21T23:24:21.081Z","ordinal":8,"type":"event_msg","payload":{
+        "type":"item_completed","thread_id":"hist","turn_id":"two","item":{"type":"UserMessage","id":"i",
+        "client_id":"c","content":[{"type":"text","text":"Now test it","text_elements":[]}]},
+        "started_at_ms":1,"completed_at_ms":1}}))
+    .unwrap();
     let entries = history("codex", "hist", Some(file.path()), 10, false)
         .unwrap()
         .unwrap();
@@ -184,7 +190,10 @@ both! {
         .iter()
         .map(|entry| (entry.owner, entry.text.as_str()))
         .collect();
-    assert_eq!(shown, [(true, "Fix it"), (false, "Fixed")]);
+    assert_eq!(
+        shown,
+        [(true, "Fix it"), (false, "Fixed"), (true, "Now test it")]
+    );
 }
 
     fn progress_codex_uses_explicit_turns_and_never_reasoning_or_event_duplicates() {
