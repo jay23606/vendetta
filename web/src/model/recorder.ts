@@ -135,6 +135,8 @@ export class Recorder {
   /** Why the last start failed, as the owner can act on it. */
   problem?: string;
   onChange?: () => void;
+  /** The microphone went while it recorded, as when headphones come off. */
+  onLost?: () => void;
 
   private context?: AudioContext;
   private stream?: MediaStream;
@@ -213,6 +215,10 @@ export class Recorder {
       this.peak = Math.max(this.peak, rms);
     };
     source.connect(this.node);
+    const stream = this.stream;
+    stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+      if (this.active && this.stream === stream) this.onLost?.();
+    });
     this.active = true;
     recording++;
     this.limitReached = false;

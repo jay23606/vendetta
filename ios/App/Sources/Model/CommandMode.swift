@@ -366,7 +366,7 @@ final class CommandMode {
     /// The countdown's step: it waits while the read-back is read, and while
     /// the owner speaks or what they said is being matched.
     func tick(_ step: TimeInterval) {
-        run(kit.step(ms: step * 1000, phase: voice?.phase.kit ?? .listening, heard: voice?.heard ?? false))
+        run(kit.step(ms: step * 1000, phase: voice?.phase.kit ?? .listening, heard: voice?.heard ?? false, onWay: voice?.onWay ?? false))
         refresh()
     }
 

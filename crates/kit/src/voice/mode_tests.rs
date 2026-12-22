@@ -734,7 +734,7 @@ fn an_agent_that_goes_quiet_takes_no_words_from_the_owner() {
     assert_eq!(line.phase(), VoiceModePhase::Listening);
 }
 
-/// A mute, a notice cutting in, or the end drops the turn being recorded, due or not.
+/// A mute or the end drops the turn being recorded, due or not.
 #[test]
 fn a_due_turn_dropped_with_its_recording_never_goes() {
     let mut line = second_turn_ended();
@@ -746,17 +746,6 @@ fn a_due_turn_dropped_with_its_recording_never_goes() {
     line.run(actions);
     assert_eq!(line.sent.len(), 1, "muted: only the first goes");
     assert!(asked(&line, &["FinishMic"]).is_empty());
-
-    let mut line = second_turn_ended();
-    let actions = line
-        .voice
-        .say(&line.chat, "cut".into(), "Listen to this.".into());
-    line.run(actions);
-    assert_eq!(line.speaking.as_deref(), Some("cut"));
-    let actions = line.voice.transcribed(Some("check the build".into()));
-    line.run(actions);
-    line.heard_all();
-    assert_eq!(line.sent.len(), 1, "cut in on: only the first goes");
 
     let mut line = second_turn_ended();
     let actions = line.voice.end();
@@ -921,4 +910,280 @@ fn command_mode_reads_a_reply_without_the_agent_lines_that_show_as_rows() {
         !spoken.ends_with("Deploy."),
         "the row's line is not read: {spoken}"
     );
+}
+
+/// Command mode's line where the device hears no words.
+fn command_line() -> VoiceModeOptions {
+    VoiceModeOptions {
+        continuous: true,
+        intercept: true,
+        transcribe: true,
+        barge_in: true,
+        overhear: true,
+        ..Default::default()
+    }
+}
+
+fn say(line: &mut Line, id: &str) {
+    let actions = line.voice.say(&line.chat, id.into(), format!("{id}."));
+    line.run(actions);
+}
+
+#[test]
+fn what_was_said_is_on_its_way_whatever_the_line_does_meanwhile() {
+    let mut line = Line::new(command_line());
+    assert!(!line.voice.view().on_way);
+    line.voice.heard();
+    line.voice.input_ended(1.0);
+    line.listening = false;
+    line.voice.finished(&line.chat, true, None);
+    say(&mut line, "note");
+    assert_eq!(line.phase(), VoiceModePhase::Speaking);
+    assert!(
+        line.voice.view().on_way,
+        "a \"cancel\" may still be made out"
+    );
+    let actions = line.voice.transcribed(Some("cancel".into()));
+    line.run(actions);
+    assert!(!line.voice.view().on_way);
+    let due = second_turn_ended();
+    assert!(due.voice.view().on_way);
+}
+
+#[test]
+fn speech_that_goes_on_after_its_pause_is_not_cut_off_by_the_turn_before_going() {
+    let mut line = second_turn_ended();
+    // The owner goes on while the turn waits.
+    assert_eq!(line.voice.heard(), vec![]);
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(line.sent.len(), 1);
+    assert!(asked(&line, &["FinishMic", "CancelMic"]).is_empty());
+    let actions = line.voice.input_ended(8.0);
+    line.run(actions);
+    assert_eq!(line.sent.len(), 2, "the whole of it, once");
+    assert_eq!(asked(&line, &["FinishMic"]).len(), 1);
+}
+
+#[test]
+fn send_now_before_speech_is_noticed_goes_after_the_turn_before() {
+    let mut line = Line::new(command_line());
+    line.voice.heard();
+    line.voice.input_ended(1.0);
+    line.listening = false;
+    line.voice.finished(&line.chat, true, None);
+    say(&mut line, "note");
+    line.heard_all();
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+    assert_eq!(line.voice.send_now(1.0), vec![]);
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(line.sent.len(), 2);
+}
+
+#[test]
+fn a_long_turn_goes_after_the_one_before_without_waiting_for_its_words() {
+    let mut line = Line::new(command_line());
+    speaking_again(&mut line);
+    line.voice.input_ended(20.0);
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(
+        asked(&line, &SENDS),
+        ["Intercept", "SendText", "FinishMic", "SendVoice"]
+    );
+}
+
+#[test]
+fn the_agent_needing_the_owner_drops_the_turn_being_recorded() {
+    let mut line = second_turn_ended();
+    line.agent("approval");
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(line.sent.len(), 1);
+    assert!(asked(&line, &["FinishMic"]).is_empty());
+    // Answered: the notice stops before the microphone opens.
+    line.log.clear();
+    line.agent("running");
+    assert_eq!(
+        asked(&line, &["StopSpeaker", "StartMic"]),
+        ["StopSpeaker", "StartMic"]
+    );
+}
+
+#[test]
+fn a_late_start_of_the_microphone_leaves_a_due_turn() {
+    let mut line = Line::new(command_line());
+    line.voice.heard();
+    line.voice.input_ended(1.0);
+    line.listening = false;
+    line.voice.finished(&line.chat, true, None);
+    say(&mut line, "note");
+    line.speaking = None;
+    let actions = line.voice.spoke(&line.chat);
+    let late = mic_attempt(&actions);
+    line.voice.heard();
+    line.voice.input_ended(1.0);
+    line.listening = true;
+    line.voice.mic_started(late, true, false);
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(line.sent.len(), 2);
+}
+
+#[test]
+fn an_answer_or_a_repeat_never_cuts_the_owner_off() {
+    // Mid-sentence, listening.
+    let mut line = Line::new(command_line());
+    speaking_again(&mut line);
+    say(&mut line, "answer");
+    let actions = line.voice.repeat(&line.chat);
+    line.run(actions);
+    assert_eq!(asked(&line, &["CancelMic", "Speak"]), [""; 0]);
+    let actions = line.voice.transcribed(None);
+    line.run(actions);
+    let actions = line.voice.input_ended(8.0);
+    line.run(actions);
+    assert_eq!(line.sent.len(), 2);
+    assert_eq!(line.speaking.as_deref(), Some("answer"));
+
+    // Overheard while the agent works.
+    let mut line = Line::new(command_line());
+    say(&mut line, "first");
+    line.agent("running");
+    line.heard_all();
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
+    line.voice.heard();
+    line.log.clear();
+    let actions = line.voice.repeat(&line.chat);
+    line.run(actions);
+    say(&mut line, "answer");
+    assert_eq!(asked(&line, &["CancelMic", "Speak"]), [""; 0]);
+    let actions = line.voice.input_ended(8.0);
+    line.run(actions);
+    assert_eq!(line.sent.len(), 1);
+}
+
+#[test]
+fn repeat_said_before_another_turn_is_read_after_it() {
+    let mut line = Line::new(command_line());
+    let id = line.reply("Deploy finished.");
+    line.heard_all();
+    line.voice.heard();
+    line.voice.input_ended(1.0);
+    line.listening = false;
+    line.voice.finished(&line.chat, true, None);
+    say(&mut line, "note");
+    let actions = line.voice.barged_in();
+    line.run(actions);
+    line.listening = true;
+    line.voice.input_ended(8.0);
+    line.voice.transcribed(Some("repeat".into()));
+    let actions = line.voice.repeat(&line.chat);
+    line.run(actions);
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
+    let actions = line.voice.intercepted(&line.chat, true);
+    line.run(actions);
+    assert_eq!(line.sent.len(), 1);
+    // What was read last, the note, again.
+    assert_eq!(line.read(), vec![id, "note".to_owned(), "note".to_owned()]);
+}
+
+#[test]
+fn an_answer_cancelled_before_it_was_read_is_never_read() {
+    let mut line = second_turn_ended();
+    line.voice.transcribed(Some("allow".into()));
+    say(&mut line, "readback");
+    line.voice.intercepted(&line.chat, true);
+    // "cancel": the read-back goes, and it says so.
+    let actions = line.voice.finished(&line.chat, true, Some("cancel".into()));
+    assert!(matches!(
+        actions.as_slice(),
+        [VoiceModeAction::Intercept { .. }]
+    ));
+    let actions = line.voice.stop_reading(&line.chat);
+    assert_eq!(
+        actions,
+        vec![VoiceModeAction::Read {
+            id: "readback".into()
+        }]
+    );
+    say(&mut line, "cancelled");
+    let actions = line.voice.intercepted(&line.chat, true);
+    line.run(actions);
+    line.heard_all();
+    let read = line.read();
+    assert!(read.contains(&"cancelled".to_owned()) && !read.contains(&"readback".to_owned()));
+}
+
+fn refuse(line: &mut Line, client: &str) {
+    line.next += 1;
+    let id = line.next.to_string();
+    line.frame(
+        json!({"type": "message", "message": {"id": id, "topic": TOPIC, "from": "owner",
+        "ts": line.ts, "kind": "voice", "format": "plain", "text": "", "client_id": client}}),
+    );
+    line.frame(json!({"type": "outcome", "topic": TOPIC, "id": id, "outcome": "rejected"}));
+}
+
+#[test]
+fn a_refusal_of_either_of_two_quick_notes_is_told() {
+    let mut line = second_turn_ended();
+    let actions = line.voice.transcribed(None);
+    line.run(actions);
+    assert_eq!(line.sent.len(), 2);
+    refuse(&mut line, "c1");
+    assert_eq!(line.speaking.as_deref(), Some("voice-refused-c1"));
+    line.heard_all();
+    refuse(&mut line, "c2");
+    line.heard_all();
+    let told = line.read();
+    let refusals: Vec<_> = told.iter().filter(|id| id.contains("refused")).collect();
+    assert_eq!(refusals, ["voice-refused-c1", "voice-refused-c2"]);
+}
+
+#[test]
+fn an_open_line_keeps_what_waits_when_a_note_is_refused_or_the_screen_is_taken() {
+    let mut line = Line::new(command_line());
+    line.say(8.0);
+    let first = line.reply("One.");
+    let second = line.reply("Two.");
+    assert_eq!(line.voice.view().waiting, 1);
+    refuse(&mut line, "c1");
+    line.agent("approval");
+    line.agent("running");
+    while line.speaking.is_some() {
+        line.heard_all();
+    }
+    let read = line.read();
+    for id in [first.as_str(), "voice-refused-c1", second.as_str()] {
+        assert!(read.iter().any(|r| r == id), "{id} in {read:?}");
+    }
+}
+
+#[test]
+fn a_microphone_that_goes_starts_the_turn_over_on_the_next() {
+    let mut line = second_turn_ended();
+    // Headphones come off: what was recorded is gone, so nothing silent is sent for it.
+    let actions = line.voice.mic_lost();
+    line.run(actions);
+    assert!(line.listening);
+    assert!(!line.voice.view().heard);
+    let actions = line.voice.transcribed(Some("check the build".into()));
+    line.run(actions);
+    assert_eq!(line.sent.len(), 1);
+    // The next one cannot start: the line says so instead of looking as if it listens.
+    let mut line = Line::new(VoiceModeOptions::default());
+    let actions = line.voice.mic_lost();
+    let actions = line.voice.mic_started(mic_attempt(&actions), false, false);
+    assert!(actions.contains(&VoiceModeAction::MicFailed));
+    assert_eq!(line.phase(), VoiceModePhase::Paused);
+    // While the agent works too.
+    let mut line = Line::new(command_line());
+    line.say(8.0);
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
+    let actions = line.voice.mic_lost();
+    mic_attempt(&actions);
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
 }

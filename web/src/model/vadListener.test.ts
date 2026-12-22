@@ -1,0 +1,166 @@
+// The browser's voice listener with a microphone, recorder and voice detection a test plays: what it
+// records across a pause, a cancel, and a microphone that goes.
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { LevelListener } from "./speech";
+import { type Silero, VAD_FRAME, VAD_RATE } from "./vad";
+import { VadListener } from "./vadListener";
+
+class FakeTrack extends EventTarget {
+  stop() {}
+}
+class FakeStream {
+  track = new FakeTrack();
+  getTracks = () => [this.track];
+  getAudioTracks = () => [this.track];
+}
+class FakeRecorder extends EventTarget {
+  static made: FakeRecorder[] = [];
+  static isTypeSupported = () => true;
+  state = "inactive";
+  ondataavailable: ((event: { data: Blob }) => void) | null = null;
+  constructor() {
+    super();
+    FakeRecorder.made.push(this);
+  }
+  start() {
+    this.state = "recording";
+  }
+  stop() {
+    this.state = "inactive";
+    this.ondataavailable?.({ data: new Blob([`note ${FakeRecorder.made.indexOf(this)}`]) });
+    queueMicrotask(() => this.dispatchEvent(new Event("stop")));
+  }
+}
+class FakeNode {
+  static last: FakeNode;
+  port: { onmessage?: (event: { data: Float32Array }) => void } = {};
+  constructor() {
+    FakeNode.last = this;
+  }
+  connect = (to: unknown) => to;
+  disconnect() {}
+}
+class FakeContext {
+  sampleRate = VAD_RATE;
+  state = "running";
+  audioWorklet = { addModule: async () => {} };
+  createMediaStreamSource = () => ({ connect: (to: unknown) => to });
+  createDelay = () => ({ delayTime: { value: 0 }, connect: (to: unknown) => to });
+  createMediaStreamDestination = () => ({ stream: new FakeStream() });
+  close = async () => {};
+}
+
+let streams: FakeStream[];
+/** The microphone opens. */
+let works: boolean;
+/** What the detector makes of each frame. */
+let speech: number;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  streams = [];
+  works = true;
+  speech = 0;
+  FakeRecorder.made = [];
+  vi.stubGlobal("MediaRecorder", FakeRecorder);
+  vi.stubGlobal("AudioWorkletNode", FakeNode);
+  vi.stubGlobal("AudioContext", FakeContext);
+  vi.stubGlobal("navigator", {
+    mediaDevices: {
+      getUserMedia: async () => {
+        if (!works) throw new DOMException("none", "NotFoundError");
+        streams.push(new FakeStream());
+        return streams.at(-1);
+      },
+    },
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function listener() {
+  const input = new VadListener(async () => ({ reset() {}, speech: async () => speech }) as unknown as Silero);
+  const events: string[] = [];
+  input.onHeard = () => events.push("heard");
+  input.onEnded = () => events.push("ended");
+  input.onLost = () => events.push("lost");
+  input.onBargeIn = () => events.push("barged");
+  return { input, events };
+}
+
+/** `seconds` of sound the detector takes for `probability`. */
+async function sound(probability: number, seconds: number) {
+  speech = probability;
+  for (let i = 0; i < Math.ceil((seconds * VAD_RATE) / VAD_FRAME); i++) {
+    FakeNode.last.port.onmessage?.({ data: new Float32Array(VAD_FRAME) });
+    await vi.advanceTimersByTimeAsync(32);
+  }
+}
+
+test("speech that goes on after its pause goes on in the same recording, and ends again", async () => {
+  const { input, events } = listener();
+  expect(await input.start()).toBe(true);
+  await sound(0.9, 1);
+  await sound(0, 2);
+  expect(events).toEqual(["heard", "ended"]);
+  const recorded = FakeRecorder.made.length;
+  await sound(0.9, 1);
+  expect(events).toEqual(["heard", "ended", "heard"]);
+  await sound(0, 2);
+  expect(events).toEqual(["heard", "ended", "heard", "ended"]);
+  expect(FakeRecorder.made).toHaveLength(recorded);
+  expect(await (await input.finish())?.data.text()).toBe(`note ${recorded - 1}`);
+});
+
+test("a cancel or a new turn while a note catches up leaves the note whole", async () => {
+  const { input } = listener();
+  await input.start();
+  await sound(0.9, 1);
+  const recorded = FakeRecorder.made.length - 1;
+  // Send now, mid-speech: the note waits for the last half second.
+  const note = input.finish();
+  input.cancel();
+  await input.start();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(await (await note)?.data.text()).toBe(`note ${recorded}`);
+  expect(FakeRecorder.made.at(-1)?.state).toBe("recording");
+});
+
+test("a microphone that goes says so, and the next start opens another", async () => {
+  const { input, events } = listener();
+  await input.start();
+  await sound(0.9, 1);
+  streams[0].track.dispatchEvent(new Event("ended"));
+  expect(events).toEqual(["heard", "lost"]);
+  expect(await input.start()).toBe(true);
+  expect(streams).toHaveLength(2);
+  works = false;
+  streams[1].track.dispatchEvent(new Event("ended"));
+  expect(events.at(-1)).toBe("lost");
+  expect(await input.start()).toBe(false);
+  expect(input.problem).toBeTruthy();
+});
+
+test("a microphone that goes while a reply is read is opened again to hear the owner over it", async () => {
+  const { input, events } = listener();
+  await input.start();
+  input.monitor(true);
+  streams[0].track.dispatchEvent(new Event("ended"));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(streams).toHaveLength(2);
+  await sound(0.9, 1);
+  expect(events).toEqual(["barged", "heard"]);
+});
+
+test("two overlapping starts of the level detector watch once", async () => {
+  const input = new LevelListener();
+  const first = input.start();
+  const second = input.start();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(await Promise.all([first, second])).toEqual([true, true]);
+  input.cancel();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(vi.getTimerCount()).toBe(0);
+});

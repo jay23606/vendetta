@@ -1622,7 +1622,7 @@ public protocol KitCommandLineProtocol: AnyObject, Sendable {
     
     func start(newest: Int64, cards: [PriorityCard]) 
     
-    func step(ms: Double, phase: VoicePhase, heard: Bool)  -> [CommandAction]
+    func step(ms: Double, phase: VoicePhase, heard: Bool, onWay: Bool)  -> [CommandAction]
     
     func update(cards: [PriorityCard])  -> [CommandAction]
     
@@ -1811,12 +1811,13 @@ open func start(newest: Int64, cards: [PriorityCard])  {try! rustCall() {
 }
 }
     
-open func step(ms: Double, phase: VoicePhase, heard: Bool) -> [CommandAction]  {
+open func step(ms: Double, phase: VoicePhase, heard: Bool, onWay: Bool) -> [CommandAction]  {
     return try!  FfiConverterSequenceTypeCommandAction.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_method_kitcommandline_step(self.uniffiClonePointer(),
         FfiConverterDouble.lower(ms),
         FfiConverterTypeVoicePhase_lower(phase),
-        FfiConverterBool.lower(heard),$0
+        FfiConverterBool.lower(heard),
+        FfiConverterBool.lower(onWay),$0
     )
 })
 }
@@ -4220,6 +4221,8 @@ public protocol VoiceModeEngineProtocol: AnyObject, Sendable {
     
     func listenMuted()  -> [VoiceModeAction]
     
+    func micLost()  -> [VoiceModeAction]
+    
     func micStarted(attempt: UInt32, ok: Bool, recognizes: Bool)  -> [VoiceModeAction]
     
     /**
@@ -4379,6 +4382,13 @@ open func intercepted(chat: ChatEngine, handled: Bool) -> [VoiceModeAction]  {
 open func listenMuted() -> [VoiceModeAction]  {
     return try!  FfiConverterSequenceTypeVoiceModeAction.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_method_voicemodeengine_listen_muted(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func micLost() -> [VoiceModeAction]  {
+    return try!  FfiConverterSequenceTypeVoiceModeAction.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_voicemodeengine_mic_lost(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -20964,6 +20974,10 @@ public struct VoiceModeView {
      */
     public var heard: Bool
     /**
+     * Something the owner said is still being made out or sent, whatever the line does meanwhile.
+     */
+    public var onWay: Bool
+    /**
      * When the last note went (ms), for how long the agent has been at it.
      */
     public var sentAt: Double?
@@ -20991,6 +21005,9 @@ public struct VoiceModeView {
          * Speech began in this turn.
          */heard: Bool, 
         /**
+         * Something the owner said is still being made out or sent, whatever the line does meanwhile.
+         */onWay: Bool, 
+        /**
          * When the last note went (ms), for how long the agent has been at it.
          */sentAt: Double?, 
         /**
@@ -21007,6 +21024,7 @@ public struct VoiceModeView {
          */read: [String]) {
         self.phase = phase
         self.heard = heard
+        self.onWay = onWay
         self.sentAt = sentAt
         self.waiting = waiting
         self.readingText = readingText
@@ -21026,6 +21044,9 @@ extension VoiceModeView: Equatable, Hashable {
             return false
         }
         if lhs.heard != rhs.heard {
+            return false
+        }
+        if lhs.onWay != rhs.onWay {
             return false
         }
         if lhs.sentAt != rhs.sentAt {
@@ -21049,6 +21070,7 @@ extension VoiceModeView: Equatable, Hashable {
     public func hash(into hasher: inout Hasher) {
         hasher.combine(phase)
         hasher.combine(heard)
+        hasher.combine(onWay)
         hasher.combine(sentAt)
         hasher.combine(waiting)
         hasher.combine(readingText)
@@ -21068,6 +21090,7 @@ public struct FfiConverterTypeVoiceModeView: FfiConverterRustBuffer {
             try VoiceModeView(
                 phase: FfiConverterTypeVoiceModePhase.read(from: &buf), 
                 heard: FfiConverterBool.read(from: &buf), 
+                onWay: FfiConverterBool.read(from: &buf), 
                 sentAt: FfiConverterOptionDouble.read(from: &buf), 
                 waiting: FfiConverterUInt32.read(from: &buf), 
                 readingText: FfiConverterOptionString.read(from: &buf), 
@@ -21079,6 +21102,7 @@ public struct FfiConverterTypeVoiceModeView: FfiConverterRustBuffer {
     public static func write(_ value: VoiceModeView, into buf: inout [UInt8]) {
         FfiConverterTypeVoiceModePhase.write(value.phase, into: &buf)
         FfiConverterBool.write(value.heard, into: &buf)
+        FfiConverterBool.write(value.onWay, into: &buf)
         FfiConverterOptionDouble.write(value.sentAt, into: &buf)
         FfiConverterUInt32.write(value.waiting, into: &buf)
         FfiConverterOptionString.write(value.readingText, into: &buf)
@@ -31685,7 +31709,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_start() != 11031) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_method_kitcommandline_step() != 14031) {
+    if (uniffi_vendetta_kit_checksum_method_kitcommandline_step() != 50997) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_update() != 57116) {
@@ -31947,6 +31971,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_voicemodeengine_listen_muted() != 8435) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_voicemodeengine_mic_lost() != 59363) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_voicemodeengine_mic_started() != 51830) {

@@ -175,6 +175,8 @@ pub struct VoiceModeView {
     pub phase: VoiceModePhase,
     /// Speech began in this turn.
     pub heard: bool,
+    /// Something the owner said is still being made out or sent, whatever the line does meanwhile.
+    pub on_way: bool,
     /// When the last note went (ms), for how long the agent has been at it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<f64>,
@@ -189,6 +191,9 @@ pub struct VoiceModeView {
     pub read: Vec<String>,
 }
 
+/// The notes watched for a refusal: the newest, and those sent just before it.
+const NOTES_WATCHED: usize = 8;
+
 /// Which of the agent's messages answer the owner's last voice note, read
 /// from the chat as it is after each frame: the order in which the note's
 /// echo, the agent's state, its progress, and its reply arrive does not
@@ -201,7 +206,8 @@ pub struct VoiceTurn {
     /// The agent ran since the note was sent, so its going quiet means done.
     pub saw_running: bool,
     handled: HashSet<String>,
-    refusal_said: bool,
+    /// The newest notes whose refusal was not said, oldest first.
+    watched: VecDeque<String>,
 }
 
 impl VoiceTurn {
@@ -213,7 +219,10 @@ impl VoiceTurn {
             self.handled.clear();
         }
         self.saw_running = false;
-        self.refusal_said = false;
+        if self.watched.len() == NOTES_WATCHED {
+            self.watched.pop_front();
+        }
+        self.watched.push_back(client_id.to_owned());
     }
 
     /// The note as the chat holds it: the local copy, then the server's.
@@ -222,26 +231,27 @@ impl VoiceTurn {
         chat: &'a dyn VoiceChat,
         topic: Option<&str>,
     ) -> Option<&'a Message> {
-        let note = self.note.as_deref()?;
+        Self::sent_message(chat, topic, self.note.as_deref()?)
+    }
+
+    fn sent_message<'a>(
+        chat: &'a dyn VoiceChat,
+        topic: Option<&str>,
+        note: &str,
+    ) -> Option<&'a Message> {
         chat.messages(topic)
             .iter()
             .rev()
             .find(|m| m.client_id.as_deref() == Some(note) && m.from == Sender::Owner)
     }
 
-    /// True once, when Vendetta refused or failed the note.
-    pub fn refused(&mut self, chat: &dyn VoiceChat, topic: Option<&str>) -> bool {
-        if self.refusal_said {
-            return false;
-        }
-        let Some(note) = self.note_message(chat, topic) else {
-            return false;
-        };
-        if !matches!(note.delivery, Some(Delivery::Rejected | Delivery::Failed)) {
-            return false;
-        }
-        self.refusal_said = true;
-        true
+    /// The oldest note Vendetta refused or failed, each once.
+    pub fn refused(&mut self, chat: &dyn VoiceChat, topic: Option<&str>) -> Option<String> {
+        let at = self.watched.iter().position(|note| {
+            Self::sent_message(chat, topic, note)
+                .is_some_and(|m| matches!(m.delivery, Some(Delivery::Rejected | Delivery::Failed)))
+        })?;
+        self.watched.remove(at)
     }
 
     /// The agent's replies to the note not yet taken, oldest first: final
@@ -304,8 +314,8 @@ impl VoiceTurn {
 }
 
 /// What waits its turn to be read: a reply, or a line of voice mode's own.
-/// A reply nobody asked for, and a `priority` notice (an agent needs the
-/// owner), come after a tone.
+/// A reply nobody asked for, and a notice that an agent needs the owner,
+/// come after a tone.
 #[derive(Clone, Debug, PartialEq)]
 enum Reading {
     Reply {
@@ -315,8 +325,18 @@ enum Reading {
     Notice {
         id: String,
         text: String,
-        priority: bool,
+        kind: Notice,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Notice {
+    /// An agent needs the owner.
+    Priority,
+    /// Says what became of what the owner said (`say`).
+    Answer,
+    /// A note did not go through.
+    Refusal,
 }
 
 impl Reading {
@@ -327,7 +347,23 @@ impl Reading {
     }
 
     fn is_priority(&self) -> bool {
-        matches!(self, Reading::Notice { priority: true, .. })
+        matches!(
+            self,
+            Reading::Notice {
+                kind: Notice::Priority,
+                ..
+            }
+        )
+    }
+
+    fn is_answer(&self) -> bool {
+        matches!(
+            self,
+            Reading::Notice {
+                kind: Notice::Answer,
+                ..
+            }
+        )
     }
 }
 
@@ -430,6 +466,11 @@ impl VoiceMode {
         VoiceModeView {
             phase: self.phase,
             heard: self.heard,
+            on_way: self.due.is_some()
+                || self
+                    .said
+                    .as_ref()
+                    .is_some_and(|said| *said != Said::FinishingMuted),
             sent_at: self.sent_at,
             waiting: self.queue.len() as u32,
             reading_text: self.reading_text.clone(),
@@ -479,6 +520,20 @@ impl VoiceMode {
         self.out.push(VoiceModeAction::WordsClose);
         self.out.push(VoiceModeAction::CloseMic);
         self.out.push(VoiceModeAction::StopSpeaker);
+        self.done()
+    }
+
+    /// The microphone went, as when headphones come off: the turn it recorded starts over on the next.
+    pub fn mic_lost(&mut self) -> Vec<VoiceModeAction> {
+        if self.ended {
+            return self.done();
+        }
+        match self.phase {
+            VoiceModePhase::Listening => self.start_turn(Mic::Listen),
+            VoiceModePhase::Waiting if self.overhearing => self.start_turn(Mic::Overhear),
+            VoiceModePhase::Muted => self.listen_muted_in(),
+            _ => {}
+        }
         self.done()
     }
 
@@ -536,8 +591,11 @@ impl VoiceMode {
         self.done()
     }
 
-    /// Speech began in this turn.
+    /// Speech began in this turn, or went on after the pause that ended it while it waits its turn.
     pub fn heard(&mut self) -> Vec<VoiceModeAction> {
+        if (self.heard || self.phase == VoiceModePhase::Muted) && self.due.take().is_some() {
+            return self.done();
+        }
         if self.phase == VoiceModePhase::Listening
             || (self.phase == VoiceModePhase::Waiting && self.overhearing)
         {
@@ -775,17 +833,23 @@ impl VoiceMode {
         self.done()
     }
 
-    /// Reads the last reading again, unless the owner is speaking.
+    /// Reads the last reading again, unless the owner is speaking; asked for by voice, once what
+    /// they said since has gone.
     pub fn repeat(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceModeAction> {
+        let asked = matches!(self.said, Some(Said::Intercepting { .. }));
         let blocked = matches!(
             self.phase,
             VoiceModePhase::Muted | VoiceModePhase::NeedsScreen
-        ) || (self.phase == VoiceModePhase::Listening && self.heard);
+        ) || (self.owner_speaks() && !asked);
         let Some(mut again) = self.last.clone().filter(|_| !self.ended && !blocked) else {
             return self.done();
         };
         if let Reading::Reply { unprompted, .. } = &mut again {
             *unprompted = false;
+        }
+        if self.owner_speaks() {
+            self.queue.push_front(again);
+            return self.done();
         }
         self.listening += 1;
         self.cancel_mic();
@@ -810,7 +874,7 @@ impl VoiceMode {
         let notice = Reading::Notice {
             id,
             text,
-            priority: true,
+            kind: Notice::Priority,
         };
         let after = self
             .queue
@@ -835,10 +899,11 @@ impl VoiceMode {
         if self.phase == VoiceModePhase::Muted {
             return self.done();
         }
-        let free = (self.phase == VoiceModePhase::Listening && !self.heard)
-            || (self.phase == VoiceModePhase::Waiting && !(self.overhearing && self.heard))
-            || self.phase == VoiceModePhase::Paused;
-        if free {
+        let free = matches!(
+            self.phase,
+            VoiceModePhase::Listening | VoiceModePhase::Waiting | VoiceModePhase::Paused
+        );
+        if free && !self.owner_speaks() {
             self.listening += 1;
             if self.phase == VoiceModePhase::Listening {
                 self.cancel_mic();
@@ -850,7 +915,7 @@ impl VoiceMode {
     }
 
     /// Reads `text` now, in answer to what the owner just said: a read-back,
-    /// or which approvals wait.
+    /// or which approvals wait. What they have said since goes first.
     pub fn say(&mut self, chat: &dyn VoiceChat, id: String, text: String) -> Vec<VoiceModeAction> {
         if self.ended || self.phase == VoiceModePhase::Muted {
             return self.done();
@@ -858,13 +923,16 @@ impl VoiceMode {
         self.queue.push_front(Reading::Notice {
             id,
             text,
-            priority: false,
+            kind: Notice::Answer,
         });
-        if self.due.is_some() && matches!(self.said, Some(Said::Intercepting { .. })) {
-            // The owner has said more since: that goes first.
+        if self.owner_speaks() {
             return self.done();
         }
-        self.reading = None;
+        if let Some(cut) = self.reading.take() {
+            self.out.push(VoiceModeAction::Read {
+                id: cut.id().to_owned(),
+            });
+        }
         self.listening += 1;
         if self.phase == VoiceModePhase::Listening {
             self.cancel_mic();
@@ -886,8 +954,16 @@ impl VoiceMode {
         self.done()
     }
 
-    /// Stops what is being read, as "stop" does: the line listens, or waits on the agent.
+    /// Stops what is being read, as "stop" does: the line listens, or waits on the agent. An
+    /// answer to the owner that waits to be read goes too.
     pub fn stop_reading(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceModeAction> {
+        while let Some(at) = self.queue.iter().position(Reading::is_answer) {
+            if let Some(answer) = self.queue.remove(at) {
+                self.out.push(VoiceModeAction::Read {
+                    id: answer.id().to_owned(),
+                });
+            }
+        }
         if self.phase != VoiceModePhase::Speaking {
             return self.done();
         }
@@ -941,10 +1017,18 @@ impl VoiceMode {
     fn taken(&self) -> bool {
         match self.phase {
             VoiceModePhase::Muted | VoiceModePhase::Speaking | VoiceModePhase::NeedsScreen => true,
-            VoiceModePhase::Listening => self.heard,
-            VoiceModePhase::Waiting => self.overhearing && self.heard,
-            VoiceModePhase::Sending | VoiceModePhase::Paused => false,
+            _ => self.owner_speaks(),
         }
+    }
+
+    /// The owner is saying something, or said it and it waits its turn to go.
+    fn owner_speaks(&self) -> bool {
+        let hears = match self.phase {
+            VoiceModePhase::Listening => true,
+            VoiceModePhase::Waiting => self.overhearing,
+            _ => false,
+        };
+        hears && (self.heard || self.due.is_some())
     }
 
     /// Drops the turn being recorded.
@@ -975,10 +1059,14 @@ impl VoiceMode {
             return self.read_next(chat);
         }
         self.set(VoiceModePhase::Listening);
+        self.start_turn(Mic::Listen);
+    }
+
+    fn start_turn(&mut self, why: Mic) {
         self.heard = false;
         self.listening += 1;
         self.out.push(VoiceModeAction::WordsBegin { keep: false });
-        self.start_mic(Mic::Listen);
+        self.start_mic(why);
     }
 
     /// The agent works on the turn; with `overhear` the line listens meanwhile.
@@ -991,10 +1079,7 @@ impl VoiceMode {
             return;
         }
         self.overhearing = true;
-        self.heard = false;
-        self.listening += 1;
-        self.out.push(VoiceModeAction::WordsBegin { keep: false });
-        self.start_mic(Mic::Overhear);
+        self.start_turn(Mic::Overhear);
     }
 
     fn listen_muted_in(&mut self) {
@@ -1095,17 +1180,22 @@ impl VoiceMode {
         {
             return self.take_screen("voice-approval", APPROVAL_NOTICE);
         }
-        // Answered on screen: the agent works on.
+        // Answered on screen: the agent works on. The microphone never hears the notice.
         if self.phase == VoiceModePhase::NeedsScreen && agent == Some(AgentState::Running) {
+            self.out.push(VoiceModeAction::StopSpeaker);
             self.wait();
         }
-        if self.turn.refused(chat, topic) {
-            let id = format!("voice-refused-{}", self.turn.note.as_deref().unwrap_or(""));
-            self.queue = VecDeque::from([Reading::Notice {
-                id,
+        while let Some(note) = self.turn.refused(chat, topic) {
+            if !self.options.continuous {
+                self.queue.clear();
+            }
+            let after = self.queue.iter().take_while(|r| r.is_priority()).count();
+            let notice = Reading::Notice {
+                id: format!("voice-refused-{note}"),
                 text: REFUSED_NOTICE.to_owned(),
-                priority: false,
-            }]);
+                kind: Notice::Refusal,
+            };
+            self.queue.insert(after, notice);
         }
         let replies: Vec<(String, bool)> = self
             .turn
@@ -1141,12 +1231,12 @@ impl VoiceMode {
         }
         if !self.queue.is_empty() {
             // Overheard while the agent works: the owner finishes first.
-            if self.phase == VoiceModePhase::Waiting && self.overhearing && self.heard {
+            if self.phase == VoiceModePhase::Waiting && self.owner_speaks() {
                 return;
             }
             match self.phase {
                 VoiceModePhase::Waiting | VoiceModePhase::Sending => self.read_next(chat),
-                VoiceModePhase::Listening if !self.heard => {
+                VoiceModePhase::Listening if !self.owner_speaks() => {
                     // A reply that came after the agent went quiet: read before the owner speaks.
                     self.listening += 1;
                     self.cancel_mic();
@@ -1161,7 +1251,7 @@ impl VoiceMode {
         }
         // The owner speaks while the agent works: what they say goes first.
         if self.phase == VoiceModePhase::Waiting
-            && !(self.overhearing && self.heard)
+            && !self.owner_speaks()
             && self.turn.saw_running
             && agent.is_some_and(|a| a != AgentState::Running && a != AgentState::Starting)
         {
@@ -1170,7 +1260,10 @@ impl VoiceMode {
     }
 
     fn take_screen(&mut self, id: &str, text: &str) {
-        self.queue.clear();
+        // An open line reads what waited once the owner is back.
+        if !self.options.continuous {
+            self.queue.clear();
+        }
         self.cancel_mic();
         self.listening += 1;
         self.set(VoiceModePhase::NeedsScreen);
@@ -1210,14 +1303,14 @@ impl VoiceMode {
                     };
                     (speak, *unprompted)
                 }
-                Reading::Notice { id, text, priority } => {
+                Reading::Notice { id, text, kind } => {
                     let speak = VoiceModeAction::Speak {
                         id: id.clone(),
                         topic: self.topic.clone(),
                         text: text.clone(),
                         server: text.clone(),
                     };
-                    (speak, *priority)
+                    (speak, *kind == Notice::Priority)
                 }
             };
             let VoiceModeAction::Speak { text, .. } = &speak else {

@@ -451,9 +451,11 @@ impl Line {
         let card = approvals[at].clone();
         let meant = began.meant(named, &card);
         let in_sight = now.sees(&card) && began.sees(&card);
-        self.pending = None;
-        self.show_first(Some(&card));
         let mut out = Vec::new();
+        if self.pending.take().is_some_and(|pending| pending.reading) {
+            out.push(CommandAction::StopReading);
+        }
+        self.show_first(Some(&card));
         if !in_sight {
             out.push(show(&card));
         }
@@ -517,12 +519,20 @@ impl Line {
 
     /// The countdown's step of `ms`: it waits while the read-back is read,
     /// and while the owner speaks (`heard`) or what they said is being
-    /// matched. Once it runs out, the answer goes.
-    pub fn step(&mut self, ms: f64, phase: VoicePhase, heard: bool) -> Vec<CommandAction> {
+    /// matched (`on_way`), whatever the line reads meanwhile. Once it runs
+    /// out, the answer goes.
+    pub fn step(
+        &mut self,
+        ms: f64,
+        phase: VoicePhase,
+        heard: bool,
+        on_way: bool,
+    ) -> Vec<CommandAction> {
         let Some(pending) = &mut self.pending else {
             return vec![];
         };
         let held = pending.reading
+            || on_way
             || phase == VoicePhase::Sending
             || (heard && matches!(phase, VoicePhase::Listening | VoicePhase::Waiting));
         if held {

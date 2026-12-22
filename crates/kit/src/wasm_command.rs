@@ -199,8 +199,8 @@ impl WebCommandLine {
             .map(|actions| json(&actions))
     }
 
-    pub fn step(&mut self, ms: f64, phase: &str, heard: bool) -> String {
-        json(&self.line.step(ms, VoicePhase::read(phase), heard))
+    pub fn step(&mut self, ms: f64, phase: &str, heard: bool, on_way: bool) -> String {
+        json(&self.line.step(ms, VoicePhase::read(phase), heard, on_way))
     }
 
     /// The card's Allow or Deny: `[action]`, or `[]` without that button.

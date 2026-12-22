@@ -283,7 +283,7 @@ export class CommandLine {
       const step = now - last;
       last = now;
       const voice = this.host.voice();
-      this.run(this.line.step(step, voice?.phase ?? "listening", !!voice?.heard));
+      this.run(this.line.step(step, voice?.phase ?? "listening", !!voice?.heard, !!voice?.onWay));
     }, 100);
   }
 

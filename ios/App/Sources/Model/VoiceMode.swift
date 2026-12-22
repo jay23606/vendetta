@@ -8,10 +8,12 @@ import VendettaKit
 protocol VoiceInput: AnyObject {
     /// 0 to 1, for the orb.
     var level: Float { get }
-    /// Speech began in this turn.
+    /// Speech began in this turn, or went on after `onEnded` while the turn still records.
     var onHeard: (() -> Void)? { get set }
     /// The owner stopped speaking, or the turn reached its longest.
     var onEnded: (() -> Void)? { get set }
+    /// The microphone went, as when headphones come off, and what the turn recorded with it: another start opens the next one.
+    var onLost: (() -> Void)? { get set }
     /// The words the phone recognized in this turn so far; empty when it recognizes none.
     var words: String { get }
     /// The phone recognizes words itself in this turn, so `words` is what was said.
@@ -39,6 +41,10 @@ extension VoiceInput {
     var elapsed: TimeInterval { 0 }
     func monitor(_ on: Bool) {}
     var onBargeIn: (() -> Void)? {
+        get { nil }
+        set {}
+    }
+    var onLost: (() -> Void)? {
         get { nil }
         set {}
     }
@@ -107,6 +113,8 @@ final class VoiceMode {
     private(set) var phase: Phase = .listening
     /// Whether speech has begun in the current turn.
     private(set) var heard = false
+    /// Something the owner said is still being made out or sent.
+    private(set) var onWay = false
     let input: any VoiceInput
     var level: Float { input.level }
     /// When the last note went, for how long the agent has been at it.
@@ -167,6 +175,10 @@ final class VoiceMode {
             guard let self else { return }
             run(engine.bargedIn())
         }
+        input.onLost = { [weak self] in
+            guard let self else { return }
+            run(engine.micLost())
+        }
         reading { $0.start(chat: $1, nowMs: Date().timeIntervalSince1970 * 1000) }
     }
 
@@ -174,6 +186,7 @@ final class VoiceMode {
         input.onHeard = nil
         input.onEnded = nil
         input.onBargeIn = nil
+        input.onLost = nil
         speaker.onFinish = nil
         run(engine.end())
         speaker.holdsSession = false
@@ -220,6 +233,7 @@ final class VoiceMode {
         let phase = Phase(view.phase)
         if self.phase != phase { self.phase = phase }
         if heard != view.heard { heard = view.heard }
+        if onWay != view.onWay { onWay = view.onWay }
         let sentAt = view.sentAt.map { Date(timeIntervalSince1970: $0 / 1000) }
         if self.sentAt != sentAt { self.sentAt = sentAt }
         if waiting != Int(view.waiting) { waiting = Int(view.waiting) }
@@ -355,16 +369,10 @@ final class LevelListener: VoiceInput {
         guard recorder.phase == .recording else { return }
         switch turn.feed(level: recorder.level, time: Date().timeIntervalSince(listeningSince)) {
         case .heard: onHeard?()
-        case .end: end()
+        case .end: onEnded?()
         // A long silence restarts the recording so it never grows large.
         case .restart: Task { _ = await start(limit: limit) }
         case nil: break
         }
-    }
-
-    private func end() {
-        timer?.invalidate()
-        timer = nil
-        onEnded?()
     }
 }

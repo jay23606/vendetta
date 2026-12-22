@@ -155,8 +155,14 @@ impl KitCommandLine {
         self.with(|line| line.heard(&text, turn, looking_at.as_deref(), master_busy, &seen))
     }
 
-    pub fn step(&self, ms: f64, phase: VoicePhase, heard: bool) -> Vec<CommandAction> {
-        self.with(|line| line.step(ms, phase, heard))
+    pub fn step(
+        &self,
+        ms: f64,
+        phase: VoicePhase,
+        heard: bool,
+        on_way: bool,
+    ) -> Vec<CommandAction> {
+        self.with(|line| line.step(ms, phase, heard, on_way))
     }
 
     pub fn answer(&self, card: PriorityCard, allow: bool) -> Option<CommandAction> {

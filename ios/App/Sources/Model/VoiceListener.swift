@@ -16,24 +16,33 @@ struct WordTurn {
     static let lead: TimeInterval = 1.5
     private(set) var firstWord: TimeInterval?
     private(set) var lastWord: TimeInterval?
+    /// It ended, and no words came since.
+    private(set) var paused = false
     private var text = ""
 
     var heard: Bool { firstWord != nil }
 
-    /// The recognizer's words so far, at `time`; true when they are the turn's first.
+    /// The recognizer's words so far, at `time`; true when they are the turn's first, or the first after its end.
     mutating func words(_ words: String, at time: TimeInterval) -> Bool {
         let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard words != text, words.contains(where: { $0.isLetter || $0.isNumber }) else { return false }
         text = words
         lastWord = time
-        guard firstWord == nil else { return false }
+        defer { paused = false }
+        guard firstWord == nil else { return paused }
         firstWord = time
         return true
     }
 
-    func ended(at time: TimeInterval) -> Bool {
-        lastWord.map { time - $0 >= Self.endAfter } ?? false
+    /// True once at each end: words that come later go on with the turn, and it ends again.
+    mutating func ended(at time: TimeInterval) -> Bool {
+        guard !paused, let lastWord, time - lastWord >= Self.endAfter else { return false }
+        paused = true
+        return true
     }
+
+    /// It ended before its pause.
+    mutating func pause() { paused = true }
 
     /// Where the note starts: a little before the first word.
     var start: TimeInterval { max(0, (firstWord ?? 0) - Self.lead) }
@@ -121,6 +130,7 @@ final class SpeechListener: VoiceInput {
     @ObservationIgnored var onHeard: (() -> Void)?
     @ObservationIgnored var onEnded: (() -> Void)?
     @ObservationIgnored var onBargeIn: (() -> Void)?
+    @ObservationIgnored var onLost: (() -> Void)?
     /// The microphone uses the phone's voice processing, which takes the
     /// phone's own playback out of what it hears, for barge-in. Set before the first start.
     @ObservationIgnored var cancelsEcho = false
@@ -139,6 +149,10 @@ final class SpeechListener: VoiceInput {
     @ObservationIgnored private var attempt = 0
     /// Recognition tasks that ended without a word this turn.
     @ObservationIgnored private var restarts = 0
+    /// The words of the turn's recognition tasks before this one.
+    @ObservationIgnored private var wordsBefore = ""
+    /// The turn reached its longest, and said so.
+    @ObservationIgnored private var full = false
     /// The recognizer keeps failing: the level decides this turn.
     @ObservationIgnored private var gate: LevelGate?
     @ObservationIgnored private var changes: NSObjectProtocol?
@@ -280,7 +294,7 @@ final class SpeechListener: VoiceInput {
             self.engine = engine
             self.tap = tap
             // A new route (headphones, Bluetooth) stops the engine: it starts
-            // again on the new one, and a turn under way starts over.
+            // again on the new one, and a turn under way starts over (`onLost`).
             changes = NotificationCenter.default.addObserver(
                 forName: Self.configurationChange, object: engine, queue: .main
             ) { [weak self] _ in
@@ -293,15 +307,21 @@ final class SpeechListener: VoiceInput {
     }
 
     private func reopen() {
-        let turning = inTurn
+        let turning = inTurn, over = monitoring
         stopTurn()
         _ = tap?.end()
         if let changes { NotificationCenter.default.removeObserver(changes) }
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
-        guard open() else { return }
-        if turning { beginTurn() }
+        tap = nil
+        let opened = open()
+        if over, opened {
+            monitor(true)
+        } else if turning, !over {
+            // Where it did not open, the next start tries again, and says so when it cannot.
+            onLost?()
+        }
     }
 
     private func beginTurn() {
@@ -309,6 +329,8 @@ final class SpeechListener: VoiceInput {
         heardWords = ""
         gate = nil
         restarts = 0
+        wordsBefore = ""
+        full = false
         inTurn = true
         attempt += 1
         tap?.begin(nil)
@@ -349,6 +371,7 @@ final class SpeechListener: VoiceInput {
 
     private func recognized(_ text: String?, over: Bool, attempt: Int) {
         guard attempt == self.attempt, inTurn, let tap else { return }
+        let text = text.map { wordsBefore.isEmpty || $0.isEmpty ? $0 : "\(wordsBefore) \($0)" }
         if let text, !text.isEmpty, text != heardWords { heardWords = text }
         if let text, turn.words(text, at: tap.seconds) {
             if monitoring {
@@ -359,12 +382,19 @@ final class SpeechListener: VoiceInput {
             }
         }
         guard over else { return }
+        // On device, a task ends after a while without speech: another
+        // listens on, unless they keep failing at once.
+        restarts += 1
         if turn.heard {
-            end()
+            if !turn.paused {
+                turn.pause()
+                onEnded?()
+            }
+            // Still recording: the turn waits its turn, and hears the owner go on.
+            guard inTurn, attempt == self.attempt, restarts <= 5 else { return }
+            wordsBefore = heardWords
+            recognize()
         } else {
-            // On device, a task ends after a while without speech: another
-            // listens on, unless they keep failing at once.
-            restarts += 1
             // While a reply is read the level would hear the phone itself: words only.
             if restarts > 5, !monitoring { gate = LevelGate() } else { recognize() }
         }
@@ -377,22 +407,23 @@ final class SpeechListener: VoiceInput {
         if let gate {
             switch gate.feed(level: ownLevel, time: now) {
             case .heard: onHeard?()
-            case .ended: return end()
-            case nil: break
+            case .ended: onEnded?()
+            case nil: if let heardAt = gate.heardAt() { endLongest(from: heardAt, now) }
             }
-            if let heardAt = gate.heardAt(), now - heardAt > Self.longestTurn || now >= limit { return end() }
+            if gate.heardAt() != nil { return }
         } else if let first = turn.firstWord {
-            if turn.ended(at: now) || now - first > Self.longestTurn || now >= limit { end() }
+            if turn.ended(at: now) { onEnded?() } else if !turn.paused { endLongest(from: first, now) }
             return
         }
-        if gate?.heardAt() == nil, !turn.heard, now > min(Self.idleRestart, limit) {
+        if !turn.heard, now > min(Self.idleRestart, limit) {
             beginTurn()
         }
     }
 
-    private func end() {
-        timer?.invalidate()
-        timer = nil
+    /// A turn this long, or at the note's limit, ends without a pause, once.
+    private func endLongest(from heard: TimeInterval, _ now: TimeInterval) {
+        guard !full, now - heard > Self.longestTurn || now >= limit else { return }
+        full = true
         onEnded?()
     }
 

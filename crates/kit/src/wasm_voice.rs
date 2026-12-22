@@ -57,6 +57,11 @@ impl WebVoiceMode {
         json(&self.mode.mic_started(attempt, ok, recognizes))
     }
 
+    #[wasm_bindgen(js_name = micLost)]
+    pub fn mic_lost(&mut self) -> String {
+        json(&self.mode.mic_lost())
+    }
+
     pub fn heard(&mut self) -> String {
         json(&self.mode.heard())
     }

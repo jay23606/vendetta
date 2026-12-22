@@ -441,11 +441,28 @@ fn allow_by_voice_is_read_back_waits_and_can_be_cancelled() {
     );
     let read_id = line.pending().unwrap().read_id.clone();
     // Reading, then the owner speaking: the countdown waits.
-    assert!(line.step(1000.0, VoicePhase::Speaking, false).is_empty());
+    assert!(
+        line.step(1000.0, VoicePhase::Speaking, false, false)
+            .is_empty()
+    );
     line.read(&read_id);
-    assert!(line.step(1000.0, VoicePhase::Listening, true).is_empty());
-    assert!(line.step(1000.0, VoicePhase::Sending, false).is_empty());
-    assert!(line.step(100.0, VoicePhase::Listening, false).is_empty());
+    assert!(
+        line.step(1000.0, VoicePhase::Listening, true, false)
+            .is_empty()
+    );
+    assert!(
+        line.step(1000.0, VoicePhase::Sending, false, false)
+            .is_empty()
+    );
+    // What the owner said is still being made out while a reply is read.
+    assert!(
+        line.step(1000.0, VoicePhase::Speaking, false, true)
+            .is_empty()
+    );
+    assert!(
+        line.step(100.0, VoicePhase::Listening, false, false)
+            .is_empty()
+    );
     assert_eq!(line.pending().unwrap().left_ms, 200.0);
     let cancel = say(&mut line, "cancel that", None, &[]).unwrap();
     assert_eq!(
@@ -461,7 +478,7 @@ fn allow_by_voice_is_read_back_waits_and_can_be_cancelled() {
     say(&mut line, "approve", None, &[]).unwrap();
     let id = line.pending().unwrap().read_id.clone();
     line.read(&id);
-    let press = line.step(400.0, VoicePhase::Listening, false);
+    let press = line.step(400.0, VoicePhase::Listening, false, false);
     assert!(
         matches!(&press[..], [CommandAction::Press { message, button, .. }] if message == "m-t3" && button.data == "t3:allow")
     );

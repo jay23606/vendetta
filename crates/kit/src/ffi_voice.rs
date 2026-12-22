@@ -68,6 +68,10 @@ impl VoiceModeEngine {
         self.own(|m| m.mic_started(attempt, ok, recognizes))
     }
 
+    pub fn mic_lost(&self) -> Vec<VoiceModeAction> {
+        self.own(|m| m.mic_lost())
+    }
+
     pub fn heard(&self) -> Vec<VoiceModeAction> {
         self.own(|m| m.heard())
     }

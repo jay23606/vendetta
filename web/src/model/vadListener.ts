@@ -26,6 +26,7 @@ export class VadListener implements VoiceInput {
   private ownElapsed = 0;
   onHeard?: () => void;
   onEnded?: () => void;
+  onLost?: () => void;
   onChange?: () => void;
   /** Speech while a reply was read (`monitor`): the turn has begun with it. */
   onBargeIn?: () => void;
@@ -50,7 +51,8 @@ export class VadListener implements VoiceInput {
   /** Frames are judged one after another. */
   private judging: Promise<void> = Promise.resolve();
   private generation = 0;
-  private ended = false;
+  /** The turn reached its longest, and said so. */
+  private full = false;
 
   constructor(private readonly load: () => Promise<Silero> = loadSilero) {}
 
@@ -70,6 +72,7 @@ export class VadListener implements VoiceInput {
         const level = new LevelListener();
         level.onHeard = () => this.onHeard?.();
         level.onEnded = () => this.onEnded?.();
+        level.onLost = () => this.onLost?.();
         level.onChange = () => this.onChange?.();
         this.fallback = level;
         return this.start();
@@ -136,6 +139,9 @@ export class VadListener implements VoiceInput {
       this.delayed = context.createMediaStreamDestination();
       source.connect(delay).connect(this.delayed);
       this.node = node;
+      this.stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+        if (this.context === context) this.lost();
+      });
       await this.wake(context);
       return "open";
     } catch (error) {
@@ -143,6 +149,19 @@ export class VadListener implements VoiceInput {
       this.closeAudio();
       return "failed";
     }
+  }
+
+  /** The microphone went: the next start opens another, at once where a turn or a reading was listened to. */
+  private lost() {
+    const mode = this.mode;
+    this.cancel();
+    this.closeAudio();
+    if (mode === "turn") this.onLost?.();
+    if (mode !== "monitor") return;
+    const generation = this.generation;
+    void this.open().then((opened) => {
+      if (opened === "open" && generation === this.generation) this.monitor(true);
+    });
   }
 
   /** Runs the audio: a page that has had no click or key yet starts it on the first. */
@@ -170,7 +189,7 @@ export class VadListener implements VoiceInput {
     this.silero?.reset();
     this.time = 0;
     this.ownElapsed = 0;
-    this.ended = false;
+    this.full = false;
     this.mode = "turn";
     this.record();
     if (heard) {
@@ -212,6 +231,7 @@ export class VadListener implements VoiceInput {
     if (generation !== this.generation) return;
     this.ownLevel = frameLevel(frame);
     this.time += FRAME_SECONDS;
+    const goesOn = this.gate.heard;
     const event = this.gate.feed(probability, this.time);
     if (this.mode === "monitor") {
       this.onChange?.();
@@ -224,14 +244,16 @@ export class VadListener implements VoiceInput {
     }
     this.ownElapsed = (performance.now() - this.recordingSince) / 1000;
     this.onChange?.();
-    if (this.ended) return;
     if (event === "heard") {
-      this.record();
+      if (!goesOn) this.record();
       this.onHeard?.();
     } else if (event === "ended") {
-      this.end();
+      this.onEnded?.();
     } else if (this.gate.heard) {
-      if (this.time - (this.gate.onset ?? 0) > LONGEST_TURN || this.elapsed >= this.maxDuration) this.end();
+      if (this.full || this.gate.paused) return;
+      if (this.time - (this.gate.onset ?? 0) <= LONGEST_TURN && this.elapsed < this.maxDuration) return;
+      this.full = true;
+      this.onEnded?.();
     } else if (this.time > Math.min(VadListener.idleRestart, this.maxDuration)) {
       this.begin();
     }
@@ -245,28 +267,23 @@ export class VadListener implements VoiceInput {
     this.onChange?.();
   }
 
-  private end() {
-    this.ended = true;
-    this.onEnded?.();
-  }
-
   async finish(): Promise<VoiceNote | undefined> {
     if (this.fallback) return this.fallback.finish();
     if (this.mode !== "turn" || !this.media || !this.format) return undefined;
-    // Sent before the pause (Send now, the longest turn): the delayed recording catches up with what was just said.
-    if (!this.ended) await new Promise((resolve) => setTimeout(resolve, VadListener.lead * 1000));
+    // From here the recording is the note's alone: a cancel or a new turn meanwhile leaves it.
+    const { media, parts, format, recordingSince } = this;
+    const paused = this.gate.paused;
     this.mode = "off";
     this.generation++;
-    const media = this.media;
-    const parts = this.parts;
-    const format = this.format;
-    const elapsed = (performance.now() - this.recordingSince) / 1000;
     this.media = undefined;
     this.parts = [];
     this.ownLevel = 0;
     this.ownElapsed = 0;
     this.onChange?.();
-    if (media.state !== "inactive") {
+    // Sent before the pause (Send now, the longest turn): the delayed recording catches up with what was just said.
+    if (!paused && media.state !== "inactive") await new Promise((resolve) => setTimeout(resolve, VadListener.lead * 1000));
+    const elapsed = (performance.now() - recordingSince) / 1000;
+    if ((media.state as RecordingState) !== "inactive") {
       await new Promise<void>((resolve) => {
         media.addEventListener("stop", () => resolve(), { once: true });
         media.stop();

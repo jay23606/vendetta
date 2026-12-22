@@ -610,7 +610,7 @@ void uniffi_vendetta_kit_fn_method_kitcommandline_start(void*_Nonnull ptr, int64
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_STEP
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_STEP
-RustBuffer uniffi_vendetta_kit_fn_method_kitcommandline_step(void*_Nonnull ptr, double ms, RustBuffer phase, int8_t heard, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_method_kitcommandline_step(void*_Nonnull ptr, double ms, RustBuffer phase, int8_t heard, int8_t on_way, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_UPDATE
@@ -1235,6 +1235,11 @@ RustBuffer uniffi_vendetta_kit_fn_method_voicemodeengine_intercepted(void*_Nonnu
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_LISTEN_MUTED
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_LISTEN_MUTED
 RustBuffer uniffi_vendetta_kit_fn_method_voicemodeengine_listen_muted(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_MIC_LOST
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_MIC_LOST
+RustBuffer uniffi_vendetta_kit_fn_method_voicemodeengine_mic_lost(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_VOICEMODEENGINE_MIC_STARTED
@@ -5767,6 +5772,12 @@ uint16_t uniffi_vendetta_kit_checksum_method_voicemodeengine_intercepted(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_LISTEN_MUTED
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_LISTEN_MUTED
 uint16_t uniffi_vendetta_kit_checksum_method_voicemodeengine_listen_muted(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_MIC_LOST
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_VOICEMODEENGINE_MIC_LOST
+uint16_t uniffi_vendetta_kit_checksum_method_voicemodeengine_mic_lost(void
     
 );
 #endif

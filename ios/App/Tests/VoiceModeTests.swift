@@ -10,13 +10,16 @@ final class FakeVoiceInput: VoiceInput {
     var level: Float = 0
     var onHeard: (() -> Void)?
     var onEnded: (() -> Void)?
+    var onLost: (() -> Void)?
+    /// The microphone opens.
+    var works = true
     private(set) var listening = false
     private(set) var starts = 0
 
     func start(limit: TimeInterval) async -> Bool {
         starts += 1
-        listening = true
-        return true
+        listening = works
+        return works
     }
 
     func finish() -> OutgoingAttachment? {
@@ -81,6 +84,26 @@ extension AppModelTests {
         model.endVoiceMode()
         MockSocket.scriptedAgents = []
         MockSocket.running.remove("t-master")
+    }
+
+    /// Headphones coming off take the microphone and what it recorded: the turn starts over on the
+    /// next one, and with none the line says so instead of looking as if it listens.
+    func testAMicrophoneThatGoesStartsTheTurnOver() async throws {
+        let (model, voice, input, _) = try await voiceChat()
+        input.onHeard?()
+        XCTAssertTrue(voice.heard)
+        input.cancel()
+        input.onLost?()
+        let again = await wait { input.listening }
+        XCTAssertTrue(again)
+        XCTAssertFalse(voice.heard)
+        XCTAssertNil(voice.noteId, "nothing silent was sent")
+        input.works = false
+        input.onLost?()
+        let paused = await wait { voice.phase == .paused }
+        XCTAssertTrue(paused)
+        XCTAssertEqual(model.toast?.isError, true)
+        model.endVoiceMode()
     }
 
     /// As the router sends a turn's end: the chat's rename to idle comes

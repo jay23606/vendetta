@@ -15,6 +15,7 @@ class FakeInput implements VoiceInput {
   listening = false;
   onHeard?: () => void;
   onEnded?: () => void;
+  onLost?: () => void;
   onChange?: () => void;
   async start() {
     this.listening = true;
@@ -630,6 +631,38 @@ describe("command mode's line without on-device words", () => {
 });
 
 describe("a microphone that fails", () => {
+  it("starts over on the next when it goes, and pauses when there is none", async () => {
+    const input = new FakeInput();
+    const { voice, toasts } = voiceWith(input);
+    voice.start();
+    await tick();
+    input.onHeard?.();
+    expect(voice.heard).toBe(true);
+    input.listening = false;
+    voice.input.onLost?.();
+    await tick();
+    expect([voice.phase, voice.heard, input.listening]).toEqual(["listening", false, true]);
+    input.start = async () => false;
+    voice.input.onLost?.();
+    await tick();
+    expect(voice.phase).toBe("paused");
+    expect(toasts).toEqual([VoiceMode.micNotice]);
+  });
+
+  it("listens again when the recording cannot be finished", async () => {
+    const input = new FakeInput();
+    const { voice } = voiceWith(input);
+    voice.start();
+    await tick();
+    input.finish = async () => {
+      throw new Error("recorder");
+    };
+    input.say();
+    await tick();
+    await tick();
+    expect(voice.phase).toBe("listening");
+  });
+
   const voiceWith = (input: VoiceInput) => {
     const toasts: string[] = [];
     const voice = new VoiceMode(topic, { sendVoice: () => undefined, state: () => engineState([]), toast: (text) => toasts.push(text) }, new FakeSpeaker(), input, {});
