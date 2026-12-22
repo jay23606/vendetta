@@ -868,7 +868,7 @@ fn a_told_dialog_the_chat_can_answer_after_a_restart_points_to_its_card_and_is_n
     router.tick().unwrap();
     assert_eq!(
         edited(&harness),
-        ["What OMP's terminal showed is in a newer message below."]
+        ["See the newer message below for what OMP's terminal shows."]
     );
     assert_eq!(router.state.topics[0].question_menus.len(), 1);
     // Typed once and still open, it is the terminal's again: a notice of its own.

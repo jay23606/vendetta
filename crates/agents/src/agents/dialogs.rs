@@ -240,6 +240,7 @@ pub fn open_dialog(
         question: None,
         options: Vec::new(),
         answer: None,
+        asks: false,
     };
     Ok(Some(Dialog {
         id: screen_id(&base),
@@ -565,6 +566,7 @@ mod tests {
         let base = dialog(DialogAnswer::Pick, &["x"]);
         let base = Dialog {
             answer: None,
+            asks: false,
             options: Vec::new(),
             ..base
         };
@@ -615,6 +617,7 @@ mod tests {
                 })
                 .collect(),
             answer: Some(answer),
+            asks: false,
         }
     }
 
