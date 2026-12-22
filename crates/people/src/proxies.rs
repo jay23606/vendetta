@@ -308,6 +308,29 @@ pub fn launch_environment(provider: &str, logins: &vendetta_base::logins::Logins
     environment
 }
 
+/// What of [`launch_environment`] says whose models `provider`'s picker
+/// lists, without a launch's effects: Claude's in a sandbox is the login its
+/// image names, and agy's, whose token file a launch writes, its harness reads
+/// itself (`harness-agy`, `bridge_environment`).
+pub fn models_environment(provider: &str, logins: &vendetta_base::logins::Logins) -> Vec<String> {
+    match provider {
+        "agy" => Vec::new(),
+        "claude" if vendetta_base::settings::sandboxes::inside() => {
+            let proxy = vendetta_instance::var("VENDETTA_CLAUDE_PROXY").unwrap_or_default();
+            sandbox_claude_environment(&proxy)
+        }
+        _ => launch_environment(provider, logins),
+    }
+}
+
+fn sandbox_claude_environment(proxy: &str) -> Vec<String> {
+    if proxy == "own" {
+        return Vec::new();
+    }
+    let link = Path::new(vendetta_base::proxies::LINK);
+    claude_login_environment("claude", &link.join(CLAUDE_SOCKET))
+}
+
 /// The arguments an agent this worker starts on its host takes after its own:
 /// Codex's base URLs on the bridge while it takes the coordinator's login.
 pub fn launch_arguments(provider: &str, logins: &vendetta_base::logins::Logins) -> Vec<String> {
@@ -473,6 +496,17 @@ pub fn host_login() -> vendetta_base::logins::Login {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sandbox's list is of the login its image starts Claude on: the
+    /// admin's through its link's socket, or its own.
+    #[test]
+    fn a_sandboxs_claude_models_are_its_logins() {
+        assert!(sandbox_claude_environment("socket").contains(&format!(
+            "ANTHROPIC_UNIX_SOCKET={}/{CLAUDE_SOCKET}",
+            vendetta_base::proxies::LINK
+        )));
+        assert!(sandbox_claude_environment("own").is_empty());
+    }
 
     /// A person's default is Codex only while a sandbox of theirs is
     /// served the admin's ChatGPT login (#528).

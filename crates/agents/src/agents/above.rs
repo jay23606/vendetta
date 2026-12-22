@@ -38,6 +38,14 @@ pub trait Above: Send + Sync {
     fn host_login(&self) -> vendetta_base::logins::Login;
     /// Whether the coordinator's proxy serves its logins now.
     fn coordinator_login(&self) -> bool;
+    /// What an agent `provider` starts here with takes of `launch_environment`
+    /// that says whose models it lists: it changes nothing, and a sandbox's
+    /// says what its image does. agy's reads take theirs themselves.
+    fn models_environment(
+        &self,
+        provider: &str,
+        logins: &vendetta_base::logins::Logins,
+    ) -> Vec<String>;
     fn launch_arguments(
         &self,
         provider: &str,
@@ -96,6 +104,9 @@ pub fn stand_in() {
             (None, None)
         }
         fn launch_environment(&self, _: &str, _: &vendetta_base::logins::Logins) -> Vec<String> {
+            Vec::new()
+        }
+        fn models_environment(&self, _: &str, _: &vendetta_base::logins::Logins) -> Vec<String> {
             Vec::new()
         }
         fn host_login(&self) -> vendetta_base::logins::Login {

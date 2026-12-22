@@ -269,6 +269,74 @@ pub struct CommandsRequest {
     pub cwd: String,
 }
 
+/// What a harness is asked for its picker's models with: how an agent the
+/// worker starts now runs, so the list is of the login it takes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelsRequest {
+    /// `NAME=value` assignments, a later one of a name winning.
+    #[serde(default)]
+    pub environment: Vec<String>,
+    /// What the login adds to its arguments (Codex's base URLs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<String>,
+    /// The program it runs, resolved, then its leading arguments; empty, the
+    /// harness's own name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub program: Vec<String>,
+    /// The list is renewed first when it is stale. Without it, it is given at
+    /// once as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub renewed: bool,
+}
+
+impl ModelsRequest {
+    /// What `name` is set to.
+    pub fn variable(&self, name: &str) -> Option<&str> {
+        self.environment
+            .iter()
+            .rev()
+            .find_map(|assignment| assignment.strip_prefix(name)?.strip_prefix('='))
+            .filter(|value| !value.is_empty())
+    }
+
+    /// The harness run as an agent's would be, `name` its own name, then
+    /// `arguments`, for a moment in no project and shown as no agent. This
+    /// process's own variables starting with one of `unset` are left out:
+    /// a worker started by an agent holds that agent's.
+    pub fn command(&self, name: &str, arguments: &[&str], unset: &[&str]) -> std::process::Command {
+        let own = [name.to_owned()];
+        let program = if self.program.is_empty() {
+            &own[..]
+        } else {
+            &self.program[..]
+        };
+        #[allow(clippy::disallowed_methods)]
+        let mut command = std::process::Command::new(&program[0]);
+        command
+            .args(&program[1..])
+            .args(arguments)
+            .args(&self.arguments);
+        for (name, _) in std::env::vars_os() {
+            if name
+                .to_str()
+                .is_some_and(|name| unset.iter().any(|prefix| name.starts_with(prefix)))
+            {
+                command.env_remove(name);
+            }
+        }
+        command
+            .envs(
+                self.environment
+                    .iter()
+                    .filter_map(|assignment| assignment.split_once('=')),
+            )
+            .env(vendetta_protocol::INTERNAL_ENV, "1")
+            .current_dir(std::env::temp_dir());
+        command
+    }
+}
+
 /// The Master's start, in its folder `cwd`: the harness's own launcher,
 /// given `arguments` from `[master.start]`, resuming `resume` when set.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

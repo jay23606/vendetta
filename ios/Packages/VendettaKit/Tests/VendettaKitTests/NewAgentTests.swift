@@ -169,6 +169,28 @@ final class NewAgentTests: XCTestCase {
             "Now on Sonnet 5.5")
     }
 
+    /// A model picked before a newer list drops it keeps its name, on its login too and through later lists.
+    func testAModelANewerListDropsKeepsItsName() throws {
+        func listing(_ id: String, _ name: String) throws -> LaunchOptions {
+            try XCTUnwrap(LaunchOptions([
+                "default_provider": "claude", "ephemeral_after_ms": 1_800_000,
+                "providers": [["provider": "claude", "models": [["id": .string(id), "name": .string(name)]], "team": [:]]],
+            ]))
+        }
+        let old = try listing("claude-opus-5-5", "Opus 5.5")
+        let new = try listing("claude-opus-5-6", "Opus 5.6")
+        for options in [new.naming(from: old), new.naming(from: new.naming(from: old))] {
+            let choices = try XCTUnwrap(options.with(harnesses: []).choices(for: "", on: LaunchLogin(provider: "claude", source: "own", label: "Claude · This worker")))
+            XCTAssertEqual(choices.models.map(\.id), ["claude-opus-5-6"])
+            XCTAssertFalse(choices.suggests("claude-opus-5-5"))
+            XCTAssertEqual(choices.name("claude-opus-5-5"), "Opus 5.5")
+            XCTAssertEqual(choices.name("claude-haiku-4-5"), "claude-haiku-4-5")
+        }
+        // Listed again, it is named as the list now says.
+        XCTAssertEqual(old.naming(from: new.naming(from: old)).choices(for: "")?.name("claude-opus-5-5"), "Opus 5.5")
+        XCTAssertEqual(new.naming(from: nil), new)
+    }
+
     /// Names, capabilities, and what each choice offers come from the list; an
     /// id no harness has is named as itself and can do nothing.
     func testHarnessesNameAndOfferWhatTheyDeclare() {

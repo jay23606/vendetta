@@ -370,3 +370,75 @@ fn a_connection_taken_while_draining_is_answered() {
         Ok(Ok(()))
     ));
 }
+
+/// A read no one waits for goes out on a login still good, near its expiry
+/// too, and never starts the refresh, which takes a model turn; nor does it
+/// count as a use, or reach the API with the header that says so.
+#[test]
+fn a_read_on_the_login_as_it_is_never_refreshes_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let ran = directory.path().join("ran");
+    let claude = directory.path().join("claude");
+    std::fs::write(&claude, format!("#!/bin/sh\necho > '{}'\n", ran.display())).unwrap();
+    std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let ask = |expires: u64, asked: &str| {
+        let upstream = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut context = connection(directory.path(), HEAD_IDLE, HEAD_DEADLINE);
+        let path = directory.path().join(".credentials.json");
+        std::fs::write(
+            &path,
+            format!(r#"{{"claudeAiOauth":{{"accessToken":"T","expiresAt":{expires}}}}}"#),
+        )
+        .unwrap();
+        context.login = Arc::new(Login::new(path, claude.clone(), None));
+        context.upstream =
+            Upstream::parse(&format!("http://{}", upstream.local_addr().unwrap())).unwrap();
+        let stats = context.stats.clone();
+        let (mut client, server) = std::os::unix::net::UnixStream::pair().unwrap();
+        let served = std::thread::spawn(move || serve(server, &context));
+        let api = std::thread::spawn(move || {
+            let (mut stream, _) = upstream.accept().unwrap();
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                if stream.read(&mut byte).unwrap() == 0 {
+                    return String::new();
+                }
+                head.push(byte[0]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                .unwrap();
+            String::from_utf8(head).unwrap()
+        });
+        client.write_all(format!("{asked}\r\n").as_bytes()).unwrap();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut answer = String::new();
+        client.read_to_string(&mut answer).unwrap();
+        served.join().unwrap().unwrap();
+        (answer, stats.last_used_ms.load(Ordering::Relaxed), api)
+    };
+    let read = "GET /v1/models?limit=1000 HTTP/1.1\r\n";
+    let as_is = format!("{read}{LOGIN_AS_IS}: 1\r\n");
+    let soon = crate::token::now_ms() + 60_000;
+    let (answer, used, api) = ask(soon, &as_is);
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert_eq!(used, 0);
+    let head = api.join().unwrap();
+    assert!(head.contains("Authorization: Bearer T"), "{head}");
+    assert!(!head.contains(LOGIN_AS_IS), "{head}");
+    let (answer, ..) = ask(1, &as_is);
+    assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
+    assert!(!ran.exists(), "it refreshed the login");
+    // Any other read near the expiry does refresh it first.
+    let (answer, used, _api) = ask(soon, read);
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(used > 0 && ran.exists());
+    // Nothing but that read is let off: an agent's turn naming the header is a use.
+    std::fs::remove_file(&ran).unwrap();
+    let turn = "POST /v1/messages HTTP/1.1\r\ncontent-length: 0\r\n";
+    let (answer, used, api) = ask(soon, &format!("{turn}{LOGIN_AS_IS}: 1\r\n"));
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(used > 0 && ran.exists());
+    assert!(!api.join().unwrap().contains(LOGIN_AS_IS));
+}

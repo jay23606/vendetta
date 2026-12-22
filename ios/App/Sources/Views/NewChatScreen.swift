@@ -471,7 +471,7 @@ struct NewChatScreen: View {
                         Picker("Model", selection: $pick.model) {
                             Text(LaunchPick.defaultLabel(nil)).tag(String?.none)
                             ForEach(current.models, id: \.id) { Text($0.name).tag(Optional($0.id)) }
-                            if let typed = pick.model, !current.suggests(typed) { Text(typed).tag(Optional(typed)) }
+                            if let typed = pick.model, !current.suggests(typed) { Text(current.name(typed)).tag(Optional(typed)) }
                         }
                         Button {
                             typedModel.text = pick.model.flatMap { current.suggests($0) ? nil : $0 } ?? ""

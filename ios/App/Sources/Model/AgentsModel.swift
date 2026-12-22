@@ -271,7 +271,7 @@ extension AppModel {
     /// unless it chose.
     func refreshLaunchOptions() async {
         if case .done(let value) = await request("agents", "options"), let options = LaunchOptions(value, harnesses: harnesses) {
-            launchOptions = options
+            launchOptions = options.naming(from: launchOptions)
         }
     }
 

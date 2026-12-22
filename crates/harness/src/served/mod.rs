@@ -337,8 +337,11 @@ impl Harness for Served {
         calls::live_commands(&self.kit, choice)
     }
 
-    fn models(&self, environment: &[String]) -> Result<Vec<crate::wire::OfferedModel>> {
-        Ok(self.kit.models(environment))
+    fn models(
+        &self,
+        request: &crate::wire::ModelsRequest,
+    ) -> Result<Vec<crate::wire::OfferedModel>> {
+        Ok(self.kit.models(request))
     }
 
     fn check_profile(&self, profile: &vendetta_protocol::Profile) -> Result<()> {

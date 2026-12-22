@@ -1025,7 +1025,7 @@ struct ModelChoice: View {
                 Text(unset).tag(String?.none)
                 ForEach(choices.models, id: \.id) { Text($0.name).tag(Optional($0.id)) }
                 if let typed = model, !choices.suggests(typed) {
-                    Text(typed).tag(Optional(typed))
+                    Text(choices.name(typed)).tag(Optional(typed))
                 }
             }
             Button(action: other) {
