@@ -128,7 +128,7 @@ struct UiAskSheet: View {
                             } label: {
                                 Text(choice.label)
                                     .font(Quiet.Fonts.rowTitle)
-                                    .foregroundStyle(choice.destructive ? Quiet.alarm : choice.style == "primary" ? Quiet.paper : Quiet.ink)
+                                    .foregroundStyle(choice.destructive ? Quiet.alarmInk : choice.style == "primary" ? Quiet.paper : Quiet.ink)
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .background(choice.style == "primary" ? Quiet.ink : Quiet.paper2,
                                                 in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))

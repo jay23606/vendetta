@@ -66,7 +66,7 @@ struct UiSectionHead: View {
                     Color.clear.frame(width: 12, height: 1)
                 }
                 if dotColumn {
-                    Circle().fill(UiTone.color(tone) ?? .clear).frame(width: 7, height: 7)
+                    Circle().fill(UiTone.fill(tone) ?? .clear).frame(width: 7, height: 7)
                 }
                 Text(node["title"].string ?? "")
                     .font(depth > 0 ? Quiet.Fonts.section : Quiet.Fonts.rowTitle)
@@ -111,6 +111,18 @@ struct UiGauges: View {
     }
 }
 
+/// The figure beside a meter or a sparkline: in ink, but for one that warns.
+@MainActor
+enum UiFigure {
+    static func ink(_ tone: String?) -> Color {
+        switch tone {
+        case "ask", "alarm": UiTone.color(tone) ?? Quiet.ink
+        case "muted": Quiet.ink2
+        default: Quiet.ink
+        }
+    }
+}
+
 /// A thin bar filled to a value: the track a rule, the fill its tone or the colour of usage.
 struct UiMeterBar: View {
     var value: Double
@@ -118,7 +130,7 @@ struct UiMeterBar: View {
     var height: CGFloat
 
     var body: some View {
-        let fill = tone == "muted" ? Quiet.faint : (UiTone.color(tone) ?? Quiet.bar)
+        let fill = UiTone.fill(tone) ?? Quiet.bar
         let shape = RoundedRectangle(cornerRadius: height / 2, style: .continuous)
         shape.fill(Quiet.rule)
             .frame(height: height)
@@ -139,7 +151,7 @@ struct UiMeterView: View {
     static let compactWidth: CGFloat = 76
 
     var body: some View {
-        let figure = meter.tone == "muted" ? Quiet.muted : (UiTone.color(meter.tone) ?? Quiet.ink)
+        let figure = UiFigure.ink(meter.tone)
         Group {
             if meter.compact {
                 VStack(alignment: .leading, spacing: 4) {
@@ -188,7 +200,7 @@ struct UiSparklineView: View {
     static let barPitch: CGFloat = 27
 
     var body: some View {
-        let color = line.tone == "muted" ? Quiet.faint : (UiTone.color(line.tone) ?? Quiet.bar)
+        let color = UiTone.fill(line.tone) ?? Quiet.bar
         VStack(alignment: .leading, spacing: 8) {
             if line.title != nil || line.text != nil || line.caption != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -201,7 +213,7 @@ struct UiSparklineView: View {
                     Spacer(minLength: 8)
                     if let text = line.text {
                         Text(text).font(Quiet.Fonts.time).monospacedDigit()
-                            .foregroundStyle(line.tone == "muted" ? Quiet.muted : (UiTone.color(line.tone) ?? Quiet.ink)).lineLimit(1)
+                            .foregroundStyle(UiFigure.ink(line.tone)).lineLimit(1)
                             .contentTransition(.numericText())
                     }
                 }
@@ -363,7 +375,7 @@ struct UiTableView: View {
 
     /// A figure is a size smaller than the names, its digits of one width.
     @ViewBuilder private func cell(_ cell: UiTable.Cell, row: UiTable.Row, column: UiTable.Column) -> some View {
-        let color: Color = cell.faint ? Quiet.faint : row.muted ? Quiet.muted : (UiTone.color(cell.tone) ?? Quiet.ink)
+        let color: Color = cell.faint ? Quiet.muted : row.muted ? Quiet.muted : (UiTone.color(cell.tone) ?? Quiet.ink)
         let text = Text(cell.text).monospacedDigit().foregroundStyle(color).lineLimit(1)
         if column.end || cell.mono { text.font(Quiet.Fonts.time) } else { text.secondFont() }
     }

@@ -270,7 +270,7 @@ struct DeclaredMark: View {
                 if let label { Text(label).lineLimit(1) }
             }
                 .font(Quiet.Fonts.meta.weight(.medium))
-                .foregroundStyle(declared.failed != nil && state ? Quiet.alarm : Quiet.ink2)
+                .foregroundStyle(declared.failed != nil && state ? Quiet.alarmInk : Quiet.ink2)
                 .fixedSize()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Declared in vendetta.toml" + (declared.stateLabel.map { ", \($0)" } ?? ""))
@@ -329,13 +329,11 @@ private struct TeamFoldLine: View {
         Button(action: team.toggle) {
             HStack(spacing: 4) {
                 Text(team.summary).font(Quiet.Fonts.time).foregroundStyle(Quiet.ink2)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Quiet.faint)
-                    .rotationEffect(.degrees(team.folded ? -90 : 0))
+                FoldMark(folded: team.folded)
             }
             .frame(minHeight: 28)
-            .contentShape(Rectangle())
+            // Down to the row's end, and over the end of the line above, which takes no tap.
+            .tapArea(above: 16 - Quiet.Metrics.rowPad, below: Quiet.Metrics.rowPad, sides: 8)
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(team.actionName)
@@ -489,7 +487,7 @@ struct ProjectFileInfo: View {
                 if let error = file.error {
                     Text(error)
                         .secondFont().monospacedDigit()
-                        .foregroundStyle(Quiet.alarm)
+                        .foregroundStyle(Quiet.alarmInk)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .quietInset()

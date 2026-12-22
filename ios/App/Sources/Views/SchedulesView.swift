@@ -151,8 +151,10 @@ struct ScheduleLink: View {
 /// One schedule: when it runs next, its name and how its last run ended, then how it repeats and where.
 struct ScheduleRow: View {
     let schedule: Schedule
-    @ScaledMetric(relativeTo: .footnote) private var timeColumn: CGFloat = Quiet.timeColumn
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var timeColumn: CGFloat { Quiet.timeColumn * scale }
     private var off: Bool { !schedule.recoveryNeeded && (!schedule.enabled || schedule.consumed) }
 
     var body: some View {
@@ -171,12 +173,13 @@ struct ScheduleRow: View {
             }
             .frame(width: timeColumn, alignment: .leading)
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // Beneath the name where large text leaves no room beside it.
+                AdaptiveStack(alignment: .firstTextBaseline, spacing: typeSize.isAccessibilitySize ? Quiet.Metrics.lineGap : 8) {
                     Text(schedule.title)
                         .font(Quiet.Fonts.rowTitle)
                         .foregroundStyle(off ? Quiet.muted : Quiet.ink)
                         .lineLimit(1)
-                    Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if let outcome = schedule.lastOutcome {
                         OutcomeLabel(status: outcome.status, sign: !schedule.recoveryNeeded)
                             .font(Quiet.Fonts.meta)
@@ -206,7 +209,7 @@ struct OutcomeSign: View {
 
     var body: some View {
         Image(systemName: ScheduleText.icon(status))
-            .font(.system(size: 14))
+            .symbolSize(14)
             .foregroundStyle(status == .failed ? Quiet.alarm : status == .uncertain ? Quiet.ask : Quiet.muted)
             .accessibilityHidden(true)
     }
