@@ -6,10 +6,11 @@
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    cell::Cell,
+    collections::{HashMap, HashSet},
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -19,6 +20,59 @@ pub(crate) const LIMIT: Duration = Duration::from_secs(60);
 /// Parallel git calls reading a range's per-commit counts, and the fewest commits one reads.
 const NUMSTAT_JOBS: usize = 4;
 const NUMSTAT_MIN: usize = 25;
+/// How long a git call out of time has to clear its locks away before it is killed.
+const LAST_WORDS: Duration = Duration::from_millis(500);
+
+thread_local! {
+    /// When every git call this thread makes ends, whatever its own limit ([`within`]).
+    static UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Does `work`, none of whose git calls runs past `until`.
+pub(crate) fn within<T>(until: Instant, work: impl FnOnce() -> T) -> T {
+    let before = UNTIL.replace(Some(until));
+    let done = work();
+    UNTIL.set(before);
+    done
+}
+
+/// `limit`, or what [`within`] leaves of it.
+fn left(limit: Duration) -> Duration {
+    UNTIL.get().map_or(limit, |until| {
+        limit.min(until.saturating_duration_since(Instant::now()))
+    })
+}
+
+/// A git call that ran out of time and was ended.
+#[derive(Debug)]
+struct CutOff(String);
+
+impl std::fmt::Display for CutOff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "git {} took too long", self.0)
+    }
+}
+
+impl std::error::Error for CutOff {}
+
+/// Ends a git call out of time: asked first, as one killed at once clears nothing
+/// away. One asked while it moves refs may still leave a lock ([`Mirror::unlock`]).
+fn end(child: &mut Child) {
+    if let Ok(pid) = i32::try_from(child.id()) {
+        // SAFETY: the child is not waited for yet, so its pid is still its own.
+        unsafe { libc::kill(pid, libc::SIGTERM) };
+    }
+    let asked = Instant::now();
+    while asked.elapsed() < LAST_WORDS {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// How often a mirror drops loose objects nothing reaches and packs the rest.
 const MAINTAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// Loose objects (`count` from `git count-objects -v`) past which maintenance runs.
@@ -27,6 +81,8 @@ pub(crate) const MAINTAIN_LOOSE: u64 = 256;
 pub(crate) const MAINTAIN_PACKS: u64 = 8;
 /// Stamp file inside a bare mirror recording when maintenance last started.
 const MAINTAINED_MARKER: &str = "vendetta-maintained";
+/// Held, shared, by every git call that writes the mirror's refs, for as long as it runs.
+const WRITING: &str = "vendetta-writing";
 /// The longest one maintenance step runs, in its own thread, off the main loop.
 const MAINTAIN_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// Maintenance, in order: loose objects nothing reaches, an hour old so none a
@@ -96,14 +152,22 @@ fn run_with(
     input: Option<&[u8]>,
     limit: Duration,
 ) -> Result<(bool, Vec<u8>)> {
-    command
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    command.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
+    run_on(command, args, input, limit)
+}
+
+/// [`run_with`], the command's stdin already set: piped when it takes `input`.
+fn run_on(
+    mut command: Command,
+    args: &[&str],
+    input: Option<&[u8]>,
+    limit: Duration,
+) -> Result<(bool, Vec<u8>)> {
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().context("Running git")?;
     let writer = input.map(|input| {
         let mut stdin = child.stdin.take().expect("piped");
@@ -124,15 +188,14 @@ fn run_with(
         let _ = (&mut stderr).take(16 * 1024).read_to_string(&mut out);
         out
     });
-    let start = Instant::now();
+    let (start, limit) = (Instant::now(), left(limit));
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
         if start.elapsed() > limit {
-            let _ = child.kill();
-            let _ = child.wait();
-            bail!("git {} took too long", args.first().unwrap_or(&""));
+            end(&mut child);
+            bail!(CutOff((*args.first().unwrap_or(&"")).to_owned()));
         }
         thread::sleep(Duration::from_millis(5));
     };
@@ -219,7 +282,7 @@ pub(crate) fn piped(
         let _ = (&mut stdout).take(MAX_OUTPUT as u64).read_to_end(&mut out);
         out
     });
-    let start = Instant::now();
+    let (start, limit) = (Instant::now(), left(LIMIT));
     let (mut first_status, mut second_status) = (None, None);
     while first_status.is_none() || second_status.is_none() {
         if first_status.is_none() {
@@ -228,7 +291,7 @@ pub(crate) fn piped(
         if second_status.is_none() {
             second_status = consumer.try_wait()?;
         }
-        if start.elapsed() > LIMIT {
+        if start.elapsed() > limit {
             for child in [&mut producer, &mut consumer] {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -451,6 +514,18 @@ pub struct Mirror {
     pub(crate) maintaining: Option<thread::JoinHandle<()>>,
     /// Scratch object stores made so far, each named by its number.
     scratches: u64,
+    /// The branches the repo and its remotes had when last fetched, as whole refs
+    /// with their tips; none before.
+    branches: Option<HashMap<String, String>>,
+    /// The repo's refs as they were just before that ([`refs_stamp`]).
+    stamp: Option<u64>,
+    /// Commits asked about since the branches last moved: whether none holds them.
+    loose: HashMap<String, bool>,
+    /// Asking failed since last fetched: the rest are not asked for one by one.
+    loose_error: Option<String>,
+    /// A call writing refs was cut off, and may have left locks behind; so may any
+    /// before the plugin started, which nobody remembers.
+    cut_off: bool,
 }
 
 impl Mirror {
@@ -480,6 +555,11 @@ impl Mirror {
             maintained,
             maintaining: None,
             scratches: 0,
+            branches: None,
+            stamp: None,
+            loose: HashMap::new(),
+            loose_error: None,
+            cut_off: true,
         })
     }
 
@@ -533,36 +613,183 @@ impl Mirror {
         Ok(text(out))
     }
 
+    fn writing(&self) -> std::io::Result<std::fs::File> {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.dir.join(WRITING))
+    }
+
+    /// Runs git with `args`, which writes the mirror's refs. It holds [`WRITING`] as its
+    /// stdin, so the lock lasts just as long as it does, its writer gone or not.
+    fn write_refs(&mut self, args: &[&str]) -> Result<bool> {
+        self.unlock();
+        let writing = self.writing()?;
+        writing
+            .try_lock_shared()
+            .context("The mirror is being cleared")?;
+        let mut git = command(Some(&self.dir), args);
+        git.stdin(Stdio::from(writing));
+        let ran = run_on(git, args, None, LIMIT);
+        if ran.as_ref().is_err_and(|error| error.is::<CutOff>()) {
+            self.cut_off = true;
+            self.unlock();
+        }
+        ran.map(|(ok, _)| ok)
+    }
+
+    /// Removes the ref locks a cut-off call left, on which every later fetch would
+    /// fail: only when no call writing refs still runs, this plugin's or one an ended
+    /// plugin left, as a lock may be that one's. Else before the next write.
+    ///
+    /// These are all a fetch here can leave that stop the next: `HEAD` is locked with the
+    /// branch it names, and a config, shallow or `FETCH_HEAD` lock is never waited for.
+    fn unlock(&mut self) {
+        if !self.cut_off {
+            return;
+        }
+        let Ok(writing) = self.writing() else {
+            return;
+        };
+        if writing.try_lock().is_err() {
+            return;
+        }
+        for left in ["HEAD.lock", "packed-refs.lock", "packed-refs.new"] {
+            let _ = std::fs::remove_file(self.dir.join(left));
+        }
+        let mut walk = vec![self.dir.join("refs")];
+        while let Some(dir) = walk.pop() {
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    walk.push(path);
+                } else if path.extension().is_some_and(|end| end == "lock") {
+                    // No ref is ever named so: git refuses it.
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+        self.cut_off = false;
+    }
+
     fn refs_snapshot(&self) -> Result<String> {
         self.git(&["for-each-ref", "--format=%(refname)%00%(objectname)"])
     }
 
-    /// Copies the repo's branches and `origin`'s into the mirror; branches gone
+    /// Copies the repo's branches and its remotes' into the mirror; branches gone
     /// there go here too, but never a pinned revision. Returns whether any ref
     /// was added, updated, or pruned.
-    pub fn fetch(&self, common: &Path) -> Result<bool> {
+    pub fn fetch(&mut self, common: &Path) -> Result<bool> {
+        let stamp = refs_stamp(common);
         let before = self.refs_snapshot()?;
         let url = format!("file://{}", common.display());
-        let (ok, _) = run(
-            Some(&self.dir),
-            &[
-                "-c",
-                "protocol.file.allow=always",
-                "fetch",
-                "--quiet",
-                "--no-tags",
-                "--no-write-fetch-head",
-                "--prune",
-                "--force",
-                &url,
-                "+refs/heads/*:refs/heads/*",
-                "+refs/remotes/origin/*:refs/remotes/origin/*",
-            ],
-            None,
-        )?;
+        let ok = self.write_refs(&[
+            "-c",
+            "protocol.file.allow=always",
+            // The user's config may ask for one: it takes a lock of its own.
+            "-c",
+            "fetch.writeCommitGraph=false",
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--prune",
+            "--force",
+            &url,
+            "+refs/heads/*:refs/heads/*",
+            "+refs/remotes/*:refs/remotes/*",
+        ])?;
         ensure!(ok, "Fetching {} failed", common.display());
         let after = self.refs_snapshot()?;
+        let branches: HashMap<String, String> = after
+            .lines()
+            .filter_map(|line| line.split_once('\0'))
+            .filter(|(name, _)| {
+                name.starts_with("refs/heads/") || name.starts_with("refs/remotes/")
+            })
+            .map(|(name, tip)| (name.to_owned(), tip.to_owned()))
+            .collect();
+        self.loose_error = None;
+        // Against the last fetch that ended, not `before`: one cut short moved refs too.
+        if self.branches.as_ref() != Some(&branches) {
+            self.loose.clear();
+        }
+        self.branches = Some(branches);
+        self.stamp = Some(stamp);
         Ok(before != after)
+    }
+
+    /// [`Self::fetch`], unless no ref of the repo moved since the last: told from its
+    /// files, with no git call. A repo that keeps its refs in tables is always fetched.
+    pub fn fetch_moved(&mut self, common: &Path) -> Result<()> {
+        if self.stamp != Some(refs_stamp(common)) || common.join("reftable").exists() {
+            self.fetch(common)?;
+        }
+        Ok(())
+    }
+
+    /// Where a branch, as a whole ref, was when last fetched: from memory, as every open
+    /// change asks at each move. Only what no branch can be called is asked of git.
+    pub fn tip(&self, reference: &str) -> Option<String> {
+        match &self.branches {
+            Some(branches) if !reference.contains(['~', '^', ':', '{']) => {
+                branches.get(reference).cloned()
+            }
+            _ => self.resolve(reference),
+        }
+    }
+
+    /// Whether neither the repo nor a remote of its had a branch of this name
+    /// when last fetched. Never fetched, not known gone.
+    pub fn unnamed(&self, branch: &str) -> bool {
+        self.branches.as_ref().is_some_and(|branches| {
+            !branches.contains_key(&format!("refs/heads/{branch}"))
+                && !branches.keys().any(|name| {
+                    name.strip_prefix("refs/remotes/")
+                        .and_then(|name| name.split_once('/'))
+                        .is_some_and(|(_, name)| name == branch)
+                })
+        })
+    }
+
+    /// Learns in one call which of `commits` no branch holds, local or on a remote.
+    pub fn read_loose<'a>(&mut self, commits: impl Iterator<Item = &'a str>) -> Result<()> {
+        if let Some(error) = &self.loose_error {
+            bail!("{error}");
+        }
+        let unknown: Vec<&str> = commits
+            .filter(|commit| !self.loose.contains_key(*commit))
+            .collect();
+        for unknown in unknown.chunks(1000) {
+            // One the mirror lacks is left out, so it never reads as on no branch.
+            let mut args = vec!["rev-list", "--ignore-missing"];
+            args.extend(unknown);
+            args.extend(["--not", "--branches", "--remotes"]);
+            let out = match self.git(&args) {
+                Ok(out) => out,
+                Err(error) => {
+                    self.loose_error = Some(format!("{error:#}"));
+                    return Err(error);
+                }
+            };
+            let loose: HashSet<&str> = out.lines().collect();
+            for commit in unknown {
+                self.loose
+                    .insert((*commit).to_owned(), loose.contains(commit));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether no branch holds `commit`: a renamed branch, one built on it, and
+    /// any remote's copy still do.
+    pub fn on_no_branch(&mut self, commit: &str) -> Result<bool> {
+        if !self.loose.contains_key(commit) {
+            self.read_loose(std::iter::once(commit))?;
+        }
+        Ok(self.loose[commit])
     }
 
     /// The commit `reference` names, if it exists.
@@ -696,20 +923,22 @@ impl Mirror {
     }
 
     /// Keeps `sha` reachable as `name` (under `refs/changes/`).
-    pub fn pin(&self, name: &str, sha: &str) -> Result<()> {
-        self.git(&["update-ref", &format!("refs/changes/{name}"), sha])?;
+    pub fn pin(&mut self, name: &str, sha: &str) -> Result<()> {
+        let ok = self.write_refs(&["update-ref", &format!("refs/changes/{name}"), sha])?;
+        ensure!(ok, "git update-ref kept no {name}");
         Ok(())
     }
 
     /// Drops every pin under `refs/changes/{prefix}`.
-    pub fn unpin(&self, prefix: &str) -> Result<()> {
+    pub fn unpin(&mut self, prefix: &str) -> Result<()> {
         let refs = self.git(&[
             "for-each-ref",
             "--format=%(refname)",
             &format!("refs/changes/{prefix}"),
         ])?;
         for name in refs.lines().filter(|name| !name.is_empty()) {
-            self.git(&["update-ref", "-d", name])?;
+            let ok = self.write_refs(&["update-ref", "-d", name])?;
+            ensure!(ok, "git update-ref dropped no {name}");
         }
         Ok(())
     }
@@ -1105,5 +1334,98 @@ size-garbage: 0
                 packs: 8,
             }
         );
+    }
+
+    #[test]
+    fn only_the_locks_a_cut_off_call_left_in_the_mirror_are_cleared() {
+        use std::os::unix::ffi::OsStrExt;
+        let temp = tempfile::tempdir().unwrap();
+        let common = temp.path().join("repo.git");
+        let git = |args: &[&str]| {
+            let (ok, out) = run(Some(&common), args, None).unwrap();
+            assert!(ok, "git {args:?}");
+            text(out).trim().to_owned()
+        };
+        std::fs::create_dir(&common).unwrap();
+        git(&["init", "-q", "--bare"]);
+        let commit = |message: &str| {
+            let who = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
+            let made = ["commit-tree", EMPTY_TREE, "-m", message];
+            git(&["hash-object", "-w", "-t", "tree", "/dev/null"]);
+            let sha = git(&[&who[..], &made[..]].concat());
+            git(&["update-ref", "refs/heads/team/work", &sha]);
+        };
+        commit("one");
+        let mut mirror = Mirror::open(&temp.path().join("mirrors"), &common).unwrap();
+        mirror.fetch(&common).unwrap();
+        commit("two");
+
+        // As the owner's have it: HEAD names a branch that moves.
+        let head = ["symbolic-ref", "HEAD", "refs/heads/team/work"];
+        assert!(run(Some(&mirror.dir), &head, None).unwrap().0);
+        let locks = [
+            mirror.dir.join("refs/heads/team/work.lock"),
+            mirror.dir.join("HEAD.lock"),
+            mirror.dir.join("packed-refs.lock"),
+            mirror.dir.join("packed-refs.new"),
+            common.join("refs/heads/team/other.lock"),
+        ];
+        let leave = || {
+            locks
+                .each_ref()
+                .map(|lock| std::fs::write(lock, "").unwrap())
+        };
+        let left = || locks.each_ref().map(|lock| lock.exists());
+        let cleared = [false, false, false, false, true];
+        // Blocks until it is ended, on a pipe nobody writes to.
+        let pipe = temp.path().join("pipe");
+        let path = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a live NUL-terminated path, which mkfifo does not keep.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+        let cut_off = |mirror: &mut Mirror| {
+            let args = ["hash-object", "--no-filters", &pipe.to_string_lossy()];
+            let ended = within(Instant::now(), || mirror.write_refs(&args));
+            assert!(ended.unwrap_err().is::<CutOff>());
+        };
+
+        // A fetch that failed of itself: whose lock it met nobody knows.
+        leave();
+        assert!(mirror.fetch(&common).is_err());
+        assert_eq!(left(), [true; 5]);
+        // One cut off while another call still writes refs: the lock may be that one's.
+        let other = mirror.writing().unwrap();
+        other.lock_shared().unwrap();
+        cut_off(&mut mirror);
+        assert!(mirror.fetch(&common).is_err());
+        assert_eq!(left(), [true; 5]);
+        // That one ended: the next fetch clears them and works. The repo's own stay.
+        drop(other);
+        assert!(mirror.fetch(&common).unwrap());
+        assert_eq!(left(), cleared);
+        // With no other, they go as soon as the call is cut off.
+        leave();
+        cut_off(&mut mirror);
+        assert_eq!(left(), cleared);
+
+        // Left before the plugin last ended: a new one clears them too, but not while a
+        // call the ended one started still writes.
+        leave();
+        commit("three");
+        let mut mirror = Mirror::open(&temp.path().join("mirrors"), &common).unwrap();
+        let other = mirror.writing().unwrap();
+        other.lock_shared().unwrap();
+        assert!(mirror.fetch(&common).is_err());
+        assert_eq!(left(), [true; 5]);
+        drop(other);
+        assert!(mirror.fetch(&common).unwrap());
+        assert_eq!(left(), cleared);
+        // A commit graph's lock is never met, though the config asks for one.
+        let graphs = mirror.dir.join("objects/info/commit-graphs");
+        std::fs::create_dir_all(&graphs).unwrap();
+        std::fs::write(graphs.join("commit-graph-chain.lock"), "").unwrap();
+        let asks = ["config", "fetch.writeCommitGraph", "true"];
+        assert!(run(Some(&mirror.dir), &asks, None).unwrap().0);
+        commit("four");
+        assert!(mirror.fetch(&common).unwrap());
     }
 }

@@ -139,6 +139,7 @@ impl Plugin {
         self.archived = archived;
         self.context.people = people;
         self.context.managers = managers;
+        self.find_deleted();
         for (key, ended_ms) in ended {
             self.clear_turn_counts(|owner| owner == key);
             // Its open Uncommitted views read the work tree again.
