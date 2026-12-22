@@ -4,7 +4,7 @@
 import { Camera, ChevronDown, Crown, ImagePlus, Mic, Paperclip, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { readPaste } from "../kit/clipboard";
-import { type LaunchProject, defaultProject, idleWords, launchKey, launchProjects, rankProjects, sharedProjects } from "../kit/launch";
+import { type LaunchProject, defaultProject, idleWords, launchKey, launchProjects, launchTitle, rankProjects, sharedProjects } from "../kit/launch";
 import { NEW_AGENT_WORDS, type ProjectRow } from "../kit/newAgent";
 import { withDraft } from "../kit/forward";
 import { duration } from "../kit/media";
@@ -17,7 +17,7 @@ import { PhotoEditor } from "./PhotoEditor";
 import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
 import { PlacePicker } from "./Places";
 import { CHATS } from "../kit/constants";
-import { heldProject, useNewAgent, useProjectRows } from "./newAgentForm";
+import { useChosenProject, useNewAgent, useProjectRows } from "./newAgentForm";
 import { ChoicePicker, teamDefaults } from "./TeamChoices";
 import { HostPick, LoginMenu, MenuButton, ProjectOption, ProjectSquare, ProviderMenu } from "./picks";
 import { finePointer } from "./viewport";
@@ -85,7 +85,7 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   }, [online]);
   useEffect(() => writeLocal(DRAFT, text), [text]);
 
-  const project = heldProject(projects, picked) ?? (projects ? defaultProject(projects, from) : undefined);
+  const project = useChosenProject(projects, picked, projects && defaultProject(projects, from), from !== undefined);
   const managing = kind === "manager";
   const [startsAt] = useState(() => (startOn ? { project: from ?? CHATS, place: startOn } : undefined));
   const { form, provider, choices, choice, team, lostPlace, pickPlace, pickProvider, pickLogin, setChoice, setTeam } = useNewAgent({ project, manager: managing, place: startsAt });
@@ -390,7 +390,7 @@ function ProjectPicker({ projects, chosen, rowOf, onPick }: { projects?: LaunchP
   return (
     <div className="project-menu">
       <button ref={button} type="button" className="pick pick--project" aria-haspopup="listbox" aria-expanded={open} aria-label={`Project: ${chosen?.name ?? "none"}`} onClick={() => setOpen(!open)}>
-        {chosen && <ProjectSquare project={chosen.name} />}
+        {chosen && <ProjectSquare project={launchTitle(chosen)} />}
         <span className="pick__value">{chosen?.name ?? (!projects ? "Projects…" : projects.length ? "Choose a project" : "No projects yet")}</span>
         <ChevronDown size={12} className="pick__chevron" aria-hidden />
       </button>

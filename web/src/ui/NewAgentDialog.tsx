@@ -13,7 +13,7 @@ import { ChoicePicker, PickField, teamDefaults } from "./TeamChoices";
 import { AgentPick, HostPick, LoginMenu, ProjectOption, ProviderMenu } from "./picks";
 import { PlacePicker } from "./Places";
 import { offersPlaces } from "../kit/places";
-import { heldProject, useNewAgent, useProjectRows } from "./newAgentForm";
+import { useChosenProject, useNewAgent, useProjectRows } from "./newAgentForm";
 
 type AgentKind = "agent" | "manager";
 
@@ -67,7 +67,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   });
   /** The one picked in the list since. */
   const [picked, setPicked] = useState<LaunchProject>();
-  const chosenProject = picked ? heldProject(projects, picked) : projects?.find((p) => launchTitle(p) === opened);
+  const chosenProject = useChosenProject(projects, picked, projects?.find((p) => launchTitle(p) === opened), true);
   const chosenKey = chosenProject && launchKey(chosenProject);
   const [request, setRequest] = useState("");
   const [pickingPlace, setPickingPlace] = useState(false);
