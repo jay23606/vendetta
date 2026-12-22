@@ -64,12 +64,11 @@ pub(crate) fn own_program() -> PathBuf {
 }
 
 /// Puts this test binary at `program`, whose name its process then has. macOS
-/// names a process after what a link points to, so there it is the file itself.
+/// names a process after what a symlink points to, and gives a hard link's path as
+/// any of its names, so there it is a copy.
 pub(crate) fn place_own_program(program: &Path) {
     if cfg!(target_os = "macos") {
-        std::fs::hard_link(own_program(), program)
-            .or_else(|_| std::fs::copy(own_program(), program).map(drop))
-            .unwrap();
+        std::fs::copy(own_program(), program).unwrap();
     } else {
         std::os::unix::fs::symlink(own_program(), program).unwrap();
     }
