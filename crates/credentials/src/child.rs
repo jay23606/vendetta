@@ -66,6 +66,19 @@ pub fn nonblocking(pipe: &impl AsRawFd, error: &'static str) -> Result<()> {
     Ok(())
 }
 
+/// Waits until `pipe` has output or ended, or `most` has passed.
+fn readable(pipe: &impl AsRawFd, most: Duration) {
+    let mut waited = libc::pollfd {
+        fd: pipe.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // Rounded up: a wait under a millisecond must not spin.
+    let most = most.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32;
+    // SAFETY: one valid pollfd.
+    unsafe { libc::poll(&raw mut waited, 1, most) };
+}
+
 /// What a [`pump`] says when reading fails, when waiting fails, and when the
 /// program exits unsuccessfully.
 pub struct Failures {
@@ -74,7 +87,8 @@ pub struct Failures {
     pub exit: &'static str,
 }
 
-/// How a [`pump`] reads: its chunk size and how long it sleeps when idle.
+/// How a [`pump`] reads: its chunk size, and the longest it waits for output
+/// before it asks again whether it may go on.
 pub struct Pace {
     pub chunk: usize,
     pub idle: Duration,
@@ -82,8 +96,8 @@ pub struct Pace {
 
 /// Reads `stdout`, nonblocking, until the program exits successfully and the
 /// pipe ends; with no `stdout`, until it exits. `running` is checked before
-/// each read; `take` gets each chunk and may stop early with a value. Idle
-/// sleeps never pass `deadline`.
+/// each read; `take` gets each chunk and may stop early with a value. No wait
+/// passes `deadline`.
 pub fn pump<T>(
     child: &mut Child,
     mut stdout: Option<&mut ChildStdout>,
@@ -123,10 +137,56 @@ pub fn pump<T>(
             }
         }
         if !progressed {
-            thread::sleep(
-                pace.idle
-                    .min(deadline.saturating_duration_since(Instant::now())),
-            );
+            let idle = pace
+                .idle
+                .min(deadline.saturating_duration_since(Instant::now()));
+            match stdout.as_ref().filter(|_| !eof) {
+                Some(pipe) => readable(*pipe, idle),
+                None => thread::sleep(idle),
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    #[test]
+    fn output_is_read_as_it_arrives() {
+        // 32 MiB through a pipe of 64 KiB, with a wait far longer than the test may take.
+        let mut command = Command::new("head");
+        command
+            .args(["-c", "33554432", "/dev/zero"])
+            .stdout(Stdio::piped());
+        exit_with_parent(&mut command);
+        let mut child = OwnedChild(command.spawn().unwrap());
+        let mut stdout = child.0.stdout.take().unwrap();
+        nonblocking(&stdout, "nonblocking").unwrap();
+        let started = Instant::now();
+        let mut read = 0;
+        pump(
+            &mut child.0,
+            Some(&mut stdout),
+            Pace {
+                chunk: 32 * 1024,
+                idle: Duration::from_secs(1),
+            },
+            started + Duration::from_secs(60),
+            Failures {
+                read: "read",
+                wait: "wait",
+                exit: "exit",
+            },
+            || Ok(()),
+            |chunk| {
+                read += chunk.len();
+                Ok(ControlFlow::<()>::Continue(()))
+            },
+        )
+        .unwrap();
+        assert_eq!(read, 32 * 1024 * 1024);
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 }
