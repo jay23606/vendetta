@@ -21,7 +21,8 @@ and warm worktrees: [gate.md](gate.md); build costs: [build-speed.md](build-spee
 ## tests/slot
 
 Slots are `flock`s under `$XDG_RUNTIME_DIR/vendetta-slots` (else `/tmp`), shared by every checkout;
-counts from `VENDETTA_SLOTS`, `VENDETTA_GATE_SLOTS`, `VENDETTA_INTEGRATION_SLOTS`.
+counts from `VENDETTA_SLOTS`, `VENDETTA_GATE_SLOTS`, `VENDETTA_INTEGRATION_SLOTS`. A slot is free once
+its command ends, whatever the command left running.
 
 - Linux with a systemd user manager: it runs under `vendetta_tests.slice` (idle CPU priority, capped
   CPU and memory). A new integration test waits while the slice's CPU pressure is over

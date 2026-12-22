@@ -2,11 +2,12 @@
 """flock: what tests/slot uses of util-linux's flock(1), where it is missing (macOS). tests/slot
 puts this folder on PATH when no `flock` is.
 
-    flock [-s|-x] [-n] [-E CODE] FILE COMMAND [ARGS...]   runs COMMAND holding FILE's lock
-    flock [-s|-x] [-n] [-E CODE] FD                       locks the open file FD, for its holder
+    flock [-s|-x] [-n] [-o] [-E CODE] FILE COMMAND [ARGS...]   runs COMMAND holding FILE's lock
+    flock [-s|-x] [-n] [-E CODE] FD                            locks the open file FD, for its holder
 
 -n gives up at once with CODE (1) when the lock is held. The lock is flock(2)'s, shared with
-util-linux's: it belongs to the open file, so FD's stays locked when this exits."""
+util-linux's: it belongs to the open file, so FD's stays locked when this exits. COMMAND never
+gets FILE's descriptor, which is what -o asks for, nor any other open one but its stdio."""
 import fcntl
 import os
 import signal
@@ -24,6 +25,8 @@ def main(argv):
             mode = fcntl.LOCK_EX
         elif flag in ('-n', '--nb', '--nonblock'):
             wait = False
+        elif flag in ('-o', '--close'):
+            pass
         elif flag in ('-E', '--conflict-exit-code'):
             conflict = int(argv.pop(0))
         else:

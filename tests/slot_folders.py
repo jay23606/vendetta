@@ -10,14 +10,17 @@ lock it leaves in vendetta/control, named after its state folder, fails it; one 
 leaves meanwhile does not. A check whose process uses a state folder too long for native
 bridges' sockets fails. A Deploy round's build (VENDETTA_DEPLOY_ROUND=1) takes no shared build slot.
 A check that adds its own providers' gitconfig to the user's global git
-config fails; one that leaves it alone passes. All of it again on the paths for hosts without
+config fails; one that leaves it alone passes. A command holds its locks while it runs, and a
+process it leaves behind holds none of them. All of it again on the paths for hosts without
 /proc and util-linux (macOS), forced (tests/portable_tools.py).
 
 Run: python3 tests/slot_folders.py
 """
 
+import fcntl
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -102,6 +105,50 @@ def git_config(real, locks, state, config, mode):
     env.pop('VENDETTA_SLOT', None)
     return subprocess.run([str(ROOT / 'tests/slot'), '--integration', sys.executable, '-c', GIT, mode],
                           env=env, capture_output=True, text=True, timeout=120)
+
+
+# Names the locks held while it runs, then ends and leaves a process behind, its PID the last line.
+LEAVES = r'''
+for lock in "$VENDETTA_SLOT_LOCKS"/*; do flock -n "$lock" true || echo "${lock##*/}"; done
+sleep 60 </dev/null >/dev/null 2>&1 &  # sleep-ok: the process left behind; the test ends it
+echo $!
+'''
+
+# tests/slot's flags, what marks the command as that kind of check, and the locks it takes.
+KINDS = [
+    ([], '', {'slot1'}),
+    (['--gate'], '', {'gate1'}),
+    (['--integration'], '', {'integration', 'integration-slot1'}),
+    (['--integration', '--exclusive'], '', {'integration', 'integration-gate'}),
+    (['--integration', '--exclusive=desk'], '', {'integration', 'integration-slot1', 'resource-desk'}),
+    (['--integration'], '# bun run e2e', {'web'}),
+    (['--integration'], '# isim', {'ios', 'ios-checkout', 'ios-slot1'}),
+]
+
+
+def left_behind(directory):
+    """A process a finished command left running holds none of the locks the command ran under."""
+    for number, (flags, mark, taken) in enumerate(KINDS):
+        locks = directory / f'left-{number}'
+        env = {**os.environ, 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101', **EXTRA,
+               'VENDETTA_SLOT_LOCKS': str(locks)}
+        env.pop('VENDETTA_SLOT_HELD', None)
+        done = subprocess.run([str(ROOT / 'tests/slot'), *flags, 'sh', '-c', LEAVES + mark],
+                              cwd=directory, env=env, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, (flags, mark, done.stdout, done.stderr)
+        *during, pid = done.stdout.split()
+        try:
+            os.kill(int(pid), 0)
+            assert {re.sub('^(ios-checkout)-.*', r'\1', name) for name in during} == taken, (flags, mark, during)
+            for lock in locks.iterdir():
+                with open(lock) as file:
+                    try:
+                        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        raise AssertionError(f'a process left behind holds {lock.name} ({flags} {mark})') from None
+        finally:
+            os.kill(int(pid), signal.SIGKILL)
+    print('PASS a command holds its locks while it runs; a process it leaves behind holds none')
 
 
 def main():
@@ -224,6 +271,8 @@ def checks():
             os.killpg(holder.pid, signal.SIGKILL)
             holder.wait()
         print('PASS a Deploy round\'s build takes no shared slot: it runs while another holds the only one')
+
+        left_behind(Path(directory))
         desktop.close()
 
 

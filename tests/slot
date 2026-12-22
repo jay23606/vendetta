@@ -138,6 +138,13 @@ esac
 export VENDETTA_FIXED_ROOT=${VENDETTA_FIXED_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/vendetta/checkout}
 dir=${VENDETTA_SLOT_LOCKS:-${XDG_RUNTIME_DIR:-/tmp}/vendetta-slots}
 mkdir -p "$dir"
+# A slot is held by its flock (and by this script, for the locks it opens as 6 to 9), never by the
+# command: `-o`, and the descriptors closed, or a process the command leaves behind keeps the slot.
+# The flock itself keeps 6 to 9, so they outlive this script when it alone is killed.
+held() {
+  local lock=$1; shift
+  flock -n -o -E 200 "$lock" bash -c 'exec "$@" 6>&- 7>&- 8>&- 9>&-' slot "$@"
+}
 # A gate check that builds nothing and starts no worker, browser, or container (tests/run.py's
 # light checks: a type check, unit tests, a docs check) runs at once, in the slice, without a slot,
 # with folders of its own as an integration test's (the web's unit tests start their own mocks).
@@ -183,7 +190,7 @@ if [ "${1:-}" = "--integration" ]; then
         name=web; [ "$i" -gt 1 ] && name=web$i
         off=$(( (i - 1) * 10 ))
         E2E_MOCK_PORT=${E2E_MOCK_PORT:-$((8798 + off))} E2E_WEB_PORT=${E2E_WEB_PORT:-$((5181 + off))} \
-          E2E_WEBKIT_PORT=${E2E_WEBKIT_PORT:-$((8796 + off))} flock -n -E 200 "$dir/$name" "$@"; rc=$?
+          E2E_WEBKIT_PORT=${E2E_WEBKIT_PORT:-$((8796 + off))} held "$dir/$name" "$@"; rc=$?
         [ "$rc" -ne 200 ] && exit "$rc"
       done
       sleep 3
@@ -208,7 +215,7 @@ if [ "${1:-}" = "--integration" ]; then
     n=${VENDETTA_IOS_SLOTS:-3}
     while :; do
       for i in $(seq 1 "$n"); do
-        flock -n -E 200 "$dir/ios-slot$i" "$@"; rc=$?
+        held "$dir/ios-slot$i" "$@"; rc=$?
         [ "$rc" -ne 200 ] && exit "$rc"
       done
       sleep 3
@@ -217,7 +224,7 @@ if [ "${1:-}" = "--integration" ]; then
   set -- "${own[@]}" "$@"
   if [ "$exclusive" = 1 ]; then
     # The gate, held while waiting, keeps new parallel tests from starving this one.
-    exec flock "$dir/integration-gate" flock "$dir/integration" "$@"
+    exec flock -o "$dir/integration-gate" flock -o "$dir/integration" "$@"
   fi
   # A parallel test: past the gate, the integration lock shared, then a counted slot.
   n=${VENDETTA_INTEGRATION_SLOTS:-6}
@@ -257,7 +264,7 @@ if [ "${1:-}" = "--integration" ]; then
   flock -s 9
   while :; do
     for i in $(seq 1 "$n"); do
-      flock -n -E 200 "$dir/integration-slot$i" "$@" 9>&-; rc=$?
+      held "$dir/integration-slot$i" "$@"; rc=$?
       [ "$rc" -ne 200 ] && exit "$rc"
     done
     sleep 1
@@ -299,7 +306,7 @@ fi
 export VENDETTA_SLOT_HELD=$pool
 while :; do
   for i in $(seq 1 "$n"); do
-    flock -n -E 200 "$dir/$pool$i" "$@"; rc=$?
+    held "$dir/$pool$i" "$@"; rc=$?
     [ "$rc" -ne 200 ] && exit "$rc"
   done
   sleep "$pause"

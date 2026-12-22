@@ -3,7 +3,7 @@
 VENDETTA_PORTABLE=1 and a PATH without flock, nproc, md5sum, bwrap, systemd-run and systemctl.
 
 tests/fixtures/portable/flock stands in for flock(1): exclusive and shared locks on a file around a
-command, -n with -E's exit code, the command's exit code passed on, and a lock on an open file
+command, -n with -E's exit code, -o, the command's exit code passed on, and a lock on an open file
 descriptor its holder keeps. tests/slot finds the cores without nproc, runs bare with that flock,
 and lets a new integration test in on the load average. The reaper (tests/fixtures/reaper.py)
 finds a check's leftovers and an orphaned fixture tmux server through ps.
@@ -63,6 +63,7 @@ def check_flock(temp):
         assert flock('-n', '-s', '-E', '200', str(lock), 'true').returncode == 0
         assert flock('-n', '-E', '200', str(lock), 'true').returncode == 200
     assert flock('-n', '-E', '200', str(lock), 'sh', '-c', 'exit 7').returncode == 7
+    assert flock('-n', '-o', '-E', '200', str(lock), 'sh', '-c', f'{FLOCK} -n {lock} true').returncode == 1
     fresh = temp / 'made-by-flock'
     assert flock(str(fresh), 'true').returncode == 0 and fresh.exists()
     # The FD form: the shell keeps the lock its flock took after that flock exits.
@@ -76,7 +77,7 @@ def check_flock(temp):
         except BlockingIOError:
             pass
     holder.communicate('\n', timeout=30)
-    print('PASS the flock stand-in: shared and exclusive, -n and -E, exit codes, a held FD')
+    print('PASS the flock stand-in: shared and exclusive, -n, -o and -E, exit codes, a held FD')
 
 
 def check_slot(temp, path):
