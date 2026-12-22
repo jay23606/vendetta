@@ -509,9 +509,10 @@ pub fn open_with(
                 {
                     return Ok(json!({"id":id,"answered":false,"rejected":true,"reason":"closed"}));
                 }
-                harness.dialog = None;
+                harness.dialog = harness.next_dialog.take();
+                let asks = harness.dialog.is_some();
                 for agent in &mut harness.agents {
-                    if agent["id"] == id {
+                    if agent["id"] == id && !asks {
                         agent["state"] = json!("running");
                     }
                 }

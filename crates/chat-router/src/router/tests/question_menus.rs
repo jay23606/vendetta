@@ -1572,11 +1572,21 @@ fn a_question_codex_asks_in_its_terminal_is_a_card_and_messages_wait_for_its_ans
     harness.lock().rich_updates.push(message);
     router.tick().unwrap();
     assert!(sent_prompts(&harness).is_empty(), "it waits");
+    // It asks another at once, which its state does not tell.
+    harness.lock().next_dialog = Some(screen_dialog(&"f".repeat(32)));
     click(&harness, 2, destination, &button(&harness, "2"));
     router.tick().unwrap();
     assert_eq!(dialog_calls(&harness)[0]["option"], 1);
+    router.tick().unwrap();
+    assert_eq!(cards(&harness).len(), 2);
+    assert!(
+        sent_prompts(&harness).is_empty(),
+        "it waits for this one too"
+    );
+    // Answered in the terminal, and gone before it was looked at again.
     {
         let mut h = harness.lock();
+        h.dialog = None;
         h.agents[0]["question_pending"] = json!(false);
         h.agents[0]["updated_ms"] = json!(9);
     }

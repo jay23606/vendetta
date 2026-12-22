@@ -142,7 +142,12 @@ impl Router {
                 unread,
             });
         }
-        if !self.has(agent.provider.as_str(), Capability::NativeInteraction)
+        let native = self.has(agent.provider.as_str(), Capability::NativeInteraction);
+        if !native {
+            // The question its terminal showed has ended, unseen.
+            self.dialogs.remove(&agent.conversation_key);
+        }
+        if !native
             || !matches!(
                 agent.state,
                 AgentState::Idle | AgentState::Input | AgentState::Running
@@ -1399,6 +1404,8 @@ impl Router {
         );
         if receipt["answered"] == true {
             self.question_answered(index, &key, update, false)?;
+            // It may ask the next one, which changes nothing in its state.
+            self.unannounced.insert(key);
             return Ok(true);
         }
         self.state.topics[index].pending = None;

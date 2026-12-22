@@ -367,6 +367,8 @@ pub struct Harness {
     pub closes_once_asked: bool,
     /// `answer_agent_dialog`'s receipt; else answered for the open dialog.
     pub dialog_receipt: Option<Value>,
+    /// The dialog the agent opens once the open one is answered.
+    pub next_dialog: Option<Value>,
     /// A dialog the bridge finds holding the terminal as the next message
     /// is sent: that message is refused `terminal_prompt`, the agent reads
     /// `input`, and this is open.
