@@ -1076,13 +1076,6 @@ impl ChatEngine {
         })
     }
 
-    pub fn remove(&self, topic: Option<String>, ids: Vec<String>) -> KitReport {
-        self.with(|chat| {
-            chat.remove(topic.as_deref(), &ids);
-            report(chat, vec![], false)
-        })
-    }
-
     pub fn discard(&self, client_id: String) -> KitReport {
         self.with(|chat| {
             chat.discard(&client_id);

@@ -351,14 +351,6 @@ public struct ChatState: Codable, Equatable, Sendable {
         return take(own().addOutgoing(clientId: clientId, outgoing: JSON.object(fields).serialized()))
     }
 
-    /// Removes messages the app presents elsewhere, such as a terminal snapshot it showed in a sheet.
-    @discardableResult
-    public mutating func remove(_ topic: String?, where matches: (Message) -> Bool) -> Changes {
-        let ids = (messages[Self.key(topic)] ?? []).filter(matches).map(\.id)
-        guard !ids.isEmpty else { return Changes() }
-        return take(own().remove(topic: topic, ids: ids))
-    }
-
     /// Removes a failed message, as the owner discarded it or it goes again under its ID.
     @discardableResult
     public mutating func discard(clientId: String) -> Changes {

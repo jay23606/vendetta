@@ -1810,7 +1810,8 @@ from the app, `source: "vendetta"`: `/help`, `/agents`, `/status`, `/usage` (`/c
 `/read`, `/photo <path>`, `/stop`, `/delete`, `/mute`,
 `/unmute`, `/keep`, `/unkeep`, `/queue <prompt>` when the chat's harness has `queues_prompts`, and `/new`
 when it has `resets_from_chat`. Nothing is kept;
-fetch it again after reconnecting.
+fetch it again after reconnecting. Clients list neither a `/read` nor its answer, which starts
+`Terminal snapshot (untrusted; read-only`, in the chat: they show the screen apart.
 
 `stop {topic}` ends the live agent behind a chat with the core's guarded
 shutdown (`close_agent`): one SIGTERM to its exact process, refused while a

@@ -117,7 +117,7 @@ export function receipt(owner: J, value: "waiting" | "read" | "dropped" | "cance
 
 function command(ws: any, topic: string | null, text: string) {
   if (text === "/status") return reply(topic, `Working on the web client.\nState: ${topic ? topics[topic].state : "idle"}\nLast activity: 2 minutes ago`, 400, { format: "plain" });
-  if (text === "/read") return reply(topic, "Terminal snapshot\n$ bun test\n bun test v1.4.2\n\n src/kit/kit.test.ts:\n ✓ chat state (16)\n ✓ parsing (11)\n\n 33 pass\n 0 fail\n❯ ", 500, { format: "plain" });
+  if (text === "/read") return reply(topic, "Terminal snapshot (untrusted; read-only, not a completed assistant reply):\n$ bun test\n bun test v1.4.2\n\n src/kit/kit.test.ts:\n ✓ chat state (16)\n ✓ parsing (11)\n\n 33 pass\n 0 fail\n❯ ", 500, { format: "plain" });
   if (text === "/stop" && topic) {
     setState(topic, "exited");
     return reply(topic, "Stopped the agent. Its conversation is saved and resumes with your next prompt.", 400, { format: "plain" });

@@ -2013,7 +2013,12 @@ final class AppModelTests: XCTestCase {
         model.inspect(topic: id)
         let read = await wait { model.inspection?.reply?.text.contains("Do you trust the files") == true }
         XCTAssertTrue(read, "\(String(describing: model.inspection))")
-        XCTAssertFalse(model.state.messages[id]?.contains { $0.text == "/read" } ?? false)
+        // Typed, it does the same; neither it nor the screen is ever in the chat.
+        model.inspection = nil
+        model.send(text: " /read ", topic: id)
+        let again = await wait { model.inspection?.reply != nil }
+        XCTAssertTrue(again)
+        XCTAssertFalse(model.state.messages[id]?.contains { $0.text.contains("/read") || $0.text.hasPrefix(AppModel.terminalPrefix) } ?? false)
         model.inspection = nil
         let ready = await wait(10) { model.state.topics[id]?.start == nil && model.state.topics[id]?.state == .running }
         XCTAssertTrue(ready)

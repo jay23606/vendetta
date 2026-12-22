@@ -1,8 +1,8 @@
 import Foundation
 import VendettaKit
 
-/// Terminal snapshots asked of an agent, shown in a sheet and kept out of
-/// the chat.
+/// Terminal snapshots asked of an agent, shown in a sheet; the kit keeps them out of
+/// the chat, on every device.
 extension AppModel {
     // MARK: Inspection
 
@@ -27,8 +27,6 @@ extension AppModel {
     func inspect(topic: String?) {
         let request = Inspection(topic: topic)
         inspection = request
-        // The request and its reply belong to the sheet, never the chat.
-        suppressed.insert(request.clientId)
         let frame: JSON = [
             "type": "send", "client_id": .string(request.clientId), "topic": topic.map(JSON.string) ?? .null,
             "text": "/read",
@@ -59,12 +57,10 @@ extension AppModel {
             request.failed = frame["message"].string ?? "Not sent"
         case "message":
             guard let command = request.command, let message = Message(json: frame["message"]),
-                message.from == .agent, message.topic == request.topic, message.numericId > command,
-                !message.isBlank
+                message.from == .agent, message.topic == request.topic, message.numericId > command
             else { return }
             // Only the exact snapshot reply; anything else stays an ordinary message.
             guard message.text.hasPrefix(Self.terminalPrefix) else { return }
-            suppressed.insert(message.id)
             request.reply = message
         default:
             return

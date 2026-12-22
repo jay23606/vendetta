@@ -394,7 +394,6 @@ export class AppStore {
   /** Callers waiting for the full state a refresh asked for. @internal */
   refreshing: ((ok: boolean) => void)[] = [];
   /** @internal */ refreshes = 0;
-  /** @internal */ suppressed = new Set<string>();
   /** @internal */ shown?: { state: chat.ChatState; resuming: ReadonlyMap<string, Resuming>; moves: readonly ListMove[]; view: chat.ChatState };
   /** Reorders and pins waiting on their replies, shown over the server's list meanwhile. @internal */
   moves: readonly ListMove[] = [];

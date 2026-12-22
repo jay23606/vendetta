@@ -505,6 +505,9 @@ fn some_vec<T>(list: Vec<T>) -> Option<Vec<T>> {
 /// How long after an alert was due it may still sound, in milliseconds.
 pub const ALERT_WINDOW_MS: i64 = 60_000;
 
+/// How the answer to `/read` starts, the agent's screen after it.
+const TERMINAL_LOOK: &str = "Terminal snapshot (untrusted; read-only";
+
 impl Message {
     pub fn from_wire(message: wire::Message) -> Message {
         let delivery = match message.outcome {
@@ -829,7 +832,7 @@ impl Message {
                     }
                     None => self.text.clone(),
                 };
-                plain_line(lines(&shown).next().unwrap_or(""))
+                opening(&shown)
             }
         }
     }
@@ -878,6 +881,16 @@ impl Message {
             && self.marks.as_ref().is_none_or(Vec::is_empty)
             && self.spoken.as_ref().is_none_or(Vec::is_empty)
             && self.page_marks.as_ref().is_none_or(Vec::is_empty)
+    }
+
+    /// Whether a chat has nothing to draw of it: it is blank, or belongs to a look at the
+    /// agent's terminal, the owner's `/read` and the screen it brings, which has its own view.
+    pub fn is_hidden(&self) -> bool {
+        let look = match self.from {
+            Sender::Owner => self.text.trim() == "/read",
+            Sender::Agent => self.format == Format::Plain && self.text.starts_with(TERMINAL_LOOK),
+        };
+        look || self.is_blank()
     }
 
     /// Its photos and videos, in order: what the gallery lists.
@@ -1185,6 +1198,24 @@ fn lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
         '\n', '\r', '\u{0B}', '\u{0C}', '\u{85}', '\u{2028}', '\u{2029}',
     ])
     .filter(|line| !line.is_empty())
+}
+
+/// A reply's first line as its row says it. One that only leads in to a list, as "Two things:"
+/// does, says nothing alone: the list's first item follows it.
+fn opening(text: &str) -> String {
+    let mut said = lines(text).map(plain_line).filter(|line| !line.is_empty());
+    let first = said.next().unwrap_or_default();
+    match said.next() {
+        Some(next) if first.ends_with(':') => {
+            let item = next.trim_start_matches(|c: char| c.is_ascii_digit());
+            let item = match item.strip_prefix(['.', ')']) {
+                Some(item) if item.len() + 1 < next.len() => item.trim_start_matches(is_space),
+                _ => &next,
+            };
+            format!("{first} {item}")
+        }
+        _ => first,
+    }
 }
 
 /// Tabs and space separators, which a preview trims.
