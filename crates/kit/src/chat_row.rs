@@ -84,7 +84,8 @@ pub enum Mark {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RowLook {
-    /// The state its mark draws: unknown while its worker is out of reach.
+    /// The state its mark draws: unknown while its worker is out of reach, and while its sandbox or
+    /// the share is, unless it ended.
     pub state: AgentState,
     pub tone: Tone,
     /// A ring around the picture; none for an unknown state.
@@ -101,10 +102,12 @@ pub struct RowLook {
 }
 
 pub fn look(facts: &RowFacts) -> RowLook {
-    let state = if facts.away {
+    let known = facts.state.unwrap_or(AgentState::Unknown);
+    let gone = facts.sandbox_down || facts.unlinked;
+    let state = if facts.away || gone && known != AgentState::Exited {
         AgentState::Unknown
     } else {
-        facts.state.unwrap_or(AgentState::Unknown)
+        known
     };
     let busy = &facts.busy;
     let mark = if facts.starting {

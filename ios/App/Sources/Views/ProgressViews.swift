@@ -257,6 +257,8 @@ struct ProgressHeading: View {
 /// What a change did to its item: added, removed, or the status it took.
 struct ProgressChangeMark: View {
     var kind: WireProgressChangeKind
+    static let column: CGFloat = 14
+    @ScaledMetric(relativeTo: .caption) private var width = ProgressChangeMark.column
 
     var body: some View {
         Group {
@@ -271,7 +273,7 @@ struct ProgressChangeMark: View {
             }
         }
         .font(.caption.weight(.semibold))
-        .frame(width: 14)
+        .frame(width: width)
         .accessibilityLabel(spoken)
     }
 

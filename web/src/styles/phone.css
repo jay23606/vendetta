@@ -219,11 +219,18 @@
     padding: 0 6px;
     font-size: var(--text-sm);
   }
-  /* The model and its effort, and the context once it fills up; the title's window has the rest. */
-  .composer__mode,
+  /* The model, its effort and its permission mode; the context takes the mode's place once it fills up. */
   .composer__context[data-fill="low"],
-  .composer__context-word {
+  .composer__setting:has(+ .composer__context:not([data-fill="low"])) .composer__mode {
     display: none;
+  }
+  /* Beside it the model and its effort still fit a phone 390px wide. */
+  .composer__setting:has(+ .composer__context:not([data-fill="low"])) {
+    margin-left: -4px;
+    padding-right: 2px;
+  }
+  .composer__context {
+    padding: 0 0 0 2px;
   }
   .composer__row :is(.send-button, .stop-button) {
     width: 34px;
@@ -287,6 +294,13 @@
   /* Toasts sit below the header and the notch, never over them. */
   :root {
     --toast-top: calc(env(safe-area-inset-top) + 60px);
+  }
+}
+
+/* No room for a model's name beside a full context. */
+@media (max-width: 340px) {
+  .composer__setting:has(+ .composer__context:not([data-fill="low"])) {
+    display: none;
   }
 }
 

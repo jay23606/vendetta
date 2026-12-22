@@ -5,7 +5,7 @@
 // Terminal, Stop, and Resume. The plugin's `actions` are extra buttons, such as Show team.
 import { allows } from "../../kit/sharing";
 import { ChevronDown, ChevronUp, Clock, CornerDownLeft, Folder, FolderPlus, Hand, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as chat from "../../kit/chatState";
 import { type AgentState, type Choice, type Message, type Topic, stateLabel, unreachableWorker } from "../../kit/models";
 import { type OverviewAgent } from "../../kit/overview";
@@ -106,6 +106,34 @@ const Opened = ({ text }: { text: string }) => (
     <Markdown text={text} />
   </div>
 );
+
+/** What it waits for: a long one is cut at four lines, and opens to all of it. */
+function AskLine({ text }: { text?: string }) {
+  const line = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = line.current;
+    if (!el || open) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text, open]);
+  return (
+    <div className="dash-card__ask">
+      <p ref={line} className={cx("dash-card__line is-ask", open && "is-open")}>
+        {text}
+      </p>
+      {(cut || open) && (
+        <button type="button" className="dash-card__reply-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show less" : "Show all"}
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Said at the line's end instead. */
 const UNDER = ["manager"] as const;
@@ -310,7 +338,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   );
   let line: React.ReactNode = null;
   if (waits) {
-    line = <p className="dash-card__line is-ask">{words.ask ?? agent.detail}</p>;
+    line = <AskLine text={words.ask ?? agent.detail} />;
   } else if (state === "running" || state === "starting") {
     // Its plan's step or its call, as its message box says it.
     const text = doing && doing.text !== stateLabel.running ? doing.text : agent.detail;

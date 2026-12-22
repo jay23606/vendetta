@@ -483,7 +483,7 @@ button.ui-line__nums:focus-visible {
 /* MARK: What is said about a line: the owner's words in their card, the agent's plain beneath */
 
 .dash .mark-badge {
-  background: var(--mine);
+  background: var(--tone-ready-ink);
   color: var(--on-tone);
 }
 .ui-pin {

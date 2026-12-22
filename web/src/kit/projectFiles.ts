@@ -134,7 +134,6 @@ export function fileStateLine(file: ProjectFile): string {
 /** A file's state alone: an untrusted one that does not check reads as both. */
 export const fileState = (file: ProjectFile): string => fileStateLine({ ...file, pending: [] });
 
-
 /**
  * When a file schedule runs, in words with its raw timing: "Daily at 10:30,
  * Europe/Athens (30 10 * * *)". A cron without a timezone runs in UTC, and says so.

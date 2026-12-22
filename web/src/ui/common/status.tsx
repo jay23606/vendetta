@@ -4,9 +4,8 @@ import { useState } from "react";
 import type { AgentSandbox, Avatar as ChatAvatar, SandboxState } from "../../kit/models";
 import { deletesIn } from "../../kit/support";
 import { memberNames, memberSpoken, memberTags } from "../../kit/teams";
-import { store, useApp } from "../../model/store";
+import { useApp } from "../../model/store";
 import { cx } from "./controls";
-import { Menu, type MenuItem, separator, useMenu } from "./dialogs";
 import { useBlobUrl } from "./media";
 import { SANDBOX_DOWN } from "./place";
 import { colorStyle, colored, useManagerColor } from "./theme";
@@ -61,109 +60,26 @@ export function EphemeralMark({ className }: { className?: string }) {
 const MEMBER_REFERENCE = 18;
 const MEMBER_REFERENCE_OF_TWO = 14;
 
-/** Where the last press went down, before a touch screen moves it onto something it can press. */
-let pressedAt: { x: number; y: number } | undefined;
-if (typeof window !== "undefined") window.addEventListener("pointerdown", (e) => (pressedAt = { x: e.clientX, y: e.clientY }), true);
-
-/** Whether a point lies on a member tag's drawn glyph or names: its separator and the room around them are the row's. */
-function onDrawnTag(tag: HTMLElement, point: { x: number; y: number }): boolean {
-  return [...tag.querySelectorAll(".team-tag__glyph, .team-tag__names")].some((part) => {
-    const r = part.getBoundingClientRect();
-    return point.x >= r.left && point.x <= r.right && point.y >= r.top && point.y <= r.bottom;
-  });
-}
-
 /**
- * A member's reference after its name, away from its managers, as on iOS: the
- * team glyph in the first one's colour, "also" beneath another of them, the
- * first two names and how many more; read as "Managed by" or "Also managed by"
- * with every name. `link` makes each name open that manager's chat.
+ * A member's team tag after its name, away from its managers, as on iOS: the team glyph in the first one's
+ * colour, the first two names and how many more; read as "Managed by" with every name. A manager carries none.
  */
-export function MemberTag({ tags, also = false, opens = false, member, className, color }: { tags: [string, string][]; also?: boolean; opens?: boolean; member?: string; className?: string; color?: number }) {
-  const menu = useMenu();
-  const names = tags.map(([, name]) => name);
-  const says = memberSpoken(names, also);
-  const limit = tags.length > 1 ? MEMBER_REFERENCE_OF_TWO : MEMBER_REFERENCE;
-  // One manager's chat at a tap; several from a short list of their names. Inside a row's link, never the row's.
-  const open = (event: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
-    // A press beside the drawn tag, or one a touch screen moved onto it, is the row's.
-    if ("clientX" in event && event.detail > 0 && !onDrawnTag(event.currentTarget, pressedAt ?? { x: event.clientX, y: event.clientY })) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (tags.length === 1) store.show({ kind: "topic", topic: tags[0][0] });
-    else {
-      // One layer: a confirmation still showing would cover the menu.
-      if (store.toast && !store.toast.error && !store.toast.warning) store.dismissToast();
-      const box = event.currentTarget.getBoundingClientRect();
-      menu.openAt({ x: box.left, y: box.bottom + 4 });
-    }
-  };
-  const editable = useApp((s) => {
-    const t = member ? s.state.topics[member] : undefined;
-    return !!t && !t.master && !t.declared && !t.shared;
-  });
-  const content = (
-    <>
+export function TeamTags({ topic, className }: { topic?: string; className?: string }) {
+  // As one string, so the selector's value stays the same between renders.
+  const leads = useApp((s) => memberTags(s.state, topic).map((t) => `${t.id}\t${t.name}`).join("\n"));
+  const color = useManagerColor(leads.split("\t")[0] || undefined);
+  if (!leads) return null;
+  const names = leads.split("\n").map((line) => line.split("\t")[1]);
+  const says = memberSpoken(names, false);
+  return (
+    <span className={cx("team-tag", "team-tag--member", className, ...colored(color))} style={colorStyle(color)} title={says}>
       <Users size={11} className="team-tag__glyph" fill="currentColor" strokeWidth={1.5} aria-hidden />
       <span className="team-tag__names" aria-hidden>
-        {memberNames(names, also, limit)}
+        {memberNames(names, false, names.length > 1 ? MEMBER_REFERENCE_OF_TWO : MEMBER_REFERENCE)}
       </span>
       <span className="visually-hidden">{says}</span>
-    </>
+    </span>
   );
-  const classes = cx("team-tag", "team-tag--member", also && "team-also", opens && "is-opening", className, ...colored(color));
-  if (!opens)
-    return (
-      <span className={classes} style={colorStyle(color)} title={says}>
-        {content}
-      </span>
-    );
-  return (
-    <>
-      <span
-        className={classes}
-        style={colorStyle(color)}
-        role="button"
-        tabIndex={0}
-        aria-haspopup={tags.length > 1 ? "menu" : undefined}
-        onClick={open}
-        onPointerDown={(e) => onDrawnTag(e.currentTarget, { x: e.clientX, y: e.clientY }) && e.stopPropagation()}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && open(e)}
-      >
-        {content}
-      </span>
-      {menu.at && (
-        <Menu
-          at={menu.at}
-          onClose={menu.close}
-          title="Open a manager's chat"
-          items={[
-            ...tags.map(([id, name]): MenuItem => ({ label: name, onSelect: () => store.show({ kind: "topic", topic: id }) })),
-            ...(editable && member ? [separator, { label: "Managers…", icon: <Users size={15} aria-hidden />, onSelect: () => store.editManagers(member) }] : []),
-          ]}
-        />
-      )}
-    </>
-  );
-}
-
-/**
- * A member's team tag after its name: its managers' names, each but `under`, the
- * manager its row is drawn beneath, where those read "also". `opens` makes the
- * names open a manager's chat, as everywhere but a picker. A manager carries no
- * tag: its avatar's team badge marks it.
- */
-export function TeamTags({ topic, under, opens = false, className }: { topic?: string; under?: string; opens?: boolean; className?: string }) {
-  // As one string, so the selector's value stays the same between renders.
-  const leads = useApp((s) => memberTags(s.state, topic, under).map((t) => `${t.id}\t${t.name}`).join("\n"));
-  if (!leads) return null;
-  const tags = leads.split("\n").map((line) => line.split("\t") as [string, string]);
-  return <MemberTagOf tags={tags} also={!!under} opens={opens} member={topic} className={className} />;
-}
-
-function MemberTagOf(props: { tags: [string, string][]; also: boolean; opens: boolean; member?: string; className?: string }) {
-  const color = useManagerColor(props.tags[0][0]);
-  return <MemberTag {...props} color={color} />;
 }
 
 const SANDBOX_TITLE: Record<SandboxState, string> = {

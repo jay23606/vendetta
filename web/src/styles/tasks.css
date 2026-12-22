@@ -549,6 +549,16 @@ button.task__check:hover .task__box {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+/* What the file calls an agent, after its name: the name gives way first. */
+.declared-id {
+  flex: 0 1 auto;
+  min-width: 3em;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .file-info__state {
   flex: none;
   margin-left: auto;

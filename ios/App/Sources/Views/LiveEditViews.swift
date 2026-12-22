@@ -55,10 +55,12 @@ struct LiveEditCards: View {
                     }
                     .font(.footnote)
                     .foregroundStyle(Quiet.ink2)
-                    .frame(minHeight: 32)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Drawn 32 tall, tapped 44.
+                .padding(.vertical, -6)
                 .accessibilityIdentifier("live-edits-link")
             }
         }
@@ -87,7 +89,7 @@ struct LiveEditCard: View {
                         digits: digits
                     )
                     .padding(.leading, 12)
-                    .frame(minHeight: 40)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -100,7 +102,7 @@ struct LiveEditCard: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Quiet.muted)
                         .rotationEffect(.degrees(open ? 180 : 0))
-                        .frame(width: 36, height: 40)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

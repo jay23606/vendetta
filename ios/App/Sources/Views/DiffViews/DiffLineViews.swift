@@ -27,15 +27,21 @@ private struct LineMarks {
 
 /// Whether a diff's long lines wrap; off, a hunk scrolls sideways.
 private struct CodeWrapsKey: EnvironmentKey { static let defaultValue = true }
+/// How wide a hunk that scrolls sideways shows; nil where its lines wrap.
+private struct CodeRoomKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
 
 extension EnvironmentValues {
     var codeWraps: Bool {
         get { self[CodeWrapsKey.self] }
         set { self[CodeWrapsKey.self] = newValue }
     }
+    var codeRoom: CGFloat? {
+        get { self[CodeRoomKey.self] }
+        set { self[CodeRoomKey.self] = newValue }
+    }
 }
 
-/// The switch over a diff: "Wrap lines", ticked while they do. Every diff on this device keeps it.
+/// The switch over a diff: "Wrap lines", ticked while they do. Every diff on this device keeps it; one side by side always wraps.
 struct WrapSwitch: View {
     static let key = "diffWraps"
     @AppStorage(WrapSwitch.key) private var wraps = true
@@ -51,33 +57,35 @@ struct WrapSwitch: View {
             }
             .font(.footnote)
             .foregroundStyle(Quiet.ink2)
-            .frame(minHeight: 36)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Drawn 36 tall, tapped 44.
+        .padding(.vertical, -4)
         .accessibilityAddTraits(wraps ? .isSelected : [])
         .accessibilityIdentifier("diff-wrap")
     }
 }
 
 /// A hunk's lines, wrapped, or on one line each in a box that scrolls sideways.
-struct HunkLines<Lines: View>: View {
+struct HunkLines<Rows: View>: View {
     @AppStorage(WrapSwitch.key) private var wraps = true
-    /// The longest line, in characters.
-    let longest: Int
-    @ViewBuilder var lines: Lines
+    let lines: [HunkLine]
+    @ViewBuilder var rows: Rows
     @State private var room: CGFloat = 0
 
     var body: some View {
         if wraps {
-            VStack(spacing: 0) { lines }
+            VStack(spacing: 0) { rows }
         } else {
             ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: 0) { lines }
-                    // Every line's ground as wide as the longest: number, sign, then its characters.
-                    .frame(width: max(room, CGFloat(longest) * 7.4 + 72))
+                VStack(alignment: .leading, spacing: 0) { rows }
+                    // Every line's ground as wide as the longest: number, sign, then its words.
+                    .frame(width: max(room, (lines.map { Code.width($0.text) }.max() ?? 0) + 72))
             }
             .environment(\.codeWraps, false)
+            .environment(\.codeRoom, room > 0 ? room : nil)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
         }
     }
@@ -158,7 +166,19 @@ struct Code: View {
         let blank = text.prefix { $0 == " " || $0 == "\t" }
         // Deeper than this, a phone has no room left beside it.
         let indent = blank.reduce(into: "") { $0 += $1 == "\t" ? "    " : " " }
-        return (String(indent.prefix(24)), String(text.dropFirst(blank.count)))
+        return (String(indent.prefix(24)), text.dropFirst(blank.count).replacingOccurrences(of: "\t", with: "    "))
+    }
+
+    private static let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    private static let character = ("0" as NSString).size(withAttributes: [.font: font]).width
+
+    /// How wide a line's words are drawn on one line: plain ones by their count, others measured, as a
+    /// wide script takes more than one place.
+    static func width(_ text: String) -> CGFloat {
+        let (indent, rest) = split(text)
+        let words = rest.utf8.allSatisfy { $0 < 0x80 }
+            ? CGFloat(rest.utf8.count) * character : ceil((rest as NSString).size(withAttributes: [.font: font]).width)
+        return CGFloat(indent.count) * character + words
     }
 
     var body: some View {
@@ -227,6 +247,7 @@ private struct UnderLine: View {
     var hunk: String
     var indices: [Int]
     var marks: Bool
+    @Environment(\.codeRoom) private var room
 
     var body: some View {
         let threads = doc.threads(hunk)
@@ -239,6 +260,8 @@ private struct UnderLine: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            // No wider than what shows, where the lines around it scroll sideways.
+            .frame(width: room)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Quiet.paper, in: Rectangle())
         }

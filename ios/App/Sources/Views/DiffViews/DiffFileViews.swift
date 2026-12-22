@@ -9,6 +9,8 @@ struct UiFileTree: View {
     var key: String
     var node: JSON
     var doc: DiffDocument
+    /// Its diffs stand side by side, where lines always wrap.
+    var split: Bool
     var go: (String) -> Void
 
     /// A list this long scrolls in a box of its own, so the diffs stay near.
@@ -32,6 +34,8 @@ struct UiFileTree: View {
             .font(.footnote)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .trailing) { if !split { WrapSwitch() } }
             Group {
                 if files.count > Self.long {
                     ScrollView { list }.frame(height: 340)
@@ -71,6 +75,8 @@ private enum FileRow: Identifiable, Hashable {
     case fileNote
     case hunkHead(String)
     case line(String, Int)
+    /// A hunk whose lines each stand on one line, scrolling sideways together.
+    case hunk(String)
     case pair(String, Int)
     case loading
     case failed
@@ -84,6 +90,7 @@ private enum FileRow: Identifiable, Hashable {
         case .fileNote: return "note"
         case .hunkHead(let key): return "h|\(key)"
         case .line(let key, let index): return "l|\(key)|\(index)"
+        case .hunk(let key): return "s|\(key)"
         case .pair(let key, let index): return "p|\(key)|\(index)"
         case .loading: return "loading"
         case .failed: return "failed"
@@ -103,6 +110,7 @@ struct DiffFileSection: View {
     var doc: DiffDocument
     var split: Bool
     var marks: Bool
+    @AppStorage(WrapSwitch.key) private var wraps = true
 
     var body: some View {
         Section {
@@ -125,6 +133,8 @@ struct DiffFileSection: View {
             if split {
                 let count = doc.read(hunk).split.count
                 rows += (0..<count).map { FileRow.pair(hunk, $0) }
+            } else if !wraps {
+                rows.append(.hunk(hunk))
             } else {
                 rows += doc.lines(hunk).indices.map { FileRow.line(hunk, $0) }
             }
@@ -155,6 +165,10 @@ struct DiffFileSection: View {
             HunkHead(header: doc.node(hunk)["header"].string ?? "")
         case .line(let hunk, let index):
             UnifiedLine(doc: doc, hunk: hunk, index: index, marks: marks)
+        case .hunk(let hunk):
+            HunkLines(lines: doc.lines(hunk)) {
+                ForEach(doc.lines(hunk).indices, id: \.self) { UnifiedLine(doc: doc, hunk: hunk, index: $0, marks: marks) }
+            }
         case .pair(let hunk, let index):
             SplitLine(doc: doc, hunk: hunk, index: index, marks: marks)
         case .loading:

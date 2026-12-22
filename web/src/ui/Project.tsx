@@ -71,6 +71,8 @@ export function Project({ project }: { project: string }) {
   const hasRecord = !sharedBy && (!!group?.projectId || !!record);
   // A search keeps the rows the shared kit keeps, in the list's order (docs/app-protocol.md, Chat list).
   const rows = useMemo(() => (query.trim() ? (chat.tree(state, query, true, { starting: resuming.keys(), project }).sections.find((s) => s.title === project)?.rows ?? []) : all), [all, query, state, project, resuming]);
+  // One the project's vendetta.toml declares is found by its id there too, after them.
+  const byId = query.trim() ? all.filter((r) => r.topic.declared && nameMatches(r.topic.declared.id, query) && !rows.some((found) => found.topic.id === r.topic.id)).map((r) => ({ ...r, depth: 0, above: undefined })) : [];
   const searching = query.trim() !== "";
   // Exited conversations without a chat here, ready to resume.
   const resumable = (history ?? [])
@@ -81,10 +83,10 @@ export function Project({ project }: { project: string }) {
   const pinned = pins.projects.includes(project);
   const selected = route.kind === "topic" ? route.topic : undefined;
   // Folded teams show only their managers, as in the chat list.
-  const shownAll = foldTeams(rows, dragging ? [...foldedTeams, dragging] : foldedTeams);
+  const shownAll = foldTeams(byId.length ? [...rows, ...byId] : rows, dragging ? [...foldedTeams, dragging] : foldedTeams);
   // Declared agents no chat shows yet sit among the agents, in their declared teams, as on iOS.
   const chatOfKey = useMemo(() => new Map((history ?? []).flatMap((e) => (e.topic ? [[e.conversationKey, e.topic] as [string, string]] : []))), [history]);
-  const placed = placeDeclared(shownAll.rows, files, chatOfKey, all.map((r) => r.topic)).filter((p) => p.kind === "chat" || nameMatches(p.agent.name ?? p.agent.id, query));
+  const placed = placeDeclared(shownAll.rows, files, chatOfKey, all.map((r) => r.topic)).filter((p) => p.kind === "chat" || nameMatches(p.agent.name ?? p.agent.id, query) || nameMatches(p.agent.id, query));
   const row =
     (teams: typeof shownAll.teams, list: readonly chat.TreeRow[]) =>
     (r: chat.TreeRow) => {

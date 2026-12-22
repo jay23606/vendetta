@@ -2,19 +2,21 @@
 import { useEffect, useMemo, useState } from "react";
 import * as chat from "../../kit/chatState";
 import { type StripLine, stripLine } from "../../kit/lists";
-import { type AgentState, elapsedText, unreachableWorker } from "../../kit/models";
+import { type AgentState, type Topic, currentTool, elapsedText, sandboxDown, unreachableWorker } from "../../kit/models";
+import { rowLook } from "../../kit/rowLook";
 import { teamStates } from "../../kit/teams";
 import { store, useApp } from "../../model/store";
 import { SANDBOX_DOWN } from "../common";
 import { useMinute } from "../minute";
 
 /**
- * Nothing while its agent is simply ready. `doing` says a running turn's step in hand or its newest call;
+ * Nothing while its agent is simply ready. `doing` says a running turn's step in hand or its call in flight;
  * without it, only that it works.
  */
 export function useStrip(topic: string | undefined, doing = false): StripLine | null {
   const info = useApp((s) => (topic ? s.view.topics[topic] : undefined));
-  const away = useApp((s) => (unreachableWorker(info, s.endpoints) ? s.workerNameOf(info?.worker) : undefined));
+  // Its sharer's Vendetta, out of reach, says so as its host does.
+  const away = useApp((s) => (unlinked(info) ? `${info!.shared!.by}'s Vendetta` : unreachableWorker(info, s.endpoints) ? s.workerNameOf(info?.worker) : undefined));
   const list = useApp((s) => (topic ? s.state.messages[topic] : undefined));
   const team = useApp((s) => (topic && s.state.topics[topic]?.state === "team_working" ? teamStates(s.state, topic).join(",") : ""));
   const progress = useApp((s) => (doing && topic ? s.state.progress[topic] : undefined));
@@ -34,7 +36,7 @@ export function useStrip(topic: string | undefined, doing = false): StripLine | 
   }, [topic, progress]);
   const minute = useMinute();
   if (!info) return null;
-  const call = doing ? info.tools?.at(-1) : undefined;
+  const call = doing ? currentTool(info)?.call : undefined;
   const sandbox = info.sandbox && info.sandbox.state !== "running" ? info.sandbox : undefined;
   return stripLine({
     state: info.start ? "starting" : info.state,
@@ -42,7 +44,7 @@ export function useStrip(topic: string | undefined, doing = false): StripLine | 
     sandbox: sandbox?.name,
     sandboxDown: sandbox && SANDBOX_DOWN[sandbox.state as keyof typeof SANDBOX_DOWN],
     step,
-    call: call && { name: call.name, detail: call.detail },
+    call: call && !call.done ? { name: call.name, detail: call.detail } : undefined,
     team: team ? (team.split(",") as AgentState[]) : undefined,
     jobs: info.backgroundJobs,
     jobsSinceMs: info.backgroundSinceMs,
@@ -51,6 +53,18 @@ export function useStrip(topic: string | undefined, doing = false): StripLine | 
     over: !!info.ended,
     nowMs: info.state === "limited" ? minute * 60_000 : 0,
   });
+}
+
+const unlinked = (info: Topic | undefined): boolean => !!info?.shared && info.shared.state !== "linked";
+
+/** The state a chat's title and its info window draw: the strip's, unknown while its host, its sandbox or its sharer is out of reach, when its picture dims too. */
+export function useStanding(topic: string | undefined, info: Topic | undefined): { strip: StripLine | null; state: AgentState; dimmed: boolean } {
+  const at = useStrip(topic);
+  const away = useApp((s) => !!unreachableWorker(info, s.endpoints)) || unlinked(info);
+  // Ended, it runs nowhere: its sandbox down says nothing of it.
+  const strip = info?.state === "exited" && !away ? null : at;
+  const state = strip?.state ?? (info?.start ? "starting" : info?.state) ?? "unknown";
+  return { strip, state, dimmed: rowLook({ state, away, sandbox_down: sandboxDown(info?.sandbox), header: true }).dimmed };
 }
 
 /** How long something has gone on, counting while it shows: "40s", then "12m", "1h 5m". */

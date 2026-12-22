@@ -216,7 +216,7 @@
   align-items: center;
   margin-left: -4px;
 }
-/* A sound's place: a thin bar on a track, with a knob. */
+/* A sound's place, or how loud it is: a thin bar on a track, with a knob. */
 input[type="range"].seek {
   --at: 0%;
   flex: 1;
@@ -229,6 +229,11 @@ input[type="range"].seek {
   appearance: none;
   background: linear-gradient(to right, var(--ink) var(--at), color-mix(in oklab, var(--ink) 18%, transparent) var(--at)) center / 100% 4px no-repeat;
   cursor: pointer;
+}
+input[type="range"].audio-file__volume {
+  flex: none;
+  width: 56px;
+  margin: 0 6px 0 2px;
 }
 input[type="range"].seek::-webkit-slider-thumb {
   width: 12px;

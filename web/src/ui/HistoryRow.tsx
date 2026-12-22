@@ -1,7 +1,7 @@
 // An exited or live conversation in History, and the History list.
 import { Bookmark, BookmarkOff, MessageSquareText, MoreHorizontal, Play, Flame, Infinity as Lasting, Trash2 } from "lucide-react";
-import { useEffect } from "react";
-import { activity } from "../kit/chatState";
+import { Fragment, useEffect, useLayoutEffect } from "react";
+import { type ChatState, activity } from "../kit/chatState";
 import { stateLabel } from "../kit/models";
 import { type HistoryEntry, historyMatches, historySections, shownEntry } from "../kit/support";
 import { memberTags } from "../kit/teams";
@@ -9,17 +9,23 @@ import { busyWords } from "../kit/rowLook";
 import { store, useApp } from "../model/store";
 import { ChatPicture, type Confirmation, DeletesIn, Empty, EphemeralMark, KeptMark, Menu, type MenuItem, MutedMark, PlaceLine, SkeletonRows, Spinner, StateGlyph, cx, entryPlace, separator, useMenu, usePlace } from "./common";
 import { ago } from "../kit/words";
+import { listsChats } from "./shortcuts";
 import { useSwipeActions } from "./touch";
 import { highlight } from "./TopicRow";
 import { deleteConfirmation, withManagerItems } from "./chatActions";
 
 const MANAGER_APART = ["manager"] as const;
 
+/** When it last did something: its chat's time, as the list counts it; without a chat, the one history gives. */
+function lastActive(state: ChatState, entry: HistoryEntry): number {
+  const topic = entry.topic ? state.topics[entry.topic] : undefined;
+  return (topic && activity(state, topic)) || entry.updatedMs;
+}
+
 export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: HistoryEntry; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void; query: string }) {
   const topicObj = useApp((s) => (entry.topic ? s.state.topics[entry.topic] : undefined));
   const live = !!topicObj;
-  // Its age is its chat's, as the list counts it; without a chat, the one history gives.
-  const active = useApp((s) => (topicObj && activity(s.state, topicObj)) || entry.updatedMs);
+  const active = useApp((s) => lastActive(s.state, entry));
   const at = usePlace(topicObj, MANAGER_APART);
   const place = topicObj ? at : entryPlace(entry);
   const manager = useApp((s) => (topicObj && !topicObj.master ? s.managerNameOf(topicObj.id) : undefined));
@@ -136,25 +142,35 @@ export function HistoryList({ query, onResume, onConfirm }: { query: string; onR
   useEffect(() => {
     if (online) store.refreshHistory();
   }, [online]);
-  const entries = (history ?? []).filter((e) => historyMatches(e, query)).map((e) => shownEntry(e, resuming, topics));
+  // The newest first, by the ages the rows say. As one string, so the selector's value stays the same between renders.
+  const times = useApp((s) => (s.history ?? []).map((e) => lastActive(s.state, e)).join()).split(",").map(Number);
+  const entries = (history ?? [])
+    // One without a time is only starting.
+    .map((entry, at) => ({ entry, time: times[at] || Number.MAX_SAFE_INTEGER }))
+    .sort((a, b) => b.time - a.time)
+    .filter(({ entry }) => historyMatches(entry, query))
+    .map(({ entry }) => shownEntry(entry, resuming, topics));
   // The unmuted on top, live then exited; the muted below, as the owner cares less how they go.
   const { live, exited, muted } = historySections(entries);
+  // The next and previous chat keys go by the chats listed here: an ended one opens only by resuming it.
+  useLayoutEffect(() => listsChats([...live, ...muted].flatMap((e) => (!e.exited && e.topic && topics[e.topic] ? [e.topic] : []))));
   if (!history) return error ? <Empty title="History unavailable">{error}</Empty> : <SkeletonRows count={6} label="Loading history" />;
   return (
     <div className="list" aria-busy={loading}>
       {!entries.length && <Empty title={query ? "No matches" : "No history yet"}>{query ? `Nothing in history matches "${query}".` : "Conversations appear here once Vendetta sees them."}</Empty>}
-      {live.length > 0 && <div className="list__label">Live</div>}
-      {live.map((e) => (
-        <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
-      ))}
-      {exited.length > 0 && <div className="list__label">Ended</div>}
-      {exited.map((e) => (
-        <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
-      ))}
-      {muted.length > 0 && <div className="list__label">Muted</div>}
-      {muted.map((e) => (
-        <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
-      ))}
+      {Object.entries({ Live: live, Ended: exited, Muted: muted }).map(
+        ([name, rows]) =>
+          rows.length > 0 && (
+            <Fragment key={name}>
+              <div className="list__label">
+                {name} <span className="band__count num">{rows.length}</span>
+              </div>
+              {rows.map((e) => (
+                <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
+              ))}
+            </Fragment>
+          ),
+      )}
     </div>
   );
 }

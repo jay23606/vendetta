@@ -477,19 +477,19 @@ function TaskCalendar({ tasks, edit }: { tasks: TaskList; edit: (t: PersonalTask
                 return (
                   <div key={i} className={cx("calendar__day", wide && sameDay(d, now, zone) && "is-today")}>
                     <div className="calendar__items">
-                    {sameDay(d, now, zone) && <span className="now-line" style={{ top: offset(now, zone) }} aria-hidden />}
-                    {timed.map((e) => {
-                      const [col, count] = cols.get(e.id) ?? [0, 1];
-                      return (
-                        <EntryChip
-                          key={e.id}
-                          entry={e}
-                          zone={zone}
-                          onOpen={() => edit(e.task)}
-                          style={{ top: offset(e.time!, zone), height: HOUR - 6, left: `calc(${(100 / count) * col}% + 2px)`, width: `calc(${100 / count}% - 4px)` }}
-                        />
-                      );
-                    })}
+                      {sameDay(d, now, zone) && <span className="now-line" style={{ top: offset(now, zone) }} aria-hidden />}
+                      {timed.map((e) => {
+                        const [col, count] = cols.get(e.id) ?? [0, 1];
+                        return (
+                          <EntryChip
+                            key={e.id}
+                            entry={e}
+                            zone={zone}
+                            onOpen={() => edit(e.task)}
+                            style={{ top: offset(e.time!, zone), height: HOUR - 6, left: `calc(${(100 / count) * col}% + 2px)`, width: `calc(${100 / count}% - 4px)` }}
+                          />
+                        );
+                      })}
                     </div>
                   </div>
                 );

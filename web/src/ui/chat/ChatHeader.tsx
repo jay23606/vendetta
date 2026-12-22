@@ -2,13 +2,13 @@
 // is to know of the agent. At its right how much of the chat shows, search, the side panel and the chat's actions.
 import { ArrowUpRight, ChevronDown, MoreHorizontal, PanelRightClose, PanelRightOpen, Play, Search, TriangleAlert, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
-import { type Topic, sandboxDown, startable } from "../../kit/models";
-import { rowLook } from "../../kit/rowLook";
+import { type Topic, startable } from "../../kit/models";
 import { type ChatAction as ShareAction } from "../../kit/sharing";
 import { type HistoryEntry } from "../../kit/support";
 import { type ChatMode, store } from "../../model/store";
-import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, Segmented, Spinner, type useMenu, usePlace, TopicGlyph } from "../common";
+import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark, PlaceLine, Segmented, Spinner, type useMenu, usePlace, TopicGlyph, cx } from "../common";
 import { AgentInfoWindow } from "./AgentInfo";
+import { useStanding } from "./strip";
 
 export function ChatHeader({
   topic,
@@ -62,7 +62,7 @@ export function ChatHeader({
   updateLabel?: string;
 }) {
   const place = usePlace(info);
-  const look = info && rowLook({ state: info.start ? "starting" : info.state, away, sandbox_down: sandboxDown(info.sandbox), header: true });
+  const { state, dimmed } = useStanding(topic, info);
   const title = useRef<HTMLButtonElement>(null);
   const block = useRef<HTMLDivElement>(null);
   const [about, setAbout] = useState<string>();
@@ -74,8 +74,8 @@ export function ChatHeader({
 
   return (
     <header className="chat__head">
-      <div className="chat__title" ref={block}>
-        {look && <span className="chat__glyph"><TopicGlyph topic={info} state={look.state} /></span>}
+      <div className={cx("chat__title", dimmed && "is-dimmed")} ref={block}>
+        {info && <span className="chat__glyph"><TopicGlyph topic={info} state={state} /></span>}
         <div className="chat__lines">
           <div className="chat__name">
             {info ? (

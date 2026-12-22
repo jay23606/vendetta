@@ -1,7 +1,7 @@
 // The window an agent's title opens, and what a chat still offers while its host is out of reach.
 // What it says of subagents, teams, hosts and restarts: subagents, teams, workers, agent-actions.
 import { expect, test } from "vitest";
-import { all, mock, openAbout, openApp, screen, sentFrames, strip, waitFor, within } from "../test/app";
+import { all, inFlight, mock, openAbout, openApp, screen, sentFrames, strip, waitFor, within } from "../test/app";
 
 const about = (name: string) => screen.queryByRole("dialog", { name: `About ${name}` });
 
@@ -114,4 +114,72 @@ test("a turn nobody timed counts from when this device first saw it, whatever ch
   await mock("/state?topic=t14&state=idle");
   await waitFor(() => expect(store.runningSince.has("t14")).toBe(false));
   expect(all(".strip__since")).toHaveLength(0);
+});
+
+const headGlyph = () => document.querySelector(".chat__glyph [role=img]")?.getAttribute("aria-label");
+const aboutGlyph = () => document.querySelector(".about__state [role=img]")?.getAttribute("aria-label");
+
+test("with its sandbox stopped, neither the title nor the window says it works", async () => {
+  const { user, store } = await openApp("#/");
+  const inside = Object.values(store.state.topics).find((t) => t.sandbox?.state === "running" && !t.shared)!;
+  await mock(`/state?topic=${inside.id}&state=running`);
+  store.show({ kind: "topic", topic: inside.id });
+  await waitFor(() => expect(headGlyph()).toBe("Running"));
+  await mock(`/sandbox?name=${inside.sandbox!.name}&state=stopped`);
+  await waitFor(() => expect(headGlyph()).toBe("Unknown"));
+  await openAbout(user, inside.title);
+  expect(aboutGlyph()).toBe("Unknown");
+  expect(document.querySelector(".about__state strong")).toHaveTextContent(`${inside.sandbox!.name} is stopped`);
+  expect(document.querySelector(".chat__title")).toHaveClass("is-dimmed");
+});
+
+test("with its sharer out of reach, the title and the window both say so", async () => {
+  const { user } = await openApp("#/topic/ts1", { before: () => mock("/sharing?on") });
+  try {
+    await mock("/state?topic=ts1&state=running");
+    await waitFor(() => expect(headGlyph()).toBe("Running"));
+    await mock("/sharing/peer?name=ana&state=unreachable");
+    await waitFor(() => expect(headGlyph()).toBe("Unknown"));
+    expect(document.querySelector(".chat__place .is-down")).toHaveTextContent("Ana offline");
+    await openAbout(user, "Meal plan");
+    expect(aboutGlyph()).toBe("Unknown");
+    expect(document.querySelector(".about__state strong")).toHaveTextContent("Ana's Vendetta is unreachable");
+  } finally {
+    await mock("/sharing?off");
+  }
+});
+
+test("Escape closes the window from its Model picker", async () => {
+  const { user } = await openApp("#/topic/t4");
+  const window = within(await openAbout(user, "Checkout copy"));
+  const model = await window.findByRole("combobox", { name: "Switch model" });
+  await waitFor(() => expect(model).toBeEnabled());
+  model.focus();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(about("Checkout copy")).toBeNull());
+});
+
+test("out of reach, the host's menu says nothing else runs there, and the pickers stand still and say why", async () => {
+  const { user } = await openApp("#/topic/t4", {
+    before: async () => {
+      await mock("/fleet?on");
+      await mock("/on-workers?vm=t4");
+    },
+  });
+  const window = within(await openAbout(user, "Checkout copy"));
+  await waitFor(() => expect(window.getByRole("combobox", { name: "Switch model" })).toBeEnabled());
+  await mock("/fleet?vm=unreachable");
+  await waitFor(() => expect(window.getByRole("combobox", { name: "Switch model" })).toBeDisabled());
+  expect(window.getByRole("combobox", { name: "Switch effort" })).toBeDisabled();
+  expect(document.querySelector(".model-picks")).toHaveTextContent("vm is unreachable");
+  await user.click(window.getByRole("button", { name: "vm" }));
+  expect(within(await screen.findByRole("menu", { name: "On vm" })).getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Nothing else runs on vm"]);
+});
+
+test("the strip names a call in flight, never one that is done", async () => {
+  await openApp("#/topic/t1");
+  await inFlight("t1", [{ name: "Bash", detail: "cargo test" }, { name: "Read", detail: "src/a.ts", done: true }]);
+  await waitFor(() => expect(strip()).toHaveTextContent("Running cargo test"));
+  await inFlight("t1", [{ name: "Read", detail: "src/a.ts", done: true }]);
+  await waitFor(() => expect(strip()).toHaveTextContent(/^Working/));
 });

@@ -65,8 +65,8 @@ lazy() {
 }
 marks() {
   open $change diff-line-h:0:0-4
-  # The lines above where the keyboard comes.
-  to "drag 200 700 200 250 1; wait 2; tapid diff-line-h:0:0-4; wait 1; tapid diff-line-h:0:0-2"
+  # One line: isim's keyboard covers the others (a range is the UI tests').
+  to "tapid diff-line-h:0:0-4"
   until_has page-note
   to "type Read this from the config"
   until_says "Read this from the config"
@@ -126,20 +126,19 @@ check not has lazy-closed diff-line-h:3:0-0
 check has lazy diff-line-h:3:0-0
 check not has lazy diff-loading-f:3
 
-# A range on a hunk and the whole file, sent: the chat opens once the mock takes them and shows
+# A line of a hunk and the whole file, sent: the chat opens once the mock takes them and shows
 # them, confirmed. isim redraws every ancestor of a view whose observed property changes, so with
 # the chat over the diff page each chat event redraws the hidden page too (about 10 s each), and
 # the in-app mock answers on the main actor: a chat opened before the send is taken misses the
 # send's 30 s confirmation in isim, not on a phone.
 check has drafting page-note
-check says drafting "old 42 to new 42"
+check says drafting "new 42"
 check has drafted page-marks-tray
 check says drafted "Send 2 marks"
 check has sent page-mark-note-1
 check has sent page-mark-note-2
-check says sent "old 42 to new 42"
-# The range went as lines 2 to 4 of its hunk: the mock words them from the labels it holds.
-check says sent "link.rs · old 42 to new 42"
+# The line went as its place in its hunk: the mock words it from the labels it holds.
+check says sent "link.rs · new 42"
 check says sent "Split this file"
 check not has sent delivery-sending
 

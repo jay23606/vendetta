@@ -8,16 +8,17 @@ import type { CallPhase } from "../model/voice/call";
 import { store, useApp } from "../model/store";
 import { Button, TeamTags, cx } from "./common";
 
+/** Blue while it is the owner's turn, green while either speaks, as on iOS. */
 function phaseText(phase: VoicePhase, heard: boolean): { status: string; hint: string; tone: string } {
   switch (phase) {
     case "listening":
-      return { status: heard ? "Listening" : "Speak now", hint: heard ? "Pause when you’re done; it sends by itself." : "Start talking.", tone: "live" };
+      return { status: heard ? "Listening" : "Speak now", hint: heard ? "Pause when you’re done; it sends by itself." : "Start talking.", tone: heard ? "live" : "ready" };
     case "sending":
       return { status: "Sending", hint: "Its reply will be read aloud.", tone: "quiet" };
     case "waiting":
       return { status: "The agent is working", hint: "Its reply will be read aloud.", tone: "quiet" };
     case "speaking":
-      return { status: "The agent is speaking", hint: "Drag down, press Escape, or close to stop.", tone: "ready" };
+      return { status: "The agent is speaking", hint: "Drag down, press Escape, or close to stop.", tone: "live" };
     case "paused":
       return { status: "Paused", hint: "Allow the microphone to talk.", tone: "quiet" };
     case "needsScreen":
@@ -173,13 +174,13 @@ function callText(phase: CallPhase, name: string, working: boolean): { status: s
     case "thinking":
       return { status: "Thinking", hint: working ? `${name} is working.` : "", tone: "quiet" };
     case "speaking":
-      return { status: "Speaking", hint: "Talk over it to cut in.", tone: "ready" };
+      return { status: "Speaking", hint: "Talk over it to cut in.", tone: "live" };
     case "muted":
       return { status: "Muted", hint: "It doesn’t hear you. It still speaks.", tone: "quiet" };
     case "ended":
       return { status: "Ended", hint: "", tone: "quiet" };
     default:
-      return { status: "Listening", hint: working ? `${name} is working. Ask how it’s going.` : "Talk any time.", tone: "live" };
+      return { status: "Listening", hint: working ? `${name} is working. Ask how it’s going.` : "Talk any time.", tone: "ready" };
   }
 }
 

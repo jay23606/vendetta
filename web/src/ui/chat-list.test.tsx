@@ -174,7 +174,7 @@ test("History lists muted agents below the rest, and search ranks them after the
   const sections = () =>
     [...list().children]
       .filter((el) => el.classList.contains("list__label") || el.classList.contains("row--history"))
-      .map((el) => (el.classList.contains("list__label") ? `# ${el.textContent}` : (el.querySelector(".row__title")?.textContent ?? "")));
+      .map((el) => (el.classList.contains("list__label") ? `# ${el.firstChild?.textContent}` : (el.querySelector(".row__title")?.textContent ?? "")));
   await waitFor(() => expect(sections()).toContain("# Muted"));
   await waitFor(() => expect(sections()).toContain("Endpoint examples"));
   const shown = sections();

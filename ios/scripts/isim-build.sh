@@ -20,6 +20,8 @@ sed -i 's/NSLocale\.currentLocaleDidChangeNotification/Notification.Name("kCFLoc
   "$out/isim-shim/App/Sources/Views/Quiet.swift" "$out/isim-shim/App/Tests/ScreenRowTests.swift" || exit 1
 # The app counts what each test runs, for choosing tests by what a change touches (isim-impact.py).
 python3 "$ios/scripts/isim-coverage-shim.py" "$out/isim-shim" || exit 1
+# isim's WidgetKit lacks this placement, which only moves the island's words beneath the camera.
+sed -i '/\.dynamicIsland(verticalPlacement:/d' "$out/isim-shim/Widgets/VendettaWidgets.swift" || exit 1
 rsync -r --links --perms --checksum --delete --exclude /build --exclude /.build "$out/isim-shim/" "$out/isim-app/" || exit 1
 ISIM_COVERAGE=1 python3 "$ios/scripts/isim-tests.py" --build-only "$out/isim-app" >&2 || exit 1
 echo "$out/isim-app"

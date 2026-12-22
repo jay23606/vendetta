@@ -69,14 +69,11 @@ extension ChatMenu {
 /// A tap opens everything about the agent.
 struct ChatTitle: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var typeSize
     let topic: String?
     let title: String
     /// The room between the bar's buttons; nil until the chat's width is known.
     let width: CGFloat?
     let open: () -> Void
-    @ScaledMetric(relativeTo: .callout) private var name: CGFloat = 16
-    @ScaledMetric(relativeTo: .footnote) private var place: CGFloat = 12.5
 
     /// What the bar's buttons take on each side of the title: the margin, a button, and a gap.
     static let buttons: CGFloat = 72
@@ -87,39 +84,12 @@ struct ChatTitle: View {
     }
 
     var body: some View {
-        let feed = model.feed(topic)
         Button {
             Haptics.select()
             open()
         } label: {
-            VStack(spacing: 1) {
-                HStack(spacing: 6) {
-                    if let info = feed.topic {
-                        StateGlyph(state: model.headState(info), size: 14)
-                        if let picture = info.picture { OwnPicture(picture: picture, size: 18) }
-                    }
-                    Text(title).font(.system(size: name, weight: .semibold)).foregroundStyle(Quiet.ink)
-                        .lineLimit(1).truncationMode(.tail)
-                    if let info = feed.topic {
-                        if info.muted { MutedMark() }
-                    }
-                    if let busy = feed.busy {
-                        Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
-                            .accessibilityLabel(busy)
-                    }
-                    if topic != nil {
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Quiet.muted)
-                            .accessibilityHidden(true)
-                    }
-                }
-                if !typeSize.isAccessibilitySize, feed.place.contains(where: { !Self.elsewhere.contains($0.kind) }) {
-                    PlaceLine(
-                        parts: feed.place, provider: feed.topic?.provider ?? topic.flatMap { model.historyProvider(for: $0) },
-                        without: Self.elsewhere, font: .system(size: place), logo: 12)
-                }
-            }
             // Like system bars, the title stops growing before accessibility sizes.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            ChatTitleWords(topic: topic, title: title).dynamicTypeSize(...DynamicTypeSize.xLarge)
             .frame(width: width)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -130,9 +100,65 @@ struct ChatTitle: View {
         .accessibilityHint("Shows where it runs, its model and its usage")
         .accessibilityIdentifier("chat-title")
     }
+}
+
+/// The title's name and place. Its sizes scale in a view of their own, inside the title's limit on them.
+private struct ChatTitleWords: View {
+    @Environment(AppModel.self) private var model
+    let topic: String?
+    let title: String
+    @ScaledMetric(relativeTo: .callout) private var name: CGFloat = 16
+    @ScaledMetric(relativeTo: .footnote) private var place: CGFloat = 12.5
+
+    var body: some View {
+        let feed = model.feed(topic)
+        VStack(spacing: 1) {
+            HStack(spacing: 6) {
+                if let info = feed.topic {
+                    StateGlyph(state: model.headState(info), size: 14)
+                    if let picture = info.picture { OwnPicture(picture: picture, size: 18) }
+                }
+                Text(title).font(.system(size: name, weight: .semibold)).foregroundStyle(Quiet.ink)
+                    .lineLimit(1).truncationMode(.tail)
+                if let info = feed.topic {
+                    if info.muted { MutedMark() }
+                }
+                if let busy = feed.busy {
+                    Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
+                        .accessibilityLabel(busy)
+                }
+                if topic != nil {
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Quiet.muted)
+                        .accessibilityHidden(true)
+                }
+            }
+            if feed.place.contains(where: { !Self.elsewhere.contains($0.kind) }) {
+                PlaceLine(
+                    parts: feed.place, provider: feed.topic?.provider ?? topic.flatMap { model.historyProvider(for: $0) },
+                    without: Self.elsewhere, font: .system(size: place), logo: 12)
+            }
+        }
+    }
 
     /// Said in the info sheet, where there is room for them.
     private static let elsewhere: Set<PlacePart.Kind> = [.branch, .manager]
+}
+
+/// Words a usage limit's countdown again as each minute passes, while its chat or its info sheet shows;
+/// an agent without one runs no clock.
+struct LimitClock: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let topic: String?
+
+    func body(content: Content) -> some View {
+        content.task(id: model.feed(topic).topic?.state == .limited) {
+            while let topic, !Task.isCancelled, model.feed(topic).topic?.state == .limited {
+                model.refreshWords([topic])
+                let wait = 60 - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60)
+                try? await Task.sleep(for: .seconds(wait))
+            }
+        }
+    }
 }
 
 extension AppModel {

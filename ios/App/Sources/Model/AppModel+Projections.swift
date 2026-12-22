@@ -199,33 +199,37 @@ extension AppModel {
         refreshMenus(chats)
     }
 
-    /// The states of everyone in each manager's team, at any depth, by the manager's chat; ended ones left out.
-    private func teamStates() -> [String: [String]] {
+    /// The states of everyone in `manager`'s team, at any depth; ended ones left out. It walks that
+    /// team alone.
+    func teamStates(_ manager: String) -> [String] {
         let topics = listing.topics
-        var teams: [String: [String]] = [:]
-        for topic in topics.values where !topic.managers.isEmpty && topic.state != .exited {
-            var seen: Set<String> = []
-            var above = topic.managers
-            while let id = above.popLast() {
-                guard seen.insert(id).inserted else { continue }
-                teams[id, default: []].append(topic.state.rawValue)
-                above += topics[id]?.managers ?? []
-            }
+        let members = members ?? {
+            var members: [String: [String]] = [:]
+            for topic in topics.values { for id in topic.managers { members[id, default: []].append(topic.id) } }
+            self.members = members
+            return members
+        }()
+        guard var below = members[manager] else { return [] }
+        var seen: Set<String> = []
+        var states: [String] = []
+        while let id = below.popLast() {
+            guard seen.insert(id).inserted, let topic = topics[id] else { continue }
+            if topic.state != .exited { states.append(topic.state.rawValue) }
+            below += members[id] ?? []
         }
-        return teams.mapValues { $0.sorted() }
+        return states.sorted()
     }
 
     /// Words again where chats `ids` run, what waits there, their teams and their message box's
     /// line, for those whose facts changed: never while drawing.
     func refreshWords(_ ids: some Sequence<String>) {
-        let teams = teamStates()
         // Only a limit's words count down, and by the minute.
         let minute = Int64(Date().timeIntervalSince1970) / 60 * 60_000
         for id in ids {
             guard let feed = feeds[id], let topic = feed.topic else { continue }
             let away = unreachableWorker(topic)
             let state = shownState(topic)
-            let team = teams[id] ?? []
+            let team = teamStates(id)
             var place = PlacePart.Facts()
             place.host = away?.name ?? hostName(topic)
             place.away = away != nil
