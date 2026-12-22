@@ -11,7 +11,7 @@ import { writeLocal } from "../storage";
 import { testMs } from "../words";
 import { sectionsNow } from "../sections";
 import type { AppStore } from "../store";
-import { REQUESTS, type Route, nextFocusId, parseRoute, routePath } from "./types";
+import { REQUESTS, type Route, nextFocusId, pageCovered, parseRoute, routePath } from "./types";
 
 /** The addresses the shown screen was opened from, nearest first: kept with its entry in the browser's history, so
  * going back or a reload brings them again, and a visit by any other road has none. */
@@ -158,18 +158,21 @@ export class NavigationSlice {
   }
 
   /**
-   * Asks for a voice link's talk, or for command mode. It starts once the server has said what it offers and the page
-   * is in sight: a page loading, or a tab opened behind others, listens to nothing. Not within 30 s, it starts no
-   * more, as the owner no longer expects to be heard.
+   * Asks for a voice link's talk, or for command mode. What listens now ends at once: what is said next is meant for
+   * another. The new one starts once the server has said what it offers and the page is in sight: a page loading, a tab
+   * opened behind others, or a page beneath a dialog listens to nothing. Not within 30 s, it starts no more, as the
+   * owner no longer expects to be heard.
    */
   ask(this: AppStore, what: { topic?: string; command?: true }) {
-    this.forgetAsked();
-    const wait = testMs("VOICE_WAIT", 30_000);
-    const expiry = setTimeout(() => {
+    this.endVoiceMode();
+    const until = Date.now() + testMs("VOICE_WAIT", 30_000);
+    // A dialog says nothing as it closes: looked at again meanwhile.
+    const looking = setInterval(() => {
+      if (Date.now() <= until) return this.startAsked();
       this.askedTooLongAgo();
-      if (document.visibilityState === "visible") this.showToast("Couldn't reach Vendetta to start listening", true);
-    }, wait);
-    this.asked = { ...what, until: Date.now() + wait, expiry };
+      if (document.visibilityState === "visible" && !this.isOnline) this.showToast("Couldn't reach Vendetta to start listening", true);
+    }, 200);
+    this.asked = { ...what, until, looking };
     this.startAsked();
     this.changed();
   }
@@ -180,7 +183,7 @@ export class NavigationSlice {
     if (!asked || document.visibilityState !== "visible") return;
     // A tab behind others, or suspended, has its timers late.
     if (Date.now() > asked.until) return this.askedTooLongAgo();
-    if (!this.isOnline || !this.state.epoch) return;
+    if (!this.isOnline || !this.state.epoch || pageCovered()) return;
     if (asked.command) {
       // Not on the way out, before the address change is heard.
       if (parseRoute(location.hash).kind === "command") this.openLine();
@@ -201,7 +204,7 @@ export class NavigationSlice {
 
   /** What was asked for starts no more: it did, or the owner started or ended something themselves. */
   forgetAsked(this: AppStore) {
-    clearTimeout(this.asked?.expiry);
+    clearInterval(this.asked?.looking);
     this.asked = undefined;
   }
 

@@ -161,6 +161,51 @@ test("command mode opened while Vendetta is out of reach listens once it answers
   expect(store.asked).toBeUndefined();
 });
 
+test("what listens ends as command mode or another talk is asked for, though Vendetta is out of reach", async () => {
+  const { store, user } = await openApp("#/topic/t4");
+  for (const link of ["#/command", "#/voice/t3"]) {
+    act(() => store.startVoiceMode("t4"));
+    await waitFor(() => expect(store.voiceMode?.topic).toBe("t4"));
+    const back = outOfReach(store);
+    go(link);
+    await waitFor(() => expect(store.asked).toBeDefined());
+    expect(store.voiceMode).toBeUndefined();
+    if (link === "#/command") {
+      await waitFor(() => expect(line()).toHaveTextContent("Connecting"));
+      await user.click(screen.getByRole("button", { name: /^End/ }));
+      await waitFor(() => expect(location.hash).toBe("#/topic/t4"));
+      await back();
+      silent(store);
+    } else {
+      await back();
+      await waitFor(() => expect(store.voiceMode?.topic).toBe("t3"));
+    }
+  }
+});
+
+test("a page beneath a dialog listens once it closes, or not at all when that takes too long", async () => {
+  const { store, user } = await openApp("#/tasks");
+  for (const inTime of [true, false]) {
+    waits(inTime ? 30_000 : 250);
+    const dialog = document.body.appendChild(document.createElement("dialog"));
+    dialog.showModal();
+    go("#/voice");
+    await waitFor(() => expect(store.asked).toBeDefined());
+    if (!inTime) await waitFor(() => expect(store.asked).toBeUndefined());
+    expect(store.voiceMode).toBeUndefined();
+    dialog.remove();
+    if (inTime) {
+      await waitFor(() => expect(store.voiceMode).toBeDefined());
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(store.voiceMode).toBeUndefined());
+      // This page has no microphone.
+      act(() => store.dismissToast());
+    }
+    expect(toast()).toBeNull();
+  }
+  silent(store);
+});
+
 test("a voice link takes the place of a Command screen that still waits", async () => {
   const { store } = await openApp("#/tasks");
   const back = outOfReach(store);

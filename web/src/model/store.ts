@@ -221,7 +221,7 @@ export class AppStore {
   voiceCall?: VoiceCall;
   voiceConversation = false;
   /** What waits to listen until it can start or its time is up: command mode, or a voice link's talk with a chat, the Master without one. */
-  asked?: { command?: true; topic?: string; until: number; expiry: ReturnType<typeof setTimeout> };
+  asked?: { command?: true; topic?: string; until: number; looking: ReturnType<typeof setInterval> };
   /** `features.worker_outdated`: the worker still runs a binary an install replaced, so the chats ask for a restart. */
   workerOutdated = false;
   /** The transport kinds a call offers, most preferred first; tests replace them. */

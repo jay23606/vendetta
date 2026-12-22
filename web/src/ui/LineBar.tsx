@@ -39,7 +39,7 @@ function reading(text: string, progress: number): string {
 
 /** The open line's state, what is said or heard, and Mute, Repeat, and End. `strip`: an agent's sheet stands over all but it. */
 export function LineBar({ strip }: { strip: boolean }) {
-  const voice = useApp((s) => s.voiceMode);
+  const voice = useApp((s) => (s.command ? s.voiceMode : undefined));
   const phase = useApp((s) => s.voiceMode?.phase ?? "paused");
   const heard = useApp((s) => s.voiceMode?.heard ?? false);
   // Why the microphone failed, or a lesser way it listens: shown, never a silent line.
