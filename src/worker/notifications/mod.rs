@@ -160,6 +160,7 @@ pub(crate) fn run(
     let plugins_enabled = vendetta_plugins::enabled_plugins(&config.plugins)
         .next()
         .is_some();
+    crate::control::server::begin_listing();
     let control = match Server::start(config.tmux_socket(), supervision.clone()) {
         Ok(server) => {
             server.offer_actions(crate::chooser::shortcut::actions(config_path.as_deref())?);

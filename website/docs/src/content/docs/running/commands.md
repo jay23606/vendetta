@@ -757,16 +757,16 @@ Arguments:
 
 ```text
 Options:
-      --vault <VAULT>        The vault: its name or id, or SCHEME://VAULT when more than one manager runs
+      --vault <VAULT>        The vault, such as Agents: its name or id, or SCHEME://VAULT (pass://Agents) when several password managers have one of that name
       --title <TITLE>        The new item's title
-      --field <FIELD>        The field the value goes in [default: password]
+      --field <FIELD>        The field the value goes in: password when left out. With --request, another name for a value a failed save kept
       --username <USERNAME>  The login's username
       --url <URLS>           Repeatable
       --note <NOTE>          Kept with the item and not secret: what it is for, its scope, when it expires
       --reason <REASON>      Why, shown to the owner (at most 200 characters)
       --wait <SECONDS>       Seconds to wait for the owner's decision (90 by default, at most 600)
-      --request <ID>         Pick up the decision on a request an earlier run printed; reads no value and runs no command, as the worker holds the value
-      --from                 Take the value from COMMAND's output, never shown, in place of stdin
+      --request <ID>         Go on with a request an earlier run printed: one the owner decides, or one that keeps the value of a save that failed. A value the worker holds is not read or made again
+      --from                 Take the value from COMMAND's output, never shown, in place of stdin. It runs once the vault is known to take the save and the owner allowed it
 ```
 
 ### `vendetta secret ask`

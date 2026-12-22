@@ -14,7 +14,8 @@ use std::{
 };
 use vendetta_protocol::secrets::{
     AgentRef, DEFAULT_WAIT_MS, MAX_WAIT_MS, SECRET_ASK, SECRET_CALLER, SECRET_GRANTS,
-    SECRET_REQUEST, SECRET_REVEAL, SECRET_REVOKE, SECRET_SAVE, SECRET_SEARCH, SECRET_STATUS,
+    SECRET_REQUEST, SECRET_REVEAL, SECRET_REVOKE, SECRET_SAVE, SECRET_SAVE_CHECK, SECRET_SEARCH,
+    SECRET_STATUS,
 };
 
 /// What a sandbox's agents call; the owner's methods, `secret_config`, and
@@ -22,13 +23,14 @@ use vendetta_protocol::secrets::{
 /// never cross: nothing in a sandbox is the owner. `secret_caller` is
 /// signed by the host, for the agent's sandbox-wrapped key, so a filler on the
 /// host (brave-mcp, through the tools gateway) can name it.
-const AGENT_METHODS: [&str; 9] = [
+const AGENT_METHODS: [&str; 10] = [
     SECRET_CALLER,
     SECRET_STATUS,
     SECRET_SEARCH,
     SECRET_REQUEST,
     SECRET_REVEAL,
     SECRET_SAVE,
+    SECRET_SAVE_CHECK,
     SECRET_ASK,
     SECRET_GRANTS,
     SECRET_REVOKE,
@@ -55,10 +57,12 @@ pub fn forwards(method: &str) -> bool {
 /// call names (90 s by default, at most 10 minutes), and room.
 fn wait_of(method: &str, params: &Value) -> Duration {
     let owner = match method {
-        SECRET_REQUEST | SECRET_REVEAL | SECRET_SAVE | SECRET_ASK => params["wait_ms"]
-            .as_u64()
-            .unwrap_or(DEFAULT_WAIT_MS)
-            .min(MAX_WAIT_MS),
+        SECRET_REQUEST | SECRET_REVEAL | SECRET_SAVE | SECRET_SAVE_CHECK | SECRET_ASK => {
+            params["wait_ms"]
+                .as_u64()
+                .unwrap_or(DEFAULT_WAIT_MS)
+                .min(MAX_WAIT_MS)
+        }
         _ => 0,
     };
     Duration::from_millis(owner) + SLACK
@@ -280,6 +284,12 @@ mod tests {
             wait_of(SECRET_SAVE, &json!({"wait_ms": 10 * MAX_WAIT_MS})),
             Duration::from_millis(MAX_WAIT_MS) + SLACK
         );
+        // The check a save starts with asks the owner too, for the agent as the save does.
+        assert_eq!(
+            wait_of(SECRET_SAVE_CHECK, &json!({"wait_ms": 1000})),
+            Duration::from_secs(1) + SLACK
+        );
+        assert!(payload(SECRET_SAVE_CHECK, json!({}), &agent()).is_ok());
     }
 
     #[test]

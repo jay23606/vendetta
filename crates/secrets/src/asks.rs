@@ -105,6 +105,7 @@ impl Secrets {
             answer: None,
             waiting: 0,
             used: false,
+            from: None,
         };
         self.requests.add(open.clone());
         self.changed(&[Changed::Requests, Changed::Audit]);

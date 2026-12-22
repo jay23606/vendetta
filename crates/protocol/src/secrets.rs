@@ -33,6 +33,9 @@ pub const SECRET_SEARCH: &str = "secret_search";
 pub const SECRET_REQUEST: &str = "secret_request";
 pub const SECRET_REVEAL: &str = "secret_reveal";
 pub const SECRET_SAVE: &str = "secret_save";
+/// `secret_save_check {vault, title, ...}`: whether a save would be taken, and
+/// the owner's approval of it, before the command that mints its value runs.
+pub const SECRET_SAVE_CHECK: &str = "secret_save_check";
 pub const SECRET_REQUESTS: &str = "secret_requests";
 pub const SECRET_DECIDE: &str = "secret_decide";
 pub const SECRET_GRANTS: &str = "secret_grants";
@@ -181,6 +184,26 @@ impl ErrorCode {
             Self::Expired => "secrets_expired",
             Self::Origin => "secrets_origin",
             Self::Failed => "secrets_failed",
+        }
+    }
+
+    /// What it means, for a failure that says nothing more.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Unavailable => "the password manager is not running or cannot be reached",
+            Self::Locked => "the password manager is locked; the owner unlocks it",
+            Self::SignedOut => "the password manager is signed out; the owner signs in",
+            Self::NotFound => "no such vault or item that you may use",
+            Self::Ambiguous => "more than one matches that name; use the id",
+            Self::NoField => "the item has no such field",
+            Self::ReadOnly => "the vault takes no new items",
+            Self::TooLarge => "a value is over 16 KiB",
+            Self::Denied => "the owner said no",
+            Self::Exists => "the vault holds that title already",
+            Self::Pending => "the owner has not decided yet",
+            Self::Expired => "the request ended: it expired, or was used or revoked",
+            Self::Origin => "the page is not on a site the item lists",
+            Self::Failed => "the password manager failed; `vendetta secret status` shows its state",
         }
     }
 
@@ -341,6 +364,26 @@ pub struct SaveArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     pub reason: String,
+}
+
+/// Field names a Proton Pass login keeps for itself.
+const LOGIN_FIELDS: [&str; 8] = [
+    "title", "note", "username", "email", "url", "urls", "totp", "totp_uri",
+];
+
+/// Whether a saved Proton Pass login takes a value in field `name`: `password`, or
+/// one it does not keep for itself, with no `.` (pass-cli's section separator).
+pub fn login_takes_field(name: &str) -> bool {
+    !name.contains('.') && !LOGIN_FIELDS.contains(&name.to_lowercase().as_str())
+}
+
+/// Whether `name` may name a `local://` vault, whose file it names too.
+pub fn valid_local_vault(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -552,13 +595,13 @@ pub struct SecretRequestArgs {
     pub references: Vec<SecretRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The command `vendetta secret exec` runs, shown on the card, never kept.
+    // The command `vendetta secret exec` runs, shown on the card, never kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub command: Vec<String>,
-    /// How long to wait for the owner, at most [`MAX_WAIT_MS`].
+    // How long to wait for the owner, at most [`MAX_WAIT_MS`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_ms: Option<u64>,
-    /// A request this caller made before, to wait on again rather than ask anew.
+    // A request this caller made before, to wait on again rather than ask anew.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
 }
@@ -614,8 +657,8 @@ pub struct SecretRevealArgs {
     pub wait_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
-    /// The owner's terminal only: read a vault agents do not see without a
-    /// card, audited as `any_vault`.
+    // The owner's terminal only: read a vault agents do not see without a
+    // card, audited as `any_vault`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub any_vault: bool,
 }
@@ -678,17 +721,17 @@ pub struct SecretFillAnswer {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SecretAskArgs {
-    /// What the owner is asked for, such as "GitHub 2FA code": the agent's
-    /// words, at most [`MAX_LABEL`] characters.
+    // What the owner is asked for, such as "GitHub 2FA code": the agent's
+    // words, at most [`MAX_LABEL`] characters.
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The command `vendetta secret ask` runs, shown on the card, never kept.
+    // The command `vendetta secret ask` runs, shown on the card, never kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub command: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_ms: Option<u64>,
-    /// An earlier ask of this caller's, to pick up its answer.
+    // An earlier ask of this caller's, to pick up its answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
 }
@@ -705,7 +748,7 @@ pub struct SecretAskAnswer {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SecretConfirmArgs {
-    /// What to confirm: config's secrets unless it says otherwise.
+    // What to confirm: config's secrets unless it says otherwise.
     #[serde(default, skip_serializing_if = "ConfirmSubject::is_secrets")]
     pub subject: ConfirmSubject,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -726,7 +769,7 @@ pub struct SecretRunArgs {
     pub params: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_ms: Option<u64>,
-    /// An earlier run's request, with the same `method` and `params`, to pick up its answer.
+    // An earlier run's request, with the same `method` and `params`, to pick up its answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
 }
@@ -744,12 +787,18 @@ pub struct SecretRunAnswer {
     pub result: Option<serde_json::Value>,
 }
 
-/// `secret_save {scheme, vault, title, fields, ...}`: a new item. The values
-/// stay in the worker's memory while the owner decides, never on disk.
+/// What a failed `secret_save`'s error ends with when the worker still holds
+/// the value: the request to save it with follows.
+pub const KEPT: &str = "the value waits 10 minutes in the worker's memory as request ";
+
+/// `secret_save {vault, title, fields, ...}`: a new item. The values stay in
+/// the worker's memory while the owner decides or after a failure, never on disk.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SecretSaveArgs {
-    pub scheme: String,
+    // Absent: the one provider with that vault.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
     /// A vault name or id.
     pub vault: String,
     pub title: String,
@@ -764,6 +813,46 @@ pub struct SecretSaveArgs {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    // Only keep the values, as after a failed save.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hold: bool,
+}
+
+/// `secret_save`'s, with the fields' names alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretSaveCheckArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
+    pub vault: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub urls: Vec<String>,
+    pub fields: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    // Ask the owner now if the save needs it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretSaveCheckAnswer {
+    pub scheme: String,
+    pub vault: VaultName,
+    // The worker holds `request`'s values already.
+    pub held: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
 }
@@ -931,16 +1020,16 @@ pub struct AgentRef {
 pub struct DecideArgs {
     pub request: String,
     pub allow: bool,
-    /// One of the request's `scopes`; its first when absent.
+    // One of the request's `scopes`; its first when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<Scope>,
-    /// A `project` grant's minutes.
+    // A `project` grant's minutes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minutes: Option<u32>,
-    /// A save's vault, by id, one of its `save.vaults`; the agent's when absent.
+    // A save's vault, by id, one of its `save.vaults`; the agent's when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault: Option<String>,
-    /// An ask's answer, which allowing one needs; nothing else takes it.
+    // An ask's answer, which allowing one needs; nothing else takes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<SecretValue>,
 }
@@ -1174,21 +1263,27 @@ impl VaultSelector {
             vault: Some(reference.vault().to_owned()),
         })
     }
-}
 
-impl fmt::Display for VaultSelector {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+    /// Its text, when a reference can hold its vault: a provider may name one
+    /// longer than that, or with control characters.
+    pub fn written(&self) -> Option<String> {
         match &self.vault {
-            None => write!(out, "{}://*", self.scheme),
+            None => Some(format!("{}://*", self.scheme)),
             // A vault named `*` is written so it never reads as every vault.
-            Some(vault) if vault == "*" => write!(out, "{}://%2A", self.scheme),
+            Some(vault) if vault == "*" => Some(format!("{}://%2A", self.scheme)),
             Some(vault) => {
-                let reference = SecretRef::new(&self.scheme, vault, "-", None)
-                    .map_err(|_| fmt::Error)?
-                    .to_string();
-                out.write_str(reference.strip_suffix("/-").ok_or(fmt::Error)?)
+                let reference = SecretRef::new(&self.scheme, vault, "-", None).ok()?;
+                reference.to_string().strip_suffix("/-").map(str::to_owned)
             }
         }
+    }
+}
+
+/// Fails, so `to_string` panics, on a vault that was not parsed and has no
+/// [`VaultSelector::written`] form: ask for that one instead.
+impl fmt::Display for VaultSelector {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(&self.written().ok_or(fmt::Error)?)
     }
 }
 

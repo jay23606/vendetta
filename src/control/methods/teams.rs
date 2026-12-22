@@ -106,7 +106,7 @@ fn team(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let manager = match args.manager {
         Some(key) => key,
         None => control
-            .launcher()
+            .launcher()?
             .context("Name a manager; the caller is not an agent")?,
     };
     Ok(serde_json::to_value(control.team(&manager)?)?)
@@ -116,7 +116,7 @@ fn team(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
 /// an agent's for its own team only.
 fn set_team_choice(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: SetTeamChoice = serde_json::from_value(arguments)?;
-    let caller = control.launcher();
+    let caller = control.launcher()?;
     let manager = match (args.manager, caller) {
         (Some(manager), Some(caller)) => {
             ensure!(
@@ -146,7 +146,7 @@ fn set_team_choice(control: &mut Control, _name: &str, arguments: Value) -> Resu
 
 fn assign_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: AssignAgents = serde_json::from_value(arguments)?;
-    let caller = control.launcher();
+    let caller = control.launcher()?;
     let manager = match args.manager {
         Some(key) => key,
         None => caller
@@ -158,7 +158,7 @@ fn assign_agents(control: &mut Control, _name: &str, arguments: Value) -> Result
 
 fn release_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: ReleaseAgents = serde_json::from_value(arguments)?;
-    let caller = control.launcher();
+    let caller = control.launcher()?;
     control.release(&args.agents, args.manager.as_deref(), caller.as_deref())
 }
 

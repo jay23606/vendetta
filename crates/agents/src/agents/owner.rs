@@ -46,8 +46,35 @@ pub enum Refusal {
     NoTmuxListening,
     /// Over ssh from this host, from an `ssh` process not found.
     LocalSsh,
+    /// The worker just started and does not know every harness yet, nor what runs the caller.
+    Starting,
     /// An in-process control: the worker acting for itself.
     Worker,
+}
+
+impl Refusal {
+    /// What refused the caller, or the client its terminal shows in.
+    fn root(&self) -> &Self {
+        match self {
+            Self::UnseenClient(why) => why.root(),
+            why => why,
+        }
+    }
+
+    /// Whether what refused the caller is an agent.
+    pub fn is_agent(&self) -> bool {
+        matches!(self.root(), Self::Agent { .. } | Self::AgentTerminal { .. })
+    }
+
+    /// Whether the plugin of the terminal's host does not answer.
+    pub fn is_silent_host(&self) -> bool {
+        matches!(self.root(), Self::HostNotAnswering { .. })
+    }
+
+    /// Whether a worker that finds its terminals may answer otherwise.
+    pub fn is_unknown_host(&self) -> bool {
+        self.is_silent_host() || matches!(self.root(), Self::UnlistedPane { .. })
+    }
 }
 
 /// Who the owner is on one control.
@@ -95,7 +122,7 @@ impl fmt::Display for Refusal {
             ),
             Self::HostNotAnswering { kind } => write!(
                 f,
-                "its terminal is a {kind} pane, and Vendetta's terminal plugin for {kind} is not answering, so whether a client of yours shows it cannot be told; try again shortly, or use {ELSEWHERE}"
+                "Vendetta's {kind} plugin is not answering; try again shortly, or use {ELSEWHERE}: whether a client of yours shows its {kind} pane cannot be told until it does"
             ),
             Self::NoTmuxListening => write!(
                 f,
@@ -108,6 +135,10 @@ impl fmt::Display for Refusal {
             Self::LocalSsh => write!(
                 f,
                 "it runs over ssh from this host, and the ssh process that connected cannot be found; run it from a terminal you can see, or use {ELSEWHERE}"
+            ),
+            Self::Starting => write!(
+                f,
+                "the worker does not know its agents yet; call again in a moment"
             ),
             Self::Worker => write!(f, "Vendetta acts here for itself, not for the owner"),
         }
@@ -589,6 +620,8 @@ pub struct Gate {
     pid: u32,
     start: String,
     granted: AtomicBool,
+    /// A check was answered [`Refusal::Starting`] since [`Gate::take_starting`].
+    starting: AtomicBool,
 }
 
 impl Gate {
@@ -597,7 +630,33 @@ impl Gate {
             pid,
             start: vendetta_protocol_rt::process::process_start(pid),
             granted: AtomicBool::new(false),
+            starting: AtomicBool::new(false),
         }
+    }
+
+    /// Whether a check since the last call here was answered [`Refusal::Starting`]: what
+    /// was refused for it is to be asked again.
+    pub fn take_starting(&self) -> bool {
+        self.starting.swap(false, Ordering::AcqRel)
+    }
+
+    /// Rule 1, for a caller the worker can place.
+    fn placed(&self, processes: &Processes) -> Result<(), Refusal> {
+        // Asked first: a harness declared after it is known to the look below.
+        let undeclared = crate::agents::harness_plugins::undeclared();
+        if let Some((pid, provider)) = agent_among(self.pid, processes) {
+            return Err(Refusal::Agent { pid, provider });
+        }
+        if undeclared && !self.scheduler() {
+            return Err(self.starting());
+        }
+        Ok(())
+    }
+
+    /// The answer while the worker cannot tell yet, which [`Self::take_starting`] reports.
+    pub fn starting(&self) -> Refusal {
+        self.starting.store(true, Ordering::Release);
+        Refusal::Starting
     }
 
     fn alive(&self) -> bool {
@@ -610,11 +669,7 @@ impl Gate {
         if !self.alive() {
             return Err(Refusal::Gone);
         }
-        let processes = crate::agents::discovery::processes();
-        match agent_among(self.pid, &processes) {
-            Some((pid, provider)) => Err(Refusal::Agent { pid, provider }),
-            None => Ok(()),
-        }
+        self.placed(&crate::agents::discovery::processes())
     }
 
     /// Whether the caller is the schedule worker of this state directory, as
@@ -631,7 +686,9 @@ impl Gate {
         if !self.alive() {
             return Err(Refusal::Gone);
         }
-        owner_of(self.pid, terminals)?;
+        let processes = crate::agents::discovery::processes();
+        self.placed(&processes)?;
+        shown(self.pid, &processes, terminals)?;
         self.granted.store(true, Ordering::Release);
         Ok(())
     }
@@ -701,22 +758,18 @@ fn listed(terminals: &Terminals, processes: &Processes) -> (Vec<PaneTerminal>, V
     (panes, viewers)
 }
 
-/// Rules 1 and 2 for `pid`.
-fn owner_of(pid: u32, terminals: &Terminals) -> Result<(), Refusal> {
-    let processes = crate::agents::discovery::processes();
-    if let Some((pid, provider)) = agent_among(pid, &processes) {
-        return Err(Refusal::Agent { pid, provider });
-    }
+/// Rule 2 for `pid`.
+fn shown(pid: u32, processes: &Processes, terminals: &Terminals) -> Result<(), Refusal> {
     let tty =
         vendetta_protocol_rt::process::controlling_terminal(pid).ok_or(Refusal::NoTerminal)?;
     let began = std::time::Instant::now();
-    let (mut panes, mut viewers) = listed(terminals, &processes);
+    let (mut panes, mut viewers) = listed(terminals, processes);
     // A pane of a terminal the shared inventory has not found yet would read
     // as a terminal outside every host: unless the caller's is a listed pane,
     // the terminals are found again, once for every check begun before.
     if !panes.iter().any(|pane| pane.tty == Some(tty)) {
         terminals.rediscover_since(began);
-        (panes, viewers) = listed(terminals, &processes);
+        (panes, viewers) = listed(terminals, processes);
     }
     follow(
         pid,
@@ -725,7 +778,7 @@ fn owner_of(pid: u32, terminals: &Terminals) -> Result<(), Refusal> {
             viewers: &viewers,
             facts: &Now {
                 terminals,
-                processes: &processes,
+                processes,
                 asked: Asked::default(),
             },
         },
@@ -1279,6 +1332,12 @@ mod tests {
             |kind| (kind == "kitty" && heard).then(|| vec![42]),
             |kind| answering.contains(&kind),
         )
+    }
+
+    #[test]
+    fn a_silent_plugin_is_named_within_one_line_of_a_narrow_terminal() {
+        let words = format!("owner_only: {}", not_answering("kitty"));
+        assert!(words[..78].contains("is not answering; try again shortly"));
     }
 
     #[test]

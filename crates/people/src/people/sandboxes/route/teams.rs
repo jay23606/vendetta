@@ -60,7 +60,7 @@ fn forward_keys(
             | "set_team_updates"
     ) && !led
     {
-        if control.agent_caller() {
+        if control.agent_caller()? {
             bail!(
                 "sandbox_unsupported: an agent manages only its own team, never a sandbox's agents"
             );
@@ -68,7 +68,7 @@ fn forward_keys(
         control.require_owner_or_worker(method)?;
     }
     if method == "quiet_schedule" {
-        if control.agent_caller() {
+        if control.agent_caller()? {
             bail!("sandbox_unsupported: an agent never marks a sandbox's quiet turns");
         }
         control.require_scheduler_or_owner(method)?;
@@ -147,7 +147,7 @@ pub(super) fn set_team_updates(
         let Some((name, _)) = sandbox_identity(agent) else {
             return Ok(None);
         };
-        if control.agent_caller() {
+        if control.agent_caller()? {
             bail!("owner_only: only the owner sets Manager updates; an agent may not");
         }
         control.require_owner_or_worker("set_team_updates")?;
@@ -184,8 +184,8 @@ fn delete_member(
         .into_iter()
         .map(str::to_owned)
         .collect();
-    let led = if control.agent_caller() && !managers.is_empty() {
-        let caller = control.team_creator();
+    let led = if control.agent_caller()? && !managers.is_empty() {
+        let caller = control.team_creator()?;
         ensure!(
             caller.is_some_and(|caller| managers == [caller]),
             "An agent deletes only members of its own team that no other manager leads"

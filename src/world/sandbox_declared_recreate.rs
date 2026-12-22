@@ -154,4 +154,23 @@ fn declared_agents_resume_their_conversations_after_a_quiet_sandbox_is_recreated
             ]
     });
     assert_eq!(host.agents(NAME).len(), 2, "{:?}", host.agents(NAME));
+
+    // While the host waits for a harness enabled just now, the owner's close waits too.
+    let asks = host.worker.owner();
+    host.worker.run(|| {
+        use vendetta_agents::agents::harness_plugins::{await_declared, configure, undeclared};
+        let kept = vendetta_protocol_rt::state_directory().join("harnesses");
+        configure(&kept, &["harness-late".to_owned()], &[]);
+        await_declared(std::time::Instant::now() + std::time::Duration::from_millis(1500));
+        assert!(undeclared());
+    });
+    let helper = declared(&host, "helper").unwrap()["conversation_key"].clone();
+    let closed = host
+        .worker
+        .as_agent(&asks, "close_agent", json!({"id": helper}))
+        .unwrap();
+    assert_eq!(closed["terminated"], true, "{closed}");
+    wait("the helper the owner closed is paused", || {
+        states(&host, &folder).contains(&("helper".to_owned(), "paused".to_owned()))
+    });
 }

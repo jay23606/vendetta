@@ -708,7 +708,7 @@ fn project_item(control: &mut Control, name: &str, arguments: Value) -> Result<V
     // detached tmux window, setsid, or a timer an agent starts does not.
     // An agent only as `[owner] agents_may` lets it trust or approve.
     if let Err(why) = control.owner_check()
-        && !(matches!(name, "trust_project" | "approve_project_item") && control.delegated(name))
+        && !(matches!(name, "trust_project" | "approve_project_item") && control.delegated(name)?)
     {
         bail!(
             "owner_only: only the owner trusts a project, approves what its file adds, or starts its agents, from the chooser or the Vendetta app: {why}"
