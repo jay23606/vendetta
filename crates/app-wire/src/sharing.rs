@@ -72,13 +72,6 @@ pub enum SettingSource {
     Here,
 }
 
-/// A settings row's action on a shared value: `override_here` copies it into
-/// this worker's config.toml; `reset_to_shared` removes this worker's own, so
-/// the shared value applies. Each is `{action, args: {key}}`, `key` the row's
-/// dotted config key.
-pub const OVERRIDE_HERE: &str = "override_here";
-pub const RESET_TO_SHARED: &str = "reset_to_shared";
-
 /// Where a Claude login comes from: this worker's own, or the coordinator's.
 #[typeshare]
 #[derive(

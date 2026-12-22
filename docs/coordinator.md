@@ -468,11 +468,10 @@ links and whenever the file changes, and writes what applies to it to
 `~/.config/vendetta/shared.toml`. It keeps that file while the coordinator is down and
 deletes it when it leaves. Edits to `shared.toml` are overwritten.
 
-A worker's own `config.toml` wins over a shared value. Flipping a switch in a worker's
-Settings writes that worker's config, and the row says "Set here"; **Reset to shared**
-removes it again, and **Override here** copies a shared value into the worker's config.
-To change a value for every worker, edit `coordinator.toml`, or flip its switch in the
-Settings of an app paired with the coordinator.
+A worker's own `config.toml` wins over a shared value: `vendetta config set KEY VALUE` there
+overrides it, `vendetta config unset KEY` takes the shared one again, and `vendetta config
+show` says where each value comes from. To change a value for every worker, edit
+`coordinator.toml`.
 
 Only keys the Shared column of [Configuration keys](configuration-keys.md) marks can be
 shared; paths, sockets, devices, and `[coordinator]` stay each worker's. Of a plugin's
