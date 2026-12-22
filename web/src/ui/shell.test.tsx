@@ -114,22 +114,24 @@ test("the palette's Group by action shows the toggle's key, not Chats'", async (
   expect(option).not.toHaveTextContent(/\bL\b/);
 });
 
-test("a project header shows its chat count and one state mark, open or folded, never per-state counts", async () => {
+test("a project header shows its live agents and who needs the owner, and folded how many work", async () => {
   const { user } = await openApp("#/");
   const header = () => all<HTMLElement>(".sidebar .project").find((p) => p.dataset.project === "vendetta")!;
   const glance = () => header().querySelector<HTMLElement>(".state-counts")!;
   await waitFor(() => expect(glance()).not.toBeNull());
   expect(glance().querySelector(".project__total")).toHaveTextContent(/^\d+$/);
-  expect(glance().querySelectorAll(".state-dot")).toHaveLength(1);
-  expect(glance().querySelector(".project__running")).toBeNull();
-  expect(header().querySelector(".state-count")).toBeNull();
-  // What needs the owner is the one mark it shows.
-  expect(glance().querySelector(".state-dot")).toHaveClass(/tone-(ask|alarm)/);
+  const marks = () => [...glance().querySelectorAll<HTMLElement>(".project__mark")].map((mark) => [mark.dataset.state, mark.textContent]);
+  const waiting = marks();
+  expect(waiting.length).toBeGreaterThan(0);
+  for (const [state, count] of waiting) {
+    expect(state).toMatch(/^(approval|question)$/);
+    expect(count).toMatch(/^([2-9]|\d\d)?$/);
+  }
   await user.click(within(header()).getByRole("button", { name: /^Hide vendetta/ }));
   await waitFor(() => expect(header().querySelector(".project__fold")).toHaveAttribute("aria-expanded", "false"));
-  // The urgent mark, and beside it the figure for the agents running.
-  expect(glance().querySelectorAll(".state-dot")).toHaveLength(2);
-  expect(glance().querySelector(".project__running")).toHaveTextContent(/^\d+$/);
+  // With its rows hidden, those at work too.
+  expect(marks().slice(0, -1)).toEqual(waiting);
+  expect(marks().at(-1)![0]).toBe("running");
   expect(glance().querySelector(".project__total")).not.toBeNull();
 });
 
