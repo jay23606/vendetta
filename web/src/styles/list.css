@@ -291,7 +291,7 @@
 }
 /* Who helps it, then its change; short of room the manager's name gives way first. */
 .row__facts {
-  flex: 0 0 auto;
+  flex: none;
   display: flex;
   align-items: baseline;
   gap: var(--space-xs);
@@ -309,6 +309,12 @@
 .row__bottom:has(.row__under) .row__place {
   flex-shrink: 0;
   max-width: calc(100% - 72px);
+}
+/* In a narrow list a member's row names its manager rather than its branch. */
+@container sidebar (max-width: 380px) {
+  .row__bottom:has(.row__under) .place__part.is-branch {
+    display: none;
+  }
 }
 .row__team.tone-live,
 .row__team.tone-ask {

@@ -12,41 +12,37 @@
   line-height: 1;
 }
 
-/* Where it runs: its harness's logo, then host, sandbox, project, branch and manager as one line. The host is
-   never cut: the line gives up its end, and first the longest of what follows the host. */
+/* Where it runs: its harness's logo, then host, sandbox, project, branch and manager as one line. */
 .place {
   display: flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
   color: var(--ink-2);
-}
-.place__words {
-  display: flex;
-  min-width: 0;
-  overflow: hidden;
   white-space: pre;
+}
+/* What comes before keeps its width; the part after it is cut, or with no room for a few letters wraps out of sight. */
+.place__fit {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  height: 1lh;
+  overflow: hidden;
 }
 .place__part {
   flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.place__part.is-host {
-  flex: none;
-}
-/* One gives way at a time, the least telling first: shrinking together would put an ellipsis in each. */
-.place__part.is-branch {
-  flex-shrink: 100000;
-  min-width: min(3.5em, max-content);
-}
-.place__part.is-manager {
-  flex-shrink: 10000000000;
-  min-width: min(5em, max-content);
+.place__fit > .place__part:last-child {
+  flex: 1 1 5em;
+  max-width: max-content;
 }
 .place__dot {
-  flex: none;
   color: var(--ink-3);
 }
 .place__box {
@@ -76,7 +72,7 @@
   white-space: nowrap;
 }
 
-/* A project's sandbox, an agent's worker: an icon and a name; one that takes no input says why. */
+/* A project's sandbox: a box, and why it takes no input. */
 .sandbox-mark {
   flex: none;
   display: inline-flex;
@@ -91,16 +87,8 @@
 .sandbox-mark svg {
   flex: none;
 }
-.sandbox-mark__name {
-  max-width: 16ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .sandbox-mark.is-down {
   color: var(--tone-alarm-ink);
-}
-.sandbox-mark__state::before {
-  content: "· ";
 }
 .worker-glyph__emoji {
   line-height: 1;

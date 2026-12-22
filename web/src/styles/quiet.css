@@ -1,48 +1,5 @@
 /* The primitives of common/quiet.tsx, named as iOS's Quiet.swift names them. */
 
-/* A count's glyph, greyed: only the states that need the owner keep their tone. */
-/* MARK: Counts by state */
-
-.q-counts {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1;
-  color: var(--ink-2);
-  white-space: nowrap;
-}
-.q-counts__item {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-.q-counts__item {
-  color: var(--tone-ink);
-}
-.q-counts__item.tone-quiet {
-  color: var(--ink-3);
-}
-
-/* MARK: Meta line and chips */
-
-/* A state shown, not a button: icon and words, no outline or fill, so it never reads as one. */
-.q-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--ink-2);
-  white-space: nowrap;
-}
-.q-label.is-active {
-  color: var(--ink-2);
-}
-
 /* MARK: Key and value tables: label left, value right, a hairline beneath */
 
 .q-ruled {
@@ -80,38 +37,8 @@
   font-size: var(--text-xs);
 }
 
-/* MARK: Status, unread, inset, numerals */
+/* MARK: Numerals */
 
-.q-status {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  font-size: var(--text-sm);
-  color: var(--tone-ink);
-}
-.q-status .state-dot {
-  align-self: center;
-}
-.q-status__text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.q-unread-dot {
-  display: inline-block;
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ink);
-}
-.q-inset {
-  padding: var(--inset-pad);
-  border-radius: var(--radius-control);
-  background: var(--rise);
-}
 .q-numerals {
   color: var(--ink);
   font-size: var(--text-3xl);
@@ -121,159 +48,19 @@
   line-height: 1.05;
 }
 
-/* MARK: Step timeline */
-
-.q-steps {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.q-step {
-  position: relative;
-  display: grid;
-  grid-template-columns: var(--step-marker) 1fr;
-  gap: 10px;
-  min-height: var(--step-pitch);
-  padding-bottom: 6px;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-.q-step:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  left: calc(var(--step-marker) / 2 - 0.5px);
-  top: calc(var(--step-marker) + 5px);
-  bottom: 2px;
-  width: 1px;
-  background: var(--line);
-}
-.q-step__marker {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: var(--step-marker);
-  height: var(--step-marker);
-  margin-top: 2px;
-  border-radius: 50%;
-  border: 1.5px solid var(--line);
-  color: var(--ground);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1;
-}
-.q-step.is-done {
-  color: var(--ink-2);
-}
-.q-step.is-done .q-step__marker {
-  border-color: var(--ink-2);
-  background: var(--ink-2);
-}
-.q-step.is-current {
-  color: var(--ink);
-}
-.q-step.is-current .q-step__marker {
-  border-color: var(--tone-live);
-  border-right-color: transparent;
-  animation: spin 0.9s linear infinite;
-}
-.q-step.is-blocked .q-step__marker {
-  border-color: var(--tone-alarm);
-  color: var(--tone-alarm-ink);
-}
-.q-step.is-abandoned {
-  color: var(--ink-2);
-  text-decoration: line-through;
-}
-.q-step.is-abandoned .q-step__marker {
-  border-color: var(--ink-2);
-  color: var(--ink-2);
-}
-
-/* MARK: Row marks */
-
-.q-mark {
-  position: relative;
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--mark);
-  height: var(--mark);
-  border-radius: 50%;
-  color: var(--ink-2);
-}
-.q-mark__circle {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  overflow: hidden;
-  background: var(--rise);
-}
-.q-mark.is-muted .q-mark__circle {
-  opacity: 0.7;
-}
-.q-mark.is-dim .q-mark__circle {
-  opacity: 0.7;
-}
-.q-mark.q-tile.has-pc .q-mark__circle {
-  color: var(--pc);
-  background: color-mix(in srgb, var(--pc) var(--tint), var(--ground));
-}
-.q-mark__state {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  display: grid;
-  place-items: center;
-  width: var(--badge, 15px);
-  height: var(--badge, 15px);
-  border-radius: 50%;
-  background: var(--mark-ground, var(--row-ground, var(--ground)));
-}
-
 /* MARK: Colour that means something: a project's board colour, a manager's own (COLOR-DECISIONS.md) */
 
 /* `colorStyle` gives both themes' values; this picks the shown theme's. */
 .has-pc {
   --pc: var(--pc-d);
-  --tint: 16%;
 }
 :root[data-mode="light"] .has-pc {
   --pc: var(--pc-l);
-  --tint: 8%;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-mode]) .has-pc {
     --pc: var(--pc-l);
-    --tint: 8%;
   }
-}
-/* Before a project's name: a short bar in its colour, grey while the board has not given one. */
-.q-pbar {
-  display: inline-block;
-  flex: none;
-  width: 3px;
-  height: 14px;
-  border-radius: 1.5px;
-  background: var(--line);
-  align-self: center;
-}
-.q-pbar.is-small {
-  height: 12px;
-}
-.q-pbar.has-pc {
-  background: var(--pc);
-}
-/* A project's folder or a manager's team glyph, in its colour, on a tile tinted with it. */
-.q-tile {
-  color: var(--ink-2);
-}
-.q-tile.has-pc:not(.q-mark) {
-  color: var(--pc);
-  background: color-mix(in srgb, var(--pc) var(--tint), var(--ground));
 }
 /* A team's glyph on its Manager label and its members' references, in the manager's colour; Manager's words too. */
 .team-tag {
@@ -284,10 +71,6 @@
   color: var(--ink-2);
 }
 .team-tag.has-pc .team-tag__glyph {
-  color: var(--pc);
-}
-:is(.row, .chat__head, .inspector) .team-tag--manager.has-pc,
-.team-tag--manager.has-pc {
   color: var(--pc);
 }
 /* A harness, as its declared logo: its dark variant on a dark page, when it has one. */
@@ -323,11 +106,6 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-}
-/* In a row's meta line, the bar leads the project's name. */
-.row__meta .q-pbar {
-  margin-right: 5px;
-  align-self: center;
 }
 
 /* MARK: Stepper (iOS's Stepper): the label, the figure in mono, − and + */

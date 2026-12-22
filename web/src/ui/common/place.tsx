@@ -1,7 +1,7 @@
 // Where an agent runs, in words: its harness's logo, then host, sandbox, project, branch and manager. One line,
 // drawn the same in a row, a chat's title, a card and a search hit; short of room it gives up its end, the host never.
 import { Container } from "lucide-react";
-import { Fragment, useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { type PlaceFacts, type PlacePart, placeLine } from "../../kit/lists";
 import { type SandboxState, type Topic, unreachableWorker } from "../../kit/models";
 import { groupTitle } from "../../kit/sharing";
@@ -42,24 +42,24 @@ export function entryPlace(entry: Pick<HistoryEntry, "project" | "sandbox" | "sh
   });
 }
 
-/** The line: `provider` puts its harness's logo first. Nothing at all where there is nothing to say. */
+/** The line: `provider` puts its harness's logo first. Nothing at all where there is nothing to say. Each part sits
+    beside all that comes before it, so the end gives way first (`.place__fit`). */
 export function PlaceLine({ parts, provider, className }: { parts: readonly PlacePart[]; provider?: string; className?: string }) {
   if (!parts.length && !provider) return null;
   const words = parts.map((part) => (part.kind === "sandbox" ? `sandbox ${part.text}` : part.text)).join(" · ");
   return (
     <span className={cx("place", className)} title={words || undefined}>
       {provider && <ProviderIcon provider={provider} size={13} />}
-      <span className="place__words">
-        {parts.map((part, i) => (
-          <Fragment key={part.kind}>
-            {i > 0 && <span className="place__dot"> · </span>}
-            <span className={cx("place__part", `is-${part.kind}`, part.down && "is-down")}>
-              {part.kind === "sandbox" && <Container size={12} className="place__box" aria-label="Sandbox" />}
-              {part.text}
-            </span>
-          </Fragment>
-        ))}
-      </span>
+      {parts.reduce<ReactNode>((before, part) => {
+        const own = (
+          <span key={part.kind} className={cx("place__part", `is-${part.kind}`, part.down && "is-down")}>
+            {before && <span className="place__dot"> · </span>}
+            {part.kind === "sandbox" && <Container size={12} className="place__box" aria-label="Sandbox" />}
+            {part.text}
+          </span>
+        );
+        return before ? <span className="place__fit">{before}{own}</span> : own;
+      }, null)}
     </span>
   );
 }

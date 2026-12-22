@@ -1,17 +1,16 @@
 // A chat's own marks, team tags, the sandbox's, and a project's.
-import { Apple, BellOff, Bookmark, Cloud, Container, Cpu, FileCog, Flame, Folder, Laptop, Monitor, Server, Terminal, Users } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
-import type { AgentSandbox, AgentState, Avatar as ChatAvatar, SandboxState } from "../../kit/models";
-import { stateLabel } from "../../kit/models";
+import { Apple, BellOff, Bookmark, Cloud, Container, Cpu, FileCog, Flame, Laptop, Monitor, Server, Terminal, Users } from "lucide-react";
+import { useState } from "react";
+import type { AgentSandbox, Avatar as ChatAvatar, SandboxState } from "../../kit/models";
 import { reasonText } from "../../kit/projectFiles";
-import { deletesIn, limitResets, staleFor } from "../../kit/support";
+import { deletesIn, staleFor } from "../../kit/support";
 import { memberNames, memberSpoken, memberTags } from "../../kit/teams";
 import { store, useApp } from "../../model/store";
 import { cx } from "./controls";
 import { Menu, type MenuItem, separator, useMenu } from "./dialogs";
 import { useBlobUrl } from "./media";
-import { StateGlyph } from "./quiet";
-import { colorStyle, colored, useManagerColor, useProjectColor } from "./theme";
+import { SANDBOX_DOWN } from "./place";
+import { colorStyle, colored, useManagerColor } from "./theme";
 
 /** A picture filling its square, fetched once and cached; nothing while it loads or when it cannot be shown. */
 function AvatarImage({ id }: { id: string }) {
@@ -170,12 +169,6 @@ function MemberTagOf(props: { tags: [string, string][]; also: boolean; opens: bo
   return <MemberTag {...props} color={color} />;
 }
 
-const SANDBOX_DOWN: Record<Exclude<SandboxState, "running">, string> = {
-  stopped: "stopped",
-  unreachable: "unreachable",
-  unavailable: "unavailable",
-  updating: "updating",
-};
 const SANDBOX_TITLE: Record<SandboxState, string> = {
   running: "runs in this project's sandbox",
   stopped: "its sandbox is stopped: resuming the conversation starts it",
@@ -192,15 +185,13 @@ export function WorkerGlyph({ icon, size = 12 }: { icon: string; size?: number }
   return Glyph ? <Glyph size={size} aria-hidden /> : <span className="worker-glyph__emoji" style={{ fontSize: size }} aria-hidden>{icon}</span>;
 }
 
-/** An agent in a project sandbox: the sandbox's name, and its state when it is not running, dimmed. */
-export function SandboxMark({ sandbox, className, named = true }: { sandbox?: AgentSandbox; className?: string; named?: boolean }) {
-  if (!sandbox) return null;
+/** A project's sandbox: a box, and its state in a word when it is not running. */
+export function SandboxMark({ sandbox, className }: { sandbox: AgentSandbox; className?: string }) {
   const down = sandbox.state === "running" ? undefined : SANDBOX_DOWN[sandbox.state];
   return (
     <span className={cx("sandbox-mark", down && "is-down", className)} title={`Sandbox ${sandbox.name}: ${SANDBOX_TITLE[sandbox.state]}`} aria-label={`Sandbox ${sandbox.name}${down ? `, ${down}` : ""}`} role="img">
       <Container size={12} aria-hidden />
-      {named && <span className="sandbox-mark__name">{sandbox.name}</span>}
-      {down && <span className="sandbox-mark__state">{down}</span>}
+      {down}
     </span>
   );
 }
@@ -245,33 +236,6 @@ export function StaleFor({ staleMs, className }: { staleMs?: number; className?:
   );
 }
 
-/** The time now, again every `every` ms while `on`: for words that count down. */
-function useClock(every: number, on: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!on) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every, on]);
-  return now;
-}
-
-/**
- * A limited chat's state as its row and header say it: "Usage limit · Resets in 2h 10m", the
- * reset words counting down each half minute; "Usage limit" alone while the reset time is unknown.
- */
-export function LimitedWords({ resetsMs }: { resetsMs?: number }) {
-  const now = useClock(30_000, resetsMs !== undefined);
-  const resets = limitResets(resetsMs, now);
-  return (
-    <span title={resetsMs !== undefined ? `Its provider’s usage limit resets ${new Date(resetsMs).toLocaleString()}.` : "Its provider’s usage limit is reached."}>
-      {stateLabel.limited}
-      {resets && <span className="limit-resets"> · {resets}</span>}
-    </span>
-  );
-}
-
 /** Unread messages; a muted chat's own count is drawn quiet, and never joins a total. */
 /** `text` is the count as the kit words a row's (`rowLook`). */
 export function UnreadBadge({ count, muted = false, text }: { count: number; muted?: boolean; text?: string }) {
@@ -282,37 +246,3 @@ export function UnreadBadge({ count, muted = false, text }: { count: number; mut
     </span>
   );
 }
-
-/** A short bar in a project's colour before its name; grey while the board has not given it one. */
-export function ProjectBar({ project, small = false, className }: { project?: string; small?: boolean; className?: string }) {
-  const color = useProjectColor(project);
-  return <span className={cx("q-pbar", small && "is-small", className, ...colored(color))} style={colorStyle(color)} aria-hidden />;
-}
-
-/** A project's mark: a folder in its colour on a tile tinted with it; grey with no colour known. */
-export function ProjectTile({ project, state, className }: { project: string; state?: AgentState; className?: string }) {
-  const color = useProjectColor(project);
-  return (
-    <RowMark state={state} className={cx("q-tile", className, ...colored(color))} style={colorStyle(color)} icon={<Folder size={16} fill="currentColor" strokeWidth={1.5} />} />
-  );
-}
-
-/**
- * A row's leading mark: a monochrome icon (or the chat's own picture) in a neutral circle, the state at its corner.
- */
-function RowMark({ state, icon, dim, children, className, style }: { state?: AgentState; icon?: ReactNode; dim?: boolean; children?: ReactNode; className?: string; style?: React.CSSProperties }) {
-  const inner = children ?? icon;
-  return (
-    <span className={cx("q-mark", dim && "is-dim", className)} style={style} aria-hidden>
-      <span className="q-mark__circle">
-        {inner ?? (state && <StateGlyph state={state} size={13} />)}
-      </span>
-      {inner && state && (
-        <span className="q-mark__state">
-          <StateGlyph state={state} size={11} />
-        </span>
-      )}
-    </span>
-  );
-}
-

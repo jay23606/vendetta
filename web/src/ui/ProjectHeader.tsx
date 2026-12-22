@@ -133,7 +133,7 @@ export function ProjectHeader({ section, summary, collapsed, focus, pinned, onNe
         <ProjectName title={section.title} group={section.group} className="project__name" />
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
         {summary?.fileNeed && <FileNeedTag need={summary.fileNeed} />}
-        {section.group?.sandbox && <SandboxMark sandbox={section.group.sandbox} named={false} className="project__sandbox" />}
+        {section.group?.sandbox && <SandboxMark sandbox={section.group.sandbox} className="project__sandbox" />}
         <StateCounts summary={summary} className="project__counts" collapsed={collapsed} />
       </button>
       <ProjectLinks project={section.title} />

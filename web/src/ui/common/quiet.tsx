@@ -63,27 +63,6 @@ export function StateGlyph({ state, size = 14 }: { state: AgentState; size?: num
   );
 }
 
-export interface StateCount {
-  state: AgentState;
-  count: number;
-}
-
-/** How many are in each state: the number beside its glyph, both in the state's tone. */
-export function GlyphCounts({ counts, label }: { counts: StateCount[]; /** As the kit reads them aloud. */ label: string }) {
-  const shown = counts.filter((c) => c.count > 0);
-  if (!shown.length) return null;
-  return (
-    <span className="q-counts" role="img" aria-label={label}>
-      {shown.map((c) => (
-        <span key={c.state} className={cx("q-counts__item", `tone-${stateTone[c.state]}`)} aria-hidden>
-          {c.count}
-          <StateGlyph state={c.state} size={12} />
-        </span>
-      ))}
-    </span>
-  );
-}
-
 /** A quiet section heading: room above, a small semibold label, and a menu at the end. */
 export function SectionLabel({ title, children, className, as: Tag = "h2" }: { title: ReactNode; children?: ReactNode; className?: string; as?: "h2" | "h3" | "div" }) {
   return (
@@ -91,16 +70,6 @@ export function SectionLabel({ title, children, className, as: Tag = "h2" }: { t
       <Tag className="q-section__title">{title}</Tag>
       {children && <span className="q-section__end">{children}</span>}
     </div>
-  );
-}
-
-/** A small property: provider, model, mode. Its icon and words, with no fill or outline. */
-export function Chip({ children, icon, active = false, title, className }: { children: ReactNode; icon?: ReactNode; active?: boolean; title?: string; className?: string }) {
-  return (
-    <span className={cx("q-label", active && "is-active", className)} title={title}>
-      {icon}
-      {children}
-    </span>
   );
 }
 
@@ -123,50 +92,7 @@ export function RuledRow({ label, children, mono = false, className }: { label: 
   );
 }
 
-/** A state's glyph and words in its tone, with no fill behind them: `◆ Asks: …`. */
-export function TintedStatus({ state, children, glyph = true, className }: { state: AgentState; children: ReactNode; glyph?: boolean; className?: string }) {
-  return (
-    <span className={cx("q-status", `tone-${stateTone[state]}`, className)}>
-      {glyph && <StateGlyph state={state} size={13} />}
-      <span className="q-status__text">{children}</span>
-    </span>
-  );
-}
-
-/** Unread: a small dot before the title, in ink, grey for a muted chat. */
-export function UnreadDot({ muted = false }: { muted?: boolean }) {
-  return <span className={cx("q-unread-dot", muted && "is-muted")} aria-hidden />;
-}
-
 /** A figure set large and light in tabular numerals. */
 export function BigNumerals({ value }: { value: ReactNode }) {
   return <span className="q-numerals">{value}</span>;
-}
-
-export type StepStatus = "done" | "current" | "pending" | "blocked" | "abandoned";
-export interface QuietStep {
-  text: ReactNode;
-  status: StepStatus;
-}
-
-const STEP_MARK: Record<StepStatus, string> = { done: "✓", current: "", pending: "", blocked: "!", abandoned: "–" };
-const STEP_SPOKEN: Record<StepStatus, string> = { done: "Done", current: "In progress", pending: "Pending", blocked: "Blocked", abandoned: "Abandoned" };
-
-/** Steps joined by a hairline: a check disc when done, a turning arc when current, hollow while pending. */
-export function StepTimeline({ steps, className }: { steps: QuietStep[]; className?: string }) {
-  return (
-    <ol className={cx("q-steps", className)}>
-      {steps.map((step, i) => (
-        <li key={i} className={cx("q-step", `is-${step.status}`)}>
-          <span className="q-step__marker" aria-hidden>
-            {STEP_MARK[step.status]}
-          </span>
-          <span>
-            <span className="visually-hidden">{STEP_SPOKEN[step.status]}: </span>
-            {step.text}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
 }

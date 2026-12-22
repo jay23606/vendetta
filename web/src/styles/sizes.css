@@ -73,9 +73,6 @@
 :is(.row, .inspector) .team-tag {
   font-size: var(--text-xs);
 }
-:is(.row, .inspector) .team-tag--manager {
-  color: var(--ink-2);
-}
 
 
 /* A turn this device interrupted: said under it, quietly. */

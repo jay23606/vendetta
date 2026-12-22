@@ -948,6 +948,7 @@ export function demoWorld() {
   topics.t2.managers = ["t8"];
   topics.t4.managers = ["t8"];
   Object.assign(providers, { master: "claude", t1: "claude", t2: "omp", t4: "codex", t3: "claude", t5: "codex", t6: "omp", t7: "claude", t8: "claude" });
+  for (const topic of Object.values(topics)) topic.provider = providers[topic.id];
   // Drawn pictures on most agents; the release lead keeps its team mark.
   drawPictures(topics, blobs, ["t1", "t2", "t3", "t5", "t6", "t7", "t8"]);
 

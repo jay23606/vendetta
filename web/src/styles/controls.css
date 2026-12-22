@@ -345,16 +345,12 @@ input[type="range"] {
   display: grid;
   gap: var(--space-md);
 }
-.inline-check,
-.inline-field {
+.inline-check {
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
   font-size: var(--text-sm);
   white-space: nowrap;
-}
-.inline-field input {
-  width: 80px !important;
 }
 .row-actions {
   display: flex;

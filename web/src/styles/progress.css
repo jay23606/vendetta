@@ -1,5 +1,4 @@
-/* An agent's Progress: its items on a timeline (quiet.css's `.q-steps`), the update lines,
-   and the quote of a replied-to item. */
+/* An agent's Progress: its items, the update lines, and the quote of a replied-to item. */
 
 .progress-mark {
   flex: none;

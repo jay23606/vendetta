@@ -217,6 +217,10 @@
     padding: 0 6px;
     font-size: var(--text-sm);
   }
+  /* The model and its effort keep the room until the context is nearly full; the title's window always has it. */
+  .composer__context:not([data-fill="mid"], [data-fill="high"]) {
+    display: none;
+  }
   .composer__row :is(.send-button, .stop-button) {
     width: 34px;
     height: 34px;

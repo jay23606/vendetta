@@ -27,7 +27,6 @@
   --text-body: 0.9375rem;
   --text-lg: 1.0625rem;
   --text-xl: 1.375rem;
-  --text-2xl: 1.875rem;
   /* A countdown's own figures. */
   --text-3xl: 3rem;
   --text-code: 0.8125rem;
@@ -72,19 +71,9 @@
   --row-line-2: 1.0625rem;
   --line-gap: 0px;
   --glyph: 16px;
-  --mark: 36px;
-  /* A member's mark, beneath its manager: smaller, as iOS draws it. */
-  --mark-nested: 32px;
-  --mark-gap: 10px;
-  --row-1: 33px;
   --row-2: 50px;
-  --task-row: 36px;
-  --section-above: 20px;
-  --section-below: 6px;
   --ruled-row: 34px;
-  --step-pitch: 30px;
   --step-marker: 14px;
-  --inset-pad: 10px;
 
   --bg: light-dark(#f2f3f5, #08090a);
   --panel: light-dark(#ffffff, #111214);
@@ -151,8 +140,6 @@
   --del: light-dark(#c9352b, #ff7d75);
   --add-ground: light-dark(rgb(22 149 92 / 0.11), rgb(62 207 142 / 0.13));
   --del-ground: light-dark(rgb(220 63 53 / 0.1), rgb(255 106 97 / 0.13));
-  --add-strong: light-dark(rgb(22 149 92 / 0.28), rgb(62 207 142 / 0.32));
-  --del-strong: light-dark(rgb(220 63 53 / 0.24), rgb(255 106 97 / 0.32));
 
   --code: light-dark(#f5f6f8, #08090a);
   --terminal: #0a0b0d;
@@ -217,7 +204,6 @@
     --row-line: 1.3125rem;
     --row-line-2: 1.1875rem;
     --line-gap: 1px;
-    --row-1: 48px;
     --row-2: 58px;
     --panel-gap: 0px;
   }

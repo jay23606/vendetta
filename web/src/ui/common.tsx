@@ -6,18 +6,10 @@ export { useBlobUrl } from "./common/media";
 export { PlaceLine, SANDBOX_DOWN, entryPlace, usePlace } from "./common/place";
 export {
   BigNumerals,
-  Chip,
-  GlyphCounts,
-  type QuietStep,
   RuledRow,
   RuledTable,
   SectionLabel,
-  type StateCount,
   StateGlyph,
-  type StepStatus,
-  StepTimeline,
-  TintedStatus,
-  UnreadDot,
   stateTone,
 } from "./common/quiet";
 export {
@@ -26,11 +18,8 @@ export {
   DeletesIn,
   EphemeralMark,
   KeptMark,
-  LimitedWords,
   MemberTag,
   MutedMark,
-  ProjectBar,
-  ProjectTile,
   RELOAD_WORDS,
   SandboxMark,
   StaleFor,
