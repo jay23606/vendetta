@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import VendettaKit
 
 // MARK: Lines
@@ -73,8 +74,8 @@ struct HunkLines<Lines: View>: View {
         } else {
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) { lines }
-                    // Every line's ground as wide as the longest: numbers, sign, then its characters.
-                    .frame(width: max(room, CGFloat(longest) * 7.4 + 104))
+                    // Every line's ground as wide as the longest: number, sign, then its characters.
+                    .frame(width: max(room, CGFloat(longest) * 7.4 + 72))
             }
             .environment(\.codeWraps, false)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
@@ -103,14 +104,6 @@ func lineTint(_ op: HunkLine.Op?) -> Color {
     }
 }
 
-func gutterTint(_ op: HunkLine.Op?) -> Color {
-    switch op {
-    case .added: return Quiet.live.opacity(0.05)
-    case .removed: return Quiet.alarm.opacity(0.05)
-    default: return .clear
-    }
-}
-
 private func sign(_ op: HunkLine.Op) -> String {
     switch op {
     case .added: return "+"
@@ -119,46 +112,94 @@ private func sign(_ op: HunkLine.Op) -> String {
     }
 }
 
-/// A line's code: its sign and text.
+/// What a hunk's `@@` line says beyond its numbers: the function its lines are in. Its numbers are for VoiceOver.
+struct HunkHead: View {
+    let header: String
+
+    /// `@@ -10,5 +12,8 @@ fn send(` as its numbers and what follows them.
+    static func parts(_ header: String) -> (numbers: String, place: String) {
+        let parts = header.components(separatedBy: "@@")
+        guard parts.count >= 3 else { return ("", header.trimmingCharacters(in: .whitespaces)) }
+        return (
+            parts[1].trimmingCharacters(in: .whitespaces),
+            parts[2...].joined(separator: "@@").trimmingCharacters(in: .whitespaces)
+        )
+    }
+
+    var body: some View {
+        let (numbers, place) = Self.parts(header)
+        Group {
+            if place.isEmpty {
+                Hairline().padding(.vertical, 6)
+            } else {
+                Text(place)
+                    .font(codeFont)
+                    .foregroundStyle(Quiet.muted)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["Hunk", numbers, place].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+}
+
+/// A line's code: its sign, then its words. A wrapped line hangs under its own indentation.
 struct Code: View {
     var line: HunkLine?
     @Environment(\.codeWraps) private var wraps
 
+    /// The spaces a line starts with, a tab as four, and the rest of it.
+    static func split(_ text: String) -> (indent: String, rest: String) {
+        let blank = text.prefix { $0 == " " || $0 == "\t" }
+        // Deeper than this, a phone has no room left beside it.
+        let indent = blank.reduce(into: "") { $0 += $1 == "\t" ? "    " : " " }
+        return (String(indent.prefix(24)), String(text.dropFirst(blank.count)))
+    }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
+        let (indent, rest) = Self.split(line?.text ?? "")
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(line.map { sign($0.op) } ?? " ").foregroundStyle(line?.op == .added ? Quiet.add : line?.op == .removed ? Quiet.remove : Quiet.faint)
-            Text(line?.text ?? "").foregroundStyle(Quiet.ink).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
+                .padding(.trailing, 5)
+            if !indent.isEmpty { Text(indent).fixedSize().accessibilityHidden(true) }
+            Text(rest).foregroundStyle(Quiet.ink).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
         }
         .font(codeFont)
+        // Lines stand 21 points apart, wrapped or not.
+        .lineSpacing(CodeLine.between)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 1.5)
+        .padding(.vertical, CodeLine.between / 2)
         .padding(.trailing, 8)
     }
 }
 
-/// A line's numbers, a button that marks it when its hunk takes marks.
+/// How code stands in a diff: 12 points, a line every 21.
+private enum CodeLine {
+    static let height: CGFloat = 21
+    static let between = height - UIFont.monospacedSystemFont(ofSize: 12, weight: .regular).lineHeight
+}
+
+/// A line's number, a button that marks it when its hunk takes marks.
 private struct Gutter: View {
     @Environment(AppModel.self) private var model
     var doc: DiffDocument
     var hunk: String
     var line: HunkLine
-    /// The numbers shown: both sides, or one.
-    var numbers: [Int?]
+    var number: Int?
     var marks: Bool
 
     var body: some View {
         let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line.index)
-        let digits = HStack(spacing: 0) {
-            ForEach(Array(numbers.enumerated()), id: \.offset) { _, number in
-                Text(number.map(String.init) ?? "").frame(width: 34, alignment: .trailing)
-            }
-        }
+        let digits = Text(number.map(String.init) ?? "")
+        .frame(width: 34, alignment: .trailing)
         .font(numberFont)
         .foregroundStyle(state.selected ? Quiet.ink : Quiet.muted)
-        .padding(.top, 2)
-        .padding(.trailing, 6)
-        // The gutter a step stronger than the line's 8% fill.
-        .background(gutterTint(line.op))
+        .padding(.top, CodeLine.between / 2 + 1)
+        .padding(.trailing, 8)
         .overlay(alignment: .leading) {
             if let pin = state.pin { MarkNumber(number: pin).offset(x: -2) }
         }
@@ -217,7 +258,7 @@ struct UnifiedLine: View {
             let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line.index)
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 0) {
-                    Gutter(doc: doc, hunk: hunk, line: line, numbers: [line.old, line.new], marks: marks)
+                    Gutter(doc: doc, hunk: hunk, line: line, number: line.op == .removed ? line.old : line.new, marks: marks)
                     Code(line: line)
                 }
                 .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line.op))
@@ -257,10 +298,10 @@ struct SplitLine: View {
         let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line?.index)
         return HStack(alignment: .top, spacing: 0) {
             if let line, gutter {
-                Gutter(doc: doc, hunk: hunk, line: line, numbers: [number], marks: marks)
+                Gutter(doc: doc, hunk: hunk, line: line, number: number, marks: marks)
             } else {
-                Text(number.map(String.init) ?? "").font(numberFont).foregroundStyle(Quiet.faint)
-                    .frame(width: 34, alignment: .trailing).padding(.trailing, 6)
+                Text(number.map(String.init) ?? "").font(numberFont).foregroundStyle(Quiet.muted)
+                    .frame(width: 34, alignment: .trailing).padding(.trailing, 8).padding(.top, CodeLine.between / 2 + 1)
             }
             Code(line: line)
         }

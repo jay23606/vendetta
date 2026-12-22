@@ -328,7 +328,11 @@ struct PhoneHeader: View {
                 if !buttons.isEmpty {
                     HStack(spacing: 10) {
                         ForEach(buttons, id: \.self) { key in
-                            UiButton(node: data.nodes[key] ?? .null, read: data.read(key), key: key, plugin: plugin, page: page)
+                            if case .url = data.read(key).on {
+                                UiLink(label: data.nodes[key]?["label"].string ?? "", on: data.read(key).on, key: key, plugin: plugin)
+                            } else {
+                                UiButton(node: data.nodes[key] ?? .null, read: data.read(key), key: key, plugin: plugin, page: page)
+                            }
                         }
                     }
                 }
@@ -336,6 +340,30 @@ struct PhoneHeader: View {
             .padding(.horizontal, Quiet.Metrics.gutter)
             .padding(.top, 12)
         }
+    }
+}
+
+/// A header's link out of the app: its words and an arrow, "PR #41 ↗".
+private struct UiLink: View {
+    @Environment(AppModel.self) private var model
+    var label: String
+    var on: UiOn?
+    var key: String
+    var plugin: String
+
+    var body: some View {
+        Button {
+            Haptics.select()
+            if let on { model.follow(on, plugin: plugin) }
+        } label: {
+            Text("\(label) ↗").font(.subheadline).foregroundStyle(Quiet.mine)
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isLink)
+        .accessibilityIdentifier("ui-button-\(key)")
     }
 }
 

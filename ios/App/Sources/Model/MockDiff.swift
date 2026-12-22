@@ -432,7 +432,7 @@ extension MockSocket {
             nodes["f:\(i)"] = .object(node)
             keys.append("f:\(i)")
         }
-        nodes["tree"] = ["kind": "file_tree", "label": "Files", "show": "wide", "entries": .array(entries)]
+        nodes["tree"] = ["kind": "file_tree", "label": "Files", "entries": .array(entries)]
         nodes["files:0"] = ["kind": "stack", "axis": "column", "children": .array(keys.map(JSON.string))]
         nodes["files"] = ["kind": "stack", "axis": "column", "children": ["files:0"]]
         return ["tree", "files"]

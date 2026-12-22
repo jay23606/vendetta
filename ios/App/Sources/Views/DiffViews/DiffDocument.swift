@@ -35,7 +35,7 @@ final class DiffDocument {
 
     @ObservationIgnored private var cacheRev: UInt64?
     @ObservationIgnored private var readCache: [String: HunkRead] = [:]
-    @ObservationIgnored private var treeCache: [String: [FileTreeRow]] = [:]
+    @ObservationIgnored private var treeCache: [String: [TreeFile]] = [:]
     @ObservationIgnored private var threadCache: [String: [Int: [String]]] = [:]
     @ObservationIgnored private var problemCache: (drafts: [PageMarkDraft], problem: String?)?
     @ObservationIgnored private var placeCache: [PageMarkDraft: String] = [:]
@@ -91,13 +91,13 @@ final class DiffDocument {
 
     func lines(_ hunk: String) -> [HunkLine] { read(hunk).lines }
 
-    /// A file tree's rows, its parts' after its own, read once per revision.
-    func treeRows(_ key: String) -> [FileTreeRow] {
+    /// A file tree's files, its parts' after its own, read once per revision.
+    func treeFiles(_ key: String) -> [TreeFile] {
         fresh()
         if let held = treeCache[key] { return held }
-        let rows = FileTree.rows(FileTree.entries(page, node(key)))
-        treeCache[key] = rows
-        return rows
+        let files = FileTree.files(FileTree.entries(page, node(key)))
+        treeCache[key] = files
+        return files
     }
 
     /// A hunk's threads by the line they sit under.

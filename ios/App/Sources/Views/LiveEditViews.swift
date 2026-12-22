@@ -27,12 +27,13 @@ struct LiveEditCards: View {
     var body: some View {
         let all = modeSetting == ChatViewMode.all.rawValue
         let rows = rows
+        let digits = LinesChanged.Digits(rows.map { (Int($0.file.added), Int($0.file.removed)) })
         VStack(alignment: .leading, spacing: 6) {
             if !rows.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
                         if row.id != rows.first?.id { Hairline() }
-                        LiveEditCard(file: row.file, status: row.status, open: turned.contains(row.id) != all) {
+                        LiveEditCard(file: row.file, status: row.status, digits: digits, open: turned.contains(row.id) != all) {
                             Haptics.select()
                             scroll?.openFile?(row.file.path)
                         } toggle: {
@@ -69,6 +70,7 @@ struct LiveEditCards: View {
 struct LiveEditCard: View {
     let file: WireEditFile
     let status: WireEditStatus
+    let digits: LinesChanged.Digits
     let open: Bool
     let show: () -> Void
     let toggle: () -> Void
@@ -81,7 +83,8 @@ struct LiveEditCard: View {
                 Button(action: show) {
                     FileChange(
                         path: file.path, added: Int(file.added), removed: Int(file.removed), dimmed: status == .failed,
-                        note: status == .pending ? ("Writing", Quiet.ink2) : status == .failed ? ("Failed", Quiet.alarmInk) : nil
+                        note: status == .pending ? ("Writing", Quiet.ink2) : status == .failed ? ("Failed", Quiet.alarmInk) : nil,
+                        digits: digits
                     )
                     .padding(.leading, 12)
                     .frame(minHeight: 40)

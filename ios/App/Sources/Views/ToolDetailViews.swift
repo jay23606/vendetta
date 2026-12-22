@@ -317,11 +317,32 @@ struct ToolRunLine: View {
 struct LinesChanged: View {
     let added: UInt32
     let removed: UInt32
+    /// The digits each count is as wide as, so a list's counts stand in columns.
+    var digits = Digits()
+
+    /// The most digits a list's counts have.
+    struct Digits {
+        var added = 0
+        var removed = 0
+
+        init() {}
+
+        init(_ counts: [(added: Int, removed: Int)]) {
+            added = counts.map { String(max(0, $0.added)).count }.max() ?? 0
+            removed = counts.map { String(max(0, $0.removed)).count }.max() ?? 0
+        }
+    }
+
+    /// Filled in front with spaces as wide as a digit.
+    private static func count(_ sign: String, _ value: UInt32, _ digits: Int) -> String {
+        let number = String(value)
+        return String(repeating: "\u{2007}", count: max(0, digits - number.count)) + sign + number
+    }
 
     var body: some View {
         HStack(spacing: 5) {
-            Text("+\(added)").foregroundStyle(Quiet.add)
-            Text("−\(removed)").foregroundStyle(Quiet.remove)
+            Text(Self.count("+", added, digits.added)).foregroundStyle(Quiet.add)
+            Text(Self.count("−", removed, digits.removed)).foregroundStyle(Quiet.remove)
         }
         .monospacedDigit()
         .fixedSize()

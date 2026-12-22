@@ -400,10 +400,11 @@ private struct ChangesPager: View {
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     if !files.isEmpty {
+                        let digits = LinesChanged.Digits(files.map { (doc.node($0)["add"].int ?? 0, doc.node($0)["del"].int ?? 0) })
                         VStack(spacing: 0) {
                             ForEach(files, id: \.self) { file in
                                 if file != files.first { Hairline() }
-                                fileRow(doc, file, current: step?.file == file) {
+                                fileRow(doc, file, current: step?.file == file, digits: digits) {
                                     at = all.firstIndex { $0.file == file } ?? 0
                                 }
                             }
@@ -454,15 +455,13 @@ private struct ChangesPager: View {
     private func hunk(_ doc: DiffDocument, _ step: Step) -> some View {
         let file = doc.node(step.file)
         VStack(alignment: .leading, spacing: 0) {
-            FileChange(path: file["path"].string ?? "", added: file["add"].int ?? 0, removed: file["del"].int ?? 0)
+            FileChange(
+                path: file["path"].string ?? "", added: file["add"].int ?? 0, removed: file["del"].int ?? 0,
+                note: FileChange.word(file["status"].string), weight: .semibold)
                 .padding(.horizontal, 12).frame(minHeight: 40)
             Hairline()
             if let key = step.hunk {
-                if let header = doc.node(key)["header"].string, !header.isEmpty {
-                    Text(header).font(.system(.caption, design: .monospaced)).foregroundStyle(Quiet.ink2).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(Quiet.paper2)
-                }
+                if let header = doc.node(key)["header"].string { HunkHead(header: header) }
                 HunkLines(longest: doc.lines(key).map(\.text.count).max() ?? 0) {
                     ForEach(doc.lines(key).indices, id: \.self) { index in
                         UnifiedLine(doc: doc, hunk: key, index: index, marks: true)
@@ -489,13 +488,15 @@ private struct ChangesPager: View {
         .accessibilityIdentifier("changes-hunk")
     }
 
-    private func fileRow(_ doc: DiffDocument, _ file: String, current: Bool, open: @escaping () -> Void) -> some View {
+    private func fileRow(_ doc: DiffDocument, _ file: String, current: Bool, digits: LinesChanged.Digits, open: @escaping () -> Void) -> some View {
         let node = doc.node(file)
         return Button {
             Haptics.select()
             open()
         } label: {
-            FileChange(path: node["path"].string ?? "", added: node["add"].int ?? 0, removed: node["del"].int ?? 0)
+            FileChange(
+                path: node["path"].string ?? "", added: node["add"].int ?? 0, removed: node["del"].int ?? 0,
+                note: FileChange.word(node["status"].string), digits: digits)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
                 .background(current ? Quiet.paper3 : .clear)
@@ -557,19 +558,33 @@ struct FileChange: View {
     var dimmed = false
     /// What goes on with it, before the counts.
     var note: (String, Color)? = nil
+    /// The list's widest counts.
+    var digits = LinesChanged.Digits()
+    /// Its name's: heavier where it heads the file's lines.
+    var weight = Font.Weight.regular
+
+    /// What a file's status says that its line does not: nothing for a modified one.
+    static func word(_ status: String?) -> (String, Color)? {
+        switch status {
+        case "added": ("new", Quiet.liveInk)
+        case "deleted": ("deleted", Quiet.alarmInk)
+        case "renamed", "binary", "staged", "unstaged", "untracked": (status ?? "", Quiet.ink2)
+        default: nil
+        }
+    }
 
     static func name(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? path }
 
     var body: some View {
         HStack(spacing: 8) {
             // The name whole; its folder gives way.
-            Text(Self.name(path)).foregroundStyle(dimmed ? Quiet.ink2 : Quiet.ink)
+            Text(Self.name(path)).fontWeight(weight).foregroundStyle(dimmed ? Quiet.ink2 : Quiet.ink)
                 .lineLimit(1).truncationMode(.middle).layoutPriority(1)
             Text(path.split(separator: "/").dropLast().joined(separator: "/"))
                 .foregroundStyle(Quiet.muted).lineLimit(1).truncationMode(.head)
             Spacer(minLength: 0)
             if let note { Text(note.0).foregroundStyle(note.1).fixedSize() }
-            LinesChanged(added: UInt32(max(0, added)), removed: UInt32(max(0, removed)))
+            LinesChanged(added: UInt32(max(0, added)), removed: UInt32(max(0, removed)), digits: digits)
         }
         .font(.footnote)
     }
