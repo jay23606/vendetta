@@ -1,5 +1,5 @@
 // Files, the same wherever they show: one by its path, its name, then the folder it is in; and the lines of its code.
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 import { cx } from "./controls";
 
 /** A file's name in ink, its folder quiet after it; short of room the folder gives way first. */
@@ -14,42 +14,29 @@ export function FilePath({ path, className }: { path: string; className?: string
   );
 }
 
-/** How far a line is indented, in characters: what it wraps onto lines up beneath its first word. */
-function indentOf(line: string): number {
-  let at = 0;
-  for (let i = 0; i < line.length && at < 40; i++) {
-    if (line[i] === " ") at++;
-    else if (line[i] === "\t") at += 4 - (at % 4);
-    else break;
-  }
-  return at;
+/** The blanks a line starts with and how many places they take, a tab reaching the next fourth. */
+function indentOf(line: string): { blanks: string; places: number } {
+  const blanks = /^[ \t]*/.exec(line)![0];
+  let places = 0;
+  for (const blank of blanks) places += blank === "\t" ? 4 - (places % 4) : 1;
+  return { blanks, places };
 }
 
-/** A line of code, its first word held to its indent and to the sign before it, if any: one too long for the line
-    breaks inside, and leaves no empty line above it (`.code-lead`). */
-export function CodeText({ text, sign }: { text: string; sign?: ReactNode }) {
-  const from = text.length - text.trimStart().length;
+/** A line of code after its indentation, which takes at most half of the row (`.code-line`). `op`: the "+" or "-" of a
+    changed one, said in a word to who can't see it. `end`: whether another follows in the same text. */
+export function CodeLine({ text, op, end, className }: { text: string; op?: string; end?: boolean; className?: string }) {
+  const { blanks, places } = indentOf(text);
   return (
-    <>
-      <span className="code-lead">
-        {sign}
-        {text.slice(0, from)}
-      </span>
-      {text.slice(from)}
-    </>
-  );
-}
-
-/** A line of a change under its sign: "+", "-", or neither. */
-export function CodeLine({ op, text }: { op: string; text: string }) {
-  const sign = (
-    <span className="ui-line__sign" aria-hidden>
-      {op === "-" ? "−" : op === "+" ? "+" : " "}
-    </span>
-  );
-  return (
-    <span className="ui-line__code" style={{ "--in": indentOf(text) } as CSSProperties}>
-      <CodeText text={text} sign={sign} />
+    <span className={cx("code-line", className)} style={places ? ({ "--in": places } as CSSProperties) : undefined}>
+      {(op === "+" || op === "-") && (
+        <span className={cx("code-line__sign", op === "+" ? "is-add" : "is-del")}>
+          <span aria-hidden>{op === "+" ? "+" : "−"}</span>
+          <span className="visually-hidden">{op === "+" ? "Added" : "Removed"}</span>
+        </span>
+      )}
+      {blanks && <span className="code-line__blanks">{blanks}</span>}
+      {text.slice(blanks.length)}
+      {end && "\n"}
     </span>
   );
 }

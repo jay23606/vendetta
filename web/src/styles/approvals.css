@@ -53,22 +53,17 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.code-lines__line {
-  display: block;
-  min-height: 1lh;
-  padding-left: 4ch;
-  text-indent: -4ch;
+.code-lines.is-named {
+  --deeper: 4ch;
 }
 .code-lines.is-numbered {
+  --before: calc((var(--digits) + 1.5) * 1ch);
   counter-reset: line;
 }
-.is-numbered > .code-lines__line {
-  position: relative;
+.is-numbered > .code-line {
   counter-increment: line;
-  padding-left: calc((var(--digits) + 1.5) * 1ch);
-  text-indent: 0;
 }
-.is-numbered > .code-lines__line::before {
+.is-numbered > .code-line::before {
   content: counter(line);
   content: counter(line) / "";
   position: absolute;
@@ -85,9 +80,9 @@
   display: grid;
 }
 .approval-card__diff-line {
-  display: block;
-  padding: 0 10px 0 calc(10px + 1.5ch);
-  text-indent: -1.5ch;
+  --from: 10px;
+  --before: calc(10px + 1.5ch);
+  padding-right: 10px;
 }
 .approval-card__diff-line.is-added {
   background: var(--add-ground);
@@ -97,19 +92,6 @@
 }
 .approval-card__diff-line.is-kept {
   color: var(--ink-2);
-}
-.approval-card__sign {
-  display: inline-block;
-  width: 1.5ch;
-  text-indent: 0;
-  color: var(--ink-3);
-  user-select: none;
-}
-.is-added .approval-card__sign {
-  color: var(--add);
-}
-.is-removed .approval-card__sign {
-  color: var(--del);
 }
 .approval-card__diff .approval-card__fold {
   margin-inline: 10px;

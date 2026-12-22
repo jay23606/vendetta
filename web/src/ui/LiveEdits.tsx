@@ -54,7 +54,7 @@ function LiveEditCard({ editKey, status, file }: { editKey: string; status: Wire
                 const text = kind === "+" || kind === "-" || kind === " " ? rest : raw;
                 return (
                   <div key={i} className={cx("ui-line", tone)}>
-                    <CodeLine op={kind} text={text} />
+                    <CodeLine className="ui-line__code" op={kind} text={text} />
                   </div>
                 );
               })}

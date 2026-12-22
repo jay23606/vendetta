@@ -98,12 +98,39 @@ kbd,
   font-variant-ligatures: none;
   letter-spacing: 0;
 }
-/* What a line of code starts with may not wrap, and a word joiner holds its first word to it (`CodeText`). */
-.code-lead {
+/* A line of code (`CodeLine`). Its indentation is room before it, at most half of the row, so what wraps goes on beneath
+   its first word, `--deeper` in, and always has room. Before that stands its sign or number, `--before` wide. */
+.code-line {
+  position: relative;
+  display: block;
+  min-height: 1lh;
+  padding-left: calc(var(--before, 0ch) + var(--deeper, 0ch) + min(var(--in, 0) * 1ch, 50%));
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  text-indent: calc(-1 * var(--deeper, 0ch));
+  white-space: pre-wrap;
+}
+/* The blanks themselves stand in that room. A word joiner holds the first word to them: a long one breaks inside, and
+   leaves no empty row above it. */
+.code-line__blanks {
+  margin-left: calc(var(--in) * -1ch);
   white-space: pre;
 }
-.code-lead::after {
+.code-line__blanks::after {
   content: "\2060";
+}
+.code-line__sign {
+  position: absolute;
+  left: var(--from, 0);
+  color: var(--ink-3);
+  text-indent: 0;
+  user-select: none;
+}
+.code-line__sign.is-add {
+  color: var(--add);
+}
+.code-line__sign.is-del {
+  color: var(--del);
 }
 /* Times, counts and percentages keep their width, so they line up and never shift as they tick. */
 .num,

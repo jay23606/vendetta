@@ -884,11 +884,7 @@ const Hunk = memo(function Hunk({ k, node, read, first, split, eager, markable, 
     );
   };
   const cell = (line: DiffLine | undefined) =>
-    line ? (
-      <CodeLine op={line.op} text={line.text} />
-    ) : (
-      <span className="ui-line__code is-empty" />
-    );
+    line ? <CodeLine className="ui-line__code" op={line.op} text={line.text} /> : <span className="ui-line__code is-empty" />;
   const tone = (line: DiffLine | undefined) => (line?.op === "+" ? "is-add" : line?.op === "-" ? "is-del" : line ? "is-ctx" : "is-none");
   let body: React.ReactNode;
   if (!drawn) body = <div className="ui-hunk__skip" style={{ height }} aria-hidden />;
