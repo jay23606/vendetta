@@ -21,7 +21,7 @@ A stand-in `claude` there, with the Mod's real helper, asks before a model switc
 which its Mod names and only the screen shows: while the terminal cannot be read the
 agent keeps waiting for input, whatever its status says meanwhile, whether the question
 is open is said to be unknown, a message is refused, and a switch already sent is no
-failure.
+failure, its effort following it.
 
 By default the terminal is a stand-in served by this test over the terminal protocol
 (docs/terminal-protocol.md). With `--kitty` it is an owned hidden Kitty, where a
@@ -178,7 +178,9 @@ def serve():
             log(prompt=command["text"])
             if command["text"].startswith("/model"):
                 ask(True)
-            post("/settle", id=command["id"], status="accepted")
+            # Behind a switch that still runs, the Mod holds what comes next.
+            held = {"delivery": "waiting"} if command["text"].startswith("/effort") else {}
+            post("/settle", id=command["id"], status="accepted", **held)
         time.sleep(.1)
 
 tty.setraw(0)
@@ -519,9 +521,10 @@ def check_unseen(terminal, env, log):
     reads('idle')
     terminal.readable(False)
     try:
-        switched = control.call('set_agent_choice', {'id': agent()['id'], 'model': 'haiku'}, timeout=30)
+        switched = control.call('set_agent_choice', {'id': agent()['id'], 'model': 'haiku', 'effort': 'low'}, timeout=30)
         assert switched.get('switching') is True and not switched.get('rejected'), switched
-        assert logged()[-1]['prompt'].startswith('/model'), logged()
+        assert switched['effort'] == 'low', switched
+        assert logged()[-2:] == [{'prompt': '/model haiku'}, {'prompt': '/effort low'}], logged()
         # No reading of this question yet: still nothing says it is closed.
         unknown()
     finally:

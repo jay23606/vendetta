@@ -365,6 +365,13 @@ pub(super) fn set_agent_choice(
             &mut typing_lock,
         ) {
             Ok(target) => target,
+            // The switch just sent may ask, unseen: its Mod holds this one
+            // behind it.
+            Err(InputBlockReason::ScreenUnread | InputBlockReason::HarnessUnavailable)
+                if !first && capabilities.has_mod =>
+            {
+                None
+            }
             Err(reason) => return reject(reason),
         };
         let (pane, current) = control.resolve(&id)?;
