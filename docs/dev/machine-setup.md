@@ -28,8 +28,8 @@ counts from `VENDETTA_SLOTS`, `VENDETTA_GATE_SLOTS`, `VENDETTA_INTEGRATION_SLOTS
   `VENDETTA_MAX_CPU_PRESSURE`. `VENDETTA_SLICE=0`, or no `systemd-run`, runs bare with no cap.
 - sccache: one server for every checkout; on Linux with systemd the user unit
   `vendetta-sccache.service`, else `tests/slot` starts it. Our crates compile incrementally and skip it.
-  A hung server is killed and started again by the unit within two minutes; builds started meanwhile
-  go without it, and `tests/slot` says so.
+  Builds go without a hung server, and `tests/slot` says so. `vendetta-sccache-watch.service` kills it
+  within two minutes and starts the unit; where there is no unit, the message says how to end it.
 - macOS runs bare: nothing caps the load, so run long work under `nice` with `CARGO_BUILD_JOBS`
   about half the cores. A new integration test waits while load is over `VENDETTA_MAX_LOAD`.
   `VENDETTA_PORTABLE=1` takes the macOS paths on Linux.
