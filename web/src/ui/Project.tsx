@@ -169,9 +169,9 @@ export function Project({ project }: { project: string }) {
           )}
           {shown.rows.length > 0 && (
             <section className="project-group" aria-label="Agents">
-              <SectionLabel title={<>Agents <span className="num">{shown.rows.length}</span></>} />
+              <SectionLabel title={<>Agents <span className="num">{new Set(placed.map((r) => r.topic.id)).size}</span></>} />
               <div className="list">
-                {shown.rows.map(({ p }) => (p.kind === "chat" ? row(shown.teams, chats)(p.row) : <DeclaredRow key={`${p.file.folder}#${p.agent.id}`} file={p.file} agent={p.agent} depth={p.depth} onConfirm={setConfirm} />))}
+                {shown.rows.map(({ p, topic }) => (p.kind === "chat" ? row(shown.teams, chats)(p.row) : <DeclaredRow key={`${p.file.folder}#${p.agent.id}`} file={p.file} agent={p.agent} depth={p.depth} {...teamProps(shown.teams.get(topic.id), !searching)} onConfirm={setConfirm} />))}
               </div>
             </section>
           )}

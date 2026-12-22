@@ -76,11 +76,14 @@ export function placeDeclared<R extends { topic: Declares; depth: number }>(
   return placed.map((p) => (p.kind === "chat" ? { kind: "chat", row: rows[p.index] } : { kind: "declared", file: files[p.file], agent: files[p.file].agents[p.agent], depth: p.depth }));
 }
 
-/** What folds a team reads of a placed row: a declared agent no chat shows has its place in the file for an ID. */
+/** What stands for a declared agent no chat shows, its place in the file: the ID of its folded team. */
+export const placeholderId = (file: Pick<ProjectFile, "folder">, agent: Pick<DeclaredAgent, "id">): string => `declared:${file.folder}#${agent.id}`;
+
+/** What folding a team reads of a placed row. */
 export function placedTopic<R extends { topic: { id: string; state: AgentState } }>(p: PlacedRow<R>): { id: string; state: AgentState } {
   if (p.kind === "chat") return p.row.topic;
   const state = p.agent.state === "running" ? "running" : p.agent.state === "starting" || p.agent.state === "waiting" ? "starting" : "exited";
-  return { id: `declared:${p.file.folder}#${p.agent.id}`, state };
+  return { id: placeholderId(p.file, p.agent), state };
 }
 
 /**

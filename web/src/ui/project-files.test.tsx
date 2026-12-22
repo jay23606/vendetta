@@ -311,6 +311,8 @@ test("a declared agent says its id where its name differs, and the project's sea
   await waitFor(() => expect(found().filter((name) => name === "Invoice API")).toHaveLength(2));
   await user.type(search, "backend");
   await waitFor(() => expect(found()).toEqual(["Billing lead", "Ledger tests", "Invoice API", "Invoice API"]));
+  // Listed under each of its managers, it counts once.
+  expect(norm($(".num", main.getByRole("region", { name: "Agents" })))).toBe("3");
 });
 
 test("a declared agent out of reach or in a stopped sandbox reads as unknown", async () => {
@@ -333,12 +335,25 @@ test("a declared agent out of reach or in a stopped sandbox reads as unknown", a
   await waitFor(() => expect(mark()).toBe("Unknown"));
 });
 
+test("a declared manager no chat shows folds its team, and stays folded as another team folds", async () => {
+  const { user, store } = await open("#/project/billing");
+  await waitFor(() => expect(store.projectFiles?.some((f) => f.folder === "/home/demo/billing")).toBe(true));
+  const file = store.projectFiles!.find((f) => f.folder === "/home/demo/billing")!;
+  const { DeclaredRow } = await import("./ProjectFiles");
+  const shown = render(<DeclaredRow file={file} agent={file.agents.find((a) => a.id === "docs")!} depth={0} team={2} onConfirm={() => {}} />);
+  await user.click(within(shown.container).getByRole("button", { name: "Hide 2 agents" }));
+  store.toggleTeam("t16");
+  expect(store.foldedTeams).toEqual(["declared:/home/demo/billing#docs", "t16"]);
+});
+
 test("a project's search opens the folded team that holds the match, with nothing to fold there", async () => {
   const { user } = await open("#/project/billing", { foldedTeams: JSON.stringify(["t16"]) });
   const main = within(screen.getByRole("main", { name: "billing" }));
   const agents = () => main.getByRole("region", { name: "Agents" });
   const found = () => all(".row", agents()).map((r) => r.dataset.declared ?? norm($(".row__title", r)));
-  // Folded, it hides those no chat shows too, and says how many.
+  const counted = () => norm($("h2 .num, h3 .num, .num", agents()));
+  // Folded, it hides those no chat shows too, and says how many; the count stays.
+  await waitFor(() => expect(counted()).toBe("5"));
   await waitFor(() => expect(found()).toEqual(["Billing lead", "Invoice export"]));
   await waitFor(() => expect(all(".team-fold", agents()).map((b) => b.getAttribute("aria-label"))).toEqual(["Show 3 agents"]));
   expect(all(".team-fold", agents()).filter((b) => !(b as HTMLButtonElement).disabled)).not.toHaveLength(0);
