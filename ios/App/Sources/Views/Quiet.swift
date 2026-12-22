@@ -28,7 +28,7 @@ enum Quiet {
     static let ink2UI = dynamicUI(0x555b66, 0xa4a9b1)
     /// Times, counts and section labels.
     static let muted = Color(uiColor: mutedUI)
-    static let mutedUI = dynamicUI(0x686f79, 0x868c95)
+    static let mutedUI = dynamicUI(0x60676f, 0x8b919a)
     /// What may be missed: a placeholder, a separator's dot.
     static let faint = Color(uiColor: faintUI)
     static let faintUI = dynamicUI(0x7b828c, 0x747a83)
@@ -84,15 +84,15 @@ enum Quiet {
     static let limit = Color(uiColor: limitUI)
     static let limitUI = dynamicUI(0xcc5f12, 0xff9950)
     static let liveInk = Color(uiColor: liveInkUI)
-    static let liveInkUI = dynamicUI(0x0f7a49, 0x3ecf8e)
+    static let liveInkUI = dynamicUI(0x0e7747, 0x3ecf8e)
     static let readyInk = Color(uiColor: readyInkUI)
     static let readyInkUI = dynamicUI(0x1f62d0, 0x5b9eff)
     static let askInk = Color(uiColor: askInkUI)
     static let askInkUI = dynamicUI(0x8f5e00, 0xf2b63c)
     static let alarmInk = Color(uiColor: alarmInkUI)
-    static let alarmInkUI = dynamicUI(0xc9352b, 0xff6a61)
+    static let alarmInkUI = dynamicUI(0xc13028, 0xff6a61)
     static let limitInk = Color(uiColor: limitInkUI)
-    static let limitInkUI = dynamicUI(0xb04e0a, 0xff9950)
+    static let limitInkUI = dynamicUI(0xa94a08, 0xff9950)
     /// A sign cut into a filled tone.
     static let onTone = Color(uiColor: dynamicUI(0xffffff, 0x0b0c0e))
     /// How much is used, as a bar: a colour of its own, as green says at work; amber and red as it runs out.
@@ -150,8 +150,8 @@ enum Quiet {
     }
 
     /// Added and removed lines: their counts, and the grounds of the lines.
-    static let addUI = dynamicUI(0x14804f, 0x4fd39a)
-    static let removeUI = dynamicUI(0xc9352b, 0xff7d75)
+    static let addUI = dynamicUI(0x0e7747, 0x4fd39a)
+    static let removeUI = dynamicUI(0xc13028, 0xff7d75)
     static let add = Color(uiColor: addUI)
     static let remove = Color(uiColor: removeUI)
     static let diffAdd = Color(uiColor: diffAddUI)

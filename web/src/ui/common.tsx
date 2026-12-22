@@ -18,7 +18,6 @@ export {
   DeletesIn,
   EphemeralMark,
   KeptMark,
-  MemberTag,
   MutedMark,
   SandboxMark,
   TeamTags,

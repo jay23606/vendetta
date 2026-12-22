@@ -39,6 +39,10 @@
   height: 34px;
   padding: 0 1px;
 }
+.dash-lane__glyph {
+  display: inline-flex;
+  margin-right: 1px;
+}
 .dash-lane__head h2 {
   font-size: var(--text-xs);
   font-weight: 600;
@@ -238,7 +242,7 @@
     visibility: hidden;
   }
 }
-/* What it waits for in full, the tool it runs, or its last reply. */
+/* What it waits for, cut at four lines until opened; the tool it runs, or its last reply, at two. */
 .dash-card__line {
   margin: 0;
   overflow: hidden;
@@ -254,12 +258,16 @@
   -webkit-line-clamp: 4;
   color: var(--ink);
 }
+.dash-card__line.is-open {
+  display: block;
+}
 .dash-card__opened {
   min-width: 0;
   font-size: var(--text-sm);
   line-height: 1.45;
 }
-/* The rest of a reply, at the end of its second line. */
+/* The rest of a reply or of what it waits for, at the end of the last line shown; opened, beneath it. */
+.dash-card__ask,
 .dash-card__reply {
   position: relative;
 }
@@ -286,6 +294,11 @@
   background: linear-gradient(to right, transparent, var(--panel) 22px);
   font-size: var(--text-sm);
   line-height: 1.4;
+}
+.dash-card__line.is-open + .dash-card__reply-toggle {
+  position: static;
+  padding-left: 0;
+  background: none;
 }
 /* Where it runs, then how far it is, who helps it or whom it helps, and what started it. */
 .dash-card__foot {

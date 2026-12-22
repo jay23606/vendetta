@@ -41,7 +41,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  height: 20px;
+  min-height: 1.25rem;
 }
 .chat__lines {
   display: grid;
@@ -52,15 +52,18 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: 20px;
+  min-height: 1.25rem;
 }
 .chat__title h1 {
   overflow: hidden;
   font-size: var(--text-body);
   font-weight: 600;
-  line-height: 20px;
+  line-height: 1.334;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.chat__title.is-dimmed .chat-picture {
+  opacity: 0.55;
 }
 .chat__about {
   display: block;
@@ -105,9 +108,9 @@
   color: var(--tone-alarm-ink);
 }
 .chat__place {
-  height: 18px;
+  min-height: 1.125rem;
   font-size: var(--text-sm);
-  line-height: 18px;
+  line-height: 1.385;
 }
 .chat__actions {
   flex: none;

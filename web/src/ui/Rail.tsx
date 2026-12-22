@@ -9,7 +9,7 @@ import { useMasterUsage } from "./plugin/UsagePart";
 import { type Screen, useNeeds, useScreens } from "./screens";
 import { HintChip, runAction, useActionKey, useHint, useShortcut } from "./shortcuts";
 import { UsageDialog } from "./Usage";
-import { usePhone } from "./viewport";
+import { useNarrow, usePhone } from "./viewport";
 
 /** One place to go: its icon over its name, a count or what is new beside the icon, its key in the tooltip and as a chip while Alt is held. */
 function RailItem({ id, label, icon, count, dot, detail, title, current, asks = false, onClick }: {
@@ -101,7 +101,7 @@ function Screens() {
   const needs = useNeeds();
   const screens = useScreens();
   const usage = screens.find((screen) => screen.usage);
-  const narrow = useApp(() => window.innerWidth < 900);
+  const narrow = useNarrow();
   const home = screens.find((screen) => screen.home);
   // A plugin's home page has the key as a screen of its own.
   useShortcut("overview", () => store.showOverview(), !home);

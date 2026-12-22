@@ -3,6 +3,7 @@
 // dialog's checks, deleting from History, and the Master and root chats' pictures stay there too
 // for now:
 // e2e/overview-history.spec.ts.
+import { act } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { agentsSent, all, mock, openApp, row, screen, strip, waitFor, within, doAction } from "../test/app";
 
@@ -230,4 +231,24 @@ test("shows a rename as pending until Vendetta answers", async () => {
   expect(within(document.querySelector<HTMLElement>(".chat__head")!).getByRole("status", { name: "Renaming" })).toBeInTheDocument();
   await waitFor(() => row("Shop checkout"));
   await waitFor(() => expect(screen.queryAllByRole("status", { name: "Renaming" })).toHaveLength(0));
+});
+
+test("History lists each section by the ages its rows say, newest first", async () => {
+  const { user, store } = await openApp("#/");
+  await showHistory(user);
+  await waitFor(() => historyRow("Flaky test triage"));
+  const lines = () => all(".sidebar .row--history").map((el) => `${el.querySelector(".row__title")?.textContent} ${el.querySelector(".row__time")?.textContent ?? ""}`);
+  const ended = () => lines().filter((line) => /^(Personal coach|Flaky test triage) /.test(line));
+  expect(ended()).toEqual(["Personal coach 1d", "Flaky test triage 2d"]);
+  // The two swap their times, in the order the server gave them.
+  const [coach, triage] = ["Personal coach", "Flaky test triage"].map((title) => store.history!.find((e) => e.title === title)!.updatedMs);
+  act(() => {
+    store.history = store.history!.map((e) => (e.title === "Personal coach" ? { ...e, updatedMs: triage } : e.title === "Flaky test triage" ? { ...e, updatedMs: coach } : e));
+    store.changed();
+  });
+  expect(ended()).toEqual(["Flaky test triage 1d", "Personal coach 2d"]);
+  // A chat's own last message counts, whatever its entry says.
+  expect(lines()[0]).not.toMatch(/^Checkout copy /);
+  await mock(`/say?topic=t4&text=${encodeURIComponent("Done with the copy.")}`);
+  await waitFor(() => expect(lines().filter((line) => !line.endsWith(" ") && !line.startsWith("Master"))[0]).toBe("Checkout copy now"));
 });

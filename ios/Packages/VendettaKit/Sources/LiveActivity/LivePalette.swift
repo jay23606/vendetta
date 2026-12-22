@@ -14,7 +14,7 @@ public enum LiveTone {
         case "alarm": (0xdc3f35, 0xff6a61)
         case "ok", "live": (0x16955c, 0x3ecf8e)
         case "limit": (0xcc5f12, 0xff9950)
-        case "muted": (0x686f79, 0x868c95)
+        case "muted": (0x60676f, 0x8b919a)
         case "bar": (0x64778f, 0x8fa5c0)
         default: (0x2f74e6, 0x5b9eff)
         }
@@ -23,9 +23,9 @@ public enum LiveTone {
     private static func words(_ tone: String?) -> (UInt32, UInt32) {
         switch tone {
         case "ask": (0x8f5e00, 0xf2b63c)
-        case "alarm": (0xc9352b, 0xff6a61)
-        case "ok", "live": (0x0f7a49, 0x3ecf8e)
-        case "limit": (0xb04e0a, 0xff9950)
+        case "alarm": (0xc13028, 0xff6a61)
+        case "ok", "live": (0x0e7747, 0x3ecf8e)
+        case "limit": (0xa94a08, 0xff9950)
         case "muted", "bar": fill(tone)
         default: (0x1f62d0, 0x5b9eff)
         }

@@ -72,7 +72,7 @@ An agent can show an activity of its own with `vendetta live start`: a title, a 
 
 ### One chat's figures
 
-A chat's title opens the agent's host, model, effort, context and plan limits at a glance. **Usage details** there, or **Usage & Context** in the chat's menu, opens every figure, read from the agent's own records on your host:
+A chat's title opens the agent's host, model, effort, context and plan limits at a glance. **Usage details** there, or **Usage & context** in the chat's menu, opens every figure, read from the agent's own records on your host:
 
 ::clip{slug=usage}
 

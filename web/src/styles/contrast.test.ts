@@ -9,11 +9,19 @@ const token = (name: string) => {
   if (!found) throw new Error(`no --${name}`);
   return [found[1], found[2]];
 };
-const light = (hex: string) => {
-  const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+const rgb = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+/** A see-through token over a ground. */
+const over = (name: string, scheme: number, ground: number[]) => {
+  const found = [...(new RegExp(`--${name}: light-dark\\((.+)\\);`).exec(css)?.[1] ?? "").matchAll(/rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)/g)][scheme];
+  if (!found) throw new Error(`no --${name}`);
+  const [r, g, b, share] = found.slice(1).map(Number);
+  return [r, g, b].map((v, i) => v * share + ground[i] * (1 - share));
+};
+const light = (colour: number[]) => {
+  const [r, g, b] = colour.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
-const contrast = (a: string, b: string) => {
+const contrast = (a: number[], b: number[]) => {
   const [low, high] = [light(a), light(b)].sort((x, y) => x - y);
   return (high + 0.05) / (low + 0.05);
 };
@@ -21,10 +29,19 @@ const contrast = (a: string, b: string) => {
 const TONES = ["live", "ready", "ask", "alarm", "limit"].map((tone) => `tone-${tone}-ink`);
 
 describe.each(["day", "night"].map((name, scheme) => ({ name, scheme })))("$name", ({ scheme }) => {
+  const colour = (name: string) => rgb(token(name)[scheme]);
   test.each(["ink", "ink-2", "ink-3", ...TONES])("--%s on every ground", (ink) => {
-    for (const ground of ["bg", "panel", "rise", "fill"]) expect(contrast(token(ink)[scheme], token(ground)[scheme]), ground).toBeGreaterThanOrEqual(4.5);
+    for (const ground of ["bg", "panel", "rise", "fill"]) expect(contrast(colour(ink), colour(ground)), ground).toBeGreaterThanOrEqual(4.5);
+  });
+  // The list's rows, a panel's, and a menu's.
+  test.each(["ink", "ink-2", "ink-3", ...TONES])("--%s on a hovered row", (ink) => {
+    for (const ground of ["bg", "panel", "rise"]) expect(contrast(colour(ink), over("hover", scheme, colour(ground))), ground).toBeGreaterThanOrEqual(4.5);
+  });
+  test.each(["add", "del"])("--%s on every ground, a hovered row, and its own lines", (ink) => {
+    for (const ground of ["bg", "panel", "rise", "fill"]) expect(contrast(colour(ink), colour(ground)), ground).toBeGreaterThanOrEqual(4.5);
+    for (const tint of ["hover", `${ink}-ground`]) expect(contrast(colour(ink), over(tint, scheme, colour("panel"))), tint).toBeGreaterThanOrEqual(4.5);
   });
   test.each(TONES)("words on a fill of --%s", (fill) => {
-    expect(contrast(token("on-tone")[scheme], token(fill)[scheme])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colour("on-tone"), colour(fill))).toBeGreaterThanOrEqual(4.5);
   });
 });

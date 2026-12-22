@@ -1238,14 +1238,16 @@ fn lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
 }
 
 /// A reply's first line as its row says it. One that only leads in to a list, as "Two things:"
-/// does, says nothing alone: the list's first item follows it. Code in a block is never the line.
+/// does, says nothing alone: the list's first item follows it. Neither code in a block nor a
+/// table is ever the line.
 fn opening(text: &str) -> String {
     let mut in_code = false;
     let mut said = lines(text)
         .filter(|line| {
-            let fence = line.trim_start().starts_with("```");
+            let line = line.trim_start();
+            let fence = line.starts_with("```");
             in_code ^= fence;
-            !fence && !in_code
+            !fence && !in_code && !line.starts_with('|')
         })
         .map(plain_line)
         .filter(|line| !line.is_empty());

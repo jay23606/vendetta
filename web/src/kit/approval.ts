@@ -29,7 +29,6 @@ export interface ApprovalCard {
   note: string | null;
 }
 
-
 const cards = new WeakMap<Wire.Approval, ApprovalCard | undefined>();
 
 /** The card of a message's permission dialog; undefined for any other message. */

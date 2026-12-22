@@ -371,6 +371,13 @@ fn a_reply_that_opens_with_a_list_previews_its_first_item() {
         "Run this: Then push."
     );
     assert_eq!(preview("```sh\nls\n```\nThat lists it."), "That lists it.");
+    // Nor is a table.
+    let table = "I read four:\n\n| PR | Verdict |\n|---|---|\n| #1 | Merge |";
+    assert_eq!(preview(table), "I read four:");
+    assert_eq!(
+        preview(&format!("{table}\n\nThe first can go in.")),
+        "I read four: The first can go in."
+    );
     assert_eq!(preview("Left:\n- [X] The export"), "Left: The export");
 }
 

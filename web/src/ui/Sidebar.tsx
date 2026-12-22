@@ -567,8 +567,6 @@ export function Sidebar() {
   );
 }
 
-export { Trash2 };
-
 /** The chosen chats, deleted once confirmed in one dialog; choosing ends then. */
 function deleteChosen(ids: string[]): Confirmation {
   const asked = deleteConfirmation(ids.map(chatTarget));

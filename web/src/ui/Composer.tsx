@@ -44,9 +44,8 @@ function ComposerFacts({ topic, running, onUsage }: { topic: string; running: bo
         </button>
       )}
       {percent !== undefined && (
-        <button type="button" className="composer__setting composer__context" data-fill={fill(percent)} onClick={onUsage} title={contextLine(facts.context)} aria-label={`Context ${percent}% used`}>
-          <span className="num">{percent}%</span>
-          <span className="composer__context-word"> of context</span>
+        <button type="button" className="composer__setting composer__context num" data-fill={fill(percent)} onClick={onUsage} title={contextLine(facts.context)} aria-label={`Context ${percent}% used`}>
+          {percent}% context
         </button>
       )}
     </>

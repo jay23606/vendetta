@@ -3,6 +3,7 @@
 // conversations, and a phone's pages. How cards travel between lanes, the todo bar's width,
 // what a phone's pager scrolls into view, and frame times with many cards need a browser:
 // e2e/dashboard.spec.ts.
+import { act } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { all, mock, openApp, poll, reloadApp, screen, sentFrames, waitFor, within, doAction } from "../test/app";
 
@@ -96,6 +97,28 @@ describe("desktop", () => {
     await waitFor(() => expect(count("Needs you")).toHaveTextContent(/^2$/));
     // The agent goes on working, then is ready.
     await waitFor(() => expect(lane("Working").queryByRole("group", { name: "Fix the HUD resize" }) ?? lane("Ready").queryByRole("group", { name: "Fix the HUD resize" })).not.toBeNull());
+  });
+
+  test("each lane's title has its state's mark, and a long command opens to all of it", async () => {
+    // Only its height tells a line that is cut: no layout here.
+    const tall = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
+    Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get() { return (this as Element).classList.contains("is-ask") && this.textContent.startsWith("Wants to run") ? 200 : 0; } });
+    try {
+      const { user } = await openDash();
+      await waitFor(() => expect(cardEl("Release notes")).toBeInTheDocument());
+      expect(laneEl("Needs you").querySelector(".dash-lane__head .state-dot")).toHaveClass("tone-ask");
+      expect(laneEl("Working").querySelector(".dash-lane__head .state-dot")).toHaveClass("tone-live");
+      const all = await within(cardEl("Release notes")).findByRole("button", { name: "Show all" });
+      expect(within(cardEl("Fix the HUD resize")).queryByRole("button", { name: "Show all" })).toBeNull();
+      act(() => all.focus());
+      await user.keyboard("{Enter}");
+      expect(cardEl("Release notes").querySelector(".dash-card__line")).toHaveClass("is-open");
+      expect(location.hash).toBe("#/p/dashboard/overview");
+      await user.click(within(cardEl("Release notes")).getByRole("button", { name: "Show less" }));
+      expect(cardEl("Release notes").querySelector(".dash-card__line")).not.toHaveClass("is-open");
+    } finally {
+      if (tall) Object.defineProperty(Element.prototype, "scrollHeight", tall);
+    }
   });
 
   test("approves and denies on the card, by button and by key", async () => {

@@ -186,7 +186,7 @@ export function ActionHint({ action, className }: { action: BindingId; className
   return keys ? <HintChip keys={keys} className={className} /> : null;
 }
 
-/** The chats the list shows, top to bottom: what is folded away or past a project's limit is not among them. */
+/** The chats the list or History shows, top to bottom: what is folded away or past a project's limit is not among them. */
 let listed: readonly string[] = [];
 
 /** Says which chats the list shows now. */

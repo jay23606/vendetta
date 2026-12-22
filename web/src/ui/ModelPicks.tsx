@@ -1,6 +1,7 @@
 // What a running agent runs on, its model and effort, each changed where it is shown.
 import { useEffect, useState } from "react";
 import { choiceOffered, choicePossible, modelProblem, providerChoices } from "../kit/launch";
+import { unreachableWorker } from "../kit/models";
 import type { AgentInfo } from "../kit/usage";
 import { store, useApp } from "../model/store";
 import { Button, Spinner } from "./common";
@@ -11,12 +12,17 @@ const OTHER_MODEL = "\u0000other";
 /**
  * An agent's model and effort: as pickers where its provider takes a change live, each sent as it is picked, a
  * typed model on Switch or Enter; as words where it does not. The pickers stand still until what its provider
- * takes was read. The figures are read again once a change was taken.
+ * takes was read, and while its host is out of reach. The figures are read again once a change was taken.
  */
 export function ModelPicks({ topic, info, reread }: { topic: string; info: AgentInfo; reread: () => void }) {
   const known = useApp((s) => providerChoices(s.launchOptions, info.provider));
   const reading = useApp((s) => !s.launchOptions && choicePossible(s.state.topics[topic]));
   const offered = useApp((s) => choiceOffered(s.state.topics[topic], known));
+  const away = useApp((s) => {
+    const at = s.state.topics[topic];
+    return unreachableWorker(at, s.endpoints) ? `${s.workerNameOf(at?.worker)} is unreachable` : undefined;
+  });
+  const still = reading || !!away;
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const [sending, setSending] = useState(false);
@@ -53,9 +59,9 @@ export function ModelPicks({ topic, info, reread }: { topic: string; info: Agent
       <select
         className="model-picks__name"
         aria-label="Switch model"
-        title={model?.id || undefined}
+        title={away ?? (model?.id || undefined)}
         value={typing ? OTHER_MODEL : (listed?.id ?? "")}
-        disabled={sending || reading}
+        disabled={sending || still}
         onChange={(e) => {
           const { value } = e.target;
           if (value === OTHER_MODEL) setTyping(true);
@@ -71,7 +77,7 @@ export function ModelPicks({ topic, info, reread }: { topic: string; info: Agent
         <option value={OTHER_MODEL}>Other…</option>
       </select>
       {choices.efforts.length > 0 && (
-        <select className="model-picks__effort" aria-label="Switch effort" value={model?.effort ?? ""} disabled={sending || reading} onChange={(e) => e.target.value && void send({ model: "", effort: e.target.value })}>
+        <select className="model-picks__effort" aria-label="Switch effort" title={away} value={model?.effort ?? ""} disabled={sending || still} onChange={(e) => e.target.value && void send({ model: "", effort: e.target.value })}>
           {!model?.effort && <option value="">Default effort</option>}
           {model?.effort && !choices.efforts.includes(model.effort) && <option value={model.effort}>{model.effort}</option>}
           {choices.efforts.map((effort) => (
@@ -82,7 +88,8 @@ export function ModelPicks({ topic, info, reread }: { topic: string; info: Agent
         </select>
       )}
       {sending && <Spinner size={12} label="Switching" />}
-      {typing && (
+      {away && <span className="model-picks__why">{away}</span>}
+      {typing && !away && (
         <span className="model-picks__typed">
           <input
             className="mono"

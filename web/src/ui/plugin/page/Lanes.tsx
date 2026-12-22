@@ -3,7 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { type CSSProperties, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import type { OverviewAgent } from "../../../kit/overview";
 import { type UiAsk, type UiNode, nodeActions, teamOf, treePath, treeWords } from "../../../kit/ui";
-import { cx } from "../../common";
+import { StateGlyph, cx } from "../../common";
 import { AgentCard, type CardAction } from "../AgentCard";
 import { AskDialog } from "../Ask";
 import { Count } from "../motion";
@@ -75,12 +75,21 @@ function LaneBody({ node }: { node: UiNode }) {
 /** What a lane counts: its children that show, less cards answered here. */
 const laneCount = (c: ReturnType<typeof usePage>, node: UiNode): number => shownChildren(c, node).length;
 
+type LaneState = "question" | "running" | "idle" | "exited";
+const isLaneState = (state: unknown): state is LaneState => state === "question" || state === "running" || state === "idle" || state === "exited";
+
 export function LaneColumn({ k, node }: { k: string; node: UiNode }) {
   const c = usePage();
   const id = text(node.id) || k;
   return (
     <section className={cx("dash-lane", `is-${id}`)} aria-label={text(node.title)}>
       <header className="dash-lane__head">
+        {/* Its title says what it holds: the mark is for the eye. */}
+        {isLaneState(node.state) && (
+          <span className="dash-lane__glyph" aria-hidden>
+            <StateGlyph state={node.state} size={14} />
+          </span>
+        )}
         <h2>{text(node.title)}</h2>
         {node.count !== "none" && <Count value={laneCount(c, node)} />}
       </header>

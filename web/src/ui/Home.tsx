@@ -176,7 +176,7 @@ const live = (t: PersonalTask) => t.status !== "done" && t.status !== "canceled"
 
 function Today() {
   const list = useApp((s) => s.tasks);
-  useMinute();
+  const minute = useMinute();
   const rows = useMemo(() => {
     if (!list?.available) return [];
     const now = new Date();
@@ -185,9 +185,15 @@ function Today() {
     const held = (title: string) => sections.find((s) => s.title === title && !s.project)?.tasks ?? [];
     const due = new Set(held("Today"));
     const late = held("Overdue").map((task) => ({ id: `${task.id}-late`, task, late: true, time: undefined as Date | undefined }));
-    const today = agenda(list, now, now).flatMap((e) => (due.has(e.task) ? [{ id: e.id, task: e.task, late: false, time: e.time }] : []));
-    return [...late, ...today].slice(0, ROWS);
-  }, [list]);
+    // One that starts and is due today shows once, at the first hour it names.
+    const today = new Map<string, { id: string; task: PersonalTask; late: boolean; time?: Date }>();
+    for (const { id, task, time } of agenda(list, now, now)) {
+      if (due.has(task) && (!today.has(task.id) || (time && !today.get(task.id)!.time))) today.set(task.id, { id, task, late: false, time });
+    }
+    return [...late, ...today.values()].slice(0, ROWS);
+    // The minute moves what is due, late, snoozed, and today.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list, minute]);
   // Without a task list, or before it is read, there is nothing to say of today.
   if (!list?.available) return null;
   const zone = validZone(list.timezone) ? list.timezone : undefined;
