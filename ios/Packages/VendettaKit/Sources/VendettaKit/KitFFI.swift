@@ -28499,11 +28499,12 @@ public func taskPriorityLabel(priority: String) -> String  {
 /**
  * [`sections`] over JSON.
  */
-public func taskSections(tasks: String, nowMs: Double, byProject: Bool) -> String  {
+public func taskSections(tasks: String, nowMs: Double, tomorrowMs: Double, byProject: Bool) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_task_sections(
         FfiConverterString.lower(tasks),
         FfiConverterDouble.lower(nowMs),
+        FfiConverterDouble.lower(tomorrowMs),
         FfiConverterBool.lower(byProject),$0
     )
 })
@@ -29864,7 +29865,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_task_priority_label() != 29117) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_task_sections() != 62597) {
+    if (uniffi_vendetta_kit_checksum_func_task_sections() != 46980) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_task_status_label() != 30359) {

@@ -443,18 +443,20 @@ struct ListLabel<Trailing: View>: View {
     var title: String
     var count: Int?
     var open: Bool?
+    var tint = Quiet.muted
     @ViewBuilder var trailing: Trailing
 
-    init(_ title: String, count: Int? = nil, open: Bool? = nil, @ViewBuilder trailing: () -> Trailing) {
+    init(_ title: String, count: Int? = nil, open: Bool? = nil, tint: Color = Quiet.muted, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.count = count
         self.open = open
+        self.tint = tint
         self.trailing = trailing()
     }
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted).lineLimit(1).layoutPriority(1)
+            Text(title).font(Quiet.Fonts.section).foregroundStyle(tint).lineLimit(1).layoutPriority(1)
             if let count { Text("\(count)").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint) }
             if let open {
                 Image(systemName: "chevron.down")
@@ -473,8 +475,8 @@ struct ListLabel<Trailing: View>: View {
 }
 
 extension ListLabel where Trailing == EmptyView {
-    init(_ title: String, count: Int? = nil, open: Bool? = nil) {
-        self.init(title, count: count, open: open) { EmptyView() }
+    init(_ title: String, count: Int? = nil, open: Bool? = nil, tint: Color = Quiet.muted) {
+        self.init(title, count: count, open: open, tint: tint) { EmptyView() }
     }
 }
 

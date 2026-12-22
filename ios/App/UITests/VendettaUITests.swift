@@ -557,11 +557,12 @@ final class VendettaUITests: XCTestCase {
     func testTasksList() {
         let app = launch()
         goTo(app, "Tasks")
-        // Every task, by project, personal first: a row is a button that reads its title and due date.
+        // What is late or due today, then the rest by project: a row is a button that reads its title and due date.
         let passport = app.buttons["task-task-passport"]
         XCTAssertTrue(passport.waitForExistence(timeout: 5))
         XCTAssertTrue(passport.label.hasPrefix("Renew passport"), passport.label)
         XCTAssertTrue(passport.label.contains("Due"), passport.label)
+        XCTAssertTrue(app.staticTexts["Overdue"].exists)
         XCTAssertTrue(app.staticTexts["Personal"].exists)
         screenshot(app, "tasks")
     }
