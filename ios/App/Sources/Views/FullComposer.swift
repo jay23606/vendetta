@@ -210,6 +210,8 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
     @State private var editing: EditingPhoto?
     /// The microphone was tapped while it waits: a line says why.
     @State private var askedVoice = false
+    /// Two lines of text at the size read.
+    @ScaledMetric(relativeTo: .body) private var twoLines: CGFloat = 44
 
     /// Why the microphone records nothing now.
     private var waits: String? {
@@ -236,8 +238,8 @@ struct FullEditor<Top: View, Middle: View, Actions: View>: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            // A line or two stays, whatever stands under it.
-            .frame(minHeight: 72, maxHeight: .infinity, alignment: .top)
+            // Two lines stay, whatever stands under them.
+            .frame(minHeight: 28 + twoLines, maxHeight: .infinity, alignment: .top)
             .accessibilityIdentifier("full-composer")
             if !attachments.isEmpty || model.preparing > 0 {
                 AttachmentTray(attachments: $attachments, edit: { editing = EditingPhoto(index: $0) }) { index in

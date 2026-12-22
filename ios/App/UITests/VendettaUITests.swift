@@ -531,6 +531,38 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["New agent"].waitForExistence(timeout: 10))
     }
 
+    /// The harness a sandbox shows in place of the one picked is a pick once tapped: its host starts it too.
+    func testTheHarnessASandboxShowsIsAPickOnceTapped() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestScenario", "paired"]
+        app.launchEnvironment["MUX_FLEET"] = "1"
+        app.launch()
+        launched = app
+        startNewAgent(app)
+        let harness = app.buttons["new-chat-provider"]
+        func pick(harness name: String) {
+            XCTAssertTrue(harness.waitForExistence(timeout: 5))
+            harness.tap()
+            app.buttons[name].firstMatch.tap()
+        }
+        func pick(place: String) {
+            app.buttons["new-chat-place"].tap()
+            let row = app.buttons["new-chat-place-\(place)"]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.tap()
+            XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        }
+        pick(harness: "Codex")
+        pick(place: "vm/build")
+        XCTAssertEqual(harness.value as? String, "Claude")
+        pick(place: "desk")
+        XCTAssertEqual(harness.value as? String, "Codex")
+        pick(place: "vm/build")
+        pick(harness: "Claude")
+        pick(place: "desk")
+        XCTAssertEqual(harness.value as? String, "Claude")
+    }
+
     /// At a large text size the form's name keeps clear of Cancel and the flame, an agent's and a manager's.
     func testANewChatsBarKeepsApartAtLargeText() {
         let app = launch("paired", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
@@ -543,7 +575,8 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["start-manager"].waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(cancel.frame.maxX, kind.frame.minX)
         XCTAssertLessThanOrEqual(kind.frame.maxX, flame.frame.minX)
-        // Its choices scroll, so Start stays above the keyboard.
+        // Two lines for what the team should do; its choices scroll, so Start stays above the keyboard.
+        XCTAssertGreaterThanOrEqual(app.textViews["full-composer"].frame.height, 96)
         XCTAssertTrue(app.buttons["start-manager"].isHittable)
         XCTAssertGreaterThan(cancel.frame.minY, 50)
         screenshot(app, "new-manager-large")

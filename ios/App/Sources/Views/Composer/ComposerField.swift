@@ -92,6 +92,7 @@ struct ComposerField: UIViewRepresentable {
             editor?.view = view
         }
         view.placeholder = placeholder
+        view.placeholderWraps = fills
         view.accessibilityLabel = placeholder
         // Focus follows the binding; the next layout pass takes the first responder.
         if focused, !view.isFirstResponder {
@@ -218,6 +219,14 @@ final class PastingTextView: UITextView {
         didSet {
             guard placeholder != oldValue else { return }
             placeholderLabel.text = placeholder
+            if !placeholderLabel.isHidden { setNeedsLayout() }
+        }
+    }
+    /// It takes as many lines as its words, where the field is tall enough for them.
+    var placeholderWraps = false {
+        didSet {
+            guard placeholderWraps != oldValue else { return }
+            placeholderLabel.numberOfLines = placeholderWraps ? 0 : 1
             if !placeholderLabel.isHidden { setNeedsLayout() }
         }
     }
