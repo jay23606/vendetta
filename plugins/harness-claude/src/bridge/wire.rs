@@ -56,7 +56,7 @@ pub(super) struct WireSnapshot {
     #[serde(default)]
     pub(super) stopped: bool,
     #[serde(default)]
-    pub(super) approval: Option<Value>,
+    pub(super) approvals: Vec<Value>,
     #[serde(default)]
     pub(super) dialog: Option<Value>,
     #[serde(default)]
@@ -113,9 +113,9 @@ pub(super) struct Snapshot {
     /// Escape in the terminal stopped the session, and nobody has typed
     /// there since: Claude drops the Mod's prompts.
     pub(super) stopped: bool,
-    /// The main loop's permission dialog open now, which the owner can answer
-    /// from Vendetta.
-    pub(super) approval: Option<Approval>,
+    /// The permission dialogs open now, a subagent's too, oldest first: the
+    /// owner can answer each from Vendetta unless it is `terminal`.
+    pub(super) approvals: Vec<Approval>,
     /// A dialog open in Claude's terminal that the Mod did not raise and
     /// cannot answer.
     pub(super) dialog: Option<native::Dialog>,
@@ -160,7 +160,7 @@ impl Snapshot {
                 .collect(),
             usage: part(wire.usage),
             stopped: wire.stopped,
-            approval: part(wire.approval),
+            approvals: approvals(wire.approvals),
             dialog: part::<native::Dialog>(wire.dialog).filter(|dialog| dialog.validate().is_ok()),
             unseen: part::<native::Dialog>(wire.unseen)
                 .filter(|dialog| dialog.validate().is_ok() && dialog.question.is_some()),
@@ -172,6 +172,21 @@ impl Snapshot {
             turn: token(wire.turn),
         })
     }
+}
+/// The dialogs that can be shown, as far as an inspection's answer holds them:
+/// any other is answered in the terminal, and the state still counts.
+fn approvals(sent: Vec<Value>) -> Vec<Approval> {
+    let mut left = MAX_APPROVALS_BYTES;
+    sent.into_iter()
+        .take(native::MAX_APPROVALS)
+        .filter_map(|value| {
+            let bytes = value.to_string().len();
+            let approval: Approval = serde_json::from_value(value).ok()?;
+            approval.validate().ok()?;
+            left = left.checked_sub(bytes)?;
+            Some(approval)
+        })
+        .collect()
 }
 /// A subagent's call as the Mod sends it: the tool and the first line of each
 /// string field of its input, which the shown line picks from.
@@ -347,6 +362,8 @@ pub(super) struct Pending {
     pub(super) queued: Option<Queued>,
     /// A text submission, whose acceptance names its fate by this command's id.
     pub(super) submit: bool,
+    /// The approval this answers, gone once it is accepted.
+    pub(super) approval: Option<String>,
 }
 /// A busy native session queues remote prompts; `$.prompt.submit` settles
 /// only at dequeue, and Claude hides a mod's own queue rows from its hooks.

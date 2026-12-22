@@ -13,6 +13,7 @@ use vendetta_kit::approval::ApprovalCard;
 use vendetta_kit::list_state::{self, Kind as Section, StateChat};
 use vendetta_kit::models::AgentState;
 use vendetta_protocol::Answer;
+use vendetta_protocol::relayed::Approval;
 use vendetta_protocol::rpc::agents::ListAgents;
 use vendetta_protocol::rpc::conversation::{
     AnswerAgentApproval, AnswerAgentQuestion, ReadAgentApproval, ReadAgentQuestion,
@@ -960,8 +961,12 @@ impl App {
             let who = self.who(agent);
             let title = who.title.clone();
             match read_pending(socket, who) {
-                Ok(Some(item)) => pending.push(item),
-                Ok(None) => left.push(title),
+                Ok((said, all)) => {
+                    pending.extend(said);
+                    if !all {
+                        left.push(title);
+                    }
+                }
                 Err(error) => {
                     self.error = error;
                     return;
@@ -1063,15 +1068,24 @@ fn keys_label(app: &App, action: Action) -> String {
     app.config.keys.label(action)
 }
 
-/// Reads the open question (`asks` false) or approval of `who`.
+/// The approvals `handle` has open, its subagents' too, oldest first.
+fn open_approvals(socket: &std::path::Path, handle: &str) -> Result<Vec<Approval>, String> {
+    let worker = crate::server::shared(socket).map_err(|error| format!("{error:#}"))?;
+    let read = worker
+        .request(&ReadAgentApproval { id: handle.into() })
+        .map_err(|error| format!("{error:#}"))?;
+    Ok(read.approvals)
+}
+
+/// Reads the open question (`asks` false) or approval of `who`: of several,
+/// the oldest that can be answered here.
 fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, String> {
     let handle = App::handle_for(socket, &who)?;
     let worker = crate::server::shared(socket).map_err(|error| format!("{error:#}"))?;
     if asks {
-        let read = worker
-            .request(&ReadAgentApproval { id: handle.clone() })
-            .map_err(|error| format!("{error:#}"))?;
-        let Some(approval) = read.approval else {
+        let open = open_approvals(socket, &handle)?;
+        let here = open.iter().find(|open| !open.terminal);
+        let Some(approval) = here.or(open.first()) else {
             return Ok(Peek {
                 who,
                 handle,
@@ -1081,9 +1095,13 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
                 read: false,
             });
         };
-        let request = Request::of(&approval);
+        let request = Request::of(approval);
         let mut lines = vec![format!("Approve {}?", request.call.tool)];
+        if let Some(more) = waiting_too(open.len() - 1) {
+            lines.push(more);
+        }
         let answers = match &request.call.partial {
+            _ if approval.terminal => Answers::Elsewhere,
             Some(partial) => {
                 lines.push(partial.note.clone());
                 Answers::Elsewhere
@@ -1141,26 +1159,41 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
     })
 }
 
-/// The approval `who` waits on, to be allowed with others; none when a line can't say all of it.
-fn read_pending(socket: &std::path::Path, who: Who) -> Result<Option<Pending>, String> {
+/// How many approvals of an agent wait beside the one shown.
+fn waiting_too(more: usize) -> Option<String> {
+    match more {
+        0 => None,
+        1 => Some("1 more approval waits after it.".into()),
+        n => Some(format!("{n} more approvals wait after it.")),
+    }
+}
+
+/// The approvals `who` waits on, to be allowed with others, and whether these
+/// are all: one a line can't say all of, or only its terminal answers, is left out.
+fn read_pending(socket: &std::path::Path, who: Who) -> Result<(Vec<Pending>, bool), String> {
     let handle = App::handle_for(socket, &who)?;
-    let worker = crate::server::shared(socket).map_err(|error| format!("{error:#}"))?;
-    let read = worker
-        .request(&ReadAgentApproval { id: handle.clone() })
-        .map_err(|error| format!("{error:#}"))?;
-    let approval = read.approval.ok_or_else(|| {
-        format!(
+    let open = open_approvals(socket, &handle)?;
+    if open.is_empty() {
+        return Err(format!(
             "{} has no approval open that can be answered here.",
             who.title
-        )
-    })?;
-    let request = Request::of(&approval);
-    Ok(request.line.map(|line| Pending {
-        handle,
-        approval: request.id,
-        line,
-        who,
-    }))
+        ));
+    }
+    let said: Vec<Pending> = open
+        .iter()
+        .filter(|open| !open.terminal)
+        .map(Request::of)
+        .filter_map(|request| {
+            Some(Pending {
+                who: who.clone(),
+                handle: handle.clone(),
+                approval: request.id,
+                line: request.line?,
+            })
+        })
+        .collect();
+    let all = said.len() == open.len();
+    Ok((said, all))
 }
 
 /// Sends the `n`th answer of a peek, once; never again when unconfirmed.
@@ -1208,11 +1241,19 @@ fn send_answer(socket: &std::path::Path, peek: &Peek, n: usize) -> Result<String
                 line: String::new(),
             };
             send_approval(socket, &item, allow)?;
-            Ok(if allow {
+            let mut done = if allow {
                 format!("Allowed once for {}.", peek.who.title)
             } else {
                 format!("Denied for {}.", peek.who.title)
-            })
+            };
+            // Another is never shown under a key that may be pressed twice.
+            let left = open_approvals(socket, &peek.handle).unwrap_or_default();
+            match left.iter().filter(|open| open.id != *approval).count() {
+                0 => {}
+                1 => done.push_str(" 1 more approval waits."),
+                n => done.push_str(&format!(" {n} more approvals wait.")),
+            }
+            Ok(done)
         }
         Answers::Elsewhere => Err("Open it to answer.".into()),
     }

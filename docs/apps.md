@@ -195,8 +195,8 @@ A Claude Code or omp agent's permission dialog shows as a card with the whole ca
 command or edit, the file, every other argument, and why it asks, with **Allow once** and
 **Deny**. Allowed, the call runs once; denied, it is refused. A call too long to show whole
 says so, and allowing it asks first. Outside the chat **Allow** stands only beside a request
-you can read whole; **Open** takes you to any other. A Claude subagent's shows the subagent and its
-call without buttons: answer it in the terminal. Other providers' approvals, and omp's while it has
+you can read whole; **Open** takes you to any other. A Claude subagent's card names the subagent,
+and each open dialog has its own card. Other providers' approvals, and omp's while it has
 more than one open, wait in the terminal. A card that can no
 longer be answered loses its buttons and says why: the agent exited, the dialog closed or
 changed in the terminal, or Vendetta can no longer reach the session.

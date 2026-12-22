@@ -849,7 +849,7 @@ const permission = async (harness, { id, agent, tool = 'Bash', input = { command
     async () => (decision ? { decision } : {}));
 };
 
-test('a background subagent\'s permission dialog reads as an approval until its call ends', { timeout: 2000 }, async () => {
+test('a background subagent\'s permission dialog reads as an approval until its call runs or ends', { timeout: 2000 }, async () => {
   const harness = await nativeHookHarness();
   harness.$.agent = { list: async () => [{ id: 'child', status: 'running', description: 'Render\u2026\u0007the sheets' }] };
   const local = deferred();
@@ -2770,7 +2770,52 @@ test('what the owner approved for a subagent waits two minutes from its own next
     await turn.asks('third', 'make release', child);
     await harness.invoke('turn.complete', { turnId: 'child-turn', reason: 'error', isAborted: false, ...child }, async () => ({ text: '' }));
     assert.equal(await turn.repeat('after', 'make release', child), 'ask');
+    // One stopped with no end told, and started again: its new turn has none.
+    await turn.asks('fourth', 'make release', child);
+    await harness.invoke('turn.start', { turnId: 'child-again', text: 'go on', ...child }, async () => ({ turnId: 'child-again' }));
+    assert.equal(await turn.repeat('resumed', 'make release', child), 'ask');
   } finally { await harness.close(); }
+});
+
+test('an approved call made again under a ceiling asks in the terminal', { timeout: 2000 }, async () => {
+  const turn = await approvedTurn();
+  try {
+    for (const child of [{}, { agentId: 'child' }]) {
+      const id = child.agentId ?? 'root';
+      await turn.asks(`first-${id}`, `make ${id}`, child);
+      assert.equal(await turn.repeat(`asked-${id}`, `make ${id}`, { ...child, asked: { ceiling: 'plan' } }), 'ask');
+      assert.equal(await turn.repeat(`decided-${id}`, `make ${id}`, { ...child, decided: { ceiling: 'plan' } }), 'ask');
+      assert.equal(await turn.repeat(`again-${id}`, `make ${id}`, child), 'allow');
+    }
+  } finally { await turn.harness.close(); }
+});
+
+test('a call allowed in the terminal has no dialog left once it runs: a late answer never ends it', { timeout: 2000 }, async () => {
+  globalThis.crypto ??= webcrypto;
+  for (const agent of [undefined, 'child']) {
+    const harness = await nativeHookHarness();
+    const own = agent ? { agentId: agent } : {};
+    const local = deferred();
+    try {
+      await harness.invoke('turn.start', { turnId: 'turn', text: 'run' }, async () => ({ turnId: 'turn' }));
+      const call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: 'deploy', command: './deploy.sh', ...own }, async () => {
+        await permission(harness, { id: 'deploy', agent, input: { command: './deploy.sh' } });
+        return local.promise;
+      });
+      const asking = await harness.stateWhere(state => state.approvals?.length === 1);
+      await harness.invoke('tool.run', { tool: 'Bash', tool_use_id: 'deploy', command: './deploy.sh', ...own }, async () => ({ text: '' }));
+      const running = await harness.stateWhere(state => state.state !== 'approval' && state.seq > asking.seq);
+      assert.equal(running.state, 'running');
+      assert.equal(running.approvals, undefined);
+      harness.poll(approve(asking.approvals[0].id, true));
+      assert.equal((await settledWhere(harness, 1)).status, 'rejected');
+      local.resolve({ result: 'deployed' });
+      assert.deepEqual(await call, { result: 'deployed' });
+    } finally {
+      local.resolve({ result: 'deployed' });
+      await harness.close();
+    }
+  }
 });
 
 // A turn whose owner answers its dialogs: `asks` opens a call's dialog and
@@ -2811,10 +2856,10 @@ async function approvedTurn() {
       const call = harness.invoke('tool.call', { tool: 'Bash', tool_use_id: id, command: 'make slow' }, () => done.promise);
       return async () => { done.resolve({ result: 'done' }); await call; };
     },
-    async repeat(id, command, { agentId, runs = async () => {} } = {}) {
+    async repeat(id, command, { agentId, runs = async () => {}, asked = {}, decided = {} } = {}) {
       let verdict;
       await harness.invoke('tool.call', { tool: 'Bash', tool_use_id: id, command, ...own(agentId) }, async () => {
-        verdict = await harness.invoke('tool.check', { tool: 'Bash', tool_use_id: id, input: { command }, approver: 'person', ...own(agentId) }, async () => ({ decision: 'ask' }));
+        verdict = await harness.invoke('tool.check', { tool: 'Bash', tool_use_id: id, input: { command }, approver: 'person', ...own(agentId), ...asked }, async () => ({ decision: 'ask', ...decided }));
         await runs();
         return { result: 'ran' };
       });

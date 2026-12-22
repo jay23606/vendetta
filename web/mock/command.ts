@@ -85,6 +85,9 @@ const CALLS: Record<string, J> = {
   },
   /** A file whose path has 180 characters. */
   path: { tool: "Write", path: `/home/me/notes/${"archive-of-every-release-note-since-the-first/".repeat(3)}2026-december-draft-last.md`, new: "# Notes\n\nNothing yet.", reason: "Edits outside the project need approval." },
+  /** Two subagents' own. */
+  review: { tool: "Bash", title: "Clear the old draft", code: "rm -rf notes/draft && mkdir -p notes/draft", agent: "Release notes review", reason: "This command removes files outside what Claude can check." },
+  links: { tool: "Bash", title: "Check every link in the notes", code: "npx linkinator notes --recurse", agent: "Link check", reason: "Running a package from npm needs approval." },
   /** More than its harness can say. */
   partial: { tool: "Bash", title: "Import the customer list", code: numbered(8, (n) => `psql shop -c "insert into customers values (${n})" &&`), partial: true, reason: "Writing to the database needs approval." },
 };

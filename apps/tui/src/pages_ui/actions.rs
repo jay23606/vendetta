@@ -110,8 +110,22 @@ impl Screen {
 
     fn send_picked(&mut self, agent: Chosen, answers: Answers, n: usize) {
         let worker = self.worker.clone();
-        let key = agent.key.clone();
-        let receiver = crate::background(move || (key, send_answer(&worker, &agent, &answers, n)));
+        let receiver = crate::background(move || {
+            let result = send_answer(&worker, &agent, &answers, n);
+            // An agent may wait on another approval, a subagent's say.
+            let next = match &answers {
+                Answers::Approval(answered) => read_answers(&worker, &agent).ok().filter(
+                    |next| matches!(next, Answers::Approval(next) if next.id != answered.id),
+                ),
+                _ => None,
+            };
+            Answered {
+                key: agent.key,
+                conversation: agent.conversation_key,
+                result,
+                next,
+            }
+        });
         self.answering = Some(receiver);
     }
 
@@ -503,21 +517,21 @@ pub(super) fn handle(worker: &Worker, process: &str, pid: u32) -> Result<String,
 }
 
 /// What the focused card can be answered with here: one question's
-/// options, picked at once, or the two answers of an approval all known.
+/// options, picked at once, or the two answers of the oldest approval all known.
 pub(super) fn read_answers(worker: &Worker, agent: &Chosen) -> Result<Answers, String> {
     let id = handle(worker, &agent.process_key, agent.pid)?;
     if agent.state == "approval" {
         let read = worker.call("read_agent_approval", json!({"id": id}))?;
-        let open: Option<Approval> = serde_json::from_value(read["approval"].clone())
+        let open: Vec<Approval> = serde_json::from_value(read["approvals"].clone())
             .map_err(|error| format!("Its approval could not be read: {error}"))?;
         let request = open
+            .iter()
             .filter(|approval| !approval.terminal)
-            .as_ref()
-            .map(Request::of);
-        return Ok(match request {
-            Some(request) if request.call.partial.is_none() => Answers::Approval(Box::new(request)),
-            _ => Answers::Elsewhere,
-        });
+            .map(Request::of)
+            .find(|request| request.call.partial.is_none());
+        return Ok(request.map_or(Answers::Elsewhere, |request| {
+            Answers::Approval(Box::new(request))
+        }));
     }
     let read = worker.call("read_agent_question", json!({"id": id}))?;
     let question = &read["question"];

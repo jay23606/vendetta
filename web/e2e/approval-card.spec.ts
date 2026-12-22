@@ -60,6 +60,29 @@ test("approvals are cards that fold, open, and answer in place", async ({ page }
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-answered.png` });
 });
 
+test("two subagents' dialogs open at once each have a card naming its subagent, answered on its own", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const presses = sentFrames(page, ["press"]);
+  await open(page, "#/topic/t4");
+  const chat = page.locator(".chat__scroll");
+  const cards = chat.getByTestId("approval-card");
+  for (const [n, call] of ["deploy", "review", "links"].entries()) {
+    await fetch(`${MOCK}/command-approval?topic=t4&call=${call}`);
+    await expect(cards).toHaveCount(n + 1);
+  }
+  await expect(chat.getByTestId("approval-agent")).toHaveText(["Subagent: Release notes review", "Subagent: Link check"]);
+  await expect(cards.getByRole("button", { name: "Deny" })).toHaveCount(3);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-subagents.png` });
+  const review = cards.filter({ hasText: "Release notes review" });
+  await expect(review.getByRole("button", { name: "Deny" })).not.toHaveAttribute("aria-disabled");
+  await review.getByRole("button", { name: "Deny" }).click();
+  await expect.poll(() => presses.length).toBe(1);
+  // The main loop's and the other subagent's stay open.
+  await expect(cards).toHaveCount(2);
+  await expect(chat.getByTestId("approval-agent")).toHaveText(["Subagent: Link check"]);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-subagents-answered.png` });
+});
+
 /** Presses the first Allow once in `within` on the frame that shows it moved by `change`: the earliest a hand could. Says what the press landed on. */
 async function pressAsItMoves(page: Page, within: string, change: () => Promise<unknown>) {
   // Watching begins before the change does.

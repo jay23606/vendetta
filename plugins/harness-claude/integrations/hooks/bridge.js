@@ -681,9 +681,9 @@ export class NativeBridge {
   }
   // A permission dialog, the main loop's or a subagent's, holds the session
   // until the owner answers it, there or from Vendetta. Claude tells only when one
-  // opens, after an ask for a person; the call it asks about ending, or its
-  // loop's turn, closes it. An allowed call so reads as an approval until it
-  // ends. True when a dialog is known open for it at once.
+  // opens, after an ask for a person; the call it asks about running or ending,
+  // or its loop's turn ending, closes it. True when a dialog is known open for
+  // it at once.
   checked(e, result) {
     if (typeof e.tool_use_id !== 'string' || result?.decision !== 'ask' || e.approver !== 'person' ||
         e.tool === 'AskUserQuestion') return false;
@@ -712,7 +712,7 @@ export class NativeBridge {
     const told = [];
     let left = MAX_APPROVALS_TEXT;
     for (const [toolUseId, ask] of this.asks) {
-      if (!ask.shown) continue;
+      if (!ask.shown || this.askedCall(toolUseId)?.approval) continue;
       const approval = { id: ask.id, tool: ask.tool, input: ask.shownInput, full: ask.full, whole: ask.whole, reason: ask.reason,
         ...(ask.agent === null ? {} : { agent: clip(plain(this.agents.get(ask.agent)?.description), 300) || 'Subagent' }),
         ...(ask.remote && this.askedCall(toolUseId)?.interrupt ? {} : { terminal: true }) };
@@ -731,8 +731,9 @@ export class NativeBridge {
     return agentId === undefined || agentId === null ? this.approved : this.agentApproved.get(agentId);
   }
   // A call the owner approved from Vendetta, made again by the loop they
-  // approved it for.
-  takeApproval(e, now) {
+  // approved it for; under a ceiling it is the terminal's to ask.
+  takeApproval(e, result, now) {
+    if (e.ceiling !== undefined || result.ceiling !== undefined) return false;
     return this.approvedIn(e.agentId)?.take(this.session, e.tool, JSON.stringify(e.input ?? null), now) === true;
   }
   // The dialog follows the ask just made, told apart by its input where it
@@ -749,6 +750,13 @@ export class NativeBridge {
     }
     ask.shown = true;
     return true;
+  }
+  // A call that runs was allowed in the terminal: an answer from Vendetta now
+  // would end it midway. True when its dialog was shown.
+  askRuns(id) {
+    const shown = this.asks.get(id)?.shown === true;
+    this.asks.delete(id);
+    return shown;
   }
   // A subagent's call ending closes its ask; true when what is shown changed.
   callEnded(id) {

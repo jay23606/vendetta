@@ -231,6 +231,15 @@ enum Answers {
     Elsewhere,
 }
 
+/// How an answer sent from a card went.
+struct Answered {
+    key: String,
+    conversation: String,
+    result: Result<String, String>,
+    /// The approval its agent waits on after the one answered.
+    next: Option<Answers>,
+}
+
 impl Answers {
     fn labels(&self) -> Vec<String> {
         match self {
@@ -358,7 +367,7 @@ pub(crate) struct Screen {
     /// The focused card's answers, read from its agent, by its node.
     answers: Option<(String, Result<Answers, String>)>,
     reading: Option<(String, mpsc::Receiver<Result<Answers, String>>)>,
-    answering: Option<mpsc::Receiver<(String, Result<String, String>)>>,
+    answering: Option<mpsc::Receiver<Answered>>,
     allowing: Option<Allowing>,
     answered: HashMap<String, Instant>,
     /// The plugin calls waiting: whose, the switch they flip, and their
@@ -659,15 +668,27 @@ impl Screen {
             }
             self.ask_again();
         }
-        if let Some(Ok((key, result))) = self.answering.as_ref().map(mpsc::Receiver::try_recv) {
+        if let Some(Ok(answered)) = self.answering.as_ref().map(mpsc::Receiver::try_recv) {
             self.answering = None;
-            match result {
-                Ok(notice) => {
-                    self.answered.insert(key, Instant::now());
-                    self.answers = None;
-                    self.status = Some((notice, false));
+            let failed = answered.result.is_err();
+            self.status = Some(match answered.result {
+                Ok(notice) => (notice, false),
+                Err(error) => (error, true),
+            });
+            match answered.next {
+                // Its card takes the next at once, and no key until it can be read.
+                Some(next) => {
+                    let asks = self.changed.remove(&answered.conversation);
+                    let asks = asks.and_then(|(request, _)| request);
+                    self.changed
+                        .insert(answered.conversation, (asks, Instant::now()));
+                    self.answers = Some((answered.key, Ok(next)));
                 }
-                Err(error) => self.status = Some((error, true)),
+                None if failed => {}
+                None => {
+                    self.answered.insert(answered.key, Instant::now());
+                    self.answers = None;
+                }
             }
         }
         if let Some(forward) = &mut self.forward {

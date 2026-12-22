@@ -185,6 +185,7 @@ export const register = on => {
     // A subagent's run is not the main loop's turn, which its end must close;
     // the session waits on it.
     if (e.agentId !== undefined) {
+      bridge.agentApproved.delete(e.agentId);
       const result = await next(e);
       void bridge.agentsChanged(nativeApi($));
       return result;
@@ -462,7 +463,7 @@ export const register = on => {
       if (result.decision !== 'ask' || e.approver !== 'person') return result;
       let now;
       try { now = Math.floor(await nativeApi($).clock.now()); } catch { return result; /* Unknown time approves nothing. */ }
-      return bridge.takeApproval(e, now) ? { decision: 'allow', reason: 'The owner approved this call from Vendetta.' } : result;
+      return bridge.takeApproval(e, result, now) ? { decision: 'allow', reason: 'The owner approved this call from Vendetta.' } : result;
     };
     if (e.agentId !== undefined || !bridge.tools.has(e.tool_use_id)) {
       const result = await decided();
@@ -489,10 +490,12 @@ export const register = on => {
     }
     catch (error) { bridge.state = 'unknown'; void bridge.publish(api); throw error; }
   });
-  // The main loop's call runs: its check, and the dialog or auto mode's
-  // review of an ask, are behind it, and its turn runs (#225).
+  // A call runs: its check, and the dialog or auto mode's review of an ask,
+  // are behind it, and the main loop's turn runs (#225).
   on('tool.run', async ($, e, next) => {
-    if (e.agentId === undefined && bridge.toolRuns(e.tool_use_id)) void bridge.publish(nativeApi($));
+    const closed = bridge.askRuns(e.tool_use_id);
+    const runs = e.agentId === undefined && bridge.toolRuns(e.tool_use_id);
+    if (closed || runs) void bridge.publish(nativeApi($));
     return next(e);
   });
 };

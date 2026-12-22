@@ -161,8 +161,8 @@ def main():
             wait(lambda: DIALOG in screen(), lambda: f'No permission dialog {reason}:\n{screen()}', timeout=60)
             agent = wait(lambda: state('approval'),
                          lambda: f'An open dialog {reason} did not read as an approval: {claude()}\n{screen()}')
-            shown = call('read_agent_approval', {'id': agent['id']})['approval']
-            assert shown and shown['tool'] == 'Bash' and shown['full']['command'] == command, shown
+            [shown] = call('read_agent_approval', {'id': agent['id']})['approvals']
+            assert shown['tool'] == 'Bash' and shown['full']['command'] == command, shown
             assert {key: shown[key] for key in ('agent', 'terminal') if key in shown} == told, shown
             refused(agent)
             # Declined, as in the terminal; the dialog is never approved.
@@ -180,7 +180,7 @@ def main():
         assert receipt.get('submitted') is True, receipt
         wait(lambda: SUB_LAUNCHED in screen(), lambda: f'The subagent was not launched:\n{screen()}', timeout=60)
         # The main turn has ended; only the subagent's dialog holds the session.
-        asks('in a background subagent', 'touch owned-subagent.txt', agent='Owned fixture sheets', terminal=True)
+        asks('in a background subagent', 'touch owned-subagent.txt', agent='Owned fixture sheets')
         wait(lambda: state('idle'), lambda: f'Declined, the session did not read idle: {claude()}\n{screen()}', timeout=60)
         assert not (project / 'owned-root.txt').exists() and not (project / 'owned-subagent.txt').exists()
         print('PASS an open permission dialog, the session\'s or a background subagent\'s, reads as an approval')

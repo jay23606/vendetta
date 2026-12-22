@@ -25,9 +25,13 @@ pub(crate) struct Request {
 impl Request {
     pub fn of(open: &Approval) -> Request {
         let wire = open.card();
+        let said = chat_row::asks(&wire).filter(|_| chat_row::says_all(&wire));
         Request {
             id: open.id.clone(),
-            line: chat_row::asks(&wire).filter(|_| chat_row::says_all(&wire)),
+            line: said.map(|said| match &wire.agent {
+                Some(agent) => format!("Subagent {agent}: {said}"),
+                None => said,
+            }),
             call: approval::card(&wire),
         }
     }
@@ -42,7 +46,7 @@ fn plain(text: &str, style: Style, width: usize) -> Vec<Line<'static>> {
     text.split('\n').flat_map(rows).collect()
 }
 
-/// A call in its parts: what it is for, its file, its command, an edit's lines,
+/// A call in its parts: the subagent that makes it, what it is for, its file, its command, an edit's lines,
 /// its other arguments, and why the provider asks. A long part is folded unless
 /// `opened`. The command and the arguments stand in a box each, a long line
 /// going on under a mark, so nothing in one reads as part of the other.
@@ -56,6 +60,9 @@ pub(crate) fn rows(call: &ApprovalCard, opened: bool, width: usize) -> Vec<Line<
         out
     };
     let mut out = Vec::new();
+    if let Some(agent) = &call.agent {
+        out.extend(plain(&format!("Subagent: {agent}"), dim(), width));
+    }
     // Whatever stands over the call names its tool.
     if call.title != call.tool {
         let bold = Style::default().add_modifier(Modifier::BOLD);
