@@ -76,7 +76,7 @@ final class CoversTests: XCTestCase {
     private func needsStateReset(_ nest: Nest) async throws {
         nest.first = true
         _ = await wait { self.cover != nil && self.cover?.isBeingPresented == false }
-        window?.rootViewController?.dismiss(animated: false, completion: nil)
+        window?.rootViewController?.dismiss(animated: true, completion: nil)
         guard await wait(3, { !nest.first }) else { throw XCTSkip("isim leaves the state of a sheet UIKit closed") }
         _ = await wait { self.cover == nil }
     }
@@ -158,6 +158,9 @@ final class CoversTests: XCTestCase {
     /// What a page or a link opens over the screen comes up in place of a sheet that stands there.
     func testALinkToASheetOpensItInPlaceOfAnother() async throws {
         let model = await synced()
+        let nest = Nest()
+        try show(NestView(nest: nest), model)
+        try await needsStateReset(nest)
         try show(RootView(), model)
         model.openSearch()
         let up = await wait { self.cover != nil }
@@ -202,6 +205,9 @@ final class CoversTests: XCTestCase {
     /// Every form that takes words has them again when opened after a link closed it, and not after Cancel.
     func testAFormALinkClosedKeepsWhatWasTyped() async throws {
         let model = await synced()
+        let probe = Nest()
+        try show(NestView(nest: probe), model)
+        try await needsStateReset(probe)
         await model.refreshProjects()
         let project = try XCTUnwrap(model.projects.first { !$0.isChats })
         let forms: [(String, AnyView)] = [
@@ -220,9 +226,7 @@ final class CoversTests: XCTestCase {
             let empty = words ?? ""
             try await type("x1", after: empty)
             model.show(.topic("t-coach"))
-            // isim leaves it set.
-            nest.first = false
-            let closed = await wait { self.cover == nil }
+            let closed = await wait { self.cover == nil && !nest.first }
             XCTAssertTrue(closed, name)
             nest.first = true
             let back = await wait { self.words == empty + "x1" }

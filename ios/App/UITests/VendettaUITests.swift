@@ -489,13 +489,19 @@ final class VendettaUITests: XCTestCase {
         let coach = URL(string: "vendetta://topic/t-coach")!
         let lead = URL(string: "vendetta://topic/t-lead")!
         let title = app.buttons["chat-title"]
-        app.open(lead)
+        // The running app takes it: `app.open` would launch it anew.
+        func open(_ url: URL) {
+            XCUIDevice.shared.system.open(url)
+            let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Open"]
+            if ask.waitForExistence(timeout: 2) { ask.tap() }
+        }
+        open(lead)
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         title.tap()
         let done = app.buttons["Done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         screenshot(app, "link-info-open")
-        app.open(coach)
+        open(coach)
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertTrue(title.label.contains("Training coach"), title.label)
@@ -505,7 +511,8 @@ final class VendettaUITests: XCTestCase {
         let words = app.textViews["full-composer"]
         XCTAssertTrue(words.waitForExistence(timeout: 5))
         words.typeText("Book the flights")
-        app.open(lead)
+        XCTAssertEqual(words.value as? String, "Book the flights")
+        open(lead)
         XCTAssertTrue(words.waitForNonExistence(timeout: 5))
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertFalse(title.label.contains("Training coach"), title.label)
