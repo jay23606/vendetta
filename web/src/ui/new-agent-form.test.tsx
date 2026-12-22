@@ -1,5 +1,6 @@
 // What the new agent form shows is what it sends, and what cannot start it does not offer: in the message box's
 // form and in the manager's dialog. The decisions' cases are fixtures/kit/new_agent.json.
+import { render } from "@testing-library/react";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ProjectSession } from "../kit/support";
 import type * as Wire from "../kit/wire";
@@ -117,6 +118,24 @@ test("a shared project whose sharer unlinks stays picked, and nothing starts", a
   await waitFor(() => expect(form().getByRole("alert")).toHaveTextContent("Ana's Vendetta is unreachable"));
   expect(button("Project: soup")).toBeInTheDocument();
   expect(button("Start the agent in soup")).toBeDisabled();
+});
+
+test("a form opened on a shared project stays on it while its sharer is away", async () => {
+  const { store } = await world();
+  const groups = store.state.groups;
+  const soup = (sharedState: "linked" | "unreachable") => {
+    store.state.groups = { ...groups, soup: { id: "soup", name: "soup", sharedBy: "Ana", sharedState } as (typeof groups)[string] };
+    store.changed();
+  };
+  soup("linked");
+  const { NewChat } = await import("./NewChat");
+  render(<NewChat project="soup · Ana" onClose={() => {}} />);
+  await waitFor(() => expect(button("Project: soup")).toBeInTheDocument());
+  soup("unreachable");
+  await waitFor(() => expect(form().getByRole("alert")).toHaveTextContent("Ana's Vendetta is unreachable"));
+  expect(button("Project: soup")).toBeInTheDocument();
+  soup("linked");
+  await waitFor(() => expect(form().queryByRole("alert")).toBeNull());
 });
 
 test("a model and effort stay with the harness they were picked for when the place changes it", async () => {

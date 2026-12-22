@@ -94,7 +94,7 @@ public struct HistoryEntry: Equatable, Sendable, Identifiable {
 
     public func matches(_ query: String) -> Bool {
         query.isEmpty || title.localizedCaseInsensitiveContains(query)
-            || project.localizedCaseInsensitiveContains(query)
+            || projectTitle.localizedCaseInsensitiveContains(query)
     }
 }
 
@@ -289,12 +289,12 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
             + shared.map { ProjectSession(name: $0.name, cwd: "", group: $0.id, sharedBy: $0.sharedBy) }
     }
 
-    /// The projects matching `query` in their name or folder, ignoring case
+    /// The projects matching `query` in their title or folder, ignoring case
     /// and accents: names that start with it, then names that contain it,
     /// then folders that do, each in the server's order. Without a query,
     /// all of them in that order: most recently used first.
     public static func search(_ projects: [ProjectSession], _ query: String) -> [ProjectSession] {
-        launchSearch(names: projects.map(\.name), cwds: projects.map(\.cwd), query: query).map { projects[Int($0)] }
+        launchSearch(names: projects.map(\.title), cwds: projects.map(\.cwd), query: query).map { projects[Int($0)] }
     }
 }
 
