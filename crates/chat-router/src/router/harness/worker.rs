@@ -423,10 +423,11 @@ pub fn open_with(
                 if args["check_input"] == true {
                     // A dialog open in the terminal holds input, as the worker reads it.
                     // A harness that takes messages natively needs no screen.
-                    let screen = !harness.agents.iter().any(|agent| {
-                        agent["id"] == args["id"]
-                            && matches!(agent["provider"].as_str(), Some("omp" | "opencode"))
-                    });
+                    let screen = !harness.past_terminal
+                        && !harness.agents.iter().any(|agent| {
+                            agent["id"] == args["id"]
+                                && matches!(agent["provider"].as_str(), Some("omp" | "opencode"))
+                        });
                     let block = harness
                         .readiness_block
                         .clone()

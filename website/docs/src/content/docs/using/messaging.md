@@ -1,7 +1,7 @@
 ---
 title: "Telegram and Discord"
 description: "Messaging gives each conversation its own Telegram topic or Discord channel."
-lastUpdated: 2026-12-22
+lastUpdated: 2026-12-23
 lead: false
 ---
 
@@ -195,8 +195,8 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   screen Vendetta does not recognise holds nothing, except in Codex, where a message is typed
   only into its empty message box: while a draft or anything else is there, it waits, and
   the chat says why.
-  A message to a Codex conversation its background server runs goes past an open menu;
-  a slash command waits. If Vendetta cannot read the terminal, a
+  A message to a Codex conversation its background server runs goes past an open menu, its
+  card showing or not; a slash command waits. If Vendetta cannot read the terminal, a
   message it has to type is not sent and the chat says why; send it again, or type it there.
   A card already shown stays until the terminal shows its dialog closed. In omp and OpenCode your
   messages go past anything open in their terminal; only a slash command waits behind one of

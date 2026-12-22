@@ -284,7 +284,7 @@ pub struct Router {
     /// message box, or a screen its harness does not know.
     uncarded: HashMap<String, vendetta_protocol::InputBlockReason>,
     /// The message each conversation last tried again after it waited.
-    retried: HashMap<String, i64>,
+    retried: HashMap<String, (i64, u32)>,
     /// When each terminal was last read for its card or for what waits on it.
     terminal_read: HashMap<String, std::time::Instant>,
     /// How often that is while nothing waits behind a card, and while a

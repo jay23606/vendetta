@@ -273,3 +273,169 @@ fn a_photo_and_a_voice_note_wait_for_the_terminal() {
         assert!(router.held_prompts.is_empty());
     }
 }
+
+/// Codex asking in its terminal, its card shown.
+fn asking(dialog: Value) -> (Chat, Arc<crate::inbox::Inbox>) {
+    let ((directory, harness, mut router, destination), inbox) = chat(true);
+    {
+        let mut h = harness.lock();
+        h.agents[0]["state"] = json!("input");
+        h.agents[0]["question_pending"] = json!(true);
+        h.agents[0]["updated_ms"] = json!(5);
+        h.dialog = Some(dialog);
+    }
+    inbox.push(vendetta_protocol::Event::Agents);
+    ticks(&mut router, 3);
+    assert_eq!(cards(&harness).len(), 1);
+    ((directory, harness, router, destination), inbox)
+}
+
+/// Left open, a question Codex still asks comes back with the next message, a
+/// command too, and is not brought back by one that waited already.
+#[test]
+fn a_question_left_open_has_its_card_again_with_the_next_message() {
+    for text in ["go on", "/review"] {
+        let ((_directory, harness, mut router, destination), _inbox) =
+            asking(screen_dialog(&"e".repeat(32)));
+        click(&harness, 1, destination.clone(), &button(&harness, "4"));
+        ticks(&mut router, 3);
+        assert_eq!(cards(&harness).len(), 1, "left");
+        say(&harness, 2, &destination, text);
+        ticks(&mut router, 3);
+        assert_eq!(cards(&harness).len(), 2, "{text}");
+        assert!(texts(&harness).is_empty(), "{text}: it waits");
+        {
+            let mut h = harness.lock();
+            h.dialog = None;
+            h.agents[0]["state"] = json!("idle");
+            h.agents[0]["question_pending"] = json!(false);
+            h.agents[0]["updated_ms"] = json!(9);
+        }
+        ticks(&mut router, 4);
+        assert_eq!(texts(&harness), [text]);
+    }
+}
+
+/// One typed has no press to answer: the chat says why nothing was answered.
+#[test]
+fn a_typed_answer_that_was_refused_is_told_in_the_chat() {
+    let mut field = screen_dialog(&"e".repeat(32));
+    field["answer"]["words"] = json!(true);
+    for (reason, said) in [
+        ("not_taken", "did not take that answer"),
+        ("not_on_screen", "Nothing was answered"),
+        ("invalid_answer", "does not take that answer"),
+        ("screen_unread", "could not read the agent's terminal"),
+        ("closed", "Nothing was"),
+    ] {
+        let ((_directory, harness, mut router, destination), _inbox) = asking(field.clone());
+        harness.lock().dialog_receipt = Some(json!({"id": "live-a", "answered": false,
+            "rejected": true, "reason": reason}));
+        let mut reply = rich_update(1, destination);
+        reply.reply_to = Some(harness.lock().tracked.last().unwrap().1.clone());
+        reply.text = Some("Teal,\nplease".into());
+        harness.lock().rich_updates.push(reply);
+        ticks(&mut router, 2);
+        assert_eq!(
+            told(&harness, said),
+            1,
+            "{reason}: {:?}",
+            sent_texts(&harness)
+        );
+    }
+}
+
+/// Closed by the time it is looked at, it held the message for nothing: that
+/// goes by itself. Refused every time, it is told as refused.
+#[test]
+fn a_message_refused_by_a_menu_that_closed_since_goes_by_itself() {
+    let ((_directory, harness, mut router, destination), _inbox) = chat(true);
+    let refused = json!({"id": "live-a", "submitted": false, "rejected": true,
+        "reason": "terminal_prompt"});
+    harness.lock().input_receipt = Some(refused.clone());
+    say(&harness, 1, &destination, "first");
+    ticks(&mut router, 1);
+    assert_eq!(router.held_prompts.len(), 1);
+    harness.lock().input_receipt = None;
+    let refused_so_far = texts(&harness).len();
+    ticks(&mut router, 3);
+    assert_eq!(texts(&harness).len(), refused_so_far + 1);
+    assert!(router.held_prompts.is_empty());
+    assert_eq!(told(&harness, "Nothing was submitted"), 0);
+
+    harness.lock().input_receipt = Some(refused);
+    say(&harness, 2, &destination, "second");
+    ticks(&mut router, 12);
+    assert!(router.held_prompts.is_empty());
+    assert_eq!(told(&harness, "Nothing was submitted"), 1);
+    // Not read then: it waits, and goes once it is.
+    {
+        let mut h = harness.lock();
+        h.input_receipt = None;
+        h.terminal_held = Some("terminal_prompt".into());
+        h.unread_terminals = vec!["live-a".into()];
+    }
+    say(&harness, 3, &destination, "third");
+    ticks(&mut router, 3);
+    assert_eq!(router.held_prompts.len(), 1);
+    {
+        let mut h = harness.lock();
+        h.terminal_held = None;
+        h.unread_terminals.clear();
+    }
+    ticks(&mut router, 3);
+    assert_eq!(texts(&harness).last().unwrap(), "third");
+    assert!(router.held_prompts.is_empty());
+}
+
+/// Told by its hook before its terminal draws it, a question is looked for each
+/// tick only until its card shows; and a terminal that holds nothing back is
+/// read at a card's pace.
+#[test]
+fn a_question_is_read_at_a_pace_once_its_card_shows() {
+    let ((_directory, harness, mut router, _), inbox) = chat(true);
+    router.dialog_drawn_wait = Duration::from_secs(3600);
+    router.card_every = Duration::from_secs(3600);
+    {
+        let mut h = harness.lock();
+        h.agents[0]["state"] = json!("input");
+        h.agents[0]["question_pending"] = json!(true);
+        h.agents[0]["updated_ms"] = json!(5);
+    }
+    inbox.push(vendetta_protocol::Event::Agents);
+    ticks(&mut router, 3);
+    let before = reads(&harness);
+    harness.lock().dialog = Some(screen_dialog(&"e".repeat(32)));
+    ticks(&mut router, 2);
+    assert!(reads(&harness) > before, "looked for");
+    assert_eq!(cards(&harness).len(), 1);
+    let before = reads(&harness);
+    router.screen_held.insert("conversation-a".into());
+    ticks(&mut router, 5);
+    assert_eq!(reads(&harness), before);
+}
+
+/// A message that reaches the agent past its terminal goes past the card too;
+/// a command is typed there, and waits.
+#[test]
+fn a_message_goes_past_a_card_where_the_agent_takes_it_another_way() {
+    let ((_directory, harness, mut router, destination), _inbox) = chat(true);
+    harness.lock().dialog_on_input = Some(screen_dialog(&"e".repeat(32)));
+    say(&harness, 1, &destination, "/model");
+    ticks(&mut router, 2);
+    assert_eq!(cards(&harness).len(), 1);
+    cancel_all(&mut router);
+    harness.lock().past_terminal = true;
+    say(&harness, 2, &destination, "go on");
+    ticks(&mut router, 2);
+    assert_eq!(texts(&harness), ["/model", "go on"]);
+    say(&harness, 3, &destination, "/review");
+    ticks(&mut router, 2);
+    assert_eq!(texts(&harness), ["/model", "go on"]);
+    assert_eq!(router.held_prompts.len(), 1);
+}
+
+fn cancel_all(router: &mut Router) {
+    router.held_prompts.clear();
+    router.state.held_inputs.clear();
+}

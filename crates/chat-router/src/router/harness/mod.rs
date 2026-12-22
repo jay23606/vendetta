@@ -360,6 +360,8 @@ pub struct Harness {
     pub failing_reads: Vec<String>,
     /// Why the terminal takes no message though no dialog is open there.
     pub terminal_held: Option<String>,
+    /// Messages reach the agent past its terminal: a background server has them.
+    pub past_terminal: bool,
     /// The dialog `read_agent_dialog` answers with.
     pub dialog: Option<Value>,
     /// `read_agent_dialog` fails.

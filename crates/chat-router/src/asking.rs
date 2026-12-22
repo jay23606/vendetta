@@ -2,6 +2,11 @@
 
 use super::*;
 use crate::app_wire::{Answerable, UnanswerableReason as Why, unanswerable_notice};
+use crate::questions::Unfit;
+
+/// How often in a row a message that waited may be refused by a terminal that
+/// then reads as free, before it is told as refused.
+const MAX_REFUSED_FREE: u32 = 5;
 
 /// A worker's refusal `reason` as a card shows it; `None` when the card can
 /// still be answered: the answer itself was refused, the refusal may pass
@@ -345,13 +350,14 @@ impl Router {
     }
 
     /// Whether `update` goes past the card shown: one of the agent's terminal,
-    /// whose harness takes messages natively (omp, OpenCode). A press or a
-    /// reply is the card's, and a slash command is typed.
+    /// where messages reach the agent another way (omp, OpenCode, a Codex on its
+    /// background server). A press or a reply is the card's, and a slash
+    /// command is typed.
     pub(super) fn goes_past_card(&mut self, agent: &Agent, update: &Incoming) -> bool {
         update.callback.is_none()
             && update.reply_to.is_none()
             && self.dialogs.contains_key(&agent.conversation_key)
-            && !self.typed(agent, is_command(update))
+            && !is_command(update)
             && self.takes_input(agent)
     }
 
@@ -374,15 +380,17 @@ impl Router {
     /// waits on it goes once it is.
     pub(super) fn terminal_due(&mut self, key: &str) -> bool {
         let waits = self.held_prompts.contains_key(key);
-        if self.uncarded.contains_key(key) && !waits {
-            self.uncarded.remove(key);
-            self.screen_held.remove(key);
+        if !waits {
+            self.retried.remove(key);
+            if self.uncarded.remove(key).is_some() {
+                self.screen_held.remove(key);
+            }
         }
         let every = if self.uncarded.contains_key(key) {
             self.uncarded_every
-        } else if self.screen_held.contains(key) || (waits && self.dialogs.contains_key(key)) {
+        } else if self.terminal_holds(key) && waits {
             return true;
-        } else if self.dialogs.contains_key(key) {
+        } else if self.terminal_holds(key) {
             self.card_every
         } else {
             self.terminal_read.remove(key);
@@ -443,8 +451,9 @@ impl Router {
     /// The agent's terminal held the owner's message: a dialog its bridge has
     /// just found. Its card, a left one's again; the message waits behind it as
     /// it came, a photo or voice note too, unless it is a press or reply, which
-    /// is refused. One that no card can show is said instead. False when nothing holds it now, for the plain
-    /// refusal.
+    /// is refused. One that no card can show is said instead. One closed since,
+    /// or not read, lets the message go by the next retry. False for the plain
+    /// refusal: it cannot wait, or was refused so again and again.
     pub(super) fn held_by_dialog(
         &mut self,
         index: usize,
@@ -466,11 +475,19 @@ impl Router {
         let waits = self.holds_behind_approval(index, update);
         let asks = self.sync_question(index, agent, false)?;
         if !asks || !self.questions.contains_key(&key) {
-            let why = self.uncarded.get(&key).copied();
-            let Some(why) = why.filter(|_| waits) else {
+            if !waits {
                 return Ok(false);
+            }
+            let first = !self.held_prompts.contains_key(&key) && !self.retries(&key, update);
+            let Some(why) = self.uncarded.get(&key).copied() else {
+                let tried = self.retried.get(&key).map_or(0, |(_, times)| *times);
+                if tried >= MAX_REFUSED_FREE {
+                    return Ok(false);
+                }
+                self.hold(update, agent)?;
+                return Ok(true);
             };
-            let first = !self.held_prompts.contains_key(&key) && !self.retries(update);
+            self.found_held(&key);
             self.hold(update, agent)?;
             if first && self.held_prompts.contains_key(&key) {
                 self.notice(
@@ -483,6 +500,7 @@ impl Router {
             }
             return Ok(true);
         }
+        self.found_held(&key);
         if waits {
             self.hold_behind_question(update, agent)?;
         } else {
@@ -506,8 +524,33 @@ impl Router {
     }
 
     /// Whether `update` is one that waited, tried again: its chat was told.
-    fn retries(&self, update: &Incoming) -> bool {
-        self.retried.values().any(|tried| *tried == update.sequence)
+    fn retries(&self, key: &str, update: &Incoming) -> bool {
+        let tried = self.retried.get(key);
+        tried.is_some_and(|(sequence, _)| *sequence == update.sequence)
+    }
+
+    /// The owner's next message brings back the card of a dialog they left open.
+    pub(super) fn back_from_left(&mut self, key: &str, update: &Incoming) {
+        if update.callback.is_none() && !self.retries(key, update) {
+            self.left_dialogs.remove(key);
+        }
+    }
+
+    /// Counts that `update`, which waited for `key`, is tried again.
+    pub(super) fn retry(&mut self, key: &str, update: &Incoming) {
+        let times = match self.retried.get(key) {
+            Some((sequence, times)) if *sequence == update.sequence => times + 1,
+            _ => 1,
+        };
+        self.retried
+            .insert(key.to_owned(), (update.sequence, times));
+    }
+
+    /// What was tried again met something that does hold the terminal.
+    fn found_held(&mut self, key: &str) {
+        if let Some((_, times)) = self.retried.get_mut(key) {
+            *times = 0;
+        }
     }
 
     /// Whether `update` can wait behind the agent's permission dialog: any
@@ -520,7 +563,7 @@ impl Router {
     }
 
     fn hold_behind(&mut self, update: &Incoming, agent: &Agent, until: &str) -> Result<()> {
-        if self.hold(update, agent)? || self.retries(update) {
+        if self.hold(update, agent)? || self.retries(&agent.conversation_key, update) {
             return Ok(());
         }
         self.notice(
@@ -649,10 +692,11 @@ impl Router {
                 .get(key)
                 .is_none_or(|draft| draft.nonce() != question.id)
             {
-                let dialog = self.dialogs.contains_key(key);
+                let dialog = self.dialogs.get(key).map(|dialog| dialog.answer);
                 let harness = self.harnesses().get(agent.provider.as_str());
-                let draft = if dialog {
-                    Draft::dialog(question, harness)?
+                let draft = if let Some(answer) = dialog {
+                    let one_line = answer == Some(vendetta_protocol::DialogAnswer::Text);
+                    Draft::dialog(question, harness, one_line)?
                 } else {
                     Draft::new(question, harness)?
                 };
@@ -683,10 +727,12 @@ impl Router {
                 .clone()
                 .context("Unbound question topic")?;
             if self.questions.contains_key(key) {
+                self.young_dialogs.remove(key);
                 self.show_question(key, &destination)?;
             } else if self.not_drawn(agent) {
                 self.unannounced.insert(key.clone());
             } else {
+                self.young_dialogs.remove(key);
                 self.status_notice(&destination, "Agent has a structured question. This provider/session has no active native question bridge; answer in its terminal. Ordinary messages and photos will not be typed into the dialog.")?;
             }
         }
@@ -1133,6 +1179,16 @@ impl Router {
         }
     }
 
+    /// An answer that was refused: its press says why, and one typed has it in
+    /// the chat.
+    fn answer_refusal(&mut self, update: &Incoming, text: &str) -> Result<()> {
+        if update.callback.is_some() {
+            self.callback_refusal(update, text);
+            return Ok(());
+        }
+        self.notice(&update.destination, text)
+    }
+
     /// A press that did nothing, or whose outcome is unknown, says so as a
     /// warning where the platform shows one.
     pub(super) fn callback_refusal(&mut self, update: &Incoming, text: &str) {
@@ -1152,12 +1208,13 @@ impl Router {
         agent: &Agent,
         update: &Incoming,
     ) -> Result<bool> {
+        let key = &agent.conversation_key;
+        self.back_from_left(key, update);
         let pending = self.sync_question(index, agent, false);
         let pending = self.input_preflight(update, pending)?;
         if pending && self.goes_past_card(agent, update) {
             return Ok(false);
         }
-        let key = &agent.conversation_key;
         if self.holds_behind_question(update) && pending {
             self.hold_behind_question(update, agent)?;
             return Ok(true);
@@ -1209,7 +1266,7 @@ impl Router {
         };
         let action = match action {
             Ok(action) => action,
-            Err(_) => {
+            Err(error) => {
                 self.refuse_input(update, Refusal::InvalidAnswer)?;
                 self.callback_refusal(
                     update,
@@ -1217,7 +1274,11 @@ impl Router {
                 );
                 self.show_open_question(index, key, &update.destination)?;
                 if update.callback.is_none() {
-                    self.notice(&update.destination, "That text does not match the current reply prompt. Choose Other or Note again; nothing was submitted.")?;
+                    let why = error.downcast_ref::<Unfit>().map_or_else(
+                        || "That text does not match the current reply prompt. Choose Other or Note again; nothing was submitted.".to_owned(),
+                        |unfit| format!("{unfit} Nothing was submitted."),
+                    );
+                    self.notice(&update.destination, &why)?;
                 }
                 return Ok(true);
             }
@@ -1318,12 +1379,12 @@ impl Router {
                     match refused_as(&receipt["reason"]) {
                         Some(answerable) => {
                             self.retire_menu(index, update, answerable.clone());
-                            self.callback_refusal(update, unanswerable_notice(&answerable));
+                            self.answer_refusal(update, unanswerable_notice(&answerable))?;
                         }
-                        None => self.callback_refusal(
+                        None => self.answer_refusal(
                             update,
                             "That answer was refused. Nothing was submitted.",
-                        ),
+                        )?,
                     }
                     self.sync_question(index, agent, true)?;
                     return Ok(true);
@@ -1482,26 +1543,30 @@ impl Router {
             match refused_as(&receipt["reason"]) {
                 Some(answerable) => {
                     self.retire_menu(index, update, answerable.clone());
-                    self.callback_refusal(update, unanswerable_notice(&answerable));
+                    self.answer_refusal(update, unanswerable_notice(&answerable))?;
                 }
-                None if receipt["reason"] == "not_on_screen" => self.callback_refusal(
+                None if receipt["reason"] == "not_on_screen" => self.answer_refusal(
                     update,
                     "The dialog is not on the agent's screen right now. Nothing was answered.",
-                ),
-                None if receipt["reason"] == "not_taken" => self.callback_refusal(
+                )?,
+                None if receipt["reason"] == "not_taken" => self.answer_refusal(
                     update,
                     "The agent's terminal did not take that answer, and still asks. Answer it again.",
-                ),
+                )?,
+                None if receipt["reason"] == "invalid_answer" => self.answer_refusal(
+                    update,
+                    "The dialog does not take that answer. Nothing was typed.",
+                )?,
                 None => {
                     let unknown = serde_json::from_value(receipt["reason"].clone())
                         .map(vendetta_protocol::InputBlockReason::message);
-                    self.callback_refusal(
+                    self.answer_refusal(
                         update,
                         &match unknown {
                             Ok(why) => format!("Nothing was typed. {why}"),
                             Err(_) => "That answer was refused. Nothing was typed.".to_owned(),
                         },
-                    )
+                    )?
                 }
             }
             self.sync_question(index, agent, true)?;

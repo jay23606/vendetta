@@ -826,9 +826,11 @@ impl Router {
             };
             let command = super::asking::is_command(update);
             let agent = agent.unwrap();
-            // What is typed waits for the card's own reading to show the
-            // dialog gone; its worker is not asked meanwhile.
-            if !resuming && self.terminal_holds(&key) && self.typed(agent, command) {
+            // What is typed, or was refused by the terminal, waits for the
+            // card's own reading to show it free; its worker is not asked
+            // meanwhile.
+            let refused = self.uncarded.contains_key(&key);
+            if !resuming && self.terminal_holds(&key) && (refused || self.typed(agent, command)) {
                 continue;
             }
             if agent.question_pending
@@ -867,7 +869,7 @@ impl Router {
             self.state.topics[index].closing = false;
             self.save()?;
             // Reuse every normal input guard and final pre-send readiness check.
-            self.retried.insert(key.clone(), update.sequence);
+            self.retry(&key, &update);
             let mut result = self.handle_input(&update, Some(agent));
             match &result {
                 Ok(()) => delivery_event(DeliveryEvent::Handled, &update, None),
