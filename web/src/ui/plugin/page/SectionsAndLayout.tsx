@@ -9,7 +9,7 @@ import { Button, ProviderIcon, cx } from "../../common";
 import { AskDialog } from "../Ask";
 import { SearchField, barOnPhone, narrowsMore } from "../filters";
 import { UiIcon } from "../icons";
-import { type PageContext, Place, cameFrom, shownChildren, text, toneClass, usePage } from "./context";
+import { type PageContext, Place, openedFrom, shownChildren, text, toneClass, usePage } from "./context";
 import { Children, Node } from "./Node";
 
 export function StackNode({ node }: { node: UiNode }) {
@@ -103,8 +103,8 @@ export function HeaderNode({ node }: { node: UiNode }) {
   const picked = narrowsMore(c.facets, c.filter);
   // Narrow, a page of lanes has no room for it; any other page shows it whole under the title, as iOS does.
   const subtitle = text(node.subtitle) && (!c.narrow || !Object.values(c.page.nodes).some((n) => n.kind === "lanes"));
-  // Opened from another of the plugin's pages, without a way back of its own: one to that page (a phone has its own back).
-  const from = cameFrom.get(`${c.plugin}/${c.pageId}`);
+  // Opened from another of the plugin's pages, without a way back of its own: one to that page (a phone's is the shell's).
+  const from = openedFrom(c.plugin, c.pageId);
   const fromTitle = useApp((s) => (from ? s.uiPages.get(pageKey(c.plugin, from))?.data?.title : undefined));
   const back = !c.narrow && from && fromTitle && !Object.values(c.page.nodes).some((n) => n.back === true);
   return (
@@ -168,11 +168,11 @@ export function ButtonNode({ k, node }: { k: string; node: UiNode }) {
     );
   }
   const ask = readOf(node).ask;
-  // A way back (`back`): the web has no back of its own to the page this one came from, so it draws it, with an arrow. A phone has one.
+  // A way back (`back`): the web has no back of its own to the page this one came from, so it draws it, with an arrow. On a phone the shell's leads there.
   const icon = node.icon ? <UiIcon icon={node.icon as { symbol?: string }} size={15} /> : node.back === true ? <ArrowLeft size={15} aria-hidden /> : undefined;
   const busy = useApp((s) => s.uiBusy.has(uiBusyKey(c.plugin, k, { page: c.pageId })));
   const [asking, setAsking] = useState<UiAsk>();
-  if (node.back === true && c.narrow && !c.embedded) return null;
+  if (node.back === true && c.narrow && !c.embedded && openedFrom(c.plugin, c.pageId)) return null;
   // A quiet one with an icon is its icon alone.
   const alone = style === "ghost" && !!node.icon;
   const run = () => {

@@ -4,9 +4,11 @@ import { ContextAccent } from "./ui/ContextAccent";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { pageKey } from "./model/slices/ui";
 import { routePath, store, useApp } from "./model/store";
 import { AlertBanner } from "./ui/AlertBanner";
 import { PluginScreen } from "./ui/plugin/PluginPage";
+import { openedFrom } from "./ui/plugin/page/context";
 import { Chat } from "./ui/Chat";
 import { Home } from "./ui/Home";
 import { cx } from "./ui/common";
@@ -95,7 +97,15 @@ export function App() {
 
   // A page in the viewer goes back to where it was opened from.
   const pageViewFrom = useApp((s) => (route.kind === "page_view" ? s.pageViewFrom : undefined));
-  const back = route.kind === "page_view" && pageViewFrom ? { href: pageViewFrom, label: "Back" } : route.kind === "schedule" ? { href: `#/${routePath({ kind: "schedules", project: route.project })}`, label: "Schedules" } : { href: "#/", label: "Chats" };
+  // A plugin's page, to the one it was opened from.
+  const pageFrom = route.kind === "plugin" ? openedFrom(route.plugin, route.page) : undefined;
+  const pageFromTitle = useApp((s) => (route.kind === "plugin" && pageFrom ? s.uiPages.get(pageKey(route.plugin, pageFrom))?.data?.title : undefined));
+  const back = (() => {
+    if (route.kind === "page_view" && pageViewFrom) return { href: pageViewFrom, label: "Back" };
+    if (route.kind === "plugin" && pageFrom) return { href: `#/${routePath({ kind: "plugin", plugin: route.plugin, page: pageFrom })}`, label: pageFromTitle ?? "Back" };
+    if (route.kind === "schedule") return { href: `#/${routePath({ kind: "schedules", project: route.project })}`, label: "Schedules" };
+    return { href: "#/", label: "Chats" };
+  })();
   // Back, from the keyboard: the screen's own back button, then where the back link goes.
   useShortcut("back", () => {
     const seen = (el: Element | null) => !!el && el.getClientRects().length > 0;
