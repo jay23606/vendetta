@@ -249,7 +249,7 @@ export async function startNewChat(page: Page, { project, provider, text = "Hell
     await screen.getByRole("option", { name: new RegExp(`^${project.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`) }).first().click();
   }
   await screen.getByRole("textbox", { name: /^(First message|Request)$/ }).fill(text);
-  await screen.getByRole("button", { name: /^Start in / }).click();
+  await screen.getByRole("button", { name: /^Start the (agent|manager) in / }).click();
 }
 
 /**

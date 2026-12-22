@@ -162,7 +162,7 @@
   flex: none;
   display: grid;
 }
-.new-chat__mic[inert] {
+.new-chat__mic:has([aria-disabled="true"]) {
   opacity: 0.4;
 }
 .new-chat__start {

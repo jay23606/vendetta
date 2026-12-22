@@ -6984,6 +6984,113 @@ public func FfiConverterTypeKitChatList_lower(_ value: KitChatList) -> RustBuffe
 
 
 /**
+ * Where a chat's agent runs, as its topic says.
+ */
+public struct KitChatPlace {
+    /**
+     * Its worker's id and name; none where the app's server names none.
+     */
+    public var worker: String?
+    public var name: String?
+    /**
+     * Its worker is the one the app talks to.
+     */
+    public var own: Bool
+    /**
+     * Its sandbox, by its own name.
+     */
+    public var sandbox: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its worker's id and name; none where the app's server names none.
+         */worker: String?, name: String?, 
+        /**
+         * Its worker is the one the app talks to.
+         */own: Bool, 
+        /**
+         * Its sandbox, by its own name.
+         */sandbox: String?) {
+        self.worker = worker
+        self.name = name
+        self.own = own
+        self.sandbox = sandbox
+    }
+}
+
+#if compiler(>=6)
+extension KitChatPlace: Sendable {}
+#endif
+
+
+extension KitChatPlace: Equatable, Hashable {
+    public static func ==(lhs: KitChatPlace, rhs: KitChatPlace) -> Bool {
+        if lhs.worker != rhs.worker {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.own != rhs.own {
+            return false
+        }
+        if lhs.sandbox != rhs.sandbox {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(worker)
+        hasher.combine(name)
+        hasher.combine(own)
+        hasher.combine(sandbox)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitChatPlace: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitChatPlace {
+        return
+            try KitChatPlace(
+                worker: FfiConverterOptionString.read(from: &buf), 
+                name: FfiConverterOptionString.read(from: &buf), 
+                own: FfiConverterBool.read(from: &buf), 
+                sandbox: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitChatPlace, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.worker, into: &buf)
+        FfiConverterOptionString.write(value.name, into: &buf)
+        FfiConverterBool.write(value.own, into: &buf)
+        FfiConverterOptionString.write(value.sandbox, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitChatPlace_lift(_ buf: RustBuffer) throws -> KitChatPlace {
+    return try FfiConverterTypeKitChatPlace.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitChatPlace_lower(_ value: KitChatPlace) -> RustBuffer {
+    return FfiConverterTypeKitChatPlace.lower(value)
+}
+
+
+/**
  * What a chat draws (`rows::ChatRows`); messages packed.
  */
 public struct KitChatRows {
@@ -28139,6 +28246,18 @@ public func placeShort(worker: String?, sandbox: String?) -> String?  {
 })
 }
 /**
+ * The one of a project's `places` (JSON) a chat runs on, by its name; none
+ * when the project has no place there (`placement::place_of_chat`).
+ */
+public func placementOfChat(places: String, chat: KitChatPlace) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_placement_of_chat(
+        FfiConverterString.lower(places),
+        FfiConverterTypeKitChatPlace_lower(chat),$0
+    )
+})
+}
+/**
  * What placement rules deny a harness on a place (`placement::verdict`);
  * none when the options do not read.
  */
@@ -30013,6 +30132,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_place_short() != 19396) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_placement_of_chat() != 43406) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_placement_verdict() != 25180) {

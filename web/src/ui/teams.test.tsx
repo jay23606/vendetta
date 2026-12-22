@@ -98,7 +98,7 @@ test("New agent in team starts one in the manager's project and team, beneath it
   // Sent to its manager's team, never to the Master.
   expect(chat.queryByRole("button", { name: "To Master" })).toBeNull();
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Check the HUD on a second monitor");
-  await user.click(await chat.findByRole("button", { name: "Start in vendetta" }));
+  await user.click(await chat.findByRole("button", { name: "Start the agent in vendetta" }));
   await poll(async () => (await launched()).at(-1), (last) => expect(last).toMatchObject({ in_team: "t2", prompt: "Check the HUD on a second monitor" }));
   // Beneath its manager, muted, never at the top level first.
   const created = () => all(".row", group("vendetta")).filter((r) => /^New /.test(r.querySelector(".row__title")?.textContent ?? ""));
@@ -336,7 +336,7 @@ test("selects agents and starts a manager for them with a request", async () => 
   expect(await dialog().findByRole("option", { name: /acme-art\.shop/ })).toHaveAttribute("aria-selected", "true");
   await user.click(dialog().getByLabelText("Request"));
   await user.paste("Ship the spring sale.\nKeep the copy short.");
-  await user.click(dialog().getByRole("button", { name: "Start manager" }));
+  await user.click(dialog().getByRole("button", { name: /^Start the manager in / }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "New manager" })).toBeNull());
   // Its chat opens at once, starting.
   await screen.findByRole("main", { name: "New manager" });
@@ -463,7 +463,7 @@ test("chooses an agent or a manager in the new-agent flow, a manager starting on
   await user.type(newChat().getByRole("textbox", { name: "Request" }), "Set up the dotfiles repo.");
   // Its start fails: its chat says so, with Retry, and its row stays.
   await mock("/start?scenario=failed&step=200");
-  await user.click(newChat().getByRole("button", { name: "Start in dot" }));
+  await user.click(newChat().getByRole("button", { name: "Start the manager in dot" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: /^New (agent|manager)$/ })).toBeNull());
   await waitFor(() => expect(document.querySelector(".chat .start .start__title")).toHaveTextContent(/^The manager didn't start$/));
   expect(within(document.querySelector<HTMLElement>(".chat .start")!).getByRole("button", { name: "Retry" })).toBeInTheDocument();
@@ -537,12 +537,12 @@ test("starts an agent on a model and effort of its provider's, sending only what
   await waitFor(() => expect(model).toHaveFocus());
   await user.type(model, "two words");
   await waitFor(() => expect(newChat().getByText("A model name is one word.")).toBeInTheDocument());
-  expect(newChat().getByRole("button", { name: /^Start in / })).toBeDisabled();
+  expect(newChat().getByRole("button", { name: /^Start the (agent|manager) in / })).toBeDisabled();
   await choose(user, newChat, "Effort", "xhigh");
   await user.clear(model);
   await user.type(model, "claude-opus-4-1");
   await pickProject(user, "dot");
-  await user.click(newChat().getByRole("button", { name: "Start in dot" }));
+  await user.click(newChat().getByRole("button", { name: "Start the agent in dot" }));
   await poll(launched, (l) => expect(l).toEqual([{ project_id: recordId("dot"), provider: "claude", model: "claude-opus-4-1", effort: "xhigh", login: { provider: "claude", source: "own" }, prompt: "Sort the dotfiles" }]));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: /^New (agent|manager)$/ })).toBeNull());
   // Left on its defaults, it sends neither.
@@ -552,7 +552,7 @@ test("starts an agent on a model and effort of its provider's, sending only what
   await pickProvider(user, /^Default/);
   await pickProject(user, "dot");
   await user.type(newChat().getByRole("textbox", { name: "First message" }), "Again");
-  await user.click(newChat().getByRole("button", { name: "Start in dot" }));
+  await user.click(newChat().getByRole("button", { name: "Start the agent in dot" }));
   await poll(async () => (await launched()).length, (n) => expect(n).toBe(2));
   expect((await launched())[1]).toEqual({ project_id: recordId("dot"), login: { provider: "claude", source: "own" }, prompt: "Again" });
 });
@@ -579,11 +579,11 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   await waitFor(() => expect(teamModel).toHaveFocus());
   await user.type(teamModel, "two words");
   await waitFor(() => expect(newChat().getByText("A model name is one word.")).toBeInTheDocument());
-  expect(newChat().getByRole("button", { name: /^Start in / })).toBeDisabled();
+  expect(newChat().getByRole("button", { name: /^Start the manager in / })).toBeDisabled();
   await user.clear(teamModel);
   await user.type(teamModel, "claude-opus-4-1");
   await pickProject(user, "dot");
-  await user.click(newChat().getByRole("button", { name: "Start in dot" }));
+  await user.click(newChat().getByRole("button", { name: "Start the manager in dot" }));
   await screen.findByRole("main", { name: "New claude manager" });
   expect(await launched()).toEqual([{ project_id: recordId("dot"), provider: "claude", model: "claude-haiku-5-5", effort: "low", login: { provider: "claude", source: "own" }, manager: true, task: "Tidy the dotfiles", team: { claude: { model: "claude-opus-4-1" } } }]);
   // Its chat shows what its team runs on.
@@ -605,7 +605,7 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   await choose(user, newChat, "Team effort", "Default");
   await pickProject(user, "dot");
   await user.type(newChat().getByRole("textbox", { name: "Request" }), "Again");
-  await user.click(newChat().getByRole("button", { name: "Start in dot" }));
+  await user.click(newChat().getByRole("button", { name: "Start the manager in dot" }));
   await poll(async () => (await launched()).length, (n) => expect(n).toBe(2));
   expect((await launched())[1]).toEqual({ project_id: recordId("dot"), provider: "codex", login: { provider: "codex", source: "own" }, manager: true, task: "Again" });
 });

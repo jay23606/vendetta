@@ -133,7 +133,7 @@ for (const size of [
       await waitFor(() => expect(fieldText(field())).toContain(DRAFT_HEAD));
       expect(fieldText(field())).toContain(URL_412);
       await user.type(field(), " Find the cause");
-      await user.click(dialog().getByRole("button", { name: /^Start in / }));
+      await user.click(dialog().getByRole("button", { name: /^Start the (agent|manager) in / }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
       const last = (await launched()).at(-1)! as { project_id?: string; prompt?: string };
       expect(last.project_id).toBe(recordId("vendetta"));

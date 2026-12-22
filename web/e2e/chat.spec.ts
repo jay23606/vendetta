@@ -160,7 +160,7 @@ test("a project's + opens the new chat screen on that project, and its menu find
   await options.first().click();
   await expect(project).toHaveAccessibleName("Project: garden-planner");
   await screen.getByRole("textbox", { name: "First message" }).fill("Plan the beds");
-  await screen.getByRole("button", { name: "Start in garden-planner" }).click();
+  await screen.getByRole("button", { name: "Start the agent in garden-planner" }).click();
   await expect.poll(async () => (await launched()).map((l) => l.project_id)).toEqual([recordId("garden-planner")]);
 });
 
@@ -169,7 +169,7 @@ test("a project's page starts an agent there", async ({ page }) => {
   await page.locator(".screen--project .screen__head").getByRole("button", { name: "New agent" }).click();
   const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
   await screen.getByRole("textbox", { name: "First message" }).fill("Check the cart");
-  await screen.getByRole("button", { name: "Start in acme-art.shop" }).click();
+  await screen.getByRole("button", { name: "Start the agent in acme-art.shop" }).click();
   await expect.poll(async () => (await launched()).map((l) => l.project_id)).toEqual([recordId("acme-art.shop")]);
 });
 

@@ -23,7 +23,7 @@ for (const size of [
       // Focused, ready to type.
       await waitFor(() => expect(field).toHaveFocus());
       // Nothing typed: To Master and Start wait for text, the mic between them.
-      expect(await chat().findByRole("button", { name: /^Start in / })).toBeDisabled();
+      expect(await chat().findByRole("button", { name: /^Start the (agent|manager) in / })).toBeDisabled();
       expect(chat().getByRole("button", { name: "Record a voice message" })).toBeInTheDocument();
       expect(chat().getByRole("button", { name: "To Master" })).toBeDisabled();
       // The project dropdown: Chats, first in its list; another is picked from it.
@@ -49,7 +49,7 @@ for (const size of [
       await waitFor(() => expect(chat().getByRole("button", { name: "To Master" })).toBeEnabled());
       // The menus show what it runs on.
       expect(within(chat().getByRole("group", { name: "Agent" })).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringMatching(/Claude/), expect.stringMatching(/^Claude on this computer$/), "Default model", "Default effort"]);
-      await user.click(chat().getByRole("button", { name: "Start in dot" }));
+      await user.click(chat().getByRole("button", { name: "Start the agent in dot" }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
       // happy-dom has no bold editing command: whether Ctrl+B made it bold is the browser's (e2e/rich-composer).
       await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: recordId("dot"), ephemeral: true, prompt: expect.stringMatching(/^Summarize the (\*\*open\*\*|open) issues$/) })]));
@@ -178,4 +178,37 @@ test.each(["New agent", "New manager"])("%s: a model picked before a newer list 
   await user.clear(typed);
   expect(typed).toBeInTheDocument();
   expect(dialog.getByRole("button", { name: "Model: Other model" })).toBeInTheDocument();
+});
+
+test("the microphone says why it waits: over something written, and where nothing can start", async () => {
+  const { user } = await openApp("#/project/kernel-notes");
+  await user.click(within(await screen.findByRole("main", { name: "kernel-notes" })).getAllByRole("button", { name: "New agent" })[0]);
+  await chat().findByRole("button", { name: "Host: mac-mini" });
+  const mic = chat().getByRole("button", { name: "Record a voice message" });
+  // Its default place refuses: a voice note starts there no more than words do.
+  const refusal = "Can't start here: forge.example does not answer from mac-mini";
+  expect(mic).toHaveAccessibleDescription(refusal);
+  expect(mic).toHaveAttribute("aria-disabled", "true");
+  mic.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(refusal));
+  await user.type(chat().getByRole("textbox", { name: "First message" }), "Read the notes");
+  expect(mic).toHaveAccessibleDescription("A voice note goes alone: clear the message to record one");
+  expect(await launched()).toEqual([]);
+});
+
+test("a harness its place refuses holds Start and the microphone", async () => {
+  const { user, store } = await openApp("#/project/homelab");
+  await store.refreshLaunchOptions();
+  // Every harness is off this host.
+  const options = store.launchOptions!;
+  store.launchOptions = { ...options, placement: { host: Object.fromEntries(options.providers.map((p) => [p.provider, { reason: "Nothing runs here" }])) } };
+  store.changed();
+  vi.spyOn(store, "refreshLaunchOptions").mockResolvedValue(undefined);
+  await user.click(within(await screen.findByRole("main", { name: "homelab" })).getAllByRole("button", { name: "New agent" })[0]);
+  await user.type(await chat().findByRole("textbox", { name: "First message" }), "Hello");
+  await waitFor(() => expect(chat().getByTestId("new-chat-placement")).toHaveTextContent("Claude can't start here: Nothing runs here"));
+  expect(chat().getByRole("button", { name: "Start the agent in homelab" })).toBeDisabled();
+  await user.clear(chat().getByRole("textbox", { name: "First message" }));
+  await waitFor(() => expect(chat().getByRole("button", { name: "Record a voice message" })).toHaveAccessibleDescription("Claude can't start here: Nothing runs here"));
 });

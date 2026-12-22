@@ -8,7 +8,7 @@ import * as chat from "../../kit/chatState";
 import { shortPath } from "../../kit/launch";
 import { chatNotes, permissionModeLabel } from "../../kit/rust";
 import { type Topic, sandboxDown, stateLabel } from "../../kit/models";
-import { isSandbox, startsThere, statusThere } from "../../kit/places";
+import { placeOfChat, placeView } from "../../kit/places";
 import { groupTitle } from "../../kit/sharing";
 import { managersOf, teamOrder } from "../../kit/teams";
 import { contextLine, percentOf, providerName, recordedAgo, tokens } from "../../kit/usage";
@@ -67,7 +67,9 @@ function Host({ topic, info, away }: { topic: string; info: Topic; away: boolean
   const os = useApp((s) => osName(s.workerList.find((w) => w.id === id)?.os));
   const project = useApp((s) => (info.group && !info.shared ? s.state.groups[info.group]?.name : undefined));
   const record = useApp((s) => (project ? s.projectRecord(project) : undefined));
-  const here = record?.places?.find((p) => !isSandbox(p) && (p.place === id || p.place === name));
+  const own = useApp((s) => id === (s.direct?.id ?? s.pairedWorker));
+  // Another agent beside this one starts in the same sandbox.
+  const here = record && placeOfChat(record, { worker: { id, name: name ?? id }, own, sandbox: info.sandbox?.name });
   useEffect(() => {
     if (!store.projects) void store.refreshProjects();
   }, []);
@@ -75,9 +77,11 @@ function Host({ topic, info, away }: { topic: string; info: Topic; away: boolean
     const agents = Object.values(store.state.topics)
       .filter((t) => t.worker?.id === id && t.id !== topic && t.state !== "exited")
       .sort((a, b) => chat.activity(store.state, b) - chat.activity(store.state, a));
-    const refused = here && !startsThere(here, !!record?.chats) ? statusThere(here, !!record?.chats) : undefined;
+    const view = here && placeView(here, project, !!record?.chats);
+    const refused = view && !view.starts ? view.status : undefined;
+    const where = view?.sandbox_name ? `${name}, sandbox ${view.sandbox_name}` : name;
     return [
-      ...(here && !away ? [{ label: `New ${project} agent on ${name}`, icon: <Plus size={15} />, disabled: !!refused, detail: refused, onSelect: () => setStarting(true) }] : []),
+      ...(here && !away ? [{ label: `New ${project} agent on ${where}`, icon: <Plus size={15} />, disabled: !!refused, detail: refused, onSelect: () => setStarting(true) }] : []),
       ...(here && !away && agents.length ? [separator] : []),
       ...agents.map((t): MenuItem => ({ label: t.master ? "Master" : t.title, icon: <TopicGlyph topic={t} size={14} />, detail: t.group ? store.state.groups[t.group]?.name : undefined, onSelect: () => store.show({ kind: "topic", topic: t.id }) })),
       ...(!agents.length && (!here || away) ? [{ label: `Nothing else runs on ${name}`, disabled: true }] : []),

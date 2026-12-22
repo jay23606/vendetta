@@ -236,7 +236,7 @@ export async function startNewChat(user: Opened["user"], { project, provider, te
     await user.click((await chat.findAllByRole("option", { name: named }))[0]);
   }
   await user.type(chat.getByRole("textbox", { name: /^(First message|Request)$/ }), text);
-  await user.click(chat.getByRole("button", { name: /^Start in / }));
+  await user.click(chat.getByRole("button", { name: /^Start the (agent|manager) in / }));
 }
 
 /** Runs an action from the palette (Ctrl+K, `>`, the action's name, Enter): what the sidebar's old strip and nav did. */

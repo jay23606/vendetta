@@ -428,6 +428,12 @@ final class VendettaUITests: XCTestCase {
         newChatText(app).typeText("Plan the week")
         XCTAssertTrue(toMaster.isEnabled)
         screenshot(app, "new-chat")
+        // Over something written the microphone waits, and a tap says why.
+        let mic = app.descendants(matching: .any)["Record a voice message"].firstMatch
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["voice-waits"].waitForExistence(timeout: 5))
+        screenshot(app, "new-chat-voice-waits")
         app.buttons["send-to-master"].tap()
         XCTAssertTrue(app.staticTexts["Plan the week"].waitForExistence(timeout: 10))
     }
@@ -490,6 +496,76 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "new-agent-in-project")
         app.buttons["start-agent"].tap()
         XCTAssertTrue(app.staticTexts["New agent"].waitForExistence(timeout: 10))
+    }
+
+    /// The sheet for chosen chats asks in the order the other forms do: the project and its host,
+    /// then what it runs on, its default harness by name.
+    func testANewManagersSheetAsksWhereBeforeWhatItRunsOn() {
+        let app = launch()
+        let row = app.buttons["topic-t-media"]
+        XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
+        app.buttons["home-grouping"].tap()
+        let select = app.buttons["Select agents"]
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+        XCTAssertTrue(scroll(app) { onScreen(app, row) && row.isHittable })
+        row.tap()
+        app.buttons["selection-new-manager"].tap()
+        let start = app.buttons["start-manager"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertEqual(start.label, "Start the manager in shop")
+        app.segmentedControls["new-agent-type"].buttons["Agent"].tap()
+        let shop = app.buttons["new-agent-project-shop"]
+        XCTAssertTrue(shop.waitForExistence(timeout: 5))
+        XCTAssertTrue(shop.label.contains("gpu-box"), "its row says where it starts")
+        XCTAssertTrue(shop.label.contains("agents"))
+        screenshot(app, "new-agent-sheet")
+        let place = app.descendants(matching: .any)["new-agent-place"].firstMatch
+        let harness = app.buttons["new-agent-provider"]
+        let list = app.collectionViews.containing(NSPredicate(format: "identifier BEGINSWITH 'new-agent-project-'")).firstMatch
+        XCTAssertTrue(scroll(app, in: list) { harness.exists && harness.isHittable })
+        XCTAssertEqual(harness.value as? String, "Claude")
+        XCTAssertGreaterThan(harness.frame.minY, place.frame.minY)
+        screenshot(app, "new-agent-sheet-choices")
+    }
+
+    /// An agent's window starts another of its project on its own host, not the project's
+    /// default; another project picked there starts on its own.
+    func testAnotherAgentStartsOnTheHostOfTheOneItWasOpenedFrom() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestScenario", "paired"]
+        app.launchEnvironment["MUX_GROUPING"] = "projects"
+        app.launchEnvironment["MUX_FLEET_WORKER"] = "1"
+        app.launch()
+        launched = app
+        let chat = app.buttons["topic-t-media"]
+        XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
+        XCTAssertTrue(scroll(app) { onScreen(app, chat) && chat.isHittable })
+        chat.tap()
+        let title = app.buttons["chat-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        let host = app.buttons["agent-info-host"]
+        XCTAssertTrue(host.waitForExistence(timeout: 5))
+        host.tap()
+        let another = app.buttons["New shop agent on desk"]
+        XCTAssertTrue(another.waitForExistence(timeout: 5))
+        another.tap()
+        let place = app.buttons["new-chat-place"]
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        XCTAssertEqual(place.value as? String, "desk")
+        app.buttons["new-chat-project"].tap()
+        let coach = app.buttons["new-chat-project-peak-coach"]
+        XCTAssertTrue(coach.waitForExistence(timeout: 5))
+        XCTAssertTrue(coach.label.contains("mac-mini"), "its row says where it starts")
+        coach.tap()
+        expectation(for: NSPredicate(format: "value == 'mac-mini'"), evaluatedWith: place)
+        waitForExpectations(timeout: 5)
+        // It cannot start there: Start waits, with why.
+        newChatText(app).typeText("Plan a run")
+        XCTAssertFalse(app.buttons["start-agent"].isEnabled)
+        XCTAssertTrue(app.staticTexts["new-chat-place-note"].exists)
+        screenshot(app, "new-agent-other-host")
     }
 
     /// The phone's places are tabs that stay on screen: Inbox, Tasks, Voice, More; More lists the rest and History opens from it.

@@ -190,8 +190,8 @@ test("a manager's chat opens at once and says the manager is starting", async ()
   await user.click(await screen.findByRole("menuitemradio", { name: /Manager/ }));
   await user.click(await chat.findByRole("textbox", { name: "Request" }));
   await user.paste("Upgrade the cluster");
-  await waitFor(() => expect(chat.getByRole("button", { name: "Start in homelab" })).toBeEnabled());
-  await user.click(chat.getByRole("button", { name: "Start in homelab" }));
+  await waitFor(() => expect(chat.getByRole("button", { name: "Start the manager in homelab" })).toBeEnabled());
+  await user.click(chat.getByRole("button", { name: "Start the manager in homelab" }));
   await waitFor(() => expect(card()?.querySelector(".start__title")).toHaveTextContent(/^Starting the manager…$/));
   await waitFor(() => expect(card()).toBeNull(), { timeout: 10_000 });
   await waitFor(() => expect(all(".message", chatEl()).at(-1)).toHaveTextContent("Upgrade the cluster"));

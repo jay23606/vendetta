@@ -88,7 +88,11 @@ export function usePlaceWords() {
   const workers = useApp((s) => s.workerList);
   // The worker the app talks to, which its server calls `host`.
   const own = useApp((s) => s.direct?.id ?? s.pairedWorker);
-  const ownName = useApp((s) => (own ? s.workerNameOf({ id: own, name: "" }) : undefined));
+  const ownName = useApp((s) => {
+    // Until its worker says its name, the server lists it by its id.
+    const name = s.workerList.find((w) => w.id === own)?.name;
+    return name && name !== own ? name : undefined;
+  });
   const hostOf = (place: Wire.ProjectPlace | undefined, project: string): HostWords => {
     const view = place && placeView(place, project);
     const name = view?.host ?? ownName;
@@ -148,19 +152,22 @@ export function ProjectSquare({ project }: { project: string }) {
   return <span className={cx("dash-square", ...colored(color))} style={colorStyle(color)} aria-hidden />;
 }
 
-/** Where a project's agents start and its folder there; for Chats and a shared one, what stands in for them. */
+/** Where a project's agents start, and its folder there or what Chats has in its place. */
 function ProjectWhere({ project, query }: { project: LaunchProject; query: string }) {
   const { hostOf } = usePlaceWords();
-  if (project.chats) return <>{CHATS_NOTE}</>;
-  if (project.by) return <>Shared by {project.by}</>;
+  const boxed = useApp((s) => s.launchPlace(project.name) === "sandbox");
+  if (project.by) return <>Shared by {project.by}, in their sandbox</>;
   const place = shownPlace(project);
   const folder = shortPath(project.cwd);
   const words = hostOf(place, project.name);
+  const where = words.sandbox ? `${words.host} · sandbox ${words.sandbox}` : boxed ? `${words.host} · sandbox` : words.host;
+  if (project.chats) return <>{`${where} · ${CHATS_NOTE}`}</>;
   // Its folder is another host's while the one it starts on has none.
   const elsewhere = !!place && !place.checkout && !query.trim();
   return (
     <>
-      {place && `${words.host}${words.sandbox ? ` · sandbox ${words.sandbox}` : ""}${folder || elsewhere ? " · " : ""}`}
+      {where}
+      {(folder || elsewhere) && " · "}
       {elsewhere ? statusThere(place, false) : <span className="mono project-option__folder">{highlight(folder, query)}</span>}
     </>
   );

@@ -476,6 +476,21 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(ProjectSession(name: "soup", cwd: "/p/soup").createArgs(place: nil), ["project": "soup", "cwd": "/p/soup"])
     }
 
+    /// The place a chat runs on, by its worker and sandbox (fixtures/kit/placement.json).
+    func testAChatsPlaceIsItsWorkersAndSandboxes() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../fixtures/kit/placement.json").standardized
+        let cases = try JSON.parse(String(contentsOf: url, encoding: .utf8))["chats"].array ?? []
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let project = ProjectSession(name: "shop", cwd: "", record: "p1", places: try item["places"].decode([WireProjectPlace].self))
+            let chat = item["chat"]
+            let worker = chat["worker"].string.map { WireTopicWorker(id: $0, name: chat["name"].string ?? "") }
+            let place = project.place(ofChat: worker, own: chat["own"].bool == true, sandbox: chat["sandbox"].string)
+            XCTAssertEqual(place?.place, item["place"].string, item["name"].string ?? "")
+        }
+    }
+
     /// On a coordinator Chats lists each worker as a place: those that take a chat are offered,
     /// and one away from this worker's own starts with Chats' id and the place.
     func testChatsOffersTheWorkersThatTakeAChat() throws {
@@ -498,11 +513,11 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(chats.place(nil)?.place, "desk")
         XCTAssertTrue(chats.places.allSatisfy { shown($0, chats: true).starts })
         XCTAssertEqual(shown(chats.places[1], chats: true).status, "In a folder of its own there")
-        XCTAssertEqual(chats.createArgs(place: nil), [:])
-        XCTAssertEqual(chats.createArgs(place: "host"), [:], "this worker's own, on a direct pairing")
+        // It starts where the form says, its default too.
+        XCTAssertEqual(chats.createArgs(place: nil), ["project_id": "chats", "place": "desk"])
         XCTAssertEqual(chats.createArgs(place: "vm/build"), ["project_id": "chats", "place": "vm/build"])
         XCTAssertEqual(chats.createArgs(place: "vm"), ["project_id": "chats", "place": "vm"])
-        XCTAssertEqual(chats.createArgs(place: "mac"), [:])
+        XCTAssertEqual(chats.createArgs(place: "mac"), ["project_id": "chats", "place": "desk"])
         // A coordinator names a worker's place plainly and a sandbox on it.
         XCTAssertEqual(ProjectPlace.title("desk"), "desk")
         XCTAssertEqual(ProjectPlace.title("vm/build"), "build on vm")

@@ -87,7 +87,7 @@
     "name": "vendetta",
     "host": "vm",
     "sandbox_name": "vendetta",
-    "detail": "Sandbox on vm · Linux · gpu, big",
+    "detail": "Sandbox on vm \u00b7 Linux \u00b7 gpu, big",
     "note": "",
     "sandbox": true,
     "new_sandbox": false,
@@ -107,7 +107,7 @@
     "name": "New sandbox for vendetta",
     "host": null,
     "sandbox_name": "new sandbox",
-    "detail": "On this computer · Linux",
+    "detail": "On this computer \u00b7 Linux",
     "note": "Can't start here: No checkout there",
     "starts": false,
     "new_sandbox": true
@@ -543,6 +543,116 @@
    },
    "chosen": "gone",
    "args": {}
+  },
+  {
+   "name": "Chats whose default is another worker starts there",
+   "project": {
+    "name": "Chats",
+    "record": "chats",
+    "default_place": "vm",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "vm",
+      "os": "linux",
+      "tags": [],
+      "clonable": false
+     }
+    ],
+    "chats": true
+   },
+   "chosen": null,
+   "args": {
+    "project_id": "chats",
+    "place": "vm"
+   }
+  },
+  {
+   "name": "Chats on this host, away from its default",
+   "project": {
+    "name": "Chats",
+    "record": "chats",
+    "default_place": "vm",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "vm",
+      "os": "linux",
+      "tags": [],
+      "clonable": false
+     }
+    ],
+    "chats": true
+   },
+   "chosen": "host",
+   "args": {}
+  },
+  {
+   "name": "Chats on a coordinator names its own worker",
+   "project": {
+    "name": "Chats",
+    "record": "chats",
+    "default_place": "desk",
+    "places": [
+     {
+      "place": "desk",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "vm",
+      "os": "linux",
+      "tags": [],
+      "clonable": false
+     }
+    ],
+    "chats": true
+   },
+   "chosen": null,
+   "args": {
+    "project_id": "chats",
+    "place": "desk"
+   }
+  },
+  {
+   "name": "Chats whose default takes no chat starts on the first that does",
+   "project": {
+    "name": "Chats",
+    "record": "chats",
+    "default_place": "gone",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "vm",
+      "os": "linux",
+      "tags": [],
+      "clonable": false
+     }
+    ],
+    "chats": true
+   },
+   "chosen": null,
+   "args": {}
   }
  ],
  "search": [
@@ -553,7 +663,7 @@
      "/home/g/projects/vendetta"
     ],
     [
-     "Café",
+     "Caf\u00e9",
      "/home/g/cafe"
     ],
     [
@@ -585,7 +695,7 @@
      "/home/g/projects/vendetta"
     ],
     [
-     "Café",
+     "Caf\u00e9",
      "/home/g/cafe"
     ],
     [
@@ -615,7 +725,7 @@
      "/home/g/projects/vendetta"
     ],
     [
-     "Café",
+     "Caf\u00e9",
      "/home/g/cafe"
     ],
     [
@@ -643,7 +753,7 @@
      "/home/g/projects/vendetta"
     ],
     [
-     "Café",
+     "Caf\u00e9",
      "/home/g/cafe"
     ],
     [
@@ -659,7 +769,7 @@
      "/x"
     ]
    ],
-   "query": "CAFÉ",
+   "query": "CAF\u00c9",
    "found": [
     1
    ]
@@ -671,7 +781,7 @@
      "/home/g/projects/vendetta"
     ],
     [
-     "Café",
+     "Caf\u00e9",
      "/home/g/cafe"
     ],
     [
@@ -699,7 +809,7 @@
      "/home/g/projects/vendetta"
     ],
     [
-     "Café",
+     "Caf\u00e9",
      "/home/g/cafe"
     ],
     [
@@ -727,7 +837,7 @@
      "/home/g/projects/vendetta"
     ],
     [
-     "Café",
+     "Caf\u00e9",
      "/home/g/cafe"
     ],
     [
@@ -753,7 +863,7 @@
      "/home/g/projects/vendetta"
     ],
     [
-     "Café",
+     "Caf\u00e9",
      "/home/g/cafe"
     ],
     [
@@ -810,7 +920,7 @@
    "model": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   },
   {
-   "typed": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+   "typed": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
    "problem": "A model name is at most 256 bytes.",
    "model": null
   }

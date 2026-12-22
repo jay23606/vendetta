@@ -134,7 +134,12 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   const harnessDenied = useAllowedPick({ options, harnesses, place: placeKey, provider, active: !inSandbox, changeProvider: (p) => changeProvider(p, false), offered, choices, login, model: choice.model, clearModel: () => setChoice({ ...choice, model: "" }) });
   // What the place refuses, harnesses first, then the chosen harness's logins; none in a sandbox project.
   const notes = inSandbox ? [] : placementNotes(options, placeKey, provider, providerName, host);
-  const canStart = filled && !!project && !problem && busy === null && !filesRefused && !placeRefuses && !harnessDenied;
+  /** Under the choices: what starting there brings about first, or why it cannot. */
+  const starts = place && project ? placeNote(place, project.name, !!project.chats) : undefined;
+  /** Why nothing starts there as chosen, typed or spoken. */
+  const runsHere = providerName(provider || options?.default_provider || "");
+  const refused = !project ? "Choose a project first" : placeRefuses ? starts : harnessDenied ? notes.find((n) => n.startsWith(runsHere)) : problem;
+  const canStart = filled && !refused && busy === null && !filesRefused;
 
   const finish = () => {
     writeLocal(DRAFT, "");
@@ -142,8 +147,8 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   };
 
   const start = async (voice?: VoiceNote) => {
-    if (!project || busy !== null || problem || placeRefuses) return;
-    if (!voice && !filled) return;
+    if (!project || busy !== null || (!voice && !filled)) return;
+    if (refused) return setError(refused);
     setBusy("start");
     setError(null);
     const typed = text.trim();
@@ -181,8 +186,6 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
     setAttachments((a) => attachAll(a, prepared));
   };
 
-  /** Under the choices: what starting there brings about first, or why it cannot. */
-  const starts = place && project ? placeNote(place, project.name, !!project.chats) : undefined;
   const toMessage = () => field.current?.focus();
 
   return (
@@ -328,11 +331,11 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
           )}
           {/* A voice note goes alone: with something typed or attached the mic waits. */}
           {(voiceOn || recording) && (
-            <span className="new-chat__mic" inert={(filled || busy !== null) && !recording} title={filled ? "A voice note goes alone: clear the message to record one" : undefined}>
-              <VoiceButton recorder={recorder} onNote={onNote} cancelling={cancelling} setCancelling={setCancelling} />
+            <span className="new-chat__mic">
+              <VoiceButton waits={recording ? undefined : busy !== null ? "It is starting" : filled ? "A voice note goes alone: clear the message to record one" : refused} recorder={recorder} onNote={onNote} cancelling={cancelling} setCancelling={setCancelling} />
             </span>
           )}
-          <Button variant="primary" className="new-chat__start" busy={busy === "start"} disabled={!canStart || recording} onClick={() => void start()} label={busy === "start" ? "Starting" : project ? `Start in ${project.name}` : "Start"} title={`Start the ${managing ? "manager" : "agent"} (Enter)`}>
+          <Button variant="primary" className="new-chat__start" busy={busy === "start"} disabled={!canStart || recording} onClick={() => void start()} label={busy === "start" ? "Starting" : project ? `Start the ${managing ? "manager" : "agent"} in ${project.name}` : "Start"} title={`Start the ${managing ? "manager" : "agent"} (Enter)`}>
             Start
           </Button>
         </footer>

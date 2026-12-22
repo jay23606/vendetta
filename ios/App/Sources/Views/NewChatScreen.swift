@@ -17,8 +17,6 @@ struct NewChatScreen: View {
     var started: () -> Void = {}
     /// A manager's chat: the new agent starts in its team.
     var inTeam: String? = nil
-    /// The place it opens on, such as another agent's; nil is the project's default.
-    var opensAt: String? = nil
 
     @State private var text = ""
     @State private var attachments: [OutgoingAttachment] = []
@@ -50,6 +48,17 @@ struct NewChatScreen: View {
     static let menuProjects = 10
     private var managing: Bool { kind == .manager }
 
+    /// `opensAt` is the place first picked for `project`, such as another agent's.
+    init(
+        project: String? = nil, draft: String? = nil, started: @escaping () -> Void = {}, inTeam: String? = nil, opensAt: String? = nil
+    ) {
+        self.project = project
+        self.draft = draft
+        self.started = started
+        self.inTeam = inTeam
+        _chosenPlace = State(initialValue: opensAt)
+    }
+
     private var launchProjects: [ProjectSession] {
         ProjectSession.launchable(model.projects)
     }
@@ -67,13 +76,11 @@ struct NewChatScreen: View {
         return projects.first(where: \.isChats) ?? projects.first
     }
 
-    private var wantedPlace: String? { chosenPlace ?? opensAt }
-
     /// Where the agent starts: the project's place picked, else its default;
     /// nil for one at another person's, and one that lists no places.
     private var place: WireProjectPlace? {
         guard let session, session.group == nil else { return nil }
-        return session.place(wantedPlace)
+        return session.place(chosenPlace)
     }
 
     /// That place's computer by name, when known.
@@ -82,8 +89,13 @@ struct NewChatScreen: View {
     /// A manager's request takes no photos or files.
     private var filesRefused: Bool { managing && !attachments.isEmpty }
 
-    /// Whether the place refuses the start, which then waits for another.
-    private var placeRefuses: Bool { place.flatMap { place in session.map { !$0.view(place).starts } } ?? false }
+    /// Why nothing starts there as chosen, typed or spoken; nil when it can.
+    private var refusal: String? {
+        guard let session else { return "Choose a project first" }
+        if let place, case let shown = session.view(place), !shown.starts { return shown.note }
+        guard !inSandbox(session), let reason = model.launchOptions?.harnessDenied(provider, place: placeName) else { return nil }
+        return "\(model.harnessName(effectiveProvider)) can't start here: \(reason)"
+    }
 
     /// The Master the chat list heads with: the most recently active, as an
     /// earlier, exited Master's chat may still be listed.
@@ -122,6 +134,7 @@ struct NewChatScreen: View {
             placeholder: managing ? "What should the team get done?" : "What should it do?",
             attaches: !managing,
             voice: { note in start(with: [note]) },
+            voiceWaits: starting ? "It is starting" : refusal,
             beside: { canSend in AnyView(toMasterButton(canSend)) },
             actionsStay: true
         ) {
@@ -190,9 +203,9 @@ struct NewChatScreen: View {
                 Text("Start").opacity(starting ? 0 : 1).overlay { if starting { ProgressView().tint(Color.onApp) } }
             }
             .buttonStyle(StartButtonStyle())
-            .disabled(!canSend || session == nil || placeRefuses || filesRefused || starting)
+            .disabled(!canSend || refusal != nil || filesRefused || starting)
             .padding(.leading, 4)
-            .accessibilityLabel(session.map { "Start \(managing ? "a manager" : "an agent") in \($0.name)" } ?? "Start")
+            .accessibilityLabel(session.map { "Start the \(managing ? "manager" : "agent") in \($0.name)" } ?? "Start")
             .accessibilityIdentifier(managing ? "start-manager" : "start-agent")
         }
         .frame(maxWidth: 760)
@@ -202,7 +215,7 @@ struct NewChatScreen: View {
         .animation(.quietMotion, value: failure)
         .animation(.quietMotion, value: place?.place)
         // Another project starts on its own default.
-        .onChange(of: session?.id) { chosenPlace = nil }
+        .onChange(of: session?.id) { old, _ in if old != nil { chosenPlace = nil } }
         .animation(.quietMotion, value: uploading == nil)
         .onChange(of: provider) { old, new in
             let options = model.launchOptions
@@ -248,7 +261,7 @@ struct NewChatScreen: View {
         .sheet(isPresented: $pickingPlace) {
             if let session, let place {
                 PlacePickerSheet(project: session, chosen: place.place) { picked in
-                    chosenPlace = picked == session.defaultPlace && opensAt == nil ? nil : picked
+                    chosenPlace = picked == session.defaultPlace ? nil : picked
                 }
                 .presentationDetents([.medium, .large])
             }
@@ -445,6 +458,7 @@ struct NewChatScreen: View {
                             } else {
                                 Text(project.name)
                             }
+                            Text(model.startsOn(project))
                         }
                     }
                 } label: {
@@ -516,7 +530,8 @@ struct NewChatScreen: View {
 
     private func start(with notes: [OutgoingAttachment]) {
         guard let session, !starting else { return }
-        failure = nil
+        failure = refusal
+        guard failure == nil else { return }
         starting = true
         let first = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = attachments + notes
@@ -540,7 +555,7 @@ struct NewChatScreen: View {
             }
             // Vendetta answers at once with the new chat, which opens and shows the start.
             let ok = await model.startAgent(
-                in: session, place: wantedPlace, provider: provider(for: session), pick: pick,
+                in: session, place: chosenPlace, provider: provider(for: session), pick: pick,
                 login: pickedLogin?.wire, manager: manager,
                 task: manager ? first : "", team: teamPick, prompt: manager ? "" : first, ephemeral: ephemeral,
                 attachments: manager ? notes : sent, inTeam: inTeam)
@@ -700,6 +715,28 @@ extension AppModel {
         return HostWords(name: view?.host ?? ownWorkerName, icon: icon, sandbox: view?.sandboxName)
     }
 
+    /// Where an agent of `project` starts unless another place is chosen, and its folder there.
+    func startsOn(_ project: ProjectSession) -> String {
+        if let by = project.sharedBy { return "Shared by \(by), in their sandbox" }
+        let place = project.place(nil)
+        let words = hostWords(place, in: project)
+        let sandbox = words.sandbox.map { "sandbox \($0)" } ?? (isSandboxProject(project.name) ? "sandbox" : nil)
+        // Its folder is another host's while the one it starts on has none.
+        let elsewhere = place.flatMap { $0.checkout == nil ? project.view($0).status : nil }
+        let folder = project.isChats ? "A new folder for each chat" : elsewhere ?? project.shortPath
+        return [words.host, sandbox, folder.isEmpty ? nil : folder].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The project of a chat's agent and its place there, for another agent beside it;
+    /// nil for another person's project, and one with no place there.
+    func beside(_ topic: Topic) -> (project: ProjectSession, place: PlaceView)? {
+        guard topic.group != nil, topic.shared == nil else { return nil }
+        let name = listing.projectName(topic)
+        guard let project = projects.first(where: { $0.group == nil && $0.name == name }) else { return nil }
+        let own = topic.worker == nil || topic.worker?.id == (direct?.id ?? pairedWorker)
+        return project.place(ofChat: topic.worker, own: own, sandbox: topic.sandbox?.name).map { (project, project.view($0)) }
+    }
+
     /// A place as a list of them names it.
     func placeName(_ view: PlaceView) -> String {
         view.place == ProjectPlace.host ? ownWorkerName ?? view.name : view.name
@@ -772,6 +809,7 @@ struct HostChoice: View {
 
 /// A long project list, searchable, for a new agent's project.
 struct ProjectPickerSheet: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     var projects: [ProjectSession]
     var chosen: String?
@@ -797,9 +835,8 @@ struct ProjectPickerSheet: View {
                             Image(systemName: "folder").foregroundStyle(Quiet.ink2).frame(width: Quiet.Metrics.icon)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(project.name).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
-                                if let by = project.sharedBy {
-                                    Text("Shared by \(by)").font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
-                                }
+                                Text(model.startsOn(project)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2)
+                                    .lineLimit(1)
                             }
                             Spacer(minLength: 4)
                             if project.name == chosen {
@@ -832,8 +869,7 @@ struct PlacePickerSheet: View {
 
     var body: some View {
         NavigationStack {
-            // A sandbox not made yet is made with `vendetta sandbox`, not here.
-            let groups = ProjectPlace.groups(project.places.filter { !project.view($0).newSandbox })
+            let groups = ProjectPlace.groups(project.places)
             List {
                 Section {
                     ForEach(groups.hosts, id: \.place) { row($0) }

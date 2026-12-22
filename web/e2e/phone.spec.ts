@@ -73,7 +73,7 @@ test("on a fresh Vendetta, New agent starts in Chats", async ({ page }) => {
   await screen.getByRole("option").first().tap();
   await noSidewaysScroll(page);
   await screen.getByRole("textbox", { name: "First message" }).fill("Plan the shopping");
-  await screen.getByRole("button", { name: "Start in Chats" }).tap();
+  await screen.getByRole("button", { name: "Start the agent in Chats" }).tap();
   await expect.poll(() => creates.find((f) => f.action === "create")?.args).toMatchObject({ prompt: "Plan the shopping" });
 });
 

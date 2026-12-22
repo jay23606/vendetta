@@ -249,15 +249,13 @@ struct AgentInfoSheet: View {
     /// What its host's menu holds as it opens.
     private func there(_ host: PlacePart, _ info: Topic) -> [UIMenuElement] {
         var items: [UIMenuElement] = []
-        if !host.down, info.group != nil, info.shared == nil {
-            let project = model.listing.projectName(info)
-            if let start = HostStart.of(ProjectSession.launchable(model.projects).first { $0.name == project }, worker: info.worker?.id, host: host.text, paired: model.pairedWorker) {
-                items.append(
-                    UIAction(
-                        title: "New \(project) agent on \(host.text)", subtitle: start.refused, image: UIImage(systemName: "plus"),
-                        attributes: start.refused == nil ? [] : .disabled
-                    ) { _ in starting = start.place })
-            }
+        if !host.down, let beside = model.beside(info) {
+            let sandbox = beside.place.sandboxName.map { ", sandbox \($0)" } ?? ""
+            items.append(
+                UIAction(
+                    title: "New \(beside.project.name) agent on \(host.text)\(sandbox)", subtitle: beside.place.starts ? nil : beside.place.status,
+                    image: UIImage(systemName: "plus"), attributes: beside.place.starts ? [] : .disabled
+                ) { _ in starting = beside.place.place })
         }
         let others = model.listing.topics.values
             .filter { $0.id != topic && $0.state != .exited && model.hostName($0) == host.text }
@@ -562,22 +560,6 @@ private final class InfoWords {
         let words = chatNotes(chat: holds, nowMs: Int64(date.timeIntervalSince1970 * 1000))
         notes = (info, minute, words)
         return words
-    }
-}
-
-/// Where on an agent's host a new agent of its project starts, or why it can't.
-struct HostStart: Equatable {
-    var place: String
-    var refused: String?
-
-    /// Nil where the project has no place on that host. A paired worker calls its own place `host`.
-    static func of(_ project: ProjectSession?, worker: String?, host: String, paired: String?) -> HostStart? {
-        let own = worker != nil && worker == paired
-        guard let project,
-            let here = project.places.first(where: { $0.kind != .sandbox && ($0.place == worker || $0.place == host || own && $0.place == "host") })
-        else { return nil }
-        let view = project.view(here)
-        return HostStart(place: here.place, refused: view.starts ? nil : view.status)
     }
 }
 

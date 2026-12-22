@@ -3518,6 +3518,42 @@ extension AppModelTests {
         XCTAssertEqual([build.host, build.sandboxName], ["vm", "build"])
     }
 
+    /// Another agent beside a chat's starts on its own host, in its own sandbox; on a host its
+    /// project has no place on, none does.
+    func testAnotherAgentBesideAChatStartsOnItsHost() async throws {
+        let model = await fleetModel()
+        await model.refreshProjects()
+        var topic = try XCTUnwrap(model.state.topics["t-running"])
+        XCTAssertEqual(topic.worker?.name, "vm")
+        XCTAssertNil(model.beside(topic), "vm is no place of vendetta")
+        let index = try XCTUnwrap(model.projects.firstIndex { $0.name == "vendetta" })
+        let vm = try JSON.parse(#"{"place":"vm","os":"linux","tags":[],"clonable":false,"refused":"project_unreachable","reason":"No way there"}"#)
+        let box = try JSON.parse(#"{"place":"vm/build","kind":"sandbox","on":"vm","os":"linux","tags":[],"clonable":false,"checkout":"/work"}"#)
+        model.projects[index].places += [try vm.decode(WireProjectPlace.self), try box.decode(WireProjectPlace.self)]
+        let beside = try XCTUnwrap(model.beside(topic))
+        XCTAssertEqual([beside.project.name, beside.place.place, beside.place.status], ["vendetta", "vm", "No way there"])
+        XCTAssertFalse(beside.place.starts)
+        topic.sandbox = try JSON.parse(#"{"name":"build","state":"running"}"#).decode(WireAgentSandbox.self)
+        XCTAssertEqual(model.beside(topic)?.place.place, "vm/build")
+        topic.sandbox = try JSON.parse(#"{"name":"other","state":"running"}"#).decode(WireAgentSandbox.self)
+        XCTAssertNil(model.beside(topic))
+    }
+
+    /// Every project's row says the host it starts on, with its folder or what stands in for it.
+    func testAProjectsRowSaysItsHost() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        await model.refreshProjects()
+        let said = Dictionary(uniqueKeysWithValues: launchable(model).map { ($0.name, model.startsOn($0)) })
+        XCTAssertEqual(said["Chats"], "This computer · A new folder for each chat")
+        XCTAssertEqual(said["shop"], "gpu-box · Clones it there first")
+        XCTAssertEqual(said["peak-coach"], "mac-mini · forge.example does not answer from mac-mini")
+        XCTAssertEqual(said["vendetta"], "This computer · ~/projects/vendetta")
+        XCTAssertEqual(
+            model.startsOn(ProjectSession(name: "soup", cwd: "", group: "g1", sharedBy: "Ana")), "Shared by Ana, in their sandbox")
+    }
+
     /// Its projects never read, a new chat says why where its place goes, and Try again reads them.
     func testANewChatWhoseProjectsFailedSaysWhyAndReadsThemAgain() async throws {
         MockSocket.projectsFailing = 1
@@ -3708,38 +3744,6 @@ extension AppModelTests {
         put("b", "question", under: ["lead"])
         model.replace(state)
         XCTAssertEqual(model.teamStates("boss"), ["question", "running"])
-    }
-
-    /// An agent's host offers a new one of its project where the project starts there, says why where it
-    /// doesn't, and nothing where the project has no place.
-    func testAHostOffersANewAgentOnlyWhereItsProjectStarts() async throws {
-        let model = model()
-        model.start()
-        _ = await wait { model.isOnline && model.synced }
-        await model.refreshProjects()
-        let projects = launchable(model)
-        var starts = 0, refuses = 0
-        for project in projects {
-            for place in project.places where place.kind != .sandbox {
-                let start = try XCTUnwrap(HostStart.of(project, worker: nil, host: place.place, paired: nil))
-                XCTAssertEqual(start.place, place.place)
-                if project.view(place).starts {
-                    XCTAssertNil(start.refused)
-                    starts += 1
-                } else {
-                    XCTAssertEqual(start.refused, project.view(place).status)
-                    XCTAssertNotEqual(start.refused, "")
-                    refuses += 1
-                }
-            }
-        }
-        XCTAssertGreaterThan(starts, 0)
-        XCTAssertGreaterThan(refuses, 0, "the mock has a place that takes no agent")
-        XCTAssertNil(HostStart.of(projects.first, worker: "w-nowhere", host: "nowhere", paired: "w-desk"))
-        XCTAssertNil(HostStart.of(nil, worker: nil, host: "desk", paired: nil))
-        let shop = try XCTUnwrap(projects.first { $0.name == "shop" })
-        XCTAssertEqual(HostStart.of(shop, worker: "w-desk", host: "desk", paired: "w-desk")?.place, "host")
-        XCTAssertNil(HostStart.of(shop, worker: "w-vm", host: "vm", paired: "w-desk"))
     }
 
     /// With lines kept on one line, a hunk is as wide as what is drawn: a tab as four places, wide scripts as they are.

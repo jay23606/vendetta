@@ -284,15 +284,15 @@ struct NewAgentSheet: View {
     /// The model being typed is the team's, not the agent's own.
     @State private var typingTeam = false
     @State private var typedModel = TypedModel()
-    /// A manager's projects show past the first few once asked.
+    /// The projects show past the first few once asked.
     @State private var allProjects = false
     /// Opened from a project, the sheet offers it alone until asked for others.
     @State private var otherProjects: Bool
     private let here: Bool
     @State private var starting: String?
 
-    /// The projects a manager's list shows before "Show all".
-    static let managerProjects = 5
+    /// The projects the list shows before "Show all".
+    static let firstProjects = 5
 
     /// `manager` opens on Manager with `members` as its team.
     /// `here` opens it from that project, which it offers alone.
@@ -336,7 +336,7 @@ struct NewAgentSheet: View {
                             if starting != nil { ProgressView() } else { Text("Start") }
                         }
                         .fontWeight(.semibold)
-                        .disabled(session == nil || starting != nil || placeRefuses)
+                        .disabled(session == nil || starting != nil || placeRefuses || harnessRefuses)
                         .accessibilityLabel(session.map { "Start the \(managing ? "manager" : "agent") in \($0.name)" } ?? "Start")
                         .accessibilityIdentifier(managing ? "start-manager" : "start-agent")
                     }
@@ -382,7 +382,6 @@ struct NewAgentSheet: View {
             .task {
                 // A manager starts where the first of its team runs, unless a project was named.
                 chosen = project ?? team.first.flatMap { model.listing.topics[$0] }.map(model.listing.projectName)
-                if inSandbox { provider = model.sandboxProvider(provider) ?? "" }
                 await model.refreshProjects()
             }
             // Another project starts on its own default.
@@ -409,16 +408,16 @@ struct NewAgentSheet: View {
             .accessibilityIdentifier("new-agent-type")
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0))
-            // An agent starts at a tap on its project: what it runs on comes first.
-            if !managing {
+        }
+        projectSection
+        placeSection
+        if !managing {
+            Section {
                 launchChoices
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
             }
-        }
-        projectSection
-        placeSection
-        if managing {
+        } else {
             Section {
                 launchChoices
                     .listRowBackground(Color.clear)
@@ -432,7 +431,7 @@ struct NewAgentSheet: View {
                         + "The agents it starts run on the team model and effort unless it picks others.")
             }
             Section {
-                TextField("What should it get done? Optional.", text: $request, axis: .vertical)
+                TextField("What should the team get done? Optional.", text: $request, axis: .vertical)
                     .lineLimit(3...8)
                     .accessibilityIdentifier("manager-request")
             } header: {
@@ -463,6 +462,11 @@ struct NewAgentSheet: View {
         return !session.view(place).starts
     }
 
+    /// Whether that place refuses the harness; the note under the choices says why.
+    private var harnessRefuses: Bool {
+        !inSandbox && model.launchOptions?.harnessDenied(provider, place: placeName) != nil
+    }
+
     /// The computer the chosen project's agent starts on, which opens the
     /// project's places where it has several.
     @ViewBuilder
@@ -488,13 +492,14 @@ struct NewAgentSheet: View {
 
     /// That place's computer by name, when known.
     private var hostName: String? {
-        chosenSession.flatMap { model.hostWords($0.group == nil ? $0.place(chosenPlace) : nil, in: $0).name }
+        guard let session = chosenSession else { return model.ownWorkerName }
+        return model.hostWords(session.group == nil ? session.place(chosenPlace) : nil, in: session).name
     }
 
     /// The chosen harness's Login row on the chosen place; none in a sandbox
     /// project, whose logins its Sharing decides.
     private var loginRow: LoginRow? {
-        guard !inSandbox, chosenSession.map { inSandbox($0) } != true, let options = model.launchOptions else { return nil }
+        guard !inSandbox, let options = model.launchOptions else { return nil }
         let row = options.loginRow(provider, place: placeName, host: hostName)
         return row.logins.isEmpty ? nil : row
     }
@@ -504,13 +509,12 @@ struct NewAgentSheet: View {
 
     /// The provider the choices are for: the chosen one, or the default.
     private var effectiveProvider: String {
-        provider.isEmpty ? (model.launchOptions?.defaultProvider ?? "") : provider
+        if inSandbox { return model.sandboxProvider(provider) ?? "" }
+        return provider.isEmpty ? (model.launchOptions?.defaultProvider ?? "") : provider
     }
 
-    /// Opened from a sandbox project for it alone: its sandbox runs only the harnesses with `sandboxes`.
-    private var inSandbox: Bool {
-        here && !otherProjects && project.map(model.isSandboxProject) == true
-    }
+    /// The chosen project's agents run in a sandbox, which runs only the harnesses with `sandboxes`.
+    private var inSandbox: Bool { chosenSession.map(inSandbox(_:)) ?? false }
 
     /// A project in a sandbox: a sandbox project of this person's, or one
     /// another person shares, which is always a sandbox project at theirs.
@@ -520,7 +524,7 @@ struct NewAgentSheet: View {
 
     /// A project in a sandbox, while a harness sandboxes do not run is picked.
     private func sandboxRefuses(_ session: ProjectSession) -> Bool {
-        inSandbox(session) && !model.harnesses.has(effectiveProvider, "sandboxes")
+        inSandbox(session) && !provider.isEmpty && !model.harnesses.has(provider, "sandboxes")
     }
 
     /// The provider a launch in `session` names: in a sandbox, one it runs.
@@ -532,16 +536,18 @@ struct NewAgentSheet: View {
     @ViewBuilder
     private var launchChoices: some View {
         let options = model.launchOptions
-        let choices = options?.choices(for: provider)
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         layout {
-            LaunchChoice(title: "Harness", value: providerLabel, id: "new-agent-provider") {
+            LaunchChoice(
+                title: "Harness", value: effectiveProvider.isEmpty ? "Default" : model.harnessName(effectiveProvider),
+                provider: effectiveProvider, id: "new-agent-provider"
+            ) {
                 Picker("Harness", selection: $provider) {
-                    // A sandbox project's sandbox runs only the harnesses with `sandboxes`: those are all it offers.
+                    // Those are all a sandbox offers, the one it would run marked as chosen.
                     if inSandbox {
                         ForEach(model.harnesses.inSandboxes.map(\.id), id: \.self) {
-                            ProviderIcon.item($0, in: model).tag($0)
+                            ProviderIcon.item($0, in: model).tag($0 == effectiveProvider ? provider : $0)
                         }
                     } else {
                         HarnessItems(options: options, place: placeName)
@@ -556,7 +562,7 @@ struct NewAgentSheet: View {
                 }
             }
         }
-        if let options, !inSandbox, chosenSession.map({ inSandbox($0) }) != true {
+        if let options, !inSandbox {
             let notes = options.placementNotes(provider, place: placeName, host: hostName, name: model.harnessName)
             if !notes.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
@@ -570,7 +576,7 @@ struct NewAgentSheet: View {
                 .accessibilityIdentifier("new-agent-placement")
             }
         }
-        if let choices = options?.choices(for: provider, on: pickedLogin) {
+        if let choices = options?.choices(for: inSandbox ? effectiveProvider : provider, on: pickedLogin) {
             layout {
                 ModelChoice(title: "Model", id: "new-agent-model", choices: choices, model: $pick.model) {
                     typeModel(pick.model, of: choices, team: false)
@@ -586,7 +592,7 @@ struct NewAgentSheet: View {
     /// each unset showing the config's.
     @ViewBuilder
     private var teamChoices: some View {
-        if let options = model.launchOptions, let choices = options.choices(for: provider) {
+        if let options = model.launchOptions, let choices = options.choices(for: inSandbox ? effectiveProvider : provider) {
             // The project's workflows decide Default.
             let team = options.team(choices, in: chosen ?? project)
             let layout = typeSize.isAccessibilitySize
@@ -614,10 +620,6 @@ struct NewAgentSheet: View {
         typingModel = true
     }
 
-    private var providerLabel: String {
-        provider.isEmpty ? "Default" : model.harnessName(provider)
-    }
-
     /// The projects, best matches first while searching, else most recently
     /// used first with a named project at the top. An agent starts at a tap,
     /// or Start starts it in the named project; a manager's project is chosen,
@@ -642,11 +644,11 @@ struct NewAgentSheet: View {
             ordered.insert(ordered.remove(at: named), at: 0)
             return ordered
         }()
-        // A manager's request and team follow, so its list starts short.
-        let short = managing && query.isEmpty && !allProjects && found.count > Self.managerProjects + 1
+        // What it runs on follows, so the list starts short.
+        let short = query.isEmpty && !allProjects && found.count > Self.firstProjects + 1
         let shown: [ProjectSession] = {
             guard short else { return found }
-            var first = Array(found.prefix(Self.managerProjects))
+            var first = Array(found.prefix(Self.firstProjects))
             if let picked = found.first(where: { $0.name == chosen }), !first.contains(picked) { first.append(picked) }
             return first
         }()
@@ -679,16 +681,12 @@ struct NewAgentSheet: View {
                         Image(systemName: "folder").font(.system(size: 16)).foregroundStyle(Quiet.ink2).frame(width: Quiet.Metrics.icon)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(session.name).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(1)
-                            if let by = session.sharedBy {
-                                Text("Shared by \(by)").font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1)
-                            } else {
-                                Text(session.shortPath)
-                                    .font(Quiet.Fonts.code).foregroundStyle(Quiet.muted).lineLimit(1).truncationMode(.middle)
-                            }
+                            Text(model.startsOn(session))
+                                .font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1)
                         }
                         Spacer(minLength: 4)
                         if let count = live[session.name], count > 0 {
-                            Text("\(count) live")
+                            Text(count == 1 ? "1 agent" : "\(count) agents")
                                 .font(Quiet.Fonts.time)
                                 .foregroundStyle(Quiet.ink2)
                         }
@@ -850,6 +848,8 @@ struct PlacementKey: Equatable {
 struct LaunchChoice<Items: View>: View {
     var title: String
     var value: String
+    /// A provider whose mark leads the value.
+    var provider: String? = nil
     var id: String
     @ViewBuilder var items: Items
 
@@ -862,6 +862,7 @@ struct LaunchChoice<Items: View>: View {
                     .font(Quiet.Fonts.meta)
                     .foregroundStyle(Quiet.muted)
                 HStack(spacing: 4) {
+                    if let provider, !provider.isEmpty { ProviderIcon(provider: provider, size: 14).accessibilityHidden(true) }
                     Text(value).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.muted)

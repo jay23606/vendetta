@@ -1359,11 +1359,12 @@ public struct WireAgentLogin: Codable, Equatable, Sendable {
 	}
 }
 
-/// A login a new agent of a harness can start on here, as the Login row
-/// names it ("Claude · This worker").
+/// A login a new agent of a harness can start on here.
 public struct WireLaunchLogin: Codable, Equatable, Sendable {
 	public let provider: WireLoginProvider
 	public let source: WireLoginSource
+	/// What the Login row calls a harness's own login ("omp's own login");
+	/// it words the others by the place's computer ("Claude on desk").
 	public let label: String
 
 	public init(provider: WireLoginProvider, source: WireLoginSource, label: String) {

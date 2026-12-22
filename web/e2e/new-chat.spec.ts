@@ -47,7 +47,7 @@ for (const size of [
       const field = screen(page).getByRole("textbox", { name: "First message" });
       // Focused, ready to type.
       await expect(field).toBeFocused();
-      const send = screen(page).getByRole("button", { name: /^Start in / });
+      const send = screen(page).getByRole("button", { name: /^Start the (agent|manager) in / });
       // Nothing typed: To Master and Start wait for text, the mic between them.
       await expect(send).toBeDisabled();
       const mic = screen(page).getByRole("button", { name: "Record a voice message" });
@@ -90,7 +90,7 @@ for (const size of [
       await shot(page, `new-chat-typed-${size.name}`);
       // The menus never sit under To Master and Send.
       const menus = (await screen(page).locator(".new-chat__choices").boundingBox())!;
-      for (const name of ["To Master", "Start in dot"]) {
+      for (const name of ["To Master", "Start the agent in dot"]) {
         const b = (await screen(page).getByRole("button", { name }).boundingBox())!;
         const overlaps = menus.x < b.x + b.width && menus.x + menus.width > b.x && menus.y < b.y + b.height && menus.y + menus.height > b.y;
         expect(overlaps, name).toBe(false);
@@ -146,7 +146,7 @@ test("photos and files go with an agent's first message, an admin's project too;
   await screen(page).getByRole("button", { name: "Type: Agent" }).click();
   await page.getByRole("menuitemradio", { name: /^Manager/ }).click();
   await expect(screen(page).getByRole("button", { name: "Attach" })).toHaveCount(0);
-  await expect(screen(page).getByRole("button", { name: "Start in Chats" })).toBeDisabled();
+  await expect(screen(page).getByRole("button", { name: "Start the manager in Chats" })).toBeDisabled();
   await expect(screen(page).locator(".new-chat__refused")).toHaveText("A manager’s request is text or a voice note: remove the attachments, or start an Agent.");
   await shot(page, "new-chat-manager-attachments");
   // An agent takes them, in the one create request.
@@ -154,7 +154,7 @@ test("photos and files go with an agent's first message, an admin's project too;
   await page.getByRole("menuitemradio", { name: /^Agent/ }).click();
   await expect(screen(page).getByRole("button", { name: "Attach" })).toBeVisible();
   await expect(screen(page).locator(".new-chat__refused")).toHaveCount(0);
-  await screen(page).getByRole("button", { name: "Start in Chats" }).click();
+  await screen(page).getByRole("button", { name: "Start the agent in Chats" }).click();
   await expect(screen(page)).toHaveCount(0, { timeout: 10_000 });
   const [launch] = await launches();
   // In Chats: no project and no folder, so the worker makes the chat's folder there.

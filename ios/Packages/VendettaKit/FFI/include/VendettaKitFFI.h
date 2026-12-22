@@ -2136,6 +2136,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_place_line(RustBuffer json, RustCallStatu
 RustBuffer uniffi_vendetta_kit_fn_func_place_short(RustBuffer worker, RustBuffer sandbox, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACEMENT_OF_CHAT
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACEMENT_OF_CHAT
+RustBuffer uniffi_vendetta_kit_fn_func_placement_of_chat(RustBuffer places, RustBuffer chat, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACEMENT_VERDICT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PLACEMENT_VERDICT
 RustBuffer uniffi_vendetta_kit_fn_func_placement_verdict(RustBuffer options, RustBuffer place, RustBuffer provider, RustCallStatus *_Nonnull out_status
@@ -4024,6 +4029,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_place_line(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACE_SHORT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACE_SHORT
 uint16_t uniffi_vendetta_kit_checksum_func_place_short(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACEMENT_OF_CHAT
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PLACEMENT_OF_CHAT
+uint16_t uniffi_vendetta_kit_checksum_func_placement_of_chat(void
     
 );
 #endif

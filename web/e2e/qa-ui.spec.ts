@@ -40,7 +40,7 @@ test.describe("a short phone screen", () => {
     await screen.getByRole("textbox", { name: "First message" }).fill("Restock the pantry");
     await expect(screen.getByRole("button", { name: "Project: groceries" })).toBeInViewport({ ratio: 1 });
     await expect(screen.getByRole("textbox", { name: "First message" })).toBeInViewport();
-    await expect(screen.getByRole("button", { name: "Start in groceries" })).toBeInViewport({ ratio: 1 });
+    await expect(screen.getByRole("button", { name: "Start the agent in groceries" })).toBeInViewport({ ratio: 1 });
   });
 });
 

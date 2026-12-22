@@ -90,6 +90,6 @@ test("a place change re-grays the logins and moves a denied pick to the place's 
   await page.keyboard.press("Escape");
   await toPlace(page, chat, "gpu-rig", "mac");
   await chat.getByRole("textbox", { name: "First message" }).fill("Build it on the Mac");
-  await chat.getByRole("button", { name: "Start in acme-art.shop" }).click();
+  await chat.getByRole("button", { name: "Start the agent in acme-art.shop" }).click();
   await expect.poll(launched).toEqual([expect.objectContaining({ place: "mac", provider: "omp", login: { provider: "claude", source: "coordinator" } })]);
 });
