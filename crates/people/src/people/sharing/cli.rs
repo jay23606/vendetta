@@ -17,6 +17,7 @@ pub struct Share {
     /// host), a person, one of your projects, or PERSON/PROJECT;
     /// `person:NAME` and `project:NAME` when a word names both.
     pub target: Option<String>,
+    /// Your Claude login.
     #[arg(long)]
     pub claude: bool,
     /// Where TARGET's Claude login comes from: `own` (this worker's),
@@ -29,8 +30,10 @@ pub struct Share {
     /// Your Antigravity (Google) login, from TARGET's Claude source.
     #[arg(long)]
     pub agy: bool,
+    /// Your Git login, for the hosts you allow.
     #[arg(long)]
     pub git: bool,
+    /// Transcription and reading aloud, through your worker.
     #[arg(long)]
     pub voice: bool,
     /// One of your skills, by name.

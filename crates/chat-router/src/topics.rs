@@ -1212,7 +1212,9 @@ impl Router {
             || self.state.topics[index].pending.is_some()
             || self.unannounced.contains(&agent.conversation_key)
             || self.young_dialogs.contains_key(&agent.conversation_key)
-            || self.screen_held.contains(&agent.conversation_key);
+            || self.screen_held.contains(&agent.conversation_key)
+            || (self.dialogs.contains_key(&agent.conversation_key)
+                && self.held_prompts.contains_key(&agent.conversation_key));
         if due {
             self.begin_reads(&agent.process_key);
         }

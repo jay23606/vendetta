@@ -926,8 +926,8 @@ pub(super) fn interrupt_turn(shared: &Shared, conversation: &str) -> Result<Valu
     if receipt["rejected"] != true {
         return Err(uncertain());
     }
-    if receipt["reason"] == "not_running" {
-        bail!("The agent isn't working on a turn. {UNDONE}");
-    }
-    bail!("The agent didn't take the interrupt; its turn may have just ended. {UNDONE}")
+    let why =
+        serde_json::from_value::<vendetta_protocol::InputBlockReason>(receipt["reason"].clone())
+            .unwrap_or(vendetta_protocol::InputBlockReason::Unavailable);
+    bail!("{} {UNDONE}", why.stop_message())
 }

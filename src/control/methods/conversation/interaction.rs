@@ -60,9 +60,10 @@ pub(super) fn read_agent_approval(
 
 /// A dialog a Mod-bridged agent waits on in its terminal that its bridge did
 /// not raise (Claude's own confirmations, an MCP server's request), for the
-/// owner to read: `{id, dialog}`, `dialog` null when none is open. Its
+/// owner to read: `{id, dialog}`, `dialog` null when none is open, `unread`
+/// when that is not known. Its
 /// `answer` says how the owner can answer it from an app, absent where only
-/// the terminal can: an agent in no tmux pane, or a dialog typed into once.
+/// the terminal can: an agent in no pane, or a dialog typed into once.
 pub(super) fn read_agent_dialog(
     control: &mut Control,
     _name: &str,
@@ -86,39 +87,41 @@ pub(super) fn read_agent_dialog(
             .flatten()
             .is_some_and(|inspection| inspection.text_supported);
     let open = if bridged {
-        agent.state == State::Input
+        may_ask(&agent, &start)
     } else {
         agent.state != State::Approval && typed
     };
-    let dialog = if open && !agent.question_pending {
-        vendetta_agents::agents::dialogs::open_dialog(
-            &agent,
-            &start,
-            pane.as_ref(),
-            &*control.terminals,
-        )?
-        .map(|dialog| {
-            vendetta_agents::agents::dialogs::shown(
-                dialog,
-                &agent,
-                pane.as_ref(),
-                &*control.terminals,
-            )
-        })
+    let (dialog, unread) = if open && !agent.question_pending {
+        vendetta_agents::agents::dialogs::shown(&agent, &start, pane.as_ref(), &*control.terminals)?
     } else {
-        None
+        (None, false)
     };
     Ok(serde_json::to_value(AgentDialog {
         id: args.id,
         dialog,
+        unread,
     })?)
+}
+
+/// Whether an agent with a Mod may wait on a dialog of its terminal's: one its
+/// Mod only names makes it `input` no sooner than the screen was read.
+fn may_ask(agent: &vendetta_agents::agents::discovery::Agent, start: &str) -> bool {
+    match agent.state {
+        State::Input => true,
+        State::Approval => false,
+        _ => vendetta_agents::agents::interactive::inspect(agent, start)
+            .ok()
+            .flatten()
+            .is_some_and(|inspection| inspection.unseen.is_some()),
+    }
 }
 
 /// The owner's answer to that dialog, from an app device through the
 /// supervised plugin serving it or the chooser: never an agent's, the
 /// Master's, or a schedule's. `answered` once its Mod saw it closed;
 /// `rejected`, with a `reason`, when nothing was typed; neither when it was
-/// typed and the dialog stayed open (`not_closed`), the terminal's from then.
+/// typed and the dialog was not seen closing (`not_closed`), the terminal's
+/// from then.
 pub(super) fn answer_agent_dialog(
     control: &mut Control,
     name: &str,
@@ -144,18 +147,18 @@ pub(super) fn answer_agent_dialog(
         return refused("unavailable");
     };
     let bridged = vendetta_agents::agents::harness::capabilities(agent.provider.as_str()).has_mod;
-    if (bridged && agent.state != State::Input)
-        || (!bridged && agent.state == State::Approval)
-        || agent.question_pending
-    {
-        return refused("closed");
-    }
     let start = control
         .agents
         .get(&args.id)
         .context("Agent identity unavailable")?
         .start
         .clone();
+    if (bridged && !may_ask(&agent, &start))
+        || (!bridged && agent.state == State::Approval)
+        || agent.question_pending
+    {
+        return refused("closed");
+    }
     use vendetta_agents::agents::dialogs::{Outcome, answer};
     match answer(
         &agent,

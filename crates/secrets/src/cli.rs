@@ -14,22 +14,27 @@ use vendetta_protocol_rt::Client;
 pub enum Command {
     /// Providers, their vaults (* marks those agents see), and YOLO.
     Status {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// Items whose title, username, or URLs match: their references, never a value.
     Search {
+        /// Words to look for.
         query: String,
         /// One provider's scheme, such as pass.
         #[arg(long)]
         scheme: Option<String>,
+        /// At most this many (default 20).
         #[arg(long)]
         limit: Option<usize>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// Agents' requests waiting for your decision, oldest first.
     Requests {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
@@ -38,8 +43,10 @@ pub enum Command {
     Decide {
         /// The request's id, from `vendetta secret requests`.
         request: String,
+        /// Allow it.
         #[arg(long, conflicts_with = "deny", required_unless_present = "deny")]
         allow: bool,
+        /// Deny it.
         #[arg(long)]
         deny: bool,
         /// session (the default), once, project, or always.
@@ -51,18 +58,24 @@ pub enum Command {
     },
     /// Grants in force.
     Grants {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// End a grant.
-    Revoke { grant: String },
+    Revoke {
+        /// The grant's id, from `vendetta secret grants`.
+        grant: String,
+    },
     /// What was revealed, asked, decided, and changed, newest first.
     Audit {
+        /// At most this many.
         #[arg(long, default_value_t = 50)]
         limit: usize,
         /// Entries older than this sequence number.
         #[arg(long)]
         before: Option<u64>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
@@ -102,6 +115,7 @@ pub enum Command {
         /// Confirm without asking, if what waits still has this hash.
         #[arg(long)]
         hash: Option<String>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
@@ -111,16 +125,28 @@ pub enum Command {
 pub enum SyncCommand {
     /// Sync credential NAME, its value from stdin, never shown: new, it reaches
     /// every enrolled worker; changed, the workers that hold it.
-    Add { name: String },
+    Add {
+        /// What to call the credential.
+        name: String,
+    },
     /// Give worker WORKER (its name or id) credential NAME, held here.
-    Approve { name: String, worker: String },
+    Approve {
+        /// The credential's name.
+        name: String,
+        /// The worker's name or id.
+        worker: String,
+    },
     /// Each synced credential, who holds it, and who waits for your approval.
     List {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// Sync NAME no more; each worker keeps what it had.
-    Forget { name: String },
+    Forget {
+        /// The credential's name.
+        name: String,
+    },
 }
 
 fn sync(client: &Client, command: SyncCommand) -> Result<()> {

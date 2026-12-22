@@ -280,6 +280,11 @@ pub struct Router {
     /// Conversations whose terminal held a message with a dialog only its
     /// screen shows (Codex): looked at each tick until it closes.
     screen_held: HashSet<String>,
+    /// Conversations with messages waiting on a terminal's dialog that cannot
+    /// be checked: since when, `None` once the chat was told of that card.
+    unread_held: HashMap<String, Option<std::time::Instant>>,
+    /// How long that lasts before the chat is told.
+    pub(crate) unread_wait: std::time::Duration,
     /// Dialogs no card can show yet, by conversation: their id and when
     /// first seen, looked at each tick until drawn or told.
     young_dialogs: HashMap<String, (String, std::time::Instant)>,
@@ -485,6 +490,8 @@ impl Router {
             dialogs: HashMap::new(),
             left_dialogs: HashMap::new(),
             screen_held: HashSet::new(),
+            unread_held: HashMap::new(),
+            unread_wait: std::time::Duration::from_secs(15),
             young_dialogs: HashMap::new(),
             dialog_drawn_wait: std::time::Duration::from_secs(3),
             answered: HashSet::new(),
@@ -1178,28 +1185,7 @@ fn is_observation(method: &str) -> bool {
         )
 }
 
-/// A Send now whose prompts the running turn already took: nothing was
-/// interrupted, and the turn goes on with them.
-#[derive(Debug)]
-pub(crate) struct Taken;
-
-impl std::fmt::Display for Taken {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("The running turn already took the waiting prompts")
-    }
+/// What the owner reads of a Stop the worker refused: nothing was sent.
+pub(crate) fn not_interrupted(why: vendetta_protocol::InputBlockReason) -> String {
+    format!("Not interrupted: {}", why.stop_message())
 }
-
-impl std::error::Error for Taken {}
-
-/// A Send now whose prompt still waits in a turn that already took an
-/// earlier one: nothing was interrupted, and it goes when that turn ends.
-#[derive(Debug)]
-pub(crate) struct AfterTurn;
-
-impl std::fmt::Display for AfterTurn {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("The running turn took an earlier prompt")
-    }
-}
-
-impl std::error::Error for AfterTurn {}

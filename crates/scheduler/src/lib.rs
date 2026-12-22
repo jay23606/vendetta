@@ -20,6 +20,7 @@ use chrono::{SecondsFormat, Utc};
 #[cfg(test)]
 use std::os::unix::fs::MetadataExt;
 
+mod cli;
 mod commands;
 mod dispatch;
 mod state;
@@ -32,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::{fs, thread, time::Duration};
 use vendetta_harness::Capabilities;
 
+pub use cli::{Cli, cli};
 pub use commands::{Command, ScheduleArgs, command, request, request_confirmed, serve};
 pub use dispatch::{DispatchUncertain, MAX_HOOK_DATA, Trigger, trigger, uncertain};
 pub use state::{

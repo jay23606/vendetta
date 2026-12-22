@@ -176,7 +176,8 @@ pub struct Harness {
     pub missing_status: bool,
     pub status_state_path: Option<PathBuf>,
     pub fail_interrupt: bool,
-    pub refuse_interrupt: bool,
+    /// Why the worker refuses every Stop.
+    pub refuse_interrupt: Option<&'static str>,
     /// Why a Send now interrupt stops nothing (`taken`, `after_turn`).
     pub send_now_refused: Option<&'static str>,
     pub agents: Vec<Value>,
@@ -218,6 +219,12 @@ pub struct Harness {
     pub fail_send_at: Option<usize>,
     pub refuse_send_at: Option<(usize, Option<Duration>)>,
     pub stop_on_read: Option<Arc<AtomicBool>>,
+    /// What the agents become once the owner's next message was matched to
+    /// its agent, which takes this many listings, before that agent is
+    /// checked again to send it.
+    pub change_before_send: Option<(usize, Vec<Value>)>,
+    /// Set as the last of `listings` is given.
+    pub stop_after_listings: Option<Arc<AtomicBool>>,
     pub stop_after_input: Option<Arc<AtomicBool>>,
     pub break_store_after_input: Option<PathBuf>,
     pub stop_after_send: Option<Arc<AtomicBool>>,
@@ -342,8 +349,20 @@ pub struct Harness {
     pub approval: Option<Value>,
     /// The answer's receipt; else accepted for the open dialog.
     pub approval_receipt: Option<Value>,
+    /// The agents, by id, whose terminal cannot be read: what is open there
+    /// is not known, and a typed prompt is refused.
+    pub unread_terminals: Vec<String>,
+    /// The dialog a Mod alone still tells of there.
+    pub unread_dialog: Option<Value>,
+    /// The agents, by id, `read_agent` fails for whatever it is asked.
+    pub failing_reads: Vec<String>,
     /// The dialog `read_agent_dialog` answers with.
     pub dialog: Option<Value>,
+    /// `read_agent_dialog` fails.
+    pub fail_dialog_reads: bool,
+    /// Closes that dialog as soon as an agent's readiness was asked, so a
+    /// second question finds it gone.
+    pub closes_once_asked: bool,
     /// `answer_agent_dialog`'s receipt; else answered for the open dialog.
     pub dialog_receipt: Option<Value>,
     /// A dialog the bridge finds holding the terminal as the next message
@@ -378,6 +397,19 @@ pub fn destination(thread: Option<&str>) -> Destination {
 }
 
 impl Harness {
+    /// The owner's messages were handed over: `change_before_send` takes hold.
+    pub fn handed_over(&mut self) {
+        if let Some((matching, changed)) = self.change_before_send.take() {
+            let now = std::mem::replace(&mut self.agents, changed);
+            self.listings = vec![now; matching].into();
+        }
+    }
+
+    /// Whether the terminal of the agent `args` names cannot be read.
+    fn unread(&self, args: &Value) -> bool {
+        self.unread_terminals.iter().any(|id| args["id"] == *id)
+    }
+
     fn record_effect(&mut self, effect: &str) {
         let Some(path) = self.effect_state.clone() else {
             return;

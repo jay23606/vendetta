@@ -64,7 +64,9 @@ pub enum Command {
     /// Join this worker to the coordinator at URL with an invite's CODE;
     /// `-` reads it from stdin, so it is in no process's argv.
     Join {
+        /// The coordinator's address, as `coordinator invite` prints it.
         url: String,
+        /// The invite's code, or `-` to read it from stdin.
         code: String,
         /// This worker's name; its host name when absent.
         #[arg(long)]
@@ -77,12 +79,14 @@ pub enum Command {
     Leave,
     /// Pair a device with the coordinator's app: a one-time code, as `vendetta app pair`.
     Pair {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// This worker's link: off, linking, linked, or unreachable, with its url,
     /// id, the Master's worker, and the leases it holds.
     Status {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
@@ -90,11 +94,18 @@ pub enum Command {
     Devices,
     /// Revoke a device paired with the coordinator's app, by its ID as `devices` lists it,
     /// here and on every worker it was copied to.
-    Revoke { id: String },
+    Revoke {
+        /// The device's ID.
+        id: String,
+    },
     /// Unenroll a worker, by name or id: its token is refused from now on.
-    Remove { name: String },
+    Remove {
+        /// The worker's name or id.
+        name: String,
+    },
     /// The enrolled workers, linked or not.
     Workers {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
@@ -103,7 +114,9 @@ pub enum Command {
     /// Update the coordinator, then every enrolled worker together, to REVISION,
     /// all rolled back if any is not healthy; without REVISION, the last rollout.
     Rollout {
+        /// The release, as `coordinator releases` lists it.
         revision: Option<String>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },

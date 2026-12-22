@@ -48,7 +48,33 @@ pub struct Commands {
     pub(crate) refused: Vec<String>,
 }
 
+/// The plugin Vendetta ships that registers command `name`, on or off.
+pub fn shipped_plugin(name: &str) -> Option<&'static str> {
+    crate::manifest::SHIPPED
+        .iter()
+        .find(|(_, manifest)| {
+            manifest
+                .commands
+                .iter()
+                .any(|(command, ..)| *command == name)
+        })
+        .map(|(plugin, _)| *plugin)
+}
+
 impl Commands {
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.registered.iter().map(|command| command.name.as_str())
+    }
+
+    /// Why command `name` is not registered, where plugins clash over it.
+    pub fn clash(&self, name: &str) -> Option<&str> {
+        let said = format!("each registers command {name};");
+        self.refused
+            .iter()
+            .map(String::as_str)
+            .find(|refused| refused.contains(&said))
+    }
+
     pub fn find(&self, name: &str) -> Option<&Registered> {
         self.registered.iter().find(|command| command.name == name)
     }

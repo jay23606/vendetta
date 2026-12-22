@@ -34,6 +34,7 @@ struct Diff {
 enum Command {
     /// Open a change for this work tree's branch: it follows every commit.
     Open {
+        /// What the change does, in a few words.
         title: String,
         /// The branch it is against: default origin/HEAD's, else main, else master.
         #[arg(long)]
@@ -50,12 +51,15 @@ enum Command {
     },
     /// Read a change's branch now; optionally rename it.
     Update {
+        /// The change (default: your open one).
         id: Option<String>,
+        /// A new title.
         #[arg(long)]
         title: Option<String>,
     },
     /// Your changes; `--team` your members' too.
     List {
+        /// Your members' changes too.
         #[arg(long)]
         team: bool,
         /// Every change (the owner's default).
@@ -63,18 +67,30 @@ enum Command {
         all: bool,
     },
     /// A change's revisions, merged state, and the owner's comments, numbered.
-    Show { id: Option<String> },
+    Show {
+        /// The change (default: your open one).
+        id: Option<String>,
+    },
     /// Mark the owner's comments dealt with, by their numbers in `show`.
     Addressed {
+        /// The change.
         id: String,
+        /// The comments' numbers.
         numbers: Vec<u64>,
+        /// Every open comment.
         #[arg(long)]
         all: bool,
     },
     /// Close a change you abandon; it stays browsable.
-    Close { id: Option<String> },
+    Close {
+        /// The change (default: your open one).
+        id: Option<String>,
+    },
     /// The owner only, from their own shell: remove a change and its revisions.
-    Forget { id: String },
+    Forget {
+        /// The change.
+        id: String,
+    },
 }
 
 /// Runs `vendetta diff` with `args` (what followed `cli`).

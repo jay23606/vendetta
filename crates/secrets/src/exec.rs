@@ -82,6 +82,7 @@ pub struct RequestArgs {
     /// Pick up the decision on a request an earlier run printed.
     #[arg(long, value_name = "ID")]
     request: Option<String>,
+    /// Print JSON.
     #[arg(long)]
     json: bool,
 }
@@ -91,11 +92,13 @@ pub struct SaveArgs {
     /// The vault: its name or id, or SCHEME://VAULT when more than one manager runs.
     #[arg(long)]
     vault: String,
+    /// The new item's title.
     #[arg(long)]
     title: String,
     /// The field the value goes in.
     #[arg(long, default_value = DEFAULT_FIELD)]
     field: String,
+    /// The login's username.
     #[arg(long)]
     username: Option<String>,
     /// Repeatable.

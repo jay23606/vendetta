@@ -28,7 +28,7 @@ pub use client::{Client, Uncertain, WORKER_STOPPED, nobody_listens, uncertain, w
 pub use dirs::config_path;
 pub use open_files::raise_open_files;
 pub use retried::{RETRIED, ask_once, valid_request_id, with_request_id};
-pub use said::{agent_told_by, person_reads, print_error};
+pub use said::{agent_told_by, person_reads, print_error, table};
 pub use state::{
     Atomic, StateCache, bind_private_socket, keep_state_private, launch_lock, load_json,
     load_state, lock_state_file, notifications_directory, open_state_file, private_directory,
@@ -70,5 +70,19 @@ pub fn exit_on_panic() {
     std::panic::set_hook(Box::new(move |info| {
         report(info);
         std::process::exit(101);
+    }));
+}
+
+/// Ends a command quietly once nobody reads what it prints, as in `vendetta agent list |
+/// head -1`: `println!` panics there. It exits 141, as one ended by SIGPIPE does: what was
+/// left to do is not done. Not for the worker, which outlives its readers.
+pub fn quiet_when_unread() {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let said = info.payload_as_str().unwrap_or_default();
+        if said.starts_with("failed printing to stdout") && said.contains("Broken pipe") {
+            std::process::exit(141);
+        }
+        report(info);
     }));
 }

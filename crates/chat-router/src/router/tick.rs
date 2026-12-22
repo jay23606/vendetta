@@ -267,8 +267,9 @@ impl Router {
 
     /// Ends `agent`'s running turn. `held` (Send now, its prompt): only while
     /// that prompt still waits; one the turn already took leaves it running,
-    /// refused as [`Taken`], as one still held in a turn that took an earlier
-    /// one is, as [`AfterTurn`].
+    /// refused as `taken`, as one still held in a turn that took an earlier
+    /// one is, as `after_turn`. The error of a refused one is the worker's
+    /// `InputBlockReason`: nothing was sent.
     pub(super) fn interrupt_turn(
         &mut self,
         index: usize,
@@ -301,16 +302,15 @@ impl Router {
         self.state.topics[index].pending =
             in_flight_input.map(|sequence| Pending::Input { sequence });
         self.save()?;
-        if receipt["reason"] == "taken" {
-            return Err(Taken.into());
+        if receipt["interrupt_sent"] != true {
+            return Err(
+                serde_json::from_value::<vendetta_protocol::InputBlockReason>(
+                    receipt["reason"].clone(),
+                )
+                .unwrap_or(vendetta_protocol::InputBlockReason::Unavailable)
+                .into(),
+            );
         }
-        if receipt["reason"] == "after_turn" {
-            return Err(AfterTurn.into());
-        }
-        ensure!(
-            receipt["interrupt_sent"] == true,
-            "The agent refused the interrupt; nothing was sent"
-        );
         Ok(())
     }
 

@@ -127,16 +127,13 @@ impl Router {
                 &format!("{}\n{idle}", agent_status(&agent)),
             ));
         }
-        // An agent outside tmux has no terminal to read; its input goes through
-        // its native channel, which send_message guards.
-        if command == Some("/read") || !agent.pane.is_empty() {
+        // Only `/read` needs the terminal: whether input can go is for
+        // send_message to say, which reads the screen where it is typed.
+        if command == Some("/read") {
             let snapshot = self.read_snapshot(&agent);
             let snapshot = self.input_preflight(update, snapshot)?;
-            if command == Some("/read") {
-                return done(self.notice(&update.destination, &format!("Terminal snapshot (untrusted; read-only, not a completed assistant reply):\n{}", if snapshot.is_empty() { "(empty)" } else { &snapshot })));
-            }
+            return done(self.notice(&update.destination, &format!("Terminal snapshot (untrusted; read-only, not a completed assistant reply):\n{}", if snapshot.is_empty() { "(empty)" } else { &snapshot })));
         }
-        // Exact list/read/list: the snapshot is data, never authorization or a prompt.
         let current = self.target(&key, root && initial.is_none());
         let current = self.input_preflight(update, current)?;
         if current.id != agent.id
@@ -197,15 +194,41 @@ impl Router {
         }
         if command == Some("/stop") {
             if current.state != AgentState::Running {
+                // Nothing else drops what a terminal holds in a chat with no
+                // Cancel on its messages.
+                let dropped = if self.terminal_holds(&key) {
+                    self.drop_held(&key)?
+                } else {
+                    None
+                };
+                let idle = "Agent is not running; no interrupt was sent.";
                 return done(self.notice(
                     &update.destination,
-                    "Agent is not running; no interrupt was sent.",
+                    &dropped.map_or(idle.to_owned(), |dropped| format!("{idle} {dropped}")),
                 ));
             }
-            self.interrupt(index, update.sequence, &current)?;
+            if let Err(error) = self.interrupt(index, update.sequence, &current) {
+                let Some(why) = error.downcast_ref().copied() else {
+                    return Err(error);
+                };
+                return done(self.rejected_input(
+                    update,
+                    Refusal::Worker(why),
+                    &not_interrupted(why),
+                ));
+            }
+            let waits = match self.held_prompts.get(&key).map_or(0, |held| held.len()) {
+                held if held == 0 || !self.terminal_holds(&key) => "",
+                1 => {
+                    " Your message still waits for the dialog in its terminal; /stop once the agent is idle drops it."
+                }
+                _ => {
+                    " Your messages still wait for the dialog in its terminal; /stop once the agent is idle drops them."
+                }
+            };
             return done(self.notice(
                 &update.destination,
-                "Interrupt sent. This does not approve any terminal prompt.",
+                &format!("Interrupt sent. This does not approve any terminal prompt.{waits}"),
             ));
         }
         if slash {
@@ -215,6 +238,11 @@ impl Router {
                 let inspection = self.question_state(&current);
                 self.input_preflight(update, inspection)?.question.is_some()
             };
+            // A queued prompt is typed, but waits behind a card of the terminal
+            // as a message does.
+            if question && queue && self.dialogs.contains_key(&key) {
+                return done(self.hold_behind_question(update, &current));
+            }
             if question {
                 self.rejected_input(
                     update,
@@ -226,7 +254,9 @@ impl Router {
         if initial.is_some() {
             let inspection = self.question_state(&current);
             let inspection = self.input_preflight(update, inspection)?;
-            if current.question_pending || inspection.question.is_some() {
+            if current.question_pending
+                || (inspection.question.is_some() && !self.goes_past_card(&current, update))
+            {
                 self.rejected_input(update, Refusal::QuestionOpen, "A provider question is active. The first message was not submitted; resolve it in the terminal.")?;
                 return done(self.reshow_question(index, &current, &update.destination));
             }

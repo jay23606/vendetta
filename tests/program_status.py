@@ -3,6 +3,7 @@
 
 - The tmux host pipes each pane's output to itself, and a program no harness knows
   that reports its status is listed as an agent with that state, title, and line.
+- It takes no prompts: one sent to it is refused `status_only`.
 - A blocked question reads as a question; `clear` and the program's exit end it.
 - A pane the owner already pipes keeps its own pipe and is not read.
 - Killed, the host's next run replaces the pipes it left; ended, its pipes close.
@@ -131,6 +132,9 @@ with tempfile.TemporaryDirectory(prefix='vt-ps-', dir='/tmp') as temporary:
             assert listed['detail'] == '40% · Fetching', listed
             assert listed['source'] == 'osc7501', listed
             print('PASS a program reporting OSC 7501 is listed with its state, title, and line')
+            sent = control.call('send_message', {'id': listed['id'], 'text': 'hello'})
+            assert sent.get('rejected') is True and sent.get('reason') == 'status_only', sent
+            print('PASS a prompt to it is refused as one that takes none')
 
             report(f'id=job:state=blocked:kind=question:app=demo:msg={b64("Overwrite?")}')
             asked = wait_for(lambda: (agent(pid) or {}).get('state') == 'input' and agent(pid),

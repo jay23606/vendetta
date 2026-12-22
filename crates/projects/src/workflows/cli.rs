@@ -11,7 +11,7 @@ use vendetta_protocol::rpc::workflows::{
     AgentInstructions, Param, Part, Reviewed, Role, Scope, WorkflowEffective, WorkflowEntry,
     WorkflowInstall, WorkflowRemove, WorkflowReview, WorkflowSet, WorkflowUpdate, Workflows,
 };
-use vendetta_protocol_rt::Client;
+use vendetta_protocol_rt::{Client, person_reads, table};
 
 /// How long a fetch may take through the worker.
 const FETCH_TIME: Duration = Duration::from_secs(6 * 60);
@@ -20,6 +20,7 @@ const FETCH_TIME: Duration = Duration::from_secs(6 * 60);
 pub enum Command {
     /// Workflows in your config: name, scope, version, source and commit.
     List {
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
@@ -29,14 +30,18 @@ pub enum Command {
         /// OWNER/REPO[/FOLDER] on GitHub, HOST/OWNER/REPO[/FOLDER], or a git
         /// URL or path with //FOLDER after it.
         source: String,
+        /// A branch or tag (default: the source's default branch).
         #[arg(long = "ref")]
         git_ref: Option<String>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// Review a workflow, then, once you confirm, install it at that commit.
     Install {
+        /// Where it is, as `review` takes it.
         source: String,
+        /// A branch or tag (default: the source's default branch).
         #[arg(long = "ref")]
         git_ref: Option<String>,
         /// Read a local folder live instead of pinning a commit.
@@ -48,38 +53,52 @@ pub enum Command {
         /// Install it applying nowhere yet.
         #[arg(long, conflicts_with = "projects")]
         nowhere: bool,
+        /// Skip the question.
         #[arg(long)]
         yes: bool,
     },
     /// Fetch an installed workflow again; once you confirm what changed,
     /// move it to the new commit. Your settings stay.
     Update {
+        /// The workflow's name.
         name: String,
         /// Only say whether it changed.
         #[arg(long)]
         check: bool,
+        /// Skip the question.
         #[arg(long)]
         yes: bool,
     },
     /// Remove a workflow: its files and its table.
     #[command(visible_alias = "uninstall")]
     Remove {
+        /// The workflow's name.
         name: String,
+        /// Skip the question.
         #[arg(long)]
         yes: bool,
     },
     /// Turn a workflow on.
-    Enable { name: String },
+    Enable {
+        /// The workflow's name.
+        name: String,
+    },
     /// Turn a workflow off: installed, applying nowhere.
-    Disable { name: String },
+    Disable {
+        /// The workflow's name.
+        name: String,
+    },
     /// Where a workflow applies: every project, or those named; which roles.
     Scope {
+        /// The workflow's name.
         name: String,
         /// Every project.
         #[arg(long, conflicts_with = "projects")]
         all: bool,
+        /// Only this project; repeat for more.
         #[arg(long = "project")]
         projects: Vec<String>,
+        /// Every project but this one; repeat for more.
         #[arg(long = "skip")]
         skip: Vec<String>,
         /// master, manager, member, agent; every role when none.
@@ -93,39 +112,66 @@ pub enum Command {
     /// member, agent. Read from FILE, or `-` for standard input; an empty
     /// text removes it.
     Add {
+        /// The workflow's name.
         name: String,
+        /// all, master, manager, member, or agent.
         part: String,
+        /// A text file, or `-` for stdin.
         file: String,
     },
     /// Set a workflow's param, which its text reads as {{NAME}}.
     Param {
+        /// The workflow's name.
         name: String,
+        /// The param's name.
         param: String,
+        /// Its value.
         value: String,
     },
     /// What applies in a project to a role: the text, in order, and the team
     /// settings with where each comes from.
     Show {
-        #[arg(long)]
-        project: String,
+        /// The project, by name.
+        #[arg(required_unless_present = "project")]
+        name: Option<String>,
+        /// The project, by name.
+        #[arg(long, conflicts_with = "name")]
+        project: Option<String>,
+        /// master, manager, member, or agent; repeat for a member that manages.
         #[arg(long = "role", default_value = "agent")]
         roles: Vec<String>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// The instructions an agent gets: yours, or KEY's.
     Mine {
+        /// An agent, by key (default: you).
         key: Option<String>,
+        /// Print JSON.
         #[arg(long)]
         json: bool,
     },
     /// Copy an installed workflow to FOLDER and read it from there, live:
     /// all of it yours to edit.
-    Fork { name: String, folder: PathBuf },
+    Fork {
+        /// The workflow's name.
+        name: String,
+        /// A new folder for the copy.
+        folder: PathBuf,
+    },
     /// Start a workflow in FOLDER: a manifest and a file per role.
-    New { folder: PathBuf, name: String },
+    New {
+        /// The folder to write it in.
+        folder: PathBuf,
+        /// What to call it.
+        name: String,
+    },
     /// Check a workflow folder as an install would.
-    Check { folder: PathBuf },
+    Check {
+        /// The workflow's folder.
+        folder: PathBuf,
+    },
 }
 
 fn worker() -> Result<Client> {
@@ -225,6 +271,21 @@ fn print_review(review: &Reviewed) {
     }
 }
 
+/// The workflows as lines: under headings for a person, else tabs between.
+fn list_text(list: &[WorkflowEntry], person: bool) -> String {
+    if !person {
+        return list.iter().map(|entry| line(entry) + "\n").collect();
+    }
+    let rows: Vec<Vec<String>> = list
+        .iter()
+        .map(|entry| line(entry).split('\t').map(str::to_owned).collect())
+        .collect();
+    table(
+        &["NAME", "STATE", "APPLIES IN", "VERSION", "SOURCE", ""],
+        &rows,
+    )
+}
+
 fn line(entry: &WorkflowEntry) -> String {
     let scope = match &entry.scope.projects {
         None => "all projects".to_owned(),
@@ -269,9 +330,7 @@ pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
             } else if list.is_empty() {
                 println!("No workflows. Install one with `vendetta workflow install SOURCE`.");
             } else {
-                for entry in &list {
-                    println!("{}", line(entry));
-                }
+                print!("{}", list_text(&list, person_reads(&std::io::stdout())));
             }
         }
         Command::Review {
@@ -524,12 +583,13 @@ pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
             println!("{}", line(&entry));
         }
         Command::Show {
+            name,
             project,
             roles: role_names,
             json,
         } => {
             let effective = worker()?.request(&WorkflowEffective {
-                project,
+                project: name.or(project).context("Name a project")?,
                 roles: roles(&role_names)?,
             })?;
             if json {

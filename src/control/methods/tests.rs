@@ -1947,7 +1947,7 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
                 stop_lock_pane_within(&pane, Duration::from_millis(1)).err(),
                 Some(Busy)
             );
-            None
+            Ok(None)
         },
         &target,
         "hello",
@@ -1955,6 +1955,16 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
         |_| unreachable!("confirm must not run when preempted before submit"),
     );
     assert_eq!(result.unwrap_err(), InputBlockReason::Busy);
+    assert!(!submitted.load(Ordering::SeqCst));
+    // A screen that could not be read right before typing refuses it too.
+    let unread = super::conversation::submit_guarded_with(
+        || Err(anyhow::anyhow!("cannot be read").context(InputBlockReason::ScreenUnread)),
+        &target,
+        "hello",
+        None,
+        |_| unreachable!("confirm must not run when nothing was typed"),
+    );
+    assert_eq!(unread.unwrap_err(), InputBlockReason::ScreenUnread);
     assert!(!submitted.load(Ordering::SeqCst));
     // And an already-preempted `submit_guarded` also refuses Busy before typing.
     let via_guarded = super::conversation::submit_guarded(

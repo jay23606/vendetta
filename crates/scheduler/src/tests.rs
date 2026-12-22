@@ -2342,7 +2342,7 @@ fn a_kept_new_agent_schedule_loads_without_its_harness_and_a_change_needs_one() 
     assert!(
         error
             .to_string()
-            .contains("only against an exact live conversation"),
+            .contains("`vendetta plugin enable harness-agy`"),
         "{error:#}"
     );
     let mut built_in = kept;
@@ -2411,22 +2411,15 @@ impl Agents for Calling {
 
 #[derive(clap::Parser)]
 struct Cli {
-    #[command(subcommand)]
-    command: Command,
+    #[command(flatten)]
+    args: ScheduleArgs,
 }
 
 fn parsed(args: &[&str]) -> ScheduleArgs {
     use clap::Parser;
-    let cli = Cli::try_parse_from(
-        ["schedule", "add", "--id", "x", "--prompt", "p"]
-            .iter()
-            .chain(args),
-    )
-    .unwrap();
-    let Command::Add(args) = cli.command else {
-        unreachable!()
-    };
-    args
+    Cli::try_parse_from(["add", "--prompt", "p"].iter().chain(args))
+        .unwrap()
+        .args
 }
 
 #[test]

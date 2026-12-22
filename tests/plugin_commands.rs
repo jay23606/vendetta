@@ -123,3 +123,28 @@ fn a_plugin_command_gets_stdin_and_arguments_and_passes_its_exit_code_back() {
     let listed = vendetta(home, &["--config", clash, "--help"], "");
     assert!(!text(&listed.stdout).contains("Not this"));
 }
+
+#[test]
+fn a_command_nobody_reads_to_the_end_stops_quietly() {
+    let temporary = tempfile::tempdir().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_vendetta"));
+    for name in [
+        "HOME",
+        "XDG_STATE_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_RUNTIME_DIR",
+    ] {
+        command.env(name, temporary.path());
+    }
+    let ran = command
+        .args(["plugin", "list"])
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .output()
+        .unwrap();
+    // As one SIGPIPE ends: not a success, for what it had left to do.
+    assert_eq!(ran.status.code(), Some(141), "{ran:?}");
+    assert_eq!(text(&ran.stderr), "");
+}
