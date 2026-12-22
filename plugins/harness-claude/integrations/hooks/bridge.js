@@ -1343,6 +1343,7 @@ export class NativeBridge {
   // its run settles. What each state of it does to the next message, and tells:
   //
   //   state                                      next message        told
+  //   sent now, not settled yet (4.5 s at most)  refused             nothing
   //   queued behind a turn                       held                nothing
   //   runs, whatever covers the prompt           held                nothing
   //   runs, a question or approval open          refused             that one

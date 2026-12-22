@@ -1411,6 +1411,17 @@ test('a command queued behind a turn is told nothing of, whatever Claude waits o
   assert.equal(c.runs.length, 1);
 });
 
+test('until a command sent now settles, nothing else is taken, its text neither held nor lost', { timeout: 4000 }, async () => {
+  const c = await commanded('/compact');
+  assert.equal(c.bridge.snapshot().can_submit, false);
+  await c.send('too early');
+  assert.deepEqual(c.settled(), ['rejected']);
+  assert.deepEqual(await c.held(), []);
+  await c.elapse();
+  assert.equal(c.bridge.snapshot().can_submit, true);
+  await waitsAndGoes({ ...c, settled: () => c.settled().slice(1) }, true);
+});
+
 test('a command settles with its run or as accepted, its state told first; a new conversation waits for none', { timeout: 4000 }, async () => {
   const done = await commanded('/compact');
   done.runs[0].resolve({ context: [] });
