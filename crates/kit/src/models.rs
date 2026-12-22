@@ -421,7 +421,9 @@ pub struct Message {
     pub parts: Vec<wire::Part>,
     /// A running turn's tool lines that carry a key, as `(response, line, key)`:
     /// its `responses` hold no marks. A response shown by `displayed` holds its own.
-    #[serde(skip)]
+    /// Saved with the chat, so its lines still open after the app does: a key is a
+    /// hash of the call's ID, never content.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_keys: Vec<(u32, u32, String)>,
     /// The page of the turn's full uncommitted changes, `vendetta://page/diff/work-ID`.
     #[serde(skip)]
@@ -587,14 +589,7 @@ impl Message {
             note: message.note,
             rev: message.rev,
         };
-        if let Some(responses) = &mut shown.responses {
-            shown.tool_keys = crate::live_edits::strip(responses, 0);
-        } else if shown.text.contains(vendetta_app_wire::EDIT_MARK) {
-            // A mark outside a response is never shown.
-            let mut text = vec![std::mem::take(&mut shown.text)];
-            crate::live_edits::strip(&mut text, 0);
-            shown.text = text.remove(0);
-        }
+        shown.take_marks();
         // The agent got the references block; the owner sees the names as links.
         if shown.from == Sender::Owner
             && let Some((text, links)) = crate::mentions::shown(&shown.text)
@@ -640,6 +635,19 @@ impl Message {
             });
         }
         shown
+    }
+
+    /// Takes the tool lines' key marks out of its text, into `tool_keys`: no
+    /// message the kit holds has any, whether from a frame or a saved chat. A
+    /// chat saved without marks keeps the `tool_keys` saved beside its text.
+    pub(crate) fn take_marks(&mut self) {
+        if let Some(responses) = &mut self.responses {
+            self.tool_keys
+                .extend(crate::live_edits::strip(responses, 0));
+        }
+        if self.text.contains(vendetta_app_wire::EDIT_MARK) {
+            self.text = crate::live_edits::split(&self.text).0.into_owned();
+        }
     }
 
     /// A message frame's payload, when it is one. An origin of a kind this

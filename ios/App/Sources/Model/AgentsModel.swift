@@ -196,24 +196,16 @@ extension AppModel {
         if referenceTarget?.id == id { referenceTarget = nil }
     }
 
-    /// Agents and open tasks the message box can @mention. History supplies
-    /// each chat's provider.
-    func mentions() -> [Mention] {
-        let tree = listing.tree()
+    /// Agents and open tasks the message box can @mention in a chat, its
+    /// project's agents first. History supplies each chat's provider.
+    func mentions(in chat: String?) -> [Mention] {
         let entries = Dictionary(history.compactMap { entry in entry.topic.map { ($0, entry) } }, uniquingKeysWith: { first, _ in first })
-        var found: [Mention] = []
-        if let master = tree.master {
-            let entry = entries[master.id]
-            found.append(.agent(topic: master.id, name: "Master", project: nil, provider: entry?.provider))
-        }
-        for section in tree.sections {
-            for topic in section.topics {
-                let entry = entries[topic.id]
-                found.append(
-                    .agent(
-                        topic: topic.id, name: listing.displayName(topic.id), project: listing.projectName(topic),
-                        provider: entry?.provider))
-            }
+        var found: [Mention] = listing.mentionOrder(in: chat).compactMap { id in
+            guard let topic = listing.topics[id] else { return nil }
+            let master = id == listing.list.master
+            return .agent(
+                topic: id, name: master ? "Master" : topic.title, project: master ? nil : listing.projectName(topic),
+                provider: entries[id]?.provider)
         }
         found += (tasks?.tasks ?? []).filter { $0.status != .done && $0.status != .canceled }.map(Mention.task)
         return found

@@ -9,7 +9,7 @@ use vendetta_claude_proxy::{
     agy, codex, forward,
     listen::{
         Handler, Limits, Listener, REFUSED_FOR, Slots, Spot, listen, listen_existing, quiet_error,
-        raise_open_files, remove_stale, stop_listener, stop_listener_handover,
+        remove_stale, stop_listener, stop_listener_handover,
     },
     login_proxy, token,
 };
@@ -790,7 +790,7 @@ fn run() -> Result<()> {
         return status::command(json);
     }
     vendetta_protocol_rt::supervise()?;
-    raise_open_files();
+    vendetta_protocol_rt::raise_open_files();
     let config = plugin_table::<Settings>(cli.config.as_deref(), "claude-proxy")?;
     let person = config.person;
     let settings = config.settings.unwrap_or_default();

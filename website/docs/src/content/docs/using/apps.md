@@ -1,7 +1,7 @@
 ---
 title: "iOS and web apps"
 description: "The iPhone app and the web client show the Master and each project's agents as chats: live state, replies as they stream, questions and approvals as cards, voice notes, photos, videos, audio…"
-lastUpdated: 2026-12-20
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -141,9 +141,10 @@ The composer writes rich text: bold, italic, strikethrough, code, links, quotes,
 code blocks, from the Format menu or the keyboard; it goes as Markdown. A draft keeps its
 text and attachments on the device until sent, across a relaunch too. Tap an attached
 photo to draw on it, crop it, or turn it. `@` names an attached photo (`@Photo 2`), another
-agent, or an open task. Replying to a message, an in-between response included, sends its
-text as quoted context. Typing `/` suggests the commands the chat runs: its agent's own
-(skills, plugins, and MCP prompts included) and Vendetta's.
+agent, or an open task; the agents of the chat's project come first, in its order. Replying
+to a message, an in-between response included, sends its text as quoted context. Typing `/`
+suggests the commands the chat runs: its agent's own (skills, plugins, and MCP prompts
+included) and Vendetta's.
 
 Videos and files over 20 MB upload first, up to 256 MB each, with progress, × to stop, and
 **Send again** to go on. On iPhone, Vendetta is in the share sheet: share photos, videos,

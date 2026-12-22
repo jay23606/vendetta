@@ -4,7 +4,7 @@
 import * as kit from "./rust";
 import type { PersonalTask } from "./tasks";
 import { providerName } from "./usage";
-import type { Note, NotePerson } from "./wire";
+import type { ChatList, Note, NotePerson } from "./wire";
 
 export interface Mention {
   kind: "agent" | "task" | "photo" | "person";
@@ -20,6 +20,21 @@ export type MentionRef = Pick<Mention, "kind" | "id">;
 
 export function agentMention(topic: string, name: string, project?: string, provider?: string): Mention {
   return { kind: "agent", id: topic, name, details: [project, provider ? providerName(provider) : undefined].filter((d): d is string => !!d) };
+}
+
+/** Each list's agents as @ lists them, by the chat's project: asked of the kit once while the list is the same. */
+const agentOrders = new WeakMap<ChatList, Map<string, string[]>>();
+
+/** The agents @ lists in a chat, by topic, each once: its project's first, as that project's page lists them, then the Master and the rest in the list's order. */
+export function mentionedAgents(list: ChatList, chat?: { id: string; group?: string }): string[] {
+  let orders = agentOrders.get(list);
+  if (!orders) agentOrders.set(list, (orders = new Map()));
+  // Only the Master's chat reads its own place too.
+  const master = !!chat && chat.id === list.master;
+  const key = master ? "" : (chat?.group ?? "");
+  let order = orders.get(key);
+  if (!order) orders.set(key, (order = kit.mentionAgents(JSON.stringify(list), chat?.id, chat?.group)));
+  return order;
 }
 
 export function taskMention(task: PersonalTask): Mention {
