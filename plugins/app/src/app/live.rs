@@ -91,9 +91,9 @@ impl State {
     /// (`Chat::asking`): its newest open question or approval whose buttons
     /// still stand, else its newest, as the lock screen answers it. A question
     /// carries its options only when one press answers it and they fit; an
-    /// approval carries Allow once; neither where this person can't answer it
-    /// from here. Without `preview` the text is left out and a question's
-    /// options with it. One out of usage asks nothing.
+    /// approval Allow once and Deny, only under all it allows; neither where
+    /// this person can't answer it from here. Without `preview` the text is
+    /// left out and every answer with it. One out of usage asks nothing.
     fn ask(&self, agent: &LaneAgent, preview: bool) -> Option<Ask> {
         if agent.limited {
             return None;
@@ -127,30 +127,37 @@ impl State {
         };
         let (kind, text, options) = if wanted == AskKind::Approval {
             let approval = message.approval.as_ref()?;
-            let allow = message
-                .buttons
-                .iter()
-                .flatten()
-                .filter(|button| {
-                    !matches!(
-                        button.role,
-                        Some(wire::ButtonRole::Destructive | wire::ButtonRole::Cancel)
-                    ) && !button.text.to_lowercase().starts_with("deny")
-                })
-                .find(|button| button.text.to_lowercase().contains("allow"))
-                .filter(|_| here(approval.answerable.as_ref()));
-            (
-                AskKind::Approval,
-                // As the apps' cards and rows say it.
-                vendetta_kit::chat_row::asks(approval).unwrap_or_default(),
-                allow
+            // As the apps' cards and rows say it.
+            let text = vendetta_kit::chat_row::asks(approval).unwrap_or_default();
+            let whole = !text.is_empty()
+                && line(&text, vendetta_kit::live::MAX_ASK_TEXT) == line(&text, usize::MAX);
+            let denies = |button: &wire::Button| button.text.to_lowercase().starts_with("deny");
+            let allows = |button: &wire::Button| {
+                !matches!(
+                    button.role,
+                    Some(wire::ButtonRole::Destructive | wire::ButtonRole::Cancel)
+                ) && !denies(button)
+                    && button.text.to_lowercase().contains("allow")
+            };
+            let button = |takes: &dyn Fn(&wire::Button) -> bool, label: &str| {
+                let mut buttons = message.buttons.iter().flatten();
+                buttons
+                    .find(|button| takes(button))
                     .map(|button| AskOption {
-                        label: "Allow".into(),
+                        label: label.into(),
                         data: button.data.clone(),
                     })
-                    .into_iter()
-                    .collect::<Vec<_>>(),
-            )
+            };
+            let options = match button(&allows, "Allow") {
+                Some(allow) if preview && whole && here(approval.answerable.as_ref()) => {
+                    [Some(allow), button(&denies, "Deny")]
+                        .into_iter()
+                        .flatten()
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
+            (AskKind::Approval, text, options)
         } else {
             let question = message.question.as_ref()?;
             let options =
@@ -577,21 +584,20 @@ mod tests {
         );
         assert_eq!(
             approval.options,
-            [AskOption {
-                label: "Allow".into(),
-                data: "a:m2:allow".into()
-            }]
+            [("Allow", "a:m2:allow"), ("Deny", "a:m2:deny")].map(|(label, data)| AskOption {
+                label: label.into(),
+                data: data.into()
+            })
         );
         assert_eq!(content.topic.as_deref(), Some(topic.as_str()));
         vendetta_kit::live::validate(&content, 0).unwrap();
         assert!(serde_json::to_vec(&content).unwrap().len() < 1400);
-        // Without a preview nothing says what is asked, and no answer shows
-        // that would: Allow stays, since the owner decides it at the lock
-        // screen with Face ID.
+        // Without a preview nothing says what is asked, and nothing answers
+        // what isn't said.
         let private = hub.lock().live_status(false).unwrap().content;
         assert_eq!(private.asks[0].text, None);
         assert!(private.asks[0].options.is_empty());
-        assert_eq!(private.asks[1].options.len(), 1);
+        assert!(private.asks[1].options.is_empty());
 
         // Where an answer from here would not be heard, or is not this person's to give, a press
         // only opens the chat.
@@ -601,10 +607,10 @@ mod tests {
             let asks = state.live_status(true).unwrap().content.asks;
             asks.iter().map(|ask| ask.options.len()).collect()
         };
-        assert_eq!(answers(&|_| ()), [2, 1]);
+        assert_eq!(answers(&|_| ()), [2, 2]);
         for (state, left) in [
-            (wire::SandboxState::Stopped, [0, 1]),
-            (wire::SandboxState::Running, [2, 1]),
+            (wire::SandboxState::Stopped, [0, 2]),
+            (wire::SandboxState::Running, [2, 2]),
         ] {
             let sandbox = wire::AgentSandbox {
                 name: "home".into(),
@@ -630,7 +636,7 @@ mod tests {
             };
             assert_eq!(answers(&set), left, "{state:?}");
         }
-        assert_eq!(answers(&|held| held.shared.clear()), [2, 1]);
+        assert_eq!(answers(&|held| held.shared.clear()), [2, 2]);
         // A newer dialog whose buttons are gone never stands above an older one's Allow.
         let newer = |held: &mut State| {
             let mut gone = held.messages[&Some(approval_topic.clone())]
@@ -644,13 +650,21 @@ mod tests {
             gone.buttons.clear();
             held.push_message(gone);
         };
-        assert_eq!(answers(&newer), [2, 1]);
+        assert_eq!(answers(&newer), [2, 2]);
         let approval = hub.lock().live_status(true).unwrap().content.asks[1].clone();
         assert_eq!(approval.message, "m2");
         assert_eq!(
             approval.text.as_deref(),
             Some("Wants to run git push origin checkout")
         );
+        // Nor does either stand under a call the lock screen cuts.
+        let longer = |held: &mut State| {
+            let chat = held.messages.get_mut(&Some(approval_topic.clone()));
+            let dialog = chat.unwrap().iter_mut().find(|message| message.id == "m2");
+            let approval = dialog.unwrap().approval.as_mut().unwrap();
+            approval.code = Some(format!("git push {}", "origin ".repeat(20)));
+        };
+        assert_eq!(answers(&longer), [2, 0]);
 
         // Nothing needs the owner: counts only, and a tap opens the most
         // recently active working agent, never an idle one whose chat still
