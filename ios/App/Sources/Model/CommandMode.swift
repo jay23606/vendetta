@@ -135,7 +135,6 @@ final class CommandMode {
             for line in state.agentLines(message) where !rows.contains(where: { $0.hash == line.hash }) {
                 guard let reference = Reference.named(hash: line.hash),
                     let topic = state.topic(for: reference, linkedFrom: message.refs)
-                        ?? state.topics.values.first(where: { $0.conversation == line.hash })?.id
                 else { continue }
                 rows.append(Row(topic: topic, hash: line.hash))
             }
