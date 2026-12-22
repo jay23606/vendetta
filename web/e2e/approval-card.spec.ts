@@ -6,17 +6,17 @@ import { open, row, sentFrames, test } from "./helpers";
 
 const SHOTS = process.env.APPROVAL_SHOTS;
 
-test("approvals are cards in one panel that fold, open, and answer in place", async ({ page }) => {
+test("approvals are cards that fold, open, and answer in place", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const presses = sentFrames(page, ["press"]);
   await open(page, "#/topic/t3");
   const chat = page.locator(".chat__column");
   const settled = chat.getByTestId("approval-settled");
   const open_ = chat.getByTestId("approval-card");
-  // Two answered dialogs fold to one quiet line each, then the open one, in one panel.
+  // Two answered dialogs fold to one quiet line each, then the open one, a whole card.
   await expect(settled).toHaveCount(2);
   await expect(open_).toHaveCount(1);
-  await expect(chat.locator(".approval-card")).toHaveClass([/approval-card--first/, /approval-card--middle/, /approval-card--last/]);
+  await expect(chat.locator(".approval-card")).toHaveClass([/is-settled/, /is-settled/, /chat-card is-full/]);
   await expect(settled.nth(0).locator(".approval-card__line")).toHaveText("Allowed · runs onceBash · List the release's merged changes");
   await expect(settled.nth(1).locator(".approval-card__line")).toHaveText("DeniedEdit · CHANGELOG.md");
   // No sentence repeats what the cards say, and their plain text never shows.
@@ -24,7 +24,7 @@ test("approvals are cards in one panel that fold, open, and answer in place", as
   await expect(chat).not.toContainText("makes the call again");
 
   // The open dialog: tool, title, command in mono, why, and the dialog's own buttons.
-  await expect(open_.locator(".approval-card__head")).toHaveText("Bash·Needs approval");
+  await expect(open_.locator(".ask-head")).toHaveText("Needs your approvalBash");
   await expect(open_.locator(".approval-card__title")).toHaveText("Push the release notes");
   await expect(open_.getByTestId("approval-code")).toHaveText("git push origin main");
   await expect(open_.getByTestId("approval-code")).toHaveCSS("font-family", /Mono|mono/);
@@ -62,20 +62,20 @@ test("approvals are cards in one panel that fold, open, and answer in place", as
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-answered.png` });
 });
 
-test("an answered approval leaves the chat's row, the counts, and the banner within a second, without a reload", async ({ page }) => {
+test("an answered approval leaves the chat's row and the strip within a second, without a reload", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "#/topic/t3");
   const notes = row(page, "Release notes");
-  const banner = page.locator(".approval[role=alert]");
+  const waits = page.locator(".strip", { hasText: "Waiting for your approval" });
   await expect(notes.locator(".row__glyph .state-dot")).toHaveAttribute("aria-label", "Approval required");
-  await expect(banner).toBeVisible();
+  await expect(waits).toBeVisible();
   const loads: string[] = [];
   page.on("framenavigated", (frame) => frame === page.mainFrame() && loads.push(frame.url()));
 
   await page.getByTestId("approval-card").getByRole("button", { name: "Allow once" }).click();
   const fast = { timeout: 1000 };
   await expect(notes.locator(".row__glyph .state-dot")).not.toHaveAttribute("aria-label", "Approval required", fast);
-  await expect(banner).toHaveCount(0, fast);
+  await expect(waits).toHaveCount(0, fast);
   expect(loads).toEqual([]);
 });
 

@@ -100,7 +100,7 @@ test("a reply nobody asked for comes after a tone; its agent lines are live rows
   await expect.poll(() => narrated.map((f) => f.text)).toEqual(["Release notes wants to push to main and waits on you."]);
   // The row follows the agent, not the reply.
   await fetch(`${MOCK}/state?topic=t3&state=running`);
-  await expect(row.getByRole("img").first()).toHaveAccessibleName(/running/i);
+  await expect(row.getByRole("img").first()).toHaveAccessibleName(/working/i);
 });
 
 test("a row opens its agent beside the Master, the Master is told, and Escape closes it, then the line", async ({ page }) => {

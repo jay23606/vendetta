@@ -51,8 +51,8 @@ test.describe("secret request cards", () => {
     const request = await card("read");
     const c = live(page);
     await expect(c).toHaveAccessibleName(loose("Agent “Release notes” asks for GitHub PAT"));
-    await expect(c.getByText(loose("Proton Pass"))).toBeVisible();
-    await expect(c.getByText(loose("Needs approval"))).toBeVisible();
+    await expect(c.locator(".ask-head__end")).toContainText(within("Proton Pass"));
+    await expect(c.getByText(loose("Needs your approval"))).toBeVisible();
     await expect(c.getByTestId("secret-left")).toHaveText(/^(10|9) min left$/);
     await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “Release notes” asks for GitHub PAT"));
     await expect(c.getByText(loose("Claude · vendetta"))).toBeVisible();
@@ -127,7 +127,7 @@ test.describe("secret request cards", () => {
     await open(page, "#/topic/t4");
     const request = await card("ask");
     const c = live(page);
-    await expect(c.getByText(loose("Needs approval"))).toBeVisible();
+    await expect(c.getByText(loose("Needs your approval"))).toBeVisible();
     await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “Release notes” asks you for “GitHub 2FA code”"));
     await expect(c.getByTestId("secret-origin")).toContainText(within("github.com"));
     await expect(c.getByTestId("secret-reason")).toHaveText(loose("sign in to publish the release"));
@@ -164,7 +164,7 @@ test.describe("secret request cards", () => {
     await open(page, "#/topic/t4");
     const request = await card("confirm");
     const c = live(page);
-    await expect(c.getByText(loose("Needs approval"))).toBeVisible();
+    await expect(c.getByText(loose("Needs your approval"))).toBeVisible();
     await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “Deploy bot” asks you to confirm config's secrets"));
     await expect(c.getByTestId("secret-changes")).toContainText(within("pass://Vendetta"));
     await expect(c.getByTestId("secret-changes")).toContainText(within("Reads pass://Vendetta/Telegram bot"));
@@ -180,7 +180,7 @@ test.describe("secret request cards", () => {
     await open(page, "#/topic/t4");
     const request = await card("owner");
     const c = live(page);
-    await expect(c.getByText(loose("Needs approval"))).toBeVisible();
+    await expect(c.getByText(loose("Needs your approval"))).toBeVisible();
     await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “Deploy bot” asks you to confirm what agents may do in your place"));
     await expect(c.getByTestId("secret-changes")).toContainText(within("trust_project (new)"));
     await expect(c.getByTestId("secret-changes")).toContainText(within("lets it start agents and schedules"));

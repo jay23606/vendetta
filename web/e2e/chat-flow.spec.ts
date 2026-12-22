@@ -277,14 +277,13 @@ test("shows the agent's tool calls between its responses, and hides them from Se
   await expect(chat.locator(".message .tool-line")).toHaveCount(0);
 });
 
-test("shows tool calls in flight only in the overview card, never above the composer", async ({ page }) => {
+test("shows a tool call in flight above the composer and on the overview card, nowhere else", async ({ page }) => {
   await open(page, "#/topic/t1");
   const needle = "tool-needle-7f3a";
   await inFlight("t1", [{ name: "Grep", detail: needle }]);
   const chat = page.getByRole("main", { name: "Web client parity" });
-  // The strip says what the agent does in words, never the call itself.
-  await expect(chat.locator(".strip__text")).toHaveText(/\S/);
-  await expect(chat.locator(".strip")).not.toContainText(needle);
+  // The strip names the call in hand, in words.
+  await expect(chat.locator(".strip__text")).toHaveText(`Searching ${needle}`);
   // Not in the chat list, the messages, or the details beside them.
   await expect(page.locator(".sidebar")).not.toContainText(needle);
   await expect(chat.locator(".chat__scroll")).not.toContainText(needle);
@@ -308,7 +307,7 @@ test("shows tool calls in flight only in the overview card, never above the comp
   // The overview's card shows it as that agent's line, as its chat does, and nowhere else.
   await page.goto("/#/p/dashboard/overview");
   const overview = page.getByRole("main", { name: "Overview" });
-  await expect(overview.getByRole("group", { name: "Web client parity", exact: true }).locator(".dash-card__line.is-mono")).toContainText(needle);
+  await expect(overview.getByRole("group", { name: "Web client parity", exact: true }).locator(".dash-card__line")).toHaveText(`Searching ${needle}`);
   await expect(page.locator(".sidebar")).not.toContainText(needle);
   await showHistory(page);
   await expect(page.locator(".sidebar")).toContainText("Web client parity");
@@ -357,7 +356,7 @@ test("answers a two-question menu, then shows the answer as one card that holds 
   await live.last().getByRole("button", { name: "Other / custom" }).click();
   const answer = page.getByLabel("Your answer", { exact: true });
   await expect(answer).toBeFocused();
-  await expect(page.locator(".composer__reply")).toContainText("Regression");
+  await expect(page.locator(".composer__reply")).toContainText("When did the checkout regression start?");
   await page.keyboard.type("Yesterday");
   await page.keyboard.press("Enter");
   await expect(live.last().getByText("Review answers")).toBeVisible();

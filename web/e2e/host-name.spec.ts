@@ -48,7 +48,7 @@ for (const scheme of ["dark", "light"] as const)
       await settled(page);
       const rows = page.locator(".row--chat:not(.row--master)").filter({ has: page.locator(".place__part.is-host") });
       await expect(rows.first()).toBeVisible();
-      for (const cut of await rows.evaluateAll((els) => els.filter((row) => { const el = row.querySelector(".place__part.is-host")!; const words = el.closest(".place__words")!.getBoundingClientRect(); return el.getBoundingClientRect().right > words.right + 0.5; }).map((row) => row.querySelector(".row__title")!.textContent)))
+      for (const cut of await rows.evaluateAll((els) => els.filter((row) => { const el = row.querySelector(".place__part.is-host")!; const words = el.closest(".place")!.getBoundingClientRect(); return el.getBoundingClientRect().right > words.right + 0.5; }).map((row) => row.querySelector(".row__title")!.textContent)))
         expect(cut, "a row whose host is cut").toBeUndefined();
       await shot("list");
     });
