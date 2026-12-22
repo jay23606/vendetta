@@ -10,10 +10,9 @@ import VendettaKit
 @MainActor
 @Observable
 final class CommandMode {
-    /// The agent open in the sheet: its chat and conversation hash.
+    /// The agent open in the sheet, by its chat.
     struct LookingAt: Equatable {
         var topic: String
-        var hash: String
     }
 
     /// What the line does now, as the call screen and the Live Activity show it.
@@ -151,28 +150,19 @@ final class CommandMode {
 
     // MARK: Frames
 
-    /// The `command` frame for now: on, and the agent open in the sheet.
+    /// The `command` frame for now: on, and the agent open in the sheet, by
+    /// the key only its chat has, not the hash its session's copies share.
     var frame: JSON {
         var frame: [String: JSON] = ["type": "command", "on": true]
-        if let lookingAt, Reference.named(hash: lookingAt.hash) != nil { frame["looking_at"] = .string(lookingAt.hash) }
-        return .object(frame)
-    }
-
-    /// A chat's conversation hash: its own, else as a reference to it gave it; nil while it has none.
-    func hash(of topic: String) -> String? {
-        guard let model else { return nil }
-        if let own = model.state.topics[topic]?.conversation { return own }
-        for message in model.state.messages.values.joined() {
-            for ref in message.refs ?? [] where ref.topic == topic {
-                if let reference = Reference(link: ref.link) { return reference.hash }
-            }
+        if let chat = lookingAt.flatMap({ model?.state.topics[$0.topic] }), let name = chat.fleetKey ?? chat.conversation {
+            frame["looking_at"] = .string(name)
         }
-        return nil
+        return .object(frame)
     }
 
     /// Opens a card's agent in the sheet, as a row does.
     func open(_ card: PriorityCard) {
-        look(at: .init(topic: card.topic, hash: hash(of: card.topic) ?? ""))
+        look(at: .init(topic: card.topic))
     }
 
     /// The agent open in the sheet, or none: the Master is told whom "it" means.

@@ -1418,6 +1418,14 @@ final class AppModelTests: XCTestCase {
         await model.openReference(try XCTUnwrap(Reference.named(hash: String(repeating: "ab", count: 16))))
         XCTAssertEqual(model.path, [.topic("t-running")])
         XCTAssertEqual(model.toast?.text, "Vendetta can't find that conversation")
+        // An older server refuses to look: said in its words at once, not asked again.
+        MockSocket.unsupported = ["conversation"]
+        defer { MockSocket.unsupported = [] }
+        let began = Date()
+        await model.openReference(try XCTUnwrap(Reference.named(hash: MockSocket.oldHash("t-coach"))))
+        XCTAssertEqual(model.path, [.topic("t-running")])
+        XCTAssertEqual(model.toast?.text, "Unsupported agent action")
+        XCTAssertLessThan(Date().timeIntervalSince(began), 20)
     }
 
     func voiceNote() -> OutgoingAttachment {

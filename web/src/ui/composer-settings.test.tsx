@@ -577,4 +577,12 @@ test("opens the chat a notification names by conversation hash", async () => {
   // One written before links read the same everywhere: the server finds its chat.
   go(`#/conversation/${conversationHash("old-k-t1")}`);
   await waitFor(() => expect(location.hash).toBe("#/topic/t1"));
+  // A refusal is its answer, as from an older server: said at once, not asked again.
+  const asked = agentsSent("conversation");
+  const before = asked.length;
+  await mock(`/fail?request=agents.conversation&message=${encodeURIComponent("Unsupported agent action")}`);
+  go(`#/conversation/${conversationHash("old-k-t4")}`);
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Unsupported agent action$/));
+  expect(asked).toHaveLength(before + 1);
+  expect(location.hash).toBe("#/topic/t1");
 });

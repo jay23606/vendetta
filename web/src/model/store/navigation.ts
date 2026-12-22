@@ -10,7 +10,7 @@ import * as webPush from "../push";
 import { writeLocal } from "../storage";
 import { testMs } from "../words";
 import type { AppStore } from "../store";
-import { type Route, nextFocusId, parseRoute, routePath } from "./types";
+import { REQUESTS, type Route, nextFocusId, parseRoute, routePath } from "./types";
 
 export class NavigationSlice {
   /** `#/conversation/<hash>[/reply/<anchor>]`, as ntfy alerts name a conversation: opens its chat. */
@@ -103,8 +103,9 @@ export class NavigationSlice {
 
   /** Opens the chat of a conversation by its hash; one this client knows no chat by, as in a link written before links read the same everywhere, the server finds. */
   async openConversation(this: AppStore, hash: string, anchor?: string) {
-    // A tap may come before the connection is back: a failed request is asked again, and only an answer says there is no chat.
+    // A tap may come before the connection is back: a request no answer came to is asked again; an answer, a refusal too, ends it.
     const deadline = Date.now() + 30_000;
+    let named: number | undefined;
     while (Date.now() < deadline) {
       const held = chat.referenceTopic(this.state, hash);
       if (held) return this.focusChat(held, anchor);
@@ -114,7 +115,10 @@ export class NavigationSlice {
           const { topic, reason } = outcome.value as LinkedChat;
           if (!topic) return this.showToast(reason ?? "Vendetta can’t find that conversation", true);
           if (this.state.topics[topic]) return this.focusChat(topic, anchor);
-        }
+          // Its `topic` event may be on its way; a chat this client is never told of can't open here.
+          named ??= Date.now();
+          if (Date.now() - named >= 5_000) return this.showToast("Vendetta can’t find that conversation", true);
+        } else if (outcome.kind === "failed" && outcome.message !== REQUESTS.offline) return this.showToast(outcome.message, true);
       }
       await new Promise((r) => setTimeout(r, 500));
     }
@@ -333,7 +337,7 @@ export class NavigationSlice {
 
   isViewing(this: AppStore, topic?: string): boolean {
     if (!this.foreground) return false;
-    if (this.route.kind === "command") return !!topic && (topic === this.masterTopic || topic === this.command?.lookingAt?.topic);
+    if (this.route.kind === "command") return !!topic && (topic === this.masterTopic || topic === this.command?.lookingAt);
     if (this.route.kind === "page_view") return !!topic && topic === this.pageViewChat;
     return this.route.kind === "topic" && this.route.topic === topic;
   }

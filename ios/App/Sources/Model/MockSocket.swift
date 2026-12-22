@@ -88,6 +88,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         (ProcessInfo.processInfo.environment["MUX_CUT_SENDS"] ?? "").split(separator: ",").compactMap { Cut(rawValue: String($0)) }
     /// The cuts the next stops and interrupts meet, in turn.
     nonisolated(unsafe) static var cutRequests: [Cut] = []
+    /// An older server: it refuses the `agents` actions named here.
+    nonisolated(unsafe) static var unsupported: Set<String> = []
     /// Sends a restart lost, `{client_id, id, topic}`, told to the device after
     /// each snapshot or welcome until each arrives again.
     nonisolated(unsafe) static var lost: [JSON] = []

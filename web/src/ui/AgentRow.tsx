@@ -49,7 +49,7 @@ export function useAgentRow(hash: string | undefined): string | undefined {
 }
 
 /** One agent the Master named: its state, title, project, and what it does now, kept current. Opens its chat beside the Master. */
-export function AgentRow({ topic, hash }: { topic: string; hash: string }) {
+export function AgentRow({ topic }: { topic: string }) {
   const info = useApp((s) => s.view.topics[topic]);
   const title = useApp((s) => chat.displayName(s.state, topic));
   const project = useApp((s) => (info?.group ? s.state.groups[info.group]?.name : undefined));
@@ -60,10 +60,10 @@ export function AgentRow({ topic, hash }: { topic: string; hash: string }) {
     if (agent.state === "running" && plan) return plan;
     return chat.rowPreview(s.state, topic, agent.state) || stateLabel[agent.state];
   });
-  const open = useApp((s) => s.command?.lookingAt?.topic === topic);
+  const open = useApp((s) => s.command?.lookingAt === topic);
   if (!info) return null;
   return (
-    <button type="button" className={cx("agent-row", open && "is-open")} aria-pressed={open} onClick={() => store.lookAt(open ? undefined : { topic, hash })}>
+    <button type="button" className={cx("agent-row", open && "is-open")} aria-pressed={open} onClick={() => store.lookAt(open ? undefined : topic)}>
       <StateGlyph state={info.state} size={9} />
       <span className="agent-row__title">{title}</span>
       {project && (

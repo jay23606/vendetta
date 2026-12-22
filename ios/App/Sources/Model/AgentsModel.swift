@@ -162,16 +162,29 @@ extension AppModel {
     /// everywhere, the server finds.
     private func chat(for reference: Reference, refs: [WireRef]?) async -> String? {
         if let topic = state.topic(for: reference, linkedFrom: refs) { return topic }
-        // A tap often wakes the app before its connection is back, so a
-        // failed request is retried; only an answer decides there is none.
+        // A tap often wakes the app before its connection is back, so a request
+        // no answer came to is asked again; an answer, a refusal too, ends it.
         let deadline = Date().addingTimeInterval(30)
+        var named: Date?
         while Date() < deadline {
-            if isOnline, case .done(let value) = await request("agents", "conversation", ["hash": .string(reference.hash)], timeout: 8) {
-                guard let topic = value["topic"].string else {
-                    toast = Toast(text: value["reason"].string ?? "Vendetta can't find that conversation", isError: true)
+            if isOnline {
+                switch await request("agents", "conversation", ["hash": .string(reference.hash)], timeout: 8) {
+                case .done(let value):
+                    let topic = value["topic"].string
+                    if let topic, state.topics[topic] != nil { return topic }
+                    // Its `topic` event may be on its way; a chat this phone is never told of can't open here.
+                    let since = named ?? Date()
+                    named = since
+                    if topic == nil || Date().timeIntervalSince(since) >= 5 {
+                        toast = Toast(text: value["reason"].string ?? "Vendetta can't find that conversation", isError: true)
+                        return nil
+                    }
+                case .failed(let message) where message != Self.words.offline:
+                    toast = Toast(text: message, isError: true)
                     return nil
+                case .failed, .uncertain:
+                    break
                 }
-                if state.topics[topic] != nil { return topic }
             }
             try? await Task.sleep(nanoseconds: 500_000_000)
             if let topic = state.topic(for: reference, linkedFrom: refs) { return topic }

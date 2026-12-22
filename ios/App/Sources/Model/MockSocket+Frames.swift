@@ -451,6 +451,11 @@ extension MockSocket {
                 }
                 Self.ran.append(frame["request"].string ?? "")
             }
+            if Self.unsupported.contains(frame["action"].string ?? "") {
+                push(["type": "agents_result", "request": frame["request"], "action": frame["action"], "ok": false,
+                      "message": "Unsupported agent action"])
+                return
+            }
             if let refused = MockSharing.shared.agentsRefusal(frame) {
                 push(["type": "agents_result", "request": frame["request"], "action": frame["action"], "ok": false,
                       "reason": .string(refused.reason), "message": .string(refused.message)])

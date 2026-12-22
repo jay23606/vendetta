@@ -166,7 +166,7 @@ struct CommandAgentRow: View {
         let state = model.listing.topics[row.topic]?.state ?? .unknown
         Button {
             Haptics.select()
-            command.look(at: .init(topic: row.topic, hash: row.hash))
+            command.look(at: .init(topic: row.topic))
         } label: {
             HStack(spacing: 10) {
                 StateGlyph(state: state, size: 10)
