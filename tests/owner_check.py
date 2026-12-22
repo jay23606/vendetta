@@ -282,7 +282,8 @@ def main():
                 """A worker just started whose terminal plugin is held while `hold` exists."""
                 hold.write_text('')
                 held = f'while [ -e {hold} ]; do sleep .05; done; exec {BINARY.parent / "vendetta-terminal-tmux"}'
-                config.write_text(owned_worker.tmux_table(socket) + f'command = {json.dumps(["sh", "-c", held])}\n')
+                config.write_text(owned_worker.tmux_table(socket) + f'command = {json.dumps(["sh", "-c", held])}\n'
+                                  '[plugins.apps]\n[plugins.diff]\n')
                 env['VENDETTA_TEST_WORKER_STARTING_MS'] = str(limit_ms)
                 control.unlink(missing_ok=True)
                 with ThreadPoolExecutor() as pool, contextlib.ExitStack() as stack:
@@ -310,8 +311,15 @@ def main():
             with late_terminal(1000):
                 window('silent', detached=False)
                 refused(ask('silent', strict), 'is not answering')
-                assert ask('silent', who)['result']['owner'] is False
-            print('PASS a terminal whose plugin stays silent is refused at the limit')
+                refused(ask('silent', who), 'is not answering; try again shortly')
+                for name, command in (('diff', 'diff list'), ('apps', 'apps active')):
+                    said, ended = results / f'{name}.said', results / f'{name}.ended'
+                    subprocess.run([*tmux, 'new-window', '-t', 'home:',
+                                    f'{BINARY} {command} > {said} 2>&1; echo $? > {ended}'], env=env, check=True)
+                    code = wait_for(lambda: ended.exists() and ended.read_text().strip(), f'{command} did not end')
+                    assert code != '0' and 'is not answering; try again shortly' in said.read_text(), (code, said.read_text())
+                    assert 'in the config?' not in said.read_text(), said.read_text()
+            print('PASS a terminal whose plugin stays silent is refused at the limit, by plugin commands too')
         finally:
             if popup:
                 popup.kill()

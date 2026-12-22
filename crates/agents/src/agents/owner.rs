@@ -122,7 +122,7 @@ impl fmt::Display for Refusal {
             ),
             Self::HostNotAnswering { kind } => write!(
                 f,
-                "its terminal is a {kind} pane, and Vendetta's terminal plugin for {kind} is not answering, so whether a client of yours shows it cannot be told; try again shortly, or use {ELSEWHERE}"
+                "Vendetta's {kind} plugin is not answering; try again shortly, or use {ELSEWHERE}: whether a client of yours shows its {kind} pane cannot be told until it does"
             ),
             Self::NoTmuxListening => write!(
                 f,
@@ -1332,6 +1332,12 @@ mod tests {
             |kind| (kind == "kitty" && heard).then(|| vec![42]),
             |kind| answering.contains(&kind),
         )
+    }
+
+    #[test]
+    fn a_silent_plugin_is_named_within_one_line_of_a_narrow_terminal() {
+        let words = format!("owner_only: {}", not_answering("kitty"));
+        assert!(words[..78].contains("is not answering; try again shortly"));
     }
 
     #[test]

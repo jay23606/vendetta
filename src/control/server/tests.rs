@@ -2209,8 +2209,7 @@ fn an_owner_call_from_a_tmux_pane_is_judged_by_its_configured_plugin() {
     )]));
     let (_, answer) = ask("configured");
     assert!(
-        answer.contains("owner_only")
-            && answer.contains("terminal plugin for tmux is not answering"),
+        answer.contains("owner_only") && answer.contains("tmux plugin is not answering"),
         "{answer}"
     );
 

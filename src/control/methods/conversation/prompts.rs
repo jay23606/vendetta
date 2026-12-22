@@ -817,7 +817,8 @@ pub(super) fn agent_place(control: &mut Control, _name: &str, arguments: Value) 
 
 /// Who is calling, as a plugin command's plugin is told: the nearest agent
 /// among the caller's ancestors, its working directory, and whether it is
-/// the owner (a supervised plugin, the chooser, or no agent's process).
+/// the owner (a supervised plugin, the chooser, or no agent's process). Refused
+/// with the reason while the plugin of the caller's terminal does not answer.
 pub(super) fn caller_identity(
     control: &mut Control,
     _name: &str,
@@ -828,7 +829,8 @@ pub(super) fn caller_identity(
         CalledBy::Agent(key) => (false, Some(key)),
         CalledBy::Unlisted(_) => (false, None),
         CalledBy::Owner => (true, None),
-        CalledBy::Other(why) => (!why.is_silent_host(), None),
+        CalledBy::Other(why) if why.is_silent_host() => bail!("owner_only: {why}"),
+        CalledBy::Other(_) => (true, None),
     };
     let cwd = control
         .peer
