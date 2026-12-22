@@ -146,6 +146,7 @@ impl Router {
         if !native {
             // The question its terminal showed has ended, unseen.
             self.dialogs.remove(&agent.conversation_key);
+            self.uncarded.remove(&agent.conversation_key);
         }
         if !native
             || !matches!(
@@ -190,8 +191,11 @@ impl Router {
             && self.has(agent.provider.as_str(), Capability::NativeInteraction);
         if (agent.state != AgentState::Input && !screen) || native {
             self.dialogs.remove(key);
+            self.uncarded.remove(key);
             return Ok((None, false));
         }
+        self.terminal_read
+            .insert(key.clone(), std::time::Instant::now());
         let read = self.call(
             "read_agent_dialog",
             json!({"id": agent.id, "screen": screen}),
@@ -205,9 +209,21 @@ impl Router {
             serde_json::from_value::<Option<vendetta_protocol::Dialog>>(read["dialog"].clone())
                 .ok()
                 .flatten();
-        // Closed, or a view the next message closes: what it held goes.
-        if read["dialog"].is_null() || dialog.as_ref().is_some_and(|dialog| dialog.is_panel()) {
-            self.screen_held.remove(key);
+        // No dialog, and still not free: what waits there does so without a card.
+        let why = serde_json::from_value(read["held"].clone()).ok();
+        match why.filter(|_| read["dialog"].is_null()) {
+            Some(why) => {
+                self.uncarded.insert(key.clone(), why);
+            }
+            None => {
+                self.uncarded.remove(key);
+                // Closed, or a view the next message closes: what it held goes.
+                if read["dialog"].is_null()
+                    || dialog.as_ref().is_some_and(|dialog| dialog.is_panel())
+                {
+                    self.screen_held.remove(key);
+                }
+            }
         }
         let Some(dialog) = dialog
             .filter(|dialog| dialog.validate().is_ok() && dialog.answer.is_some())
@@ -353,6 +369,29 @@ impl Router {
         self.dialogs.contains_key(key) || self.screen_held.contains(key)
     }
 
+    /// Whether the terminal of `key` is to be read again, whatever its agent
+    /// tells: a card there may be answered or closed with no event, and what
+    /// waits on it goes once it is.
+    pub(super) fn terminal_due(&mut self, key: &str) -> bool {
+        let waits = self.held_prompts.contains_key(key);
+        if self.uncarded.contains_key(key) && !waits {
+            self.uncarded.remove(key);
+            self.screen_held.remove(key);
+        }
+        let every = if self.uncarded.contains_key(key) {
+            self.uncarded_every
+        } else if self.screen_held.contains(key) || (waits && self.dialogs.contains_key(key)) {
+            return true;
+        } else if self.dialogs.contains_key(key) {
+            self.card_every
+        } else {
+            self.terminal_read.remove(key);
+            return false;
+        };
+        let read = self.terminal_read.get(key);
+        read.is_none_or(|read| read.elapsed() >= every)
+    }
+
     /// Says, once for a card, what waits on a terminal's dialog that cannot be
     /// checked for a while, and how to drop it.
     fn say_unread(&mut self, index: usize, agent: &Agent) -> Result<()> {
@@ -403,8 +442,9 @@ impl Router {
 
     /// The agent's terminal held the owner's message: a dialog its bridge has
     /// just found. Its card, a left one's again; the message waits behind it
-    /// unless it is a press or reply, which is refused. False when no card
-    /// can show, for the plain refusal.
+    /// unless it is a press or reply, which is refused. One that no card can
+    /// show is said instead. False when nothing holds it now, for the plain
+    /// refusal.
     pub(super) fn held_by_dialog(
         &mut self,
         index: usize,
@@ -423,8 +463,24 @@ impl Router {
             return Ok(false);
         };
         let agent = &agent;
-        if !self.sync_question(index, agent, false)? || !self.questions.contains_key(&key) {
-            return Ok(false);
+        let asks = self.sync_question(index, agent, false)?;
+        if !asks || !self.questions.contains_key(&key) {
+            let why = self.uncarded.get(&key).copied();
+            let Some(why) = why.filter(|_| self.holds_behind_question(update)) else {
+                return Ok(false);
+            };
+            let first = !self.held_prompts.contains_key(&key);
+            self.hold(update, agent)?;
+            if first && self.held_prompts.contains_key(&key) {
+                self.notice(
+                    &update.destination,
+                    &format!(
+                        "Held: it goes once the agent's message box is free. {}",
+                        why.message()
+                    ),
+                )?;
+            }
+            return Ok(true);
         }
         if self.holds_behind_question(update) {
             self.hold_behind_question(update, agent)?;
@@ -458,11 +514,27 @@ impl Router {
     }
 
     fn hold_behind(&mut self, update: &Incoming, agent: &Agent, until: &str) -> Result<()> {
+        if self.hold(update, agent)? {
+            return Ok(());
+        }
+        self.notice(
+            &update.destination,
+            &if is_command(update) {
+                format!("Held: it goes to the agent once {until}. Messages you send meanwhile wait behind it.")
+            } else {
+                format!("Held: it goes to the agent once {until}.")
+            },
+        )
+    }
+
+    /// Holds `update` until the agent's terminal takes it. Whether the chat
+    /// shows that already: marked waiting, or refused, its queue full.
+    fn hold(&mut self, update: &Incoming, agent: &Agent) -> Result<bool> {
         let key = agent.conversation_key.clone();
         let before = self.held_prompts.get(&key).map_or(0, |held| held.len());
         self.hold_question_input(update, &key, &agent.process_key)?;
         if self.held_prompts.get(&key).map_or(0, |held| held.len()) == before {
-            return Ok(()); // Refused: the queue is full.
+            return Ok(true); // Refused: the queue is full.
         }
         let mut marked = false;
         if let Some(message) = update.message_id.as_deref() {
@@ -478,17 +550,7 @@ impl Router {
                 .effect()?
                 .input_cancellable(&update.destination, message);
         }
-        if !marked {
-            self.notice(
-                &update.destination,
-                &if is_command(update) {
-                    format!("Held: it goes to the agent once {until}. Messages you send meanwhile wait behind it.")
-                } else {
-                    format!("Held: it goes to the agent once {until}.")
-                },
-            )?;
-        }
-        Ok(())
+        Ok(marked)
     }
 
     /// Shows a question's current page in the menu that was pressed, when it
@@ -1418,7 +1480,11 @@ impl Router {
                 }
                 None if receipt["reason"] == "not_on_screen" => self.callback_refusal(
                     update,
-                    "The dialog is not on the agent's screen right now. Nothing was typed.",
+                    "The dialog is not on the agent's screen right now. Nothing was answered.",
+                ),
+                None if receipt["reason"] == "not_taken" => self.callback_refusal(
+                    update,
+                    "The agent's terminal did not take that answer, and still asks. Answer it again.",
                 ),
                 None => {
                     let unknown = serde_json::from_value(receipt["reason"].clone())

@@ -328,9 +328,9 @@ impl Router {
                 receipt["reason"].clone(),
             )
             .unwrap_or(vendetta_protocol::InputBlockReason::Unavailable);
-            // A dialog holds its terminal: its card, the message behind it.
+            // Something holds its terminal: its card, the message behind it.
             if !deleted
-                && reason == vendetta_protocol::InputBlockReason::TerminalPrompt
+                && reason.holds_terminal()
                 && images_empty
                 && let Some(index) = index
                 && self.held_by_dialog(index, current, update)?

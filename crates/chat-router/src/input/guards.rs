@@ -235,10 +235,10 @@ impl Router {
             let waits = match self.held_prompts.get(&key).map_or(0, |held| held.len()) {
                 held if held == 0 || !self.terminal_holds(&key) => "",
                 1 => {
-                    " Your message still waits for the dialog in its terminal; /stop once the agent is idle drops it."
+                    " Your message still waits for its terminal; /stop once the agent is idle drops it."
                 }
                 _ => {
-                    " Your messages still wait for the dialog in its terminal; /stop once the agent is idle drops them."
+                    " Your messages still wait for its terminal; /stop once the agent is idle drops them."
                 }
             };
             return done(self.notice(

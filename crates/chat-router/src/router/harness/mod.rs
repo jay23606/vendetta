@@ -358,6 +358,8 @@ pub struct Harness {
     pub unread_dialog: Option<Value>,
     /// The agents, by id, `read_agent` fails for whatever it is asked.
     pub failing_reads: Vec<String>,
+    /// Why the terminal takes no message though no dialog is open there.
+    pub terminal_held: Option<String>,
     /// The dialog `read_agent_dialog` answers with.
     pub dialog: Option<Value>,
     /// `read_agent_dialog` fails.
