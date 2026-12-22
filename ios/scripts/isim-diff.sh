@@ -15,6 +15,8 @@ scenario diff "${1:-}"
 
 has() { grep -q "id=$2\b" "$out/$1.txt"; }
 says() { grep -q "text=.*$2" "$out/$1.txt"; }
+# A label's later lines: the listing gives each its own.
+goes_on() { grep -q "^[^=]*$2" "$out/$1.txt"; }
 
 change=vendetta://page/diff/change-c7f3a
 # Nothing is touched by its place on the screen: a control by its identifier (the views'
@@ -107,7 +109,7 @@ check not has deleted ui-button-close:2
 check not has deleted-listed ui-row-open-row:b21e0
 check has deleted-listed ui-row-open-row:d1
 check says deleted-ask "Branch gone: 1 change"
-check says deleted-ask "can't be opened again"
+check goes_on deleted-ask "can't be opened again"
 check says deleted-ask "Close all 2"
 check not has deleted-closed ui-row-open-row:d1
 check has deleted-closed ui-row-open-row:d2
