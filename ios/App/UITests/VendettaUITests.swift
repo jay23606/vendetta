@@ -125,7 +125,10 @@ final class VendettaUITests: XCTestCase {
     /// Opens a chat from the home list by its title line: a member's tag lower in the
     /// row opens its manager instead.
     func openChat(_ app: XCUIApplication, _ id: String) {
-        chat(app, id).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 16)).tap()
+        let row = chat(app, id)
+        // Its title can still be under the tab bar.
+        if row.frame.minY > app.frame.height - 160 { app.swipeUp(velocity: .slow) }
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 16)).tap()
     }
 
     /// The first element of `id`: a stack's identifier names each part of it too.
