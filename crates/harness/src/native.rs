@@ -263,7 +263,7 @@ pub fn verify_child(helper: u32, root: u32) -> Result<()> {
 }
 
 /// The most bytes a Unix socket's path holds, without its NUL.
-pub const MAX_SOCKET_PATH: usize = 107;
+pub const MAX_SOCKET_PATH: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
 
 /// The longest name a native bridge gives a socket in [`directory`]: a
 /// helper's control socket, `{id}-control-{pid}-{start}.sock`, for a harness
@@ -416,11 +416,22 @@ mod tests {
         let folder = |length: usize| PathBuf::from(format!("/{}", "a".repeat(length - 1)));
         check_directory(&folder(fits)).unwrap();
         let error = check_directory(&folder(fits + 1)).unwrap_err().to_string();
-        assert!(error.contains("107"), "{error}");
+        assert!(error.contains(&MAX_SOCKET_PATH.to_string()), "{error}");
         assert!(error.contains("XDG_STATE_HOME"), "{error}");
         // The longest name the Claude helper binds is within the bound.
         let control = format!("claude-control-{}-{}.sock", "9".repeat(7), "9".repeat(20));
         assert!(control.len() <= LONGEST_SOCKET_NAME);
+    }
+
+    #[test]
+    fn the_longest_socket_path_is_what_this_system_binds() {
+        let folder = tempfile::tempdir().unwrap();
+        let bind = |length: usize| {
+            let name = "s".repeat(length - folder.path().as_os_str().len() - 1);
+            std::os::unix::net::UnixListener::bind(folder.path().join(name))
+        };
+        bind(MAX_SOCKET_PATH).unwrap();
+        assert!(bind(MAX_SOCKET_PATH + 1).is_err());
     }
 
     #[test]

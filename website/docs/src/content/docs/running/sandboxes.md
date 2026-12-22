@@ -1,7 +1,7 @@
 ---
 title: "Sandboxes"
 description: "A project can run its agents in a sandbox: one container per project, on a private clone of the project, never your checkout."
-lastUpdated: 2026-12-20
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -294,7 +294,7 @@ so a sandbox's Claude starts without waiting on it. Everything else is refused.
   `[sandboxes] claude_proxy = "token"`, where Claude sends a fixed dummy token to a
   forwarder inside the sandbox, which relays it to the same socket. In token mode
   Claude does not fetch your account's policy.
-- Unix socket paths are at most 107 bytes: keep `XDG_STATE_HOME` short.
+- Unix socket paths are at most 107 bytes, 103 on macOS: keep `XDG_STATE_HOME` short.
 
 ## Your git login
 
