@@ -398,16 +398,19 @@ struct ProjectFileRow: View {
     var folder: Bool
     var rule = true
     @State private var info = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // In large letters its folder and what it waits for stand under its name.
+        let stacks = typeSize.isAccessibilitySize
         Button { info = true } label: {
-            IconRow("vendetta.toml", symbol: "doc.text", rule: rule, file: true) {
+            IconRow("vendetta.toml", symbol: "doc.text", rule: rule, file: true, under: stacks ? said : nil) {
                 HStack(spacing: 8) {
-                    if folder {
+                    if folder, !stacks {
                         Text(ProjectPlace.shortPath(file.folder))
                             .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1).truncationMode(.head)
                     }
-                    if let (words, ink) = waits {
+                    if let (words, ink) = waits, !stacks {
                         Text(words).secondFont(.medium).foregroundStyle(ink).lineLimit(1).fixedSize()
                     }
                     RowChevron()
@@ -419,6 +422,13 @@ struct ProjectFileRow: View {
         .accessibilityIdentifier("project-file")
         .listRowInsets(TopicRow.insets)
         .sheet(isPresented: $info) { ProjectFileInfo(folder: file.folder) }
+    }
+
+    private var said: Text? {
+        let place = folder ? Text(verbatim: ProjectPlace.shortPath(file.folder)).foregroundStyle(Quiet.muted) : nil
+        let waits = waits.map { Text(verbatim: $0.0).fontWeight(.medium).foregroundStyle($0.1) }
+        guard let place, let waits else { return place ?? waits }
+        return place + Text(verbatim: " · ").foregroundStyle(Quiet.faint) + waits
     }
 
     private var waits: (String, Color)? {

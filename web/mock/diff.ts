@@ -759,7 +759,7 @@ export function resetDiff() {
 
 const AGE = (ms: number) => ({ time: ms, style: "age" });
 /** A change's state as its row and header say it, as the plugin words it. */
-const STATE = { open: { text: "Open", tone: "accent" }, merged: { text: "Merged", tone: "ok" }, closed: { text: "Closed", tone: "muted" } } as const;
+const STATE = { open: { text: "Open" }, merged: { text: "Merged", tone: "ok" }, closed: { text: "Closed", tone: "muted" } } as const;
 const openComments = (c: Change) => c.threads.filter((t) => t.state === "open").length;
 const titleOf = (topic: string) => topics[topic]?.title ?? topic;
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;

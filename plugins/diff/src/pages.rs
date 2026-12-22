@@ -86,16 +86,15 @@ impl Context {
 }
 
 fn state_span(change: &Change) -> Value {
-    let (text, tone) = match change.state {
+    match change.state {
         State::Open if change.merged.as_ref().is_some_and(|m| m.how == "partial") => {
-            ("Partly merged", "accent")
+            json!({"text": "Partly merged"})
         }
-        State::Open if change.branch_gone => ("Branch gone", "alarm"),
-        State::Open => ("Open", "accent"),
-        State::Merged => ("Merged", "ok"),
-        State::Closed => ("Closed", "muted"),
-    };
-    json!({"text": text, "tone": tone})
+        State::Open if change.branch_gone => json!({"text": "Branch gone", "tone": "alarm"}),
+        State::Open => json!({"text": "Open"}),
+        State::Merged => json!({"text": "Merged", "tone": "ok"}),
+        State::Closed => json!({"text": "Closed", "tone": "muted"}),
+    }
 }
 
 fn plural(count: usize, one: &str, many: &str) -> String {

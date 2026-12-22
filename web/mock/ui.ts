@@ -378,7 +378,7 @@ export function projectsPage(overview: J): { title: string; root: string; nodes:
   nodes.head = { kind: "header", title: "Projects", subtitle, search: true, search_label: "Search projects", trailing: ["back", "new"] };
   nodes.back = { kind: "button", label: "Overview", style: "ghost", back: true, on: { page: "overview" } };
   nodes.new = { kind: "button", label: "New agent", icon: { symbol: "plus" }, style: "primary", on: { navigate: { new_agent: {} } } };
-  nodes.list = { kind: "list", title: "Projects", empty: "No projects yet", children };
+  nodes.list = { kind: "list", empty: "No projects yet", children };
   nodes.top = { kind: "stack", children: ["head", "notices", "list"] };
   return { title: "Projects", root: "top", nodes };
 }
