@@ -299,6 +299,23 @@ extension AppModelTests {
         done(model)
     }
 
+    /// Started while the agent waits, voice mode says so in its own audio session, before any microphone has set it up.
+    func testVoiceModeStartedWhileTheAgentWaitsHasItsAudioSession() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        XCTAssertEqual(model.state.topics["t-approval"]?.state, .approval)
+        let audio = AVAudioSession.sharedInstance()
+        try audio.setCategory(.ambient)
+        let input = FakeVoiceInput()
+        model.startVoiceMode(topic: "t-approval", input: input)
+        let voice = try XCTUnwrap(model.voiceMode)
+        XCTAssertEqual(voice.phase, .needsScreen)
+        XCTAssertEqual(audio.category, .playAndRecord)
+        XCTAssertEqual(input.starts, 0)
+        done(model)
+    }
+
     /// Listening over a reading begins, begins again where the microphone went, or leaves a turn alone.
     func testListeningOverAReadingOpensAMicrophoneThatWent() {
         let next = SpeechListener.Monitoring.next

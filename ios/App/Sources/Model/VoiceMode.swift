@@ -203,6 +203,8 @@ final class VoiceMode {
                 }
             },
         ]
+        // It may speak before any microphone opens: heard with the phone on silent too.
+        _ = soundIsFree()
         reading { $0.start(chat: $1, nowMs: Date().timeIntervalSince1970 * 1000) }
     }
 
