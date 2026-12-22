@@ -65,6 +65,20 @@ final class MockPlanner: @unchecked Sendable {
          "receipt": ["tmux_session": "vendetta"], "topic": "t-running"],
     ]
 
+    /// A daily or weekly cron in the scheduler's words.
+    private static func words(_ cron: String) -> String? {
+        let fields = cron.split(separator: " ").map(String.init)
+        guard fields.count == 5, let minute = Int(fields[0]), let hour = Int(fields[1]), fields[2] == "*", fields[3] == "*" else { return nil }
+        let time = String(format: "%02d:%02d", hour, minute)
+        switch fields[4] {
+        case "*": return "Every day at \(time)"
+        case "1-5": return "Weekdays at \(time)"
+        case let day:
+            let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+            return Int(day).flatMap { names.indices.contains($0) ? "Every \(names[$0]) at \(time)" : nil }
+        }
+    }
+
     /// Why a create or update is refused, as the scheduler checks it: exactly
     /// one timing and one target, and the same agent only with providers that resume.
     private func invalid(_ config: [String: JSON]) -> String? {
@@ -144,14 +158,14 @@ final class MockPlanner: @unchecked Sendable {
                     // On demand has no time of its own.
                     let timed = record["schedule"]?["cron"].string != nil || record["schedule"]?["at"].string != nil
                     record["next_run"] = enabled && timed ? .string(HubTime.stamp(Date().addingTimeInterval(3 * 3600))) : .null
-                    record["description"] = record["schedule"]?["cron"] == "0 9 * * *" ? "Every day at 09:00" : .null
+                    record["description"] = (record["schedule"]?["cron"].string).flatMap(Self.words).map(JSON.string) ?? .null
                     return .object(record)
                 })]
             case "preview":
                 if (args["cron"].string ?? "").split(separator: " ").count != 5 {
                     error = "Use five numeric fields: minute hour day month weekday"
                 } else {
-                    value = ["next_run": .string(HubTime.stamp(Date().addingTimeInterval(3600))), "description": .null]
+                    value = ["next_run": .string(HubTime.stamp(Date().addingTimeInterval(3600))), "description": Self.words(args["cron"].string ?? "").map(JSON.string) ?? .null]
                 }
             case "history":
                 value = ["history": .array(history.filter { $0["id"] == args["id"] })]
