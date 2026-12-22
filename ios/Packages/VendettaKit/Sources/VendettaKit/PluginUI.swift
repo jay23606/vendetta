@@ -314,7 +314,7 @@ public struct UiPage: Equatable, Sendable {
         var kept: [String: JSON] = [:]
         for (key, node) in nodes {
             var fields: [String: JSON] = [:]
-            for field in ["kind", "on", "show", "back", "subtitle", "required", "children", "footer", "trailing", "facets", "only", "search", "count"]
+            for field in ["kind", "on", "show", "back", "subtitle", "required", "children", "footer", "trailing", "facets", "only", "unless", "search", "count"]
             where !node[field].isNull {
                 fields[field] = node[field]
             }
