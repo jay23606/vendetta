@@ -22,5 +22,8 @@
       "type": "string"
     }
   },
+  "required": [
+    "vault"
+  ],
   "type": "object"
 }

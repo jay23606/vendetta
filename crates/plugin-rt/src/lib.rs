@@ -84,7 +84,9 @@ fn load_with<T>(
     }
     let raw = std::fs::read_to_string(&path).with_context(|| format!("Read {}", path.display()))?;
     let raw = vendetta_protocol_rt::config::layered_text(&path, &raw)?;
-    parse(&raw).with_context(|| format!("Parse {}", path.display()))
+    parse(&raw)
+        .map_err(|error| vendetta_protocol_rt::config::unread(&error, &raw))
+        .with_context(|| format!("Parse {}", path.display()))
 }
 
 /// The config file, read for one plugin's table.

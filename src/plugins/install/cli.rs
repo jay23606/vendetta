@@ -71,7 +71,7 @@ pub enum Command {
 }
 
 /// Asks `question` at the terminal; refused without one.
-pub(super) fn confirm(question: &str, yes: bool) -> Result<bool> {
+pub(crate) fn confirm(question: &str, yes: bool) -> Result<bool> {
     use std::io::{BufRead, IsTerminal, Write};
     if yes {
         return Ok(true);
