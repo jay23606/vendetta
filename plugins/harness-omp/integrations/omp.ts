@@ -26,6 +26,13 @@ export function authFailed(message: { stopReason?: string; errorMessage?: string
   return message?.stopReason === "error" && typeof message.errorMessage === "string"
     && !usageLimited(message) && AUTH_FAILED.test(message.errorMessage);
 }
+// A provider error that says the account has no credit left to pay with: only
+// topping up or another model helps.
+const NO_CREDIT = /(?<![\w.,])402(?![.,]?\d)(?!\w)(?! tokens)|payment required|credits? (?:are |is |balance is )?(?:depleted|exhausted|too low)|insufficient (?:credits?|balance|funds)/i;
+export function outOfCredit(message: { stopReason?: string; errorMessage?: string } | undefined): boolean {
+  return message?.stopReason === "error" && typeof message.errorMessage === "string"
+    && !usageLimited(message) && NO_CREDIT.test(message.errorMessage);
+}
 type Signal = {
   provider: string; pid: number; process_start: string; session_id: string;
   state: string; activity: Activity; detail: string; updated_ms: number;
@@ -1502,7 +1509,8 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
       : last?.role === "assistant" && last.stopReason === "error" ? "error" : "completed";
     refused = last?.role === "assistant" && authFailed(last);
     detail = phase === "limited" ? "Usage limit reached"
-      : refused ? "Login refused · sign in again with /login"
+      : refused ? "Agent error · login refused, sign in again with /login"
+      : last?.role === "assistant" && outOfCredit(last) ? "Agent error · the model's account is out of credit"
       : phase === "error" ? "Agent error · needs attention" : "Turn complete · ready for you";
     publish();
     // The turn ends with its record: a later loop that no prompt began is a turn of its own.

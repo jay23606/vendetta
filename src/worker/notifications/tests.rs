@@ -481,6 +481,21 @@ fn observed_turns_alert_once_after_the_hold_unless_a_hook_did() {
 }
 
 #[test]
+fn a_refused_login_seen_in_the_listing_alone_is_an_error() {
+    vendetta_layers_testing::serve();
+    let start = Instant::now();
+    let mut transitions = Transitions::default();
+    transitions.observe(&listing(&[("a", "running", false, "")]), start);
+    let mut ended = listing(&[("a", "input", false, "Login expired")]);
+    ended[0]["auth_failed"] = serde_json::json!({"login_renewed": false});
+    transitions.observe(&ended, start);
+    assert_eq!(
+        kinds(transitions.due(start + HOLD)),
+        [("a".to_owned(), Activity::Error as u8)]
+    );
+}
+
+#[test]
 fn an_alert_holds_back_none_of_its_sessions_copy_elsewhere() {
     vendetta_layers_testing::serve();
     let start = Instant::now();
@@ -1337,6 +1352,70 @@ fn a_quiet_reply_a_sandbox_recorded_alerts_the_owner_of_no_one() {
         0,
         "a quiet one, as its sandbox saw it, does not"
     );
+}
+
+#[test]
+fn a_failed_turn_is_noted_in_its_chat_muted_or_not_but_a_sandboxs_is_not() {
+    vendetta_layers_testing::serve();
+    let settings = Settings::default();
+    let router = Router {
+        settings: &settings,
+        master: None,
+        control: None,
+        relay: None,
+        feed: None,
+    };
+    let route = |process: &str, key: &str, activity: Activity, detail: &str, muted: bool| {
+        let happened = Happened {
+            process: process.into(),
+            key: key.into(),
+            provider: "fixture",
+            activity,
+            title: "Slides",
+            project: "demo",
+            master: false,
+            pane: "",
+            session: "",
+            session_file: None,
+            detail,
+            updated_ms: 1,
+            expiry: EXPIRY,
+            turn_started_ms: None,
+            background: 1,
+            muted,
+            quiet: false,
+        };
+        // Work it left running holds back a finished turn's end, never a failure's.
+        assert_eq!(happened.early(), activity == Activity::Completed);
+        router.route(happened, &mut Awaiting::default());
+        let listed = serde_json::to_value(vendetta_agents::agents::annotations::notes()).unwrap();
+        let texts: Vec<String> = listed["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|note| note["conversation_key"] == key)
+            .map(|note| note["text"].as_str().unwrap().to_owned())
+            .collect();
+        texts
+    };
+    let credit = "Agent error · the model's account is out of credit";
+    let said = ["The agent's turn failed: the model's account is out of credit"];
+    assert_eq!(route("p", "failed-a", Activity::Error, credit, false), said);
+    assert_eq!(route("p", "failed-b", Activity::Error, credit, true), said);
+    assert_eq!(
+        route(
+            "p",
+            "failed-c",
+            Activity::Error,
+            "Agent error · needs attention",
+            false
+        ),
+        ["The agent's turn failed with an error; its terminal says why"]
+    );
+    assert!(route("p", "failed-d", Activity::Completed, "Turn complete", false).is_empty());
+    let inner = vendetta_protocol::process_key("b", "fixture", 7, "1");
+    let boxed = vendetta_protocol::sandbox_key("box", &inner).unwrap();
+    assert!(route(&boxed, "failed-e", Activity::Error, credit, false).is_empty());
 }
 
 #[test]
