@@ -494,7 +494,8 @@ struct CardBody: View, Equatable {
                             Text(members.text).foregroundStyle(members.tone.ink)
                             Image(systemName: "line.3.horizontal.decrease").imageScale(.small).foregroundStyle(Quiet.faint)
                         }
-                        .tapArea(above: 8, below: 6, sides: 8)
+                        // The card's lower margin, or what the answers leave free.
+                        .tapHeight(below: answer == nil && error == nil ? 12 : 6, sides: 8)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(members.text). \(team)")

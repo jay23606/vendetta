@@ -823,6 +823,7 @@ final class VendettaUITests: XCTestCase {
             label.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: -2)).tap()
             XCTAssertTrue(row.waitForNonExistence(timeout: 5), "\(size): the label took the tap")
             XCTAssertTrue(label.exists)
+            XCTAssertGreaterThan(label.frame.height, 43.9, "\(size), folded")
             label.tap()
             XCTAssertTrue(row.waitForExistence(timeout: 5))
             row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 14)).tap()
@@ -926,6 +927,26 @@ final class VendettaUITests: XCTestCase {
         use.tap()
         XCTAssertTrue(app.staticTexts["claude has no model unknown-model"].waitForExistence(timeout: 5))
         XCTAssertEqual(model.value as? String, "opus")
+    }
+
+    /// A manager's "needs you" on its card takes a tap well past its words, up to the card's own margin.
+    func testACardsTeamTakesATapPastItsWords() {
+        let app = launch()
+        goTo(app, "more-overview")
+        let working = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Working'")).firstMatch
+        XCTAssertTrue(working.waitForExistence(timeout: 10))
+        working.tap()
+        let team = app.buttons.matching(NSPredicate(format: "label CONTAINS '. Show the team of'")).firstMatch
+        XCTAssertTrue(team.waitForExistence(timeout: 5))
+        let tree = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tree-'")).firstMatch
+        XCTAssertGreaterThan(tree.frame.height, 43.9)
+        XCTAssertGreaterThan(team.frame.height, 43.9)
+        team.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: -3)).tap()
+        // It narrows the page to the team, which the page remembers, and opens no chat.
+        let clear = app.buttons["filters-clear"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        clear.tap()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
     }
 
     /// A project's vendetta.toml is one row: what it waits for, and its details with Untrust.

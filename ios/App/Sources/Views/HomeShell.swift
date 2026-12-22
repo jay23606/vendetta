@@ -166,6 +166,8 @@ struct StateHeader: View {
             ListLabel(group.title, count: group.topics.count, open: open)
                 .padding(.top, size.headerAbove)
                 .padding(.bottom, open ? size.headerReach : 0)
+                // Folded, it has the room to itself.
+                .frame(minHeight: open ? 0 : 44, alignment: .top)
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain)

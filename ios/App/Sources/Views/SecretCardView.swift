@@ -165,7 +165,7 @@ struct SecretCardView: View {
                                     .overlay(
                                         RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
                                             .strokeBorder(on ? Color.clear : Quiet.rule2))
-                                    .contentShape(Rectangle())
+                                    .tapArea(above: 7, below: 7, sides: 3)
                             }
                             .buttonStyle(.plain)
                             .disabled(pressed != nil)
