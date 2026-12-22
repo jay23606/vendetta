@@ -26,6 +26,7 @@ const FOLDERS: [(&str, &str); 5] = [
 /// folder, outside every tmux server and config the process names.
 pub(crate) fn folders(name: &str) -> (tempfile::TempDir, Arc<Instance>) {
     super::trace("the worker's folders", std::time::Instant::now());
+    super::only_own_processes();
     let dir = vendetta_layers_testing::tempdir().unwrap();
     let instance = Instance::new(name);
     instance.set_time_scale(super::TIME_SCALE);

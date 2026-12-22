@@ -18,6 +18,9 @@ const NOTICE: &str = "Vendetta team update";
 
 struct Pair {
     host: Host,
+    /// The host's owner, one process for all its calls: starting one is slow
+    /// on a busy host.
+    owner: super::Agent,
     manager: Value,
     members: Vec<Value>,
     manager_pid: u32,
@@ -56,6 +59,8 @@ fn team(members: usize) -> Pair {
             ("VENDETTA_TEST_RELAY_WINDOW_MS", "400"),
         ],
     );
+    // It starts while the sandbox is made.
+    let owner = host.worker.owner();
     host.create(NAME);
     let repo = &host.repos[NAME];
     for _ in 0..=members {
@@ -82,7 +87,7 @@ fn team(members: usize) -> Pair {
         .collect();
     host.worker
         .as_agent(
-            &host.worker.owner(),
+            &owner,
             "assign_agents",
             json!({"manager": manager["conversation_key"], "members": members}),
         )
@@ -102,14 +107,14 @@ fn team(members: usize) -> Pair {
         manager_pid: pid(&manager),
         manager: manager["conversation_key"].clone(),
         members,
+        owner,
         host,
     }
 }
 
 impl Pair {
     fn as_owner(&self, method: &str, params: Value) -> anyhow::Result<Value> {
-        let owner = self.host.worker.owner();
-        self.host.worker.as_agent(&owner, method, params)
+        self.host.worker.as_agent(&self.owner, method, params)
     }
 
     /// The manager's `team_updates` as the host's `teams` lists it.

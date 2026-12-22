@@ -548,6 +548,16 @@ pub fn boot_id() -> Option<String> {
     )
 }
 
+/// Every process listed now.
+#[cfg(feature = "test-hooks")]
+pub fn pids() -> impl Iterator<Item = u32> {
+    fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+}
+
 pub fn table() -> HashMap<u32, (u32, String)> {
     let Ok(entries) = fs::read_dir("/proc") else {
         return HashMap::new();
@@ -562,6 +572,7 @@ pub fn table() -> HashMap<u32, (u32, String)> {
             .file_name()
             .to_str()
             .and_then(|name| name.parse::<u32>().ok())
+            .filter(|pid| !super::hidden(*pid))
         else {
             continue;
         };
@@ -639,6 +650,7 @@ pub fn read_table(table: &mut super::Table, fresh: &[u32]) -> HashMap<u32, (u32,
     let mut pids: Vec<u32> = entries
         .flatten()
         .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .filter(|pid| !super::hidden(*pid))
         .collect();
     pids.sort_unstable();
     let whole = table
