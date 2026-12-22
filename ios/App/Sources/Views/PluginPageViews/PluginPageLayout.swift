@@ -544,7 +544,6 @@ struct UiSections: View {
             }
             .environment(\.uiSectionDepth, node["kind"] == "section" ? depth + 1 : depth)
             .padding(.horizontal, node["kind"] == "sections" ? Quiet.Metrics.side : 0)
-            .padding(.top, node["kind"] == "sections" ? 8 : 0)
         }
     }
 
