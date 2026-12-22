@@ -283,6 +283,8 @@ max_seconds = 900  # 60–1800: one voice note, or all of an app send's voice
   and topic. A new message restores the conversation. An agent that `/stop` does not end
   at once is said to be still stopping: what you send meanwhile waits, and restores the
   conversation once the agent has exited.
+- An agent that waits on an approval or a question is not ended by `/stop` or `/delete` in
+  Telegram and the app: the chat says so, and you answer it first.
 - `/delete` (after **Yes, delete** on Telegram) SIGTERMs the exact agent once; after it
   has exited, however long that takes, its topic is deleted. If the conversation was resumed
   meanwhile, nothing is deleted. Auto-delete and ephemeral chats delete topics the same

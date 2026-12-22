@@ -314,19 +314,6 @@ impl Router {
             return done(self.confirm_delete(index, update.sequence));
         }
         if command == Some("/stop") && self.transport.capabilities().owner_chat {
-            // An approval lets no stop end the agent, but one drops what waits.
-            if self.transport.capabilities().stop_guards_state
-                && self.held_prompts.contains_key(&key)
-                && self
-                    .target(&key, false)
-                    .is_ok_and(|agent| agent.state == AgentState::Approval)
-                && let Some(dropped) = self.drop_held(&key)?
-            {
-                return done(self.notice(
-                    &update.destination,
-                    &format!("The agent waits on an approval, so it was not ended. {dropped}"),
-                ));
-            }
             let ended = self.terminate_topic(index, update.sequence, true)?;
             let exited = matches!(ended, reset::Terminated::Exited { .. });
             let (said, continues) = match ended {

@@ -113,7 +113,20 @@ fn old_delete_confirmation_cannot_shutdown_replacement_or_ambiguous_agent() {
             pending_question(&harness);
             harness.lock().agents[0]["question_pending"] = json!(false);
         }
-        assert!(router.handle(&click).is_err(), "{change}");
+        // Refused with its reason, not as an outcome nobody knows.
+        router.handle(&click).unwrap();
+        let said = sent_text(&harness);
+        let why = said.last().unwrap();
+        assert!(
+            [
+                "so it was not ended",
+                "so none was ended",
+                "so this chat was kept"
+            ]
+            .iter()
+            .any(|kept| why.contains(kept)),
+            "{change} {why}"
+        );
         assert!(harness.lock().lifecycle.is_empty(), "{change}");
         assert!(router.state.topics[0].pending.is_none());
     }
@@ -478,7 +491,14 @@ fn an_orphan_chat_whose_process_is_not_proven_gone_is_kept() {
     orphan(&harness, &mut router);
     update(&mut router, &harness, 1, "/delete", false);
     router.tick().unwrap();
-    assert!(router.handle(&delete_click(&router, true)).is_err());
+    router.handle(&delete_click(&router, true)).unwrap();
+    let said = sent_text(&harness);
+    assert!(
+        said.last()
+            .unwrap()
+            .contains("nothing confirms that it exited"),
+        "{said:?}"
+    );
     assert!(harness.lock().deleted_topics.is_empty());
     assert!(!router.state.topics[0].deleted);
 }

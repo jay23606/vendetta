@@ -529,11 +529,78 @@ impl Router {
         sequence: i64,
         stop: bool,
     ) -> Result<Terminated> {
-        let topic = &self.state.topics[index];
+        let destination = self.state.topics[index]
+            .destination
+            .clone()
+            .context("Agent topic is unbound")?;
+        let agent = match self.terminable(index, stop) {
+            Ok(Ok(agent)) => agent,
+            // Nothing was signaled, so nothing is uncertain.
+            Ok(Err(why)) => {
+                self.notice(&destination, &why)?;
+                return Ok(Terminated::Refused);
+            }
+            Err(error) if sandboxes::refused(&error).is_some() => return Err(error),
+            Err(error) => {
+                self.active()?;
+                self.notice(
+                    &destination,
+                    &format!("The agent could not be checked, so it was not ended: {error}. Try again shortly."),
+                )?;
+                return Ok(Terminated::Refused);
+            }
+        };
+        let Some(agent) = agent else {
+            return Ok(Terminated::Exited { continues: None });
+        };
+        self.state.topics[index].pending = Some(Pending::Terminate {
+            sequence,
+            delete: !stop,
+        });
+        self.save()?;
+        let guard_state = self.transport.capabilities().stop_guards_state;
+        let receipt = self.call(
+            "close_agent",
+            json!({"id": agent.id, "guard_state": guard_state}),
+        )?;
+        if receipt["id"] == agent.id
+            && receipt["terminated"] == false
+            && receipt["rejected"] == true
+        {
+            self.state.topics[index].pending = None;
+            self.save()?;
+            self.notice(&destination, "Agent shutdown was rejected because its exact target could not be safely controlled. The conversation and topic were preserved.")?;
+            return Ok(Terminated::Refused);
+        }
+        let continues = receipt["continues"].as_str().map(str::to_owned);
+        // Signaled, and not seen to exit yet: `settle_exits` finishes it.
+        if receipt["id"] == agent.id && receipt["stopping"] == true {
+            return Ok(Terminated::Stopping { continues });
+        }
         ensure!(
-            topic.pending.is_none() && !topic.deleted,
-            "Topic is blocked"
+            receipt["id"] == agent.id && receipt["terminated"] == true,
+            "Agent termination outcome is uncertain; the conversation and topic were preserved"
         );
+        self.state.topics[index].pending = None;
+        self.save()?;
+        Ok(Terminated::Exited { continues })
+    }
+
+    /// The topic's agent, when it may be ended now; none when it has exited
+    /// already. Otherwise why not, for its chat: nothing was signaled.
+    fn terminable(
+        &mut self,
+        index: usize,
+        stop: bool,
+    ) -> Result<std::result::Result<Option<Agent>, String>> {
+        let topic = &self.state.topics[index];
+        ensure!(!topic.deleted, "its chat was deleted");
+        let again = if stop { "/stop" } else { "/delete" };
+        if topic.pending.is_some() {
+            return Ok(Err(format!(
+                "Something sent to the agent earlier is not settled, so it was not ended. Send {again} again shortly."
+            )));
+        }
         let key = topic.conversation_key.clone();
         let process_key = topic.process_key.clone();
         let provider = topic.provider.clone();
@@ -541,106 +608,96 @@ impl Router {
             .destination
             .clone()
             .context("Agent topic is unbound")?;
-        let mut continues = None;
         let agents = self.discover()?;
         let matches: Vec<_> = agents
             .iter()
             .filter(|agent| agent.conversation_key == key)
             .collect();
-        ensure!(
-            matches.len() <= 1,
-            "Agent identity is ambiguous; nothing was terminated"
-        );
-        if let Some(agent) = matches.first() {
-            ensure!(
-                unique(&agents, agent)
-                    && agent.process_key == process_key
-                    && agent.provider == provider,
-                "Agent identity changed; nothing was terminated"
-            );
-            let guard_state = self.transport.capabilities().stop_guards_state;
-            if guard_state {
-                // A card its terminal cannot be read behind may be closed.
-                let open = match self.question_state(agent) {
-                    Ok(state) => state.question.is_some() && !state.unread,
-                    Err(_) if self.terminal_holds(&key) => false,
-                    Err(error) => return Err(error),
-                };
-                // The chat was told a stop drops what waits on it: so it does,
-                // even one refused below.
-                if stop
-                    && self.unread_held.get(&key) == Some(&None)
-                    && let Some(dropped) = self.drop_held(&key)?
-                {
-                    self.notice(&destination, &dropped)?;
+        if matches.len() > 1 {
+            return Ok(Err(
+                "More than one agent runs this conversation, so none was ended. End them in the terminal."
+                    .into(),
+            ));
+        }
+        let Some(agent) = matches.first().map(|agent| (*agent).clone()) else {
+            // The process may run another conversation since: this chat can
+            // then be deleted without it, but not stop it.
+            match agents.iter().find(|agent| agent.process_key == process_key) {
+                Some(agent) if agent.session_id.is_empty() => {
+                    return Ok(Err(format!(
+                        "Which conversation the agent runs cannot be read now, so it was not ended. Send {again} again shortly."
+                    )));
                 }
-                ensure!(
-                    !matches!(agent.state, AgentState::Approval | AgentState::Unknown)
-                        && !agent.question_pending
-                        && !open,
-                    "Resolve provider questions or approvals locally before shutdown"
-                );
+                Some(_) if stop => {
+                    return Ok(Err("The agent runs another conversation now, so it was not ended. Send /stop in that one's chat.".into()));
+                }
+                Some(_) => return Ok(Ok(None)),
+                None => {}
             }
-            // Capture the live conversation's restorable metadata before exit.
-            self.call("list_history", json!({}))?;
-            self.state.topics[index].pending = Some(Pending::Terminate {
-                sequence,
-                delete: !stop,
+            let history = self.call("list_history", json!({"conversation_key": key}))?;
+            let recorded = history["entries"].as_array().is_some_and(|entries| {
+                entries.iter().any(|entry| {
+                    entry["conversation_key"] == key
+                        && entry["process_key"] == process_key
+                        && entry["provider"] == provider
+                        && entry["exited"] == true
+                })
             });
-            self.save()?;
-            let receipt = self.call(
-                "close_agent",
-                json!({"id": agent.id, "guard_state": guard_state}),
-            )?;
-            if receipt["id"] == agent.id
-                && receipt["terminated"] == false
-                && receipt["rejected"] == true
-            {
-                self.state.topics[index].pending = None;
-                self.save()?;
-                self.notice(&destination, "Agent shutdown was rejected because its exact target could not be safely controlled. The conversation and topic were preserved.")?;
-                return Ok(Terminated::Refused);
+            // A conversation its history no longer has, as one whose project
+            // was removed: the core still has to prove its exact process gone.
+            if !recorded && !self.control.process_gone(&process_key).0 {
+                return Ok(Err(format!(
+                    "The agent is not listed now, and nothing confirms that it exited, so this chat was kept. Send {again} again shortly."
+                )));
             }
-            continues = receipt["continues"].as_str().map(str::to_owned);
-            // Signaled, and not seen to exit yet: `settle_exits` finishes it.
-            if receipt["id"] == agent.id && receipt["stopping"] == true {
-                return Ok(Terminated::Stopping { continues });
+            return Ok(Ok(None));
+        };
+        if !unique(&agents, &agent)
+            || agent.process_key != process_key
+            || agent.provider != provider
+        {
+            return Ok(Err(format!(
+                "Another agent runs this chat's conversation now, so it was not ended. Send {again} again once this chat shows it."
+            )));
+        }
+        if self.transport.capabilities().stop_guards_state {
+            // An approval lets no stop end the agent, but one drops what waits.
+            if agent.state == AgentState::Approval {
+                let dropped = if stop { self.drop_held(&key)? } else { None };
+                let then =
+                    dropped.unwrap_or_else(|| format!("Answer it, then send {again} again."));
+                return Ok(Err(format!(
+                    "The agent waits on an approval, so it was not ended. {then}"
+                )));
             }
-            ensure!(
-                receipt["id"] == agent.id && receipt["terminated"] == true,
-                "Agent termination outcome is uncertain; the conversation and topic were preserved"
-            );
-            self.state.topics[index].pending = None;
-            self.save()?;
-        } else {
-            ensure!(
-                !agents
-                    .iter()
-                    .any(|agent| agent.process_key == process_key && agent.session_id.is_empty()),
-                "Agent conversation identity changed or is unavailable; nothing was terminated"
-            );
-            if !agents
-                .iter()
-                .any(|agent| agent.process_key == process_key && !agent.session_id.is_empty())
+            // A card its terminal cannot be read behind may be closed.
+            let open = match self.question_state(&agent) {
+                Ok(state) => state.question.is_some() && !state.unread,
+                Err(_) if self.terminal_holds(&key) => false,
+                Err(error) => return Err(error),
+            };
+            // The chat was told a stop drops what waits on it: so it does,
+            // even one refused below.
+            if stop
+                && self.unread_held.get(&key) == Some(&None)
+                && let Some(dropped) = self.drop_held(&key)?
             {
-                let history = self.call("list_history", json!({"conversation_key": key}))?;
-                let recorded = history["entries"].as_array().is_some_and(|entries| {
-                    entries.iter().any(|entry| {
-                        entry["conversation_key"] == key
-                            && entry["process_key"] == process_key
-                            && entry["provider"] == provider
-                            && entry["exited"] == true
-                    })
-                });
-                // A conversation its history no longer has, as one whose project
-                // was removed: the core still has to prove its exact process gone.
-                ensure!(
-                    recorded || self.control.process_gone(&process_key).0,
-                    "Exact process exit could not be established; the topic was preserved"
-                );
+                self.notice(&destination, &dropped)?;
+            }
+            if open || agent.question_pending {
+                return Ok(Err(format!(
+                    "The agent waits on a question, so it was not ended. Answer or cancel it, then send {again} again."
+                )));
+            }
+            if agent.state == AgentState::Unknown {
+                return Ok(Err(format!(
+                    "What the agent does now is unknown, so it was not ended. Send {again} again shortly."
+                )));
             }
         }
-        Ok(Terminated::Exited { continues })
+        // Capture the live conversation's restorable metadata before exit.
+        self.call("list_history", json!({}))?;
+        Ok(Ok(Some(agent)))
     }
 
     /// Whether the worker's history no longer holds the request's process
@@ -769,7 +826,7 @@ impl Router {
 /// How ending a topic's agent went.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Terminated {
-    /// Its worker refused, which the topic was told.
+    /// It was not signaled; its topic was told why.
     Refused,
     /// It exited; `continues` is why what it was doing goes on without it.
     Exited { continues: Option<String> },

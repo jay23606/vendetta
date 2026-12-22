@@ -247,3 +247,49 @@ fn a_stop_whose_answer_was_lost_drops_what_came_before_it_at_the_exit() {
     );
     assert_eq!(sent_prompts(&harness), ["later"]);
 }
+
+/// What refuses a stop or a deletion before the agent is signaled says why:
+/// nothing was attempted, so nothing is called uncertain, and the chat goes on.
+#[test]
+fn a_stop_or_deletion_refused_before_the_signal_says_why() {
+    for command in ["/stop", "/delete"] {
+        for (case, why) in [
+            ("approval", "The agent waits on an approval, so"),
+            ("question", "The agent waits on a question, so"),
+            ("unknown", "What the agent does now is unknown, so"),
+            ("discovery", "The agent could not be checked, so"),
+            ("replaced", "Another agent runs this chat's conversation"),
+            ("unlisted", "nothing confirms that it exited"),
+        ] {
+            let case_name = format!("{command} {case}");
+            let (_directory, harness, mut router) = platform_fixture("running", true);
+            router.tick().unwrap();
+            if command == "/delete" {
+                say(&mut router, &harness, 10, command);
+            }
+            {
+                let mut h = harness.lock();
+                match case {
+                    "approval" | "unknown" => h.agents[0]["state"] = json!(case),
+                    "question" => h.agents[0]["question_pending"] = json!(true),
+                    "discovery" => h.fail_discovery = true,
+                    "replaced" => h.agents[0]["process_key"] = json!("process-other"),
+                    _ => h.agents.clear(),
+                }
+            }
+            let asked = if command == "/delete" {
+                delete_click(&router, true)
+            } else {
+                let mut typed =
+                    rich_update(10, router.state.topics[0].destination.clone().unwrap());
+                typed.text = Some(command.into());
+                typed
+            };
+            router.handle(&asked).unwrap();
+            assert_eq!(said(&harness, why), 1, "{case_name}");
+            assert_eq!(said(&harness, "uncertain"), 0, "{case_name}");
+            assert!(router.state.topics[0].pending.is_none(), "{case_name}");
+            assert_eq!(closes(&harness), 0, "{case_name}");
+        }
+    }
+}
