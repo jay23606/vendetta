@@ -266,7 +266,8 @@ pub fn sandboxes() -> Vec<(String, PathBuf)> {
     last.clone()
 }
 
-fn read_sandboxes() -> anyhow::Result<Vec<(String, PathBuf)>> {
+/// [`sandboxes`] as they are now, or why they cannot be read.
+pub fn read_sandboxes() -> anyhow::Result<Vec<(String, PathBuf)>> {
     let state = vendetta_protocol_rt::state_directory();
     let settings = match crate::people::sandboxes::link::links() {
         Some(links) => links.settings()?,
