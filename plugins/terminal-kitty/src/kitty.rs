@@ -241,6 +241,22 @@ impl Kitty {
         Ok((instance, window))
     }
 
+    /// What the kitten's `command` reads of `pane`'s screen, however far its
+    /// owner scrolled back.
+    fn live(&self, pane: &TerminalRef, command: &str) -> Result<Value> {
+        let (instance, window) = self.window_of(pane)?;
+        let answer = rc::call(
+            &instance.socket,
+            "kitten",
+            json!({
+                "kitten": self.kitten()?,
+                "args": [command],
+                "match": format!("id:{window}"),
+            }),
+        )?;
+        kitten_answer(&answer)
+    }
+
     fn typed(&self, pin: &Pin, kind: &str, payload: &str) -> Result<()> {
         let (instance, window) = self.window_of(&pin.location)?;
         let answer = rc::call(
@@ -387,22 +403,13 @@ impl Backend for Kitty {
     }
 
     fn capture(&self, pane: &TerminalRef, lines: u32) -> Result<String> {
-        let (instance, window) = self.window_of(pane)?;
         if lines == 0 {
-            let answer = rc::call(
-                &instance.socket,
-                "kitten",
-                json!({
-                    "kitten": self.kitten()?,
-                    "args": ["screen"],
-                    "match": format!("id:{window}"),
-                }),
-            )?;
-            return Ok(kitten_answer(&answer)?["text"]
+            return Ok(self.live(pane, "screen")?["text"]
                 .as_str()
                 .context("Kitty sent no text")?
                 .to_owned());
         }
+        let (instance, window) = self.window_of(pane)?;
         let data = rc::call(
             &instance.socket,
             "get-text",
@@ -414,33 +421,9 @@ impl Backend for Kitty {
     }
 
     fn screen(&self, pane: &TerminalRef, _viewer_tty: Option<&str>) -> Result<Screen> {
-        let (instance, window) = self.window_of(pane)?;
-        let matched = format!("id:{window}");
-        let data = rc::call(
-            &instance.socket,
-            "get-text",
-            json!({
-                "match": matched, "extent": "screen", "ansi": true, "cursor": true,
-                "wrap_markers": true,
-            }),
-        )?;
-        let listing = self.listing(&instance)?;
-        let found = listing
-            .iter()
-            .flat_map(|os| &os.tabs)
-            .flat_map(|tab| &tab.windows)
-            .find(|candidate| candidate.id == window)
-            .context("The preview pane has closed.")?;
-        let (text, cursor_x, cursor_y, cursor_visible) =
-            tree::split_cursor(data.as_str().context("Kitty sent no text")?);
-        Ok(Screen {
-            text: tree::rows(text),
-            width: found.columns,
-            height: found.lines,
-            cursor_x,
-            cursor_y,
-            cursor_visible,
-        })
+        let mut screen: Screen = serde_json::from_value(self.live(pane, "drawn")?)?;
+        screen.text = tree::rows(&screen.text);
+        Ok(screen)
     }
 
     fn input_activity(&self, _server: &str, pane: &str, shown: &TerminalRef) -> Result<String> {

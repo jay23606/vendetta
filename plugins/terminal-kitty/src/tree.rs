@@ -310,34 +310,10 @@ pub fn panes(server: &str, instance: u32, listing: &[OsWindow]) -> Vec<Pane> {
     panes
 }
 
-/// The rows of `get-text --add-wrap-markers` output, a line each: every row
+/// The rows of a screen with its wrap markers, a line each: every row
 /// ends in `\r`, and one the next goes on from in nothing else.
 pub fn rows(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
-}
-
-/// Where the cursor is in `get-text --add-cursor` output, which ends in the
-/// cursor's own escape codes, and the text without them.
-pub fn split_cursor(text: &str) -> (&str, u16, u16, bool) {
-    // Kitty appends `\x1b[?25h` or `\x1b[?25l`, `\x1b[ROW;COLH`, and a shape.
-    let Some(mark) = text.rfind("\x1b[?25") else {
-        return (text, 0, 0, false);
-    };
-    let tail = &text[mark..];
-    let visible = tail.starts_with("\x1b[?25h");
-    let position = tail
-        .find("\x1b[")
-        .and_then(|_| tail[6..].strip_prefix("\x1b["))
-        .and_then(|rest| rest.split_once('H'))
-        .and_then(|(place, _)| place.split_once(';'))
-        .and_then(|(row, column)| Some((row.parse::<u16>().ok()?, column.parse::<u16>().ok()?)));
-    let (row, column) = position.unwrap_or((1, 1));
-    (
-        &text[..mark],
-        column.saturating_sub(1),
-        row.saturating_sub(1),
-        visible,
-    )
 }
 
 #[cfg(test)]
@@ -482,15 +458,5 @@ mod tests {
     #[test]
     fn a_row_the_next_goes_on_from_is_a_line_of_its_own() {
         assert_eq!(rows("one\r\nlong li\rne\r\n\r\n"), "one\nlong li\nne\n\n");
-    }
-
-    #[test]
-    fn the_cursor_comes_off_the_text() {
-        let (text, x, y, visible) = split_cursor("one\ntwo\n\x1b[?25h\x1b[2;4H\x1b[1 q");
-        assert_eq!(text, "one\ntwo\n");
-        assert_eq!((x, y, visible), (3, 1, true));
-        let (_, _, _, hidden) = split_cursor("x\x1b[?25l\x1b[1;1H");
-        assert!(!hidden);
-        assert_eq!(split_cursor("plain"), ("plain", 0, 0, false));
     }
 }

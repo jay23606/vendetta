@@ -171,6 +171,14 @@ def shown(window):
     return {'text': ''.join(lines)}
 
 
+def drawn(window):
+    """The same with its colours, each row ending in a carriage return, and its cursor."""
+    screen, lines = window.screen, []
+    screen.as_text_non_visual(lines.append, True, True)
+    return {'text': ''.join(lines), 'width': screen.columns, 'height': screen.lines, 'cursor_x': screen.cursor.x,
+            'cursor_y': screen.cursor.y, 'cursor_visible': screen.cursor_visible}
+
+
 @result_handler(no_ui=True)
 def handle_result(args, answer, target_window_id, boss):
     try:
@@ -184,6 +192,8 @@ def handle_result(args, answer, target_window_id, boss):
             return json.dumps(typed(window, int(args[2]), args[3], args[4], args[5]))
         if command == 'screen':
             return json.dumps(shown(window))
+        if command == 'drawn':
+            return json.dumps(drawn(window))
         if command == 'popup':
             return json.dumps({'popup': popup(boss, window, args[3:], args[2])})
         return json.dumps({'error': f'Unknown command {command}'})
