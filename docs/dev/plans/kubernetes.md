@@ -84,13 +84,19 @@ It passes the `restricted` Pod Security Standard, which the docs' namespace enfo
 
 - `Spec` gains `copied` (folders the core copies in, agents only read), `user`, `arch`.
 - `exec` as `root` means "as whoever may write `copied`". The copy script stages
-  inside the folder, which may be a mount, and renames into place, changing owners only as root. It runs again when the
+  inside the folder, which may be a mount, and renames into place, changing owners only as root.
+  It runs again when the
   container's id or the files changed, not at every relink.
-- `volume_create` gains `group` (the sandbox: its volumes may share a disk) and `size`, and called
-  on a volume that exists, grows it where it can. A group's disk goes with its last volume. The
-  claim records the image's user: another one is refused before anything is taken down.
+- `volume_create` gains `group` (the sandbox: its volumes may share a disk) and `size`. It always
+  gives an empty volume: the claim records a folder per creation, and the removed ones, which the
+  next init container deletes. A group's disk goes with its last volume. The claim also records
+  the image's user: another one is refused before anything is taken down.
+- `volume_grow`: a volume's new size, where it can.
+- `RunOnce` gains `user` and `arch`; `ExecCommand` a mark for the long-lived stream (the link),
+  which no wrapper stands in.
+- `Status` gains `Starting`; `Starting` and `Busy` carry a `reason` (decision 8).
 - `Description.pulls`: images come from a registry. The core then pushes instead of `save`/`load`,
-  and never starts a throwaway run just for a listing.
+  and `status` says a stopped sandbox's branches were not read rather than start a pod for it.
 - `push_command`: the local runtimes push a reference with the owner's own login here.
 - `exec` answers an error when the runtime failed, and a code only for the command's own.
 - Volumes belong to the image's user once `create` returns; `own_volumes` stays the SSH hosts'.
@@ -124,11 +130,14 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
 ### 7. The link after a cut, every runtime
 
 - A command of the retried list cut after it was sent is asked again under its own `request_id`
-  on the next link, until the caller's time ends. The worker inside answers by ID before it looks
-  at handles, so an agent the command ended needs none. A re-ask's error stays uncertain; so does
-  a command whose worker restarted. Every other method says in docs/protocol.md whether a cut
-  leaves it uncertain; `service_call` is never resent.
-- The link's own requests (`host_take`, `host_reply`) get the same.
+  on the next link, all within its one forward timeout; loops with a heartbeat stay below theirs.
+  The worker inside answers by ID before it looks at handles, so an agent the command ended needs
+  none. A re-ask's error stays uncertain; so does a command whose worker restarted. Every other
+  method says in docs/protocol.md whether a cut leaves it uncertain; `service_call` is never
+  resent.
+- The link's own requests never touch that ledger, which is on disk: a repeated `host_take` is
+  answered from memory while the call is held, call ids are unique per worker run, and a repeated
+  `host_reply` is ignored.
 - The reporter ends after 90 s without a line from the host, leaving sockets a newer one made.
   Pings keep their own 2 s timer.
 - Agents' own connections (Claude, MCP, git) end with the link and are made again by them.
@@ -136,10 +145,13 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
 
 ### 8. States
 
-- `Container.reason`: the provisioner's words when it is not usable, and a typed flag that calls
-  and starts are refused by, in place of looking for "paused" in the text. Reasons: no node has
-  the memory, or none is linux/ARCH, the image cannot be pulled, the disk is not attached yet, out of memory, crashed
-  (its last lines), its node stopped answering, the login to the cluster expired.
+- **Starting:** on its way without anyone's help: the image is being pulled, the disk attached. A
+  sandbox state of its own in every client, not "unreachable" in the alarm colour. Every call and
+  start answers `sandbox_starting: REASON`, the second as the first.
+- **Busy:** not usable until something changes: paused, no node with the memory or none that is
+  linux/ARCH, an image that cannot be pulled, out of memory, crashed (its last lines), its node
+  not answering, the login to the cluster expired. Calls and starts answer
+  `sandbox_unreachable: REASON`. Both are typed, in place of looking for "paused" in the text.
 - **A lost node:** the sandbox is unreachable until the node is back. Vendetta never forces a
   second pod. The reason says to turn the machine off first, then remove the node: removing the
   node of a machine still running lets two pods write one shared disk.
@@ -150,11 +162,12 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
 
 ### 9. Time
 
-`setup` runs before anything is made and names each missing permission. A start waits as long as
-its caller does; the pod not up by then goes on starting, and the call is refused, certain:
-`sandbox_starting: REASON`. Schedules and declared agents wait on that word and try again.
-Creates and pulls get 30 minutes, their job more, with progress; what a killed job started is
-stopped with it.
+`setup` runs before anything is made and names each missing permission. A start waits 60 s at
+most; a pod not up by then goes on starting, and the call is refused, certain. Schedules and
+declared agents wait on `sandbox_starting` for 30 minutes and try again, never counting it as a
+crash, and fail at once on the other. Clients' lists of refusals (app wire, chat router) know the
+word. Creates and pulls get 30 minutes, their job more, with progress; what a killed job started
+is stopped with it.
 
 ### 10. Never lost
 
@@ -173,9 +186,11 @@ stopped with it.
 ### 11. Logins
 
 Nothing of the owner's goes in. On a cluster every harness starts on a login served over the link
-or not at all, also when named: `vendetta sandbox login`, Claude's `own`, and a Codex, agy or omp
-without its share are refused, naming the plugin or share that serves it. A clone's `origin` is
-the URL without a password, and over http(s) without a user; `git@` is what the git proxy matches.
+or not at all, also when named: a launch without one is refused `login_missing`, naming the plugin
+or share that serves it, and so are `vendetta sandbox login` and a sandbox made to sign in to
+Claude inside. (`--claude-login own` is this worker's login through the proxy, and works.) A
+clone's `origin` is the URL without a password, and over http(s) without a user; `git@` is what
+the git proxy matches.
 
 ### 12. Permissions
 
@@ -196,8 +211,9 @@ Deletes do not wait on a watch; the provisioner polls. The docs give one manifes
 nothing in, and out neither to private (100.64.0.0/10 too) nor link-local ranges but for DNS; void
 on a network plugin that ignores policies. The Role binds to a client certificate's user of its
 own, or on a managed cluster to the owner's user there: no credential is stored in the cluster.
-The docs give the certificate's lifetime and renewal, and that deleting the binding withdraws it. OpenShift's default policy refuses a fixed user; docs name
-the one that allows it.
+The docs give the certificate's lifetime and renewal, and that deleting the binding withdraws it.
+OpenShift's default policy refuses a fixed user; docs name the one that allows it. A host builds
+images for its own architecture, so the cluster needs nodes of it.
 
 ## Changes, in order
 
@@ -206,12 +222,12 @@ the one that allows it.
 | 1 | A clone's `origin` (11) | every sandbox |
 | 2 | Clones never overwritten or purged unread (10), images in place before a take-down | SSH hosts, VMs |
 | 3 | The link after a cut (7) | every runtime |
-| 4 | States, polling, `sandbox_starting` (8, 9) | every runtime |
+| 4 | States and their words in every client, polling, starts (8, 9) | every runtime |
 | 5 | Contract: images by push (4, 5) | any registry-fed provisioner |
 | 6 | Contract: no root, one disk, sizes (4) | any provisioner |
 | 7 | The provisioner and its call tests, not installed, refusing a call without its settings | nothing yet |
-| 8 | `[hosts.NAME.kubernetes]`, docs, manifest, end-to-end tests; this plan | the feature |
-| 9 | What the apps and chooser say | SSH hosts too |
+| 8 | `[hosts.NAME.kubernetes]`, logins (11), docs, manifest, end-to-end tests; this plan | the feature |
+| 9 | Apps, as the owner answers: a host's row in New chat, a sandbox's real host, why it is not running | SSH hosts too |
 
 1, 2 and 3 start together; 4 after 3; 5 and 6 after 2; 7 beside them once the types are in.
 
