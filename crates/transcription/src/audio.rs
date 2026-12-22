@@ -547,6 +547,9 @@ fn decode(
     }
     command
         .args([
+            // Each track costs tens of MiB, which nothing else bounds on macOS.
+            "-max_streams",
+            "8",
             "-fd",
             "0",
             "-i",
@@ -586,10 +589,10 @@ fn decode(
             }
             // Bound CPU, core dumps and, on Linux, address space even for malformed
             // codecs; the parent independently enforces wall time and output size.
-            // RLIMIT_CPU, RLIMIT_CORE, and RLIMIT_AS; the first two are the same on both.
+            // RLIMIT_CPU, RLIMIT_CORE and, on Linux, RLIMIT_AS.
             const LIMITS: &[(i32, u64)] = if cfg!(target_os = "macos") {
-                // macOS refuses an address space smaller than what is mapped already,
-                // which its shared libraries alone put at hundreds of GiB.
+                // macOS refuses an address space below what is mapped already, and it
+                // reserves hundreds of GiB in every process.
                 &[(0, 60), (4, 0)]
             } else {
                 &[(0, 60), (4, 0), (9, 2 * 1024 * 1024 * 1024)]
@@ -600,7 +603,7 @@ fn decode(
                     maximum: value,
                 };
                 if setrlimit(resource, &limit) != 0 {
-                    return Err(std::io::Error::other("Could not bound audio decoder"));
+                    return Err(std::io::Error::last_os_error());
                 }
             }
             Ok(())
@@ -911,6 +914,31 @@ pub(crate) mod tests {
                 .unwrap()
                 .is_some()
         );
+    }
+
+    /// Every track costs the decoder memory, and macOS bounds none of it.
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[ignore = "requires local ffmpeg with fd protocol; synthetic audio only, no network"]
+    fn ffmpeg_refuses_audio_of_many_tracks() {
+        let decoded = |tracks: usize| {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("tracks.m4a");
+            let made = vendetta_instance::command("ffmpeg")
+                .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"])
+                .arg("sine=frequency=300:duration=1")
+                .args(["-map", "0:a"].repeat(tracks))
+                .args(["-c:a", "aac", "-y"])
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            Audio::from_bytes(std::fs::read(&path).unwrap())
+                .unwrap()
+                .seconds(&AtomicBool::new(false), Instant::now() + NORMALIZE_TIMEOUT)
+        };
+        assert!((decoded(1).unwrap() - 1.0).abs() < 0.2);
+        assert!(decoded(9).is_err());
     }
 
     #[test]
