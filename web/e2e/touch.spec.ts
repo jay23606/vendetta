@@ -197,7 +197,7 @@ test("pulling the lists, Tasks, Schedules, and History down from the top refresh
 
   await page.goto("/#/schedules");
   const column = page.locator(".schedules");
-  await expect(column.locator(".worker")).toBeVisible();
+  await expect(column.locator(".schedule-row").first()).toBeVisible();
   const lists = () => schedules.filter((f) => f.action === "list").length;
   await steady(lists);
   const listed = lists();

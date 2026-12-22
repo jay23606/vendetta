@@ -166,7 +166,7 @@ test("a project's + opens the new chat screen on that project, and its menu find
 
 test("a project's page starts an agent there", async ({ page }) => {
   await open(page, "#/project/acme-art.shop");
-  await page.getByRole("navigation", { name: "Project shortcuts" }).getByRole("button", { name: "New agent" }).click();
+  await page.locator(".screen--project .screen__head").getByRole("button", { name: "New agent" }).click();
   const screen = page.getByRole("dialog", { name: "New chat" });
   await screen.getByRole("textbox", { name: "First message" }).fill("Check the cart");
   await screen.getByRole("button", { name: "Start in acme-art.shop" }).click();
