@@ -316,7 +316,7 @@ struct Composer: View {
                     .composerDisc(Quiet.paper3)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Queue for After This Turn")
+            .accessibilityLabel("Queue for after this turn")
             .accessibilityHint("Sends it once the agent's turn ends")
             .accessibilityIdentifier("queue-turn")
             .transition(.scale.combined(with: .opacity))
@@ -332,7 +332,7 @@ struct Composer: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
-            .accessibilityLabel(queues ? "Queue" : note == nil ? "Send" : "Send Note")
+            .accessibilityLabel(queues ? "Queue" : note == nil ? "Send" : "Send note")
             .accessibilityHint(queues ? "Sends it once the agent is ready" : note == nil ? "" : "Only the people it names see it")
             .accessibilityIdentifier("send")
             .transition(.scale.combined(with: .opacity))

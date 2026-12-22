@@ -149,7 +149,7 @@ struct ChatModalHost: ViewModifier {
                 case .delete(let topic, let title):
                     Button("Delete", role: .destructive) { Task { await model.delete([.chat(topic, title: title)]) } }
                 case .dissolve(let topic, _):
-                    Button("Stop Managing", role: .destructive) { Task { await model.release([topic]) } }
+                    Button("Stop managing", role: .destructive) { Task { await model.release([topic]) } }
                 case .restart(let topic):
                     Button("Restart", role: .destructive) { Task { await model.restart(topic: topic, force: true) } }
                 case nil:
@@ -187,7 +187,7 @@ struct ChatActions: ViewModifier {
     var placement = Placement.row
     /// With `.requests`, the action to carry out; it is cleared as it starts, so it never runs twice.
     var request: Binding<ChatActionRequest?>? = nil
-    /// The manager the chat is drawn beneath: Remove from Manager takes it out
+    /// The manager the chat is drawn beneath: Remove from manager takes it out
     /// of that team alone. Elsewhere it leaves every team.
     var under: String? = nil
     @State private var moreOpen = false
@@ -344,7 +344,7 @@ struct ChatMenuSections: View {
     var sections: [[ChatMenuItem]]
     var stopShown: StopShown?
     var under: String?
-    /// On a chat row: a member's Open Manager items after the first section.
+    /// On a chat row: a member's Open manager items after the first section.
     var row: Bool
     var perform: (ChatAction) -> Void
 
@@ -487,11 +487,11 @@ struct ChatPictureSheet: View {
 
     /// Emoji to pick from by kind; the field takes any other.
     static let suggested: [(String, [String])] = [
-        ("Smileys & People", [
+        ("Smileys & people", [
             "😀", "😄", "😎", "🤓", "🧐", "🤔", "😴", "🤯", "🥳", "😇", "🤠", "🥷", "🧙", "🧑‍💻", "👩‍🔬", "👨‍🍳",
             "🧑‍🚀", "🕵️", "💂", "🦸", "🦹", "🧛", "🧜", "🧚", "👻", "💀", "👽", "🤖", "👾", "🎃", "😺", "🙈",
         ]),
-        ("Animals & Nature", [
+        ("Animals & nature", [
             "🦊", "🐶", "🐱", "🐭", "🐹", "🐰", "🐻", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵", "🐔",
             "🐧", "🐦", "🦉", "🦅", "🦆", "🐝", "🐛", "🦋", "🐌", "🐞", "🐢", "🐍", "🦎", "🐙", "🦑", "🦀",
             "🐬", "🐳", "🦈", "🐊", "🦒", "🐘", "🦔", "🦥", "🌵", "🌲", "🌴", "🌱", "🍀", "🍁", "🌸", "🌻",
@@ -501,12 +501,12 @@ struct ChatPictureSheet: View {
             "🍎", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🍒", "🥑", "🌶️", "🥕", "🌽", "🍞", "🧀", "🍕", "🍔",
             "🌮", "🍣", "🍜", "🍩", "🍪", "🎂", "🍫", "🍿", "☕️", "🍵", "🍺", "🍷",
         ]),
-        ("Activities & Travel", [
+        ("Activities & travel", [
             "⚽️", "🏀", "🏈", "🎾", "🏓", "🎳", "♟️", "🎯", "🎮", "🎲", "🧩", "🎨", "🎸", "🎹", "🎧", "🎬",
             "🏋️", "🚴", "🏄", "🧗", "🚗", "🚕", "🚌", "🏎️", "🚲", "✈️", "🚀", "🛸", "🚢", "🚂", "🏠", "🏢",
             "🏰", "🗽", "🗻", "🏝️", "⛺️", "🌍",
         ]),
-        ("Objects & Tools", [
+        ("Objects & tools", [
             "💡", "🔦", "🕯️", "💻", "🖥️", "⌨️", "🖱️", "📱", "📷", "🎥", "📺", "📻", "⏰", "⌛️", "🔋", "🔌",
             "🛠️", "🔧", "🔨", "⚙️", "🧰", "🧲", "🔬", "🔭", "🧪", "🧬", "💊", "🩺", "📚", "📖", "📝", "✏️",
             "📌", "📎", "📦", "📫", "🗂️", "📊", "📈", "🗓️", "💰", "💳", "🛒", "🎁", "🔑", "🔒", "🧹", "🧭",
@@ -528,11 +528,11 @@ struct ChatPictureSheet: View {
                 }
                 Section {
                     PhotosPicker(selection: $photo, matching: .images) {
-                        Label("Choose Photo", systemImage: "photo")
+                        Label("Choose photo", systemImage: "photo")
                     }
                     // A picture Vendetta drew shows until the owner sets one; only theirs goes.
                     if info?.picture?.handSet == true {
-                        Button(role: .destructive) { save() } label: { Label("Remove Picture", systemImage: "trash") }
+                        Button(role: .destructive) { save() } label: { Label("Remove picture", systemImage: "trash") }
                     }
                 }
                 Section("Emoji") {
@@ -558,7 +558,7 @@ struct ChatPictureSheet: View {
             }
             .disabled(saving)
             .overlay { if saving { ProgressView() } }
-            .navigationTitle("Chat Picture")
+            .navigationTitle("Chat picture")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -616,7 +616,7 @@ struct RenameAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("Rename Agent", isPresented: $isPresented) {
+            .alert("Rename agent", isPresented: $isPresented) {
                 TextField("Name", text: $name)
                     .accessibilityIdentifier("rename-field")
                 Button("Save") { Task { await model.rename(topic: topic, to: name) } }

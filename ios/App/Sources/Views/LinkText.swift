@@ -422,10 +422,10 @@ struct LinkText: UIViewRepresentable {
             let reference = Reference(url) != nil
             return [
                 UIAction(
-                    title: reference ? "Go to Chat" : "Open",
+                    title: reference ? "Go to chat" : "Open",
                     image: UIImage(systemName: mail ? "envelope" : reference ? "arrowshape.turn.up.right" : "globe")
                 ) { _ in open() },
-                UIAction(title: mail ? "Copy Email" : "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIAction(title: mail ? "Copy email" : "Copy link", image: UIImage(systemName: "doc.on.doc")) { _ in
                     if let address { UIPasteboard.general.string = address } else { UIPasteboard.general.url = url }
                 },
             ]

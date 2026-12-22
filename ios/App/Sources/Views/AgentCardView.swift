@@ -152,7 +152,7 @@ struct DashboardCardView: View {
         }
         if canExpand {
             Button { withAnimation(.quietMotion) { replyExpanded.toggle() } } label: {
-                Label(replyExpanded ? "Hide Full Reply" : "Read Latest Reply", systemImage: replyExpanded ? "chevron.up" : "text.alignleft")
+                Label(replyExpanded ? "Hide full reply" : "Read latest reply", systemImage: replyExpanded ? "chevron.up" : "text.alignleft")
             }
         }
         if ended, let entry = model.endedEntry(agent) {
@@ -170,7 +170,7 @@ struct DashboardCardView: View {
         }
         if !agent.project.isEmpty {
             Divider()
-            Button { model.show(.project(agent.project)) } label: { Label("Open Project", systemImage: "folder") }
+            Button { model.show(.project(agent.project)) } label: { Label("Open project", systemImage: "folder") }
             Button { model.newAgentAsk = NewAgentAsk(project: agent.project, draft: nil) } label: {
                 Label("New agent in \(agent.project)", systemImage: "plus")
             }
@@ -309,7 +309,7 @@ struct CardBody: View, Equatable {
                 Text(collapsed.isEmpty ? fullReply : collapsed).secondLine().lineLimit(2)
             }
             if replyExpanded || (!fullReply.isEmpty && fullReply != collapsed) || collapsed.count > 80 || collapsed.contains("\n") {
-                toggle("Read More", "Show Less")
+                toggle("Read more", "Show less")
             }
         }
     }
@@ -360,7 +360,7 @@ struct CardBody: View, Equatable {
                     Text(schedule)
                 }
             }
-            if ended, hasReplyPeek, !fullReply.isEmpty { toggle("Read Latest Reply", "Hide Latest Reply") }
+            if ended, hasReplyPeek, !fullReply.isEmpty { toggle("Read latest reply", "Hide latest reply") }
         }
         .font(Quiet.Fonts.time)
         .foregroundStyle(Quiet.muted)

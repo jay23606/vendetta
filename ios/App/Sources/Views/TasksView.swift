@@ -46,7 +46,7 @@ struct TasksView: View {
                         .accessibilityIdentifier("tasks-view")
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New Task", systemImage: "plus") { editing = .new(project) }
+                    Button("New task", systemImage: "plus") { editing = .new(project) }
                         .accessibilityIdentifier("task-new")
                 }
             }
@@ -86,7 +86,7 @@ struct TasksView: View {
             .accessibilityIdentifier("tasks-view")
             Spacer(minLength: 0)
             if model.tasks?.available == true {
-                RoundButton("New Task", symbol: "plus") { editing = .new(project) }.accessibilityIdentifier("task-new")
+                RoundButton("New task", symbol: "plus") { editing = .new(project) }.accessibilityIdentifier("task-new")
             }
         }
         .padding(.horizontal, Quiet.Metrics.side)
@@ -120,11 +120,11 @@ struct TasksView: View {
             if let tasks = shown {
                 if !tasks.available {
                     ContentUnavailableView {
-                        Label("Tasks Unavailable", systemImage: "checklist")
+                        Label("Tasks unavailable", systemImage: "checklist")
                     } description: {
                         Text(tasks.message ?? "Try again later.")
                     } actions: {
-                        Button("Try Again") { model.refreshTasks() }
+                        Button("Try again") { model.refreshTasks() }
                             .buttonStyle(QuietButtonStyle(primary: true))
                     }
                 } else {
@@ -169,11 +169,11 @@ struct TasksView: View {
     private func content(_ tasks: TaskList) -> some View {
         if sections.isEmpty && finished.isEmpty {
             ContentUnavailableView {
-                Label("All Clear", systemImage: "checkmark.seal")
+                Label("All clear", systemImage: "checkmark.seal")
             } description: {
                 Text(project.map { "No active tasks in \($0)." } ?? "No active tasks.")
             } actions: {
-                Button("New Task") { editing = .new(project) }.buttonStyle(QuietButtonStyle(primary: true))
+                Button("New task") { editing = .new(project) }.buttonStyle(QuietButtonStyle(primary: true))
             }
         }
         // What is late or due today, then personal tasks and each project's, snoozed ones last; or one project's by when.
@@ -304,9 +304,9 @@ enum SnoozeChoice: CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .hour: return "1 Hour"
-        case .evening: return "This Evening"
-        case .tomorrowMorning: return "Tomorrow Morning"
-        case .nextWeek: return "Next Week"
+        case .evening: return "This evening"
+        case .tomorrowMorning: return "Tomorrow morning"
+        case .nextWeek: return "Next week"
         }
     }
 
@@ -343,7 +343,7 @@ struct TaskMenu: View {
                 Button(choice.title) { apply(.snooze(task, until: choice.date(zone: zone))) }
             }
             if task.snoozedUntil != nil {
-                Button("Stop Snoozing") { apply(.snooze(task, until: nil)) }
+                Button("Stop snoozing") { apply(.snooze(task, until: nil)) }
             }
         } label: {
             Label("Snooze", systemImage: "moon.zzz")
@@ -371,7 +371,7 @@ struct TaskMenu: View {
             Label("Status", systemImage: "circle.dashed")
         }
         Button(role: .destructive) { apply(.status(task, .canceled)) } label: {
-            Label("Cancel Task", systemImage: "xmark.circle")
+            Label("Cancel task", systemImage: "xmark.circle")
         }
     }
 }
@@ -635,8 +635,8 @@ struct TaskEditor: View {
                     dateSection("Deadline", systemImage: "flag", choice: $deadline)
                     if let task = target.task, let snoozed = task.snoozedUntil, snoozed > Date() {
                         Section {
-                            InfoRow("Snoozed Until", HubTimeText.moment(snoozed, zone: zone))
-                            Button("Stop Snoozing") {
+                            InfoRow("Snoozed until", HubTimeText.moment(snoozed, zone: zone))
+                            Button("Stop snoozing") {
                                 Task {
                                     await model.changeTask(.snooze(task, until: nil))
                                     dismiss()
@@ -651,7 +651,7 @@ struct TaskEditor: View {
             }
             .quietForm()
             .environment(\.timeZone, TimeZone(identifier: zone) ?? .current)
-            .navigationTitle(target.task == nil ? "New Task" : "Edit Task")
+            .navigationTitle(target.task == nil ? "New task" : "Edit task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -677,7 +677,7 @@ struct TaskEditor: View {
             Toggle(isOn: choice.on) { Label(title, systemImage: systemImage) }
             if choice.wrappedValue.on {
                 DatePicker("Day", selection: choice.date, displayedComponents: .date)
-                Toggle("At a Time", isOn: choice.timed)
+                Toggle("At a time", isOn: choice.timed)
                 if choice.wrappedValue.timed {
                     DatePicker("Time", selection: choice.date, displayedComponents: .hourAndMinute)
                 }

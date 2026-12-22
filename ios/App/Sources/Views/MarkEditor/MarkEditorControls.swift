@@ -237,8 +237,8 @@ extension MarkEditor {
                     Text("Segment \(mark.number): \(MarkFormat.time(start))–\(MarkFormat.time(end))")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("In Here") { onFrame { setSegment(id, start: timeMs, end: end) } }
-                    Button("Out Here") { onFrame { setSegment(id, start: start, end: timeMs) } }
+                    Button("In here") { onFrame { setSegment(id, start: timeMs, end: end) } }
+                    Button("Out here") { onFrame { setSegment(id, start: start, end: timeMs) } }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
@@ -413,7 +413,7 @@ extension MarkEditor {
                             .contentShape(Rectangle())
                             .onTapGesture { onFrame { jump(to: mark) } }
                             .contextMenu {
-                                Button { edit(mark) } label: { Label("Edit Note", systemImage: "text.bubble") }
+                                Button { edit(mark) } label: { Label("Edit note", systemImage: "text.bubble") }
                                 Button(role: .destructive) { remove(mark.id) } label: { Label("Delete", systemImage: "trash") }
                             }
                         Divider().padding(.leading, 48)

@@ -144,20 +144,20 @@ struct MessageRow: View, Equatable {
             }
             if !message.text.isEmpty {
                 if !answerCard {
-                    Button { open(message) } label: { Label("Open in Reader", systemImage: "doc.text.magnifyingglass") }
+                    Button { open(message) } label: { Label("Open in reader", systemImage: "doc.text.magnifyingglass") }
                 }
                 Button { UIPasteboard.general.string = message.text } label: { Label("Copy", systemImage: "doc.on.doc") }
                 // Holding a link opens this menu, so its links can be copied here.
                 let links = message.webLinks
                 if links.count == 1, let link = links.first {
-                    Button { UIPasteboard.general.url = link } label: { Label("Copy Link", systemImage: "link") }
+                    Button { UIPasteboard.general.url = link } label: { Label("Copy link", systemImage: "link") }
                 } else if links.count > 1 {
                     Menu {
                         ForEach(links, id: \.self) { link in
                             Button(link.absoluteString) { UIPasteboard.general.url = link }
                         }
                     } label: {
-                        Label("Copy Link", systemImage: "link")
+                        Label("Copy link", systemImage: "link")
                     }
                 }
                 ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") }
@@ -265,7 +265,7 @@ struct DeliveryMark: View {
             .accessibilityHint(unconfirmed ? "Asks to send it again or discard it" : "Sends it again")
             .accessibilityIdentifier("delivery-failed")
             .confirmationDialog("Send this again?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Send Again") { model.resend(message) }
+                Button("Send again") { model.resend(message) }
                 Button("Discard", role: .destructive) { model.discard(message) }
             } message: {
                 Text("The connection dropped before Vendetta confirmed it. Sending it again is safe: if Vendetta already has it, it runs once.")

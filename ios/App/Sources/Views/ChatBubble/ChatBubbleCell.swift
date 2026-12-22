@@ -467,7 +467,7 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
                 items.append(UIAction(title: "Listen", image: UIImage(systemName: "speaker.wave.2")) { _ in actions?.listen(message) })
             }
             if !message.text.isEmpty {
-                items.append(UIAction(title: "Open in Reader", image: UIImage(systemName: "doc.text.magnifyingglass")) { _ in
+                items.append(UIAction(title: "Open in reader", image: UIImage(systemName: "doc.text.magnifyingglass")) { _ in
                     actions?.read(message)
                 })
                 items.append(UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in
@@ -475,9 +475,9 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
                 })
                 let links = message.webLinks
                 if links.count == 1, let link = links.first {
-                    items.append(UIAction(title: "Copy Link", image: UIImage(systemName: "link")) { _ in UIPasteboard.general.url = link })
+                    items.append(UIAction(title: "Copy link", image: UIImage(systemName: "link")) { _ in UIPasteboard.general.url = link })
                 } else if links.count > 1 {
-                    items.append(UIMenu(title: "Copy Link", image: UIImage(systemName: "link"), children: links.map { link in
+                    items.append(UIMenu(title: "Copy link", image: UIImage(systemName: "link"), children: links.map { link in
                         UIAction(title: link.absoluteString) { _ in UIPasteboard.general.url = link }
                     }))
                 }

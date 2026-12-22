@@ -319,7 +319,7 @@ struct QuickVoiceNote: View {
     var body: some View {
         VStack(spacing: 18) {
             VStack(spacing: 2) {
-                Text("Voice Note").font(.headline)
+                Text("Voice note").font(.headline)
                 Text(title).secondFont().foregroundStyle(Quiet.ink2).lineLimit(1)
             }
             HStack(spacing: 10) {

@@ -65,13 +65,13 @@ struct HistoryList: View {
             if !model.historyLoaded && model.history.isEmpty {
                 Section { ForEach(0..<5, id: \.self) { _ in SkeletonRow() } }.quietListRows()
             } else if let error = model.historyError, model.history.isEmpty {
-                ContentUnavailableView("History Unavailable", systemImage: "clock.badge.exclamationmark", description: Text(error))
+                ContentUnavailableView("History unavailable", systemImage: "clock.badge.exclamationmark", description: Text(error))
                     .quietListRows()
             } else if entries.isEmpty && !query.isEmpty {
                 ContentUnavailableView.search(text: query).quietListRows()
             } else if entries.isEmpty {
                 ContentUnavailableView(
-                    "No History Yet", systemImage: "clock",
+                    "No history yet", systemImage: "clock",
                     description: Text("Conversations appear here once Vendetta sees them."))
                     .quietListRows()
             }
@@ -168,7 +168,7 @@ struct HistoryList: View {
             if canKeep(entry) {
                 let kept = model.shown(entry).kept
                 Button { Task { await model.setKept(entry, !kept) } } label: {
-                    kept ? Label("Don’t Keep", systemImage: "bookmark.slash") : Label("Keep", systemImage: "bookmark")
+                    kept ? Label("Don’t keep", systemImage: "bookmark.slash") : Label("Keep", systemImage: "bookmark")
                 }
                 .tint(Quiet.muted)
             }
@@ -178,13 +178,13 @@ struct HistoryList: View {
                 Button { resuming = entry } label: { Label("Resume", systemImage: "play.fill") }
             }
             if let topic = entry.topic, model.listing.topics[topic] != nil {
-                Button { model.show(.topic(topic)) } label: { Label("Open Chat", systemImage: "bubble.left") }
+                Button { model.show(.topic(topic)) } label: { Label("Open chat", systemImage: "bubble.left") }
             }
             ManagerMenuItems(topic: entry.topic.flatMap { model.listing.topics[$0] })
             if canKeep(entry) {
                 let kept = model.shown(entry).kept
                 Button { Task { await model.setKept(entry, !kept) } } label: {
-                    kept ? Label("Don’t Keep", systemImage: "bookmark.slash") : Label("Keep", systemImage: "bookmark")
+                    kept ? Label("Don’t keep", systemImage: "bookmark.slash") : Label("Keep", systemImage: "bookmark")
                 }
                 .disabled(model.keeping.contains(model.keepKey(entry)) || model.deletingAgents.contains(entry.id))
                 .accessibilityIdentifier("history-keep")
@@ -366,7 +366,7 @@ struct NewAgentSheet: View {
                 else { return }
                 if options.choices(for: provider, on: pickedLogin)?.suggests(id) != true { pick.model = nil }
             }
-            .alert(typingTeam ? "Other Team Model" : "Other Model", isPresented: $typingModel) {
+            .alert(typingTeam ? "Other team model" : "Other model", isPresented: $typingModel) {
                 TextField("Model", text: $typedModel.text)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
@@ -656,7 +656,7 @@ struct NewAgentSheet: View {
                 if let error = model.projectsError {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(error).foregroundStyle(Quiet.ink2)
-                        Button("Try Again") { Task { await model.refreshProjects() } }
+                        Button("Try again") { Task { await model.refreshProjects() } }
                     }
                     .accessibilityIdentifier("new-agent-projects-error")
                 } else {
@@ -716,7 +716,7 @@ struct NewAgentSheet: View {
                     Haptics.select()
                     withAnimation(.snappy) { otherProjects = true }
                 } label: {
-                    Label("Another Project…", systemImage: "folder")
+                    Label("Another project…", systemImage: "folder")
                         .font(Quiet.Fonts.rowTitle)
                 }
                 .accessibilityIdentifier("new-agent-other-projects")
@@ -959,7 +959,7 @@ struct TeamChoicesSheet: View {
                     }
                 } else if let failure {
                     ContentUnavailableView(
-                        "Couldn't Read the Team's Choices", systemImage: "exclamationmark.triangle", description: Text(failure))
+                        "Couldn't read the team's choices", systemImage: "exclamationmark.triangle", description: Text(failure))
                 } else {
                     ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
                 }
@@ -968,12 +968,12 @@ struct TeamChoicesSheet: View {
             .listSectionSpacing(.compact)
             // Below the bar, clear of its buttons; the app's own toasts are under this sheet.
             .overlay(alignment: .top) { ToastView() }
-            .navigationTitle("Team Model & Effort")
+            .navigationTitle("Team model & effort")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text("Team Model & Effort").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                        Text("Team model & effort").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                         if !typeSize.isAccessibilitySize {
                             Text(name).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
                         }
@@ -983,7 +983,7 @@ struct TeamChoicesSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .alert("Other Team Model", isPresented: $typingModel) {
+            .alert("Other team model", isPresented: $typingModel) {
                 TextField("Model", text: $typedModel.text)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
@@ -1114,14 +1114,14 @@ struct ManagerPicker: View {
                 }
                 if candidates.isEmpty {
                     ContentUnavailableView(
-                        "No Agent Can Manage Them", systemImage: "person.2",
+                        "No agent can manage them", systemImage: "person.2",
                         description: Text("The Master and agents in their teams can't manage them."))
                 }
             }
             .quietForm()
             .searchable(text: $query, prompt: "Agents")
             .disabled(assigning != nil)
-            .navigationTitle("Add to Manager")
+            .navigationTitle("Add to manager")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -1178,7 +1178,7 @@ struct PinsSheet: View {
             }
             .quietForm()
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("Pinned Projects")
+            .navigationTitle("Pinned projects")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -1207,7 +1207,7 @@ struct ManagersSheet: View {
         NavigationStack {
             List {
                 if !theirs.isEmpty {
-                    Section(label: "Its Managers") { ForEach(theirs) { row($0, picked: picked) } }.quietFormRows()
+                    Section(label: "Its managers") { ForEach(theirs) { row($0, picked: picked) } }.quietFormRows()
                 }
                 Section {
                     ForEach(others) { row($0, picked: picked) }

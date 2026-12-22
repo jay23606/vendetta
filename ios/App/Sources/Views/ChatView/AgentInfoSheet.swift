@@ -95,7 +95,7 @@ struct AgentInfoSheet: View {
         .modifier(StopDialogs(topic: topic, info: feed.topic, confirmStop: $confirmStop, confirmForceStop: $confirmForceStop))
         .modifier(StopTicker(stoppingMs: feed.topic?.stoppingMs, now: $stopNow))
         .modifier(RestartConfirmation(topic: $restartAsking))
-        .alert("Other Model", isPresented: $typingModel) {
+        .alert("Other model", isPresented: $typingModel) {
             TextField("Model", text: $typedModel.text)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)

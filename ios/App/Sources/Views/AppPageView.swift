@@ -132,7 +132,7 @@ struct AppPageScreen: View {
         }
     }
 
-    /// The chat as a sheet: a header of its own (Open Chat, the agent, Hide) over the chat,
+    /// The chat as a sheet: a header of its own (Open chat, the agent, Hide) over the chat,
     /// whose bar it replaces, so nothing stands between the grabber and the header.
     private var chatSheet: some View {
         VStack(spacing: 0) {
@@ -144,7 +144,7 @@ struct AppPageScreen: View {
                         .lineLimit(1)
                         .padding(.horizontal, 120)
                     HStack {
-                        Button("Open Chat") {
+                        Button("Open chat") {
                             chatOpen = false
                             model.pageViewAsk = nil
                             model.show(.topic(chat))
@@ -155,7 +155,7 @@ struct AppPageScreen: View {
                         Button { chatOpen = false } label: {
                             Image(systemName: "chevron.down").frame(minWidth: 44, minHeight: 44)
                         }
-                        .accessibilityLabel("Hide Chat")
+                        .accessibilityLabel("Hide chat")
                         .accessibilityIdentifier("page-view-hide-chat")
                     }
                 }
@@ -228,7 +228,7 @@ struct SaveAsAppButton: View {
                 model.saveAsApp(page: page, title: title, topic: topic)
                 saved()
             } label: {
-                Label("Save as App", systemImage: "square.and.arrow.down.on.square")
+                Label("Save as app", systemImage: "square.and.arrow.down.on.square")
             }
             .accessibilityIdentifier("page-save-as-app")
         }

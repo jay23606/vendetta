@@ -723,7 +723,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(moved.muted.contains { $0.topic == "t-running" })
     }
 
-    /// A manager's menu offers Notify on Team Updates, then Quiet Team Updates once they notify;
+    /// A manager's menu offers Notify on team updates, then Quiet team updates once they notify;
     /// the global setting reads and writes through the app, and a chat's own follows the topic event.
     func testAManagersTeamUpdatesSettingIsTheGlobalOneOrItsOwn() async throws {
         let seeded = (MockSocket.teamUpdates, MockSocket.teamUpdatesOwn)
@@ -736,10 +736,10 @@ final class AppModelTests: XCTestCase {
         let titles = { (id: String) in
             ChatAction.items(.row, for: model.listing.topics[id]).flatMap { $0 }.filter { [.teamUpdatesOn, .teamUpdatesOff].contains($0.action) }.map(\.title)
         }
-        XCTAssertEqual(titles("t-lead"), ["Notify on Team Updates"])
+        XCTAssertEqual(titles("t-lead"), ["Notify on team updates"])
         XCTAssertEqual(titles("t-running"), [], "a member leads no team")
         await model.setTeamUpdates(topic: "t-lead", true)
-        let on = await wait { titles("t-lead") == ["Quiet Team Updates"] }
+        let on = await wait { titles("t-lead") == ["Quiet team updates"] }
         XCTAssertTrue(on)
         let global = await model.teamUpdatesSetting()
         XCTAssertEqual(global, false)
@@ -3084,7 +3084,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(failure.message, "That agent manages no team")
     }
 
-    /// Match Project Colors: a chat takes its team's colour, else its
+    /// Match project colors: a chat takes its team's colour, else its
     /// project's; a project's screens the project's; other screens none.
     func testTheAccentFollowsTheChatsTeamOrProject() async throws {
         let model = model()
@@ -3512,7 +3512,7 @@ extension AppModelTests {
         XCTAssertEqual([build.host, build.sandboxName], ["vm", "build"])
     }
 
-    /// Its projects never read, a new chat says why where its place goes, and Try Again reads them.
+    /// Its projects never read, a new chat says why where its place goes, and Try again reads them.
     func testANewChatWhoseProjectsFailedSaysWhyAndReadsThemAgain() async throws {
         MockSocket.projectsFailing = 1
         MockSocket.projectReads = 0
@@ -3887,7 +3887,7 @@ extension Tree {
 }
 
 extension AppModelTests {
-    /// The By State sections and each row's second line come from the model, never from drawing: a question and an
+    /// The By state sections and each row's second line come from the model, never from drawing: a question and an
     /// approval wait in Needs you, with the question or the command as their line.
     func testTheHomeListGroupsByStateAndSaysWhatEachChatWaitsOn() async throws {
         let model = model()

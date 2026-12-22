@@ -241,7 +241,7 @@ struct PluginPageScreen: View {
         if let data, held?.status == .open {
             if layout.needsUpdate {
                 ContentUnavailableView(
-                    "Update the App", systemImage: "arrow.down.app", description: Text("Update the app to see this page."))
+                    "Update the app", systemImage: "arrow.down.app", description: Text("Update the app to see this page."))
             } else {
                 // Times since each card's change, a minute at a time.
                 TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -260,7 +260,7 @@ struct PluginPageScreen: View {
             }
         } else if held?.status == .gone {
             ContentUnavailableView(
-                "Page Unavailable", systemImage: "square.dashed",
+                "Page unavailable", systemImage: "square.dashed",
                 description: Text("The plugin that showed this page is off or no longer has it."))
         } else {
             ProgressView("Loading")
@@ -442,7 +442,7 @@ struct SearchField: View {
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Quiet.faint) }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Clear Search")
+                    .accessibilityLabel("Clear search")
             }
         }
         .font(Quiet.Fonts.rowTitle.weight(.regular))

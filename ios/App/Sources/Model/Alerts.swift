@@ -51,14 +51,14 @@ final class AlertPlayer: NSObject {
 
     private let sounds = Sounds()
 
-    /// Alert Sounds in Settings, on unless turned off.
+    /// Alert sounds in Settings, on unless turned off.
     static var soundsOn: Bool { UserDefaults.standard.object(forKey: soundsKey) as? Bool ?? true }
 
     static func url(_ sound: AlertSound) -> URL? {
         Bundle.main.url(forResource: sound.file, withExtension: "wav")
     }
 
-    /// The alert as it arrives: its sound when Alert Sounds is on, and a buzz.
+    /// The alert as it arrives: its sound when Alert sounds is on, and a buzz.
     func announce(_ sound: AlertSound) {
         if Self.soundsOn { play(sound) }
         Self.buzz(sound)
