@@ -2,7 +2,7 @@
 // latest reply large with its agents as live rows, its earlier replies smaller
 // above, what needs the owner pinned on top, the line at the foot, and one
 // agent's chat beside it (a sheet on a narrow window).
-import { Headset, MessageSquareText, X } from "lucide-react";
+import { MessageSquareText } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as chat from "../kit/chatState";
 import { type Message, isFinal } from "../kit/models";
@@ -43,26 +43,17 @@ export function CommandScreen({ narrow }: { narrow: boolean }) {
   return (
     <div className={cx("command-screen", narrow && "is-narrow", looking && !narrow && "has-column")}>
       <main className="command-screen__main" aria-label="Command" aria-busy={!on || !master}>
-        <header className="command-screen__head">
-          <span className="command-screen__mark" aria-hidden>
-            <Headset size={16} />
+        <header className="screen__head command-screen__head">
+          <h1>Command</h1>
+          <span className="screen__sub">
+            Master <CommandSince />
           </span>
-          <div className="command-screen__title">
-            <h1>Command</h1>
-            <p>
-              Master <CommandSince />
-            </p>
-          </div>
-          <div className="command-screen__actions">
-            {master && (
-              <Button size="sm" variant="ghost" icon={<MessageSquareText size={14} />} title="Leave command mode for the Master's chat" onClick={() => store.leaveCommand({ kind: "topic", topic: master })}>
-                {narrow ? "Chat" : "Master's chat"}
-              </Button>
-            )}
-            <Button size="sm" variant="secondary" icon={<X size={14} />} onClick={() => store.leaveCommand()}>
-              End
+          <span className="screen__spacer" />
+          {master && (
+            <Button size="sm" variant="secondary" icon={<MessageSquareText size={14} />} title="Leave command mode for the Master's chat" onClick={() => store.leaveCommand({ kind: "topic", topic: master })}>
+              Master's chat
             </Button>
-          </div>
+          )}
         </header>
         {on && master && (
           <AgentRows.Provider value={linked}>

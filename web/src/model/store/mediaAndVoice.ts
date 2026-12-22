@@ -199,7 +199,8 @@ export class MediaAndVoiceSlice {
         sendVoice: (t, note) => this.sendVoice(t, note),
         sendText: (t, text) => this.send(text, t),
         state: () => this.state,
-        toast: (text, error) => this.showToast(text, error),
+        // Command mode's line says it itself.
+        toast: (text, error) => void (this.command || this.showToast(text, error)),
       },
       this.speaker,
       new VadListener(),
