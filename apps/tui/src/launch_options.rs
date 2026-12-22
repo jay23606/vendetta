@@ -200,7 +200,7 @@ pub(crate) struct LoginRow {
 pub(crate) fn denied(place: &str, provider: &str) -> Option<String> {
     with(|options| {
         let launch = options.launch.as_ref()?;
-        vendetta_kit::placement::verdict(launch, place, provider).reason
+        vendetta_kit::placement::denied(launch, place, provider)
     })
 }
 
