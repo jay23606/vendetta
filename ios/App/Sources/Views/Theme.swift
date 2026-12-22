@@ -42,6 +42,29 @@ struct Spinner: View {
     }
 }
 
+/// What leads a row, and at its end what goes beneath where one line has no room for both.
+struct BesideOrAbove<Start: View, End: View>: View {
+    /// Beside the start, the end takes no height of its own.
+    var flat = false
+    @ViewBuilder var start: Start
+    @ViewBuilder var end: End
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                start
+                Spacer(minLength: 8)
+                end.frame(height: flat ? 0 : nil)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                start
+                end
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// Side by side at ordinary text sizes; stacked at accessibility sizes, so words never break.
 struct AdaptiveStack<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize

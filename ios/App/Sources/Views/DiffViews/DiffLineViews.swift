@@ -149,6 +149,7 @@ struct CodeScale: DynamicProperty {
 
     var value: CGFloat { min(scaled / 100, 2) }
     var font: Font { .system(size: 12 * value, design: .monospaced) }
+    static let standard = Font.system(size: 12, design: .monospaced)
     var numbers: Font { .system(size: 11 * value, design: .monospaced) }
     /// What stands between two lines.
     var between: CGFloat { CodeLine.between * value }
@@ -254,7 +255,10 @@ struct Code: View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(line.map { sign($0.op) } ?? " ").foregroundStyle(line?.op == .added ? Quiet.add : line?.op == .removed ? Quiet.remove : Quiet.faint)
                 .padding(.trailing, 5)
-            if !indent.isEmpty { Text(indent).fixedSize().accessibilityHidden(true) }
+            if !indent.isEmpty {
+                // Wrapped, the indentation keeps the standard size: in large letters the words need its room.
+                Text(indent).font(wraps ? CodeScale.standard : scale.font).fixedSize().accessibilityHidden(true)
+            }
             Text(rest).foregroundStyle(Quiet.ink).lineLimit(wraps ? nil : 1).fixedSize(horizontal: !wraps, vertical: true)
         }
         .font(scale.font)

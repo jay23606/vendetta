@@ -641,4 +641,25 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertEqual(ScheduleAgenda.untimed([never, timed]).map(\.title), ["No next run"])
         XCTAssertTrue(ScheduleAgenda.untimed([timed]).isEmpty)
     }
+
+    /// A change's file count and "Wrap lines" share a line while both fit it, and stand one above the other in the largest letters.
+    func testAChangesFileCountNeverRunsOverTheWrapSwitch() {
+        func size(_ view: some View, _ size: DynamicTypeSize) -> CGSize {
+            show(view.fixedSize(horizontal: false, vertical: true).environment(\.dynamicTypeSize, size))
+        }
+        let count = Text("12 files +1204 −318").font(.footnote).fixedSize()
+        let heading = BesideOrAbove { count } end: { WrapSwitch() }
+        XCTAssertEqual(size(heading, .large).height, size(WrapSwitch(), .large).height, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(
+            size(heading, .accessibility5).height, size(WrapSwitch(), .accessibility5).height + size(count, .accessibility5).height - 1)
+    }
+
+    /// In the largest letters what an answered approval says is whole, however long the tool's name.
+    func testAnAnsweredApprovalKeepsALongToolNameWhole() {
+        func height(_ what: String) -> CGFloat {
+            show(QuietLine(symbol: "checkmark.circle", lead: "Allowed", what: what) {}.environment(\.dynamicTypeSize, .accessibility5)).height
+        }
+        let name = "mcp__storefront_reports__send_weekly_report_to_every_region"
+        XCTAssertGreaterThan(height(name + name), height(name) * 1.4)
+    }
 }

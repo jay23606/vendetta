@@ -26,16 +26,19 @@ struct UiFileTree: View {
             }
         }
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("\(files.count) file\(files.count == 1 ? "" : "s")").foregroundStyle(Quiet.ink2)
-                LinesChanged(
-                    added: UInt32(max(0, files.reduce(0) { $0 + $1.add })), removed: UInt32(max(0, files.reduce(0) { $0 + $1.del })))
+            BesideOrAbove(flat: true) {
+                HStack(spacing: 8) {
+                    Text("\(files.count) file\(files.count == 1 ? "" : "s")").foregroundStyle(Quiet.ink2)
+                    LinesChanged(
+                        added: UInt32(max(0, files.reduce(0) { $0 + $1.add })), removed: UInt32(max(0, files.reduce(0) { $0 + $1.del })))
+                }
+                .font(.footnote)
+                .fixedSize()
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+            } end: {
+                if !split { WrapSwitch() }
             }
-            .font(.footnote)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .trailing) { if !split { WrapSwitch() } }
             Group {
                 if files.count > Self.long {
                     ScrollView { list }.frame(height: 340)
@@ -240,7 +243,7 @@ struct DiffFileHeader: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: open ? "chevron.down" : "chevron.right")
-                            .font(.caption.weight(.semibold)).foregroundStyle(Quiet.faint).frame(width: 12)
+                            .symbolSize(12, .semibold).foregroundStyle(Quiet.faint).symbolFrame(12)
                         VStack(alignment: .leading, spacing: 1) {
                             FileChange(
                                 path: path, added: node["add"].int ?? 0, removed: node["del"].int ?? 0,
@@ -270,7 +273,7 @@ struct DiffFileHeader: View {
                     Button {
                         doc.markNode(key)
                     } label: {
-                        Image(systemName: "text.bubble").secondFont().foregroundStyle(Quiet.ink2)
+                        Image(systemName: "text.bubble").symbolSize(14).foregroundStyle(Quiet.ink2)
                             .frame(width: 32, height: 32).tapArea(above: 6, below: 6, sides: 6)
                     }
                     .buttonStyle(.plain)

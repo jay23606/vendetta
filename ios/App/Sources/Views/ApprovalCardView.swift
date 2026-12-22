@@ -106,7 +106,7 @@ struct ApprovalCardView: View {
         VStack(alignment: .leading, spacing: 4) {
             QuietLine(
                 symbol: Self.symbol(card.outcome), tone: Self.tone(card.outcome), lead: card.outcome ?? "",
-                what: opened ? card.tool : "\(card.tool) · \(card.title)", open: opened
+                what: opened || card.title == card.tool ? card.tool : "\(card.tool) · \(card.title)", open: opened
             ) { opened.toggle() }
             .accessibilityLabel("\(card.outcome ?? ""): \(card.tool), \(card.title)")
             .accessibilityHint(opened ? "Folds the approval" : "Shows the call")
@@ -488,7 +488,7 @@ struct ApprovalDiff: View {
     }
 }
 
-private extension View {
+extension View {
     /// Breaks a long word without a hyphen, which would read as part of a command or a path: the words are in no language.
     func unhyphenated() -> some View { typesettingLanguage(Locale.Language(identifier: "zxx")) }
 }
