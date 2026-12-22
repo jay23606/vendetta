@@ -1185,28 +1185,7 @@ fn is_observation(method: &str) -> bool {
         )
 }
 
-/// A Send now whose prompts the running turn already took: nothing was
-/// interrupted, and the turn goes on with them.
-#[derive(Debug)]
-pub(crate) struct Taken;
-
-impl std::fmt::Display for Taken {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("The running turn already took the waiting prompts")
-    }
+/// What the owner reads of a Stop the worker refused: nothing was sent.
+pub(crate) fn not_interrupted(why: vendetta_protocol::InputBlockReason) -> String {
+    format!("Not interrupted: {}", why.stop_message())
 }
-
-impl std::error::Error for Taken {}
-
-/// A Send now whose prompt still waits in a turn that already took an
-/// earlier one: nothing was interrupted, and it goes when that turn ends.
-#[derive(Debug)]
-pub(crate) struct AfterTurn;
-
-impl std::fmt::Display for AfterTurn {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("The running turn took an earlier prompt")
-    }
-}
-
-impl std::error::Error for AfterTurn {}

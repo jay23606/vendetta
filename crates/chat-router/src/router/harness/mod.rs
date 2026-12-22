@@ -176,7 +176,8 @@ pub struct Harness {
     pub missing_status: bool,
     pub status_state_path: Option<PathBuf>,
     pub fail_interrupt: bool,
-    pub refuse_interrupt: bool,
+    /// Why the worker refuses every Stop.
+    pub refuse_interrupt: Option<&'static str>,
     /// Why a Send now interrupt stops nothing (`taken`, `after_turn`).
     pub send_now_refused: Option<&'static str>,
     pub agents: Vec<Value>,

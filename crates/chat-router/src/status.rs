@@ -139,8 +139,13 @@ impl Router {
             "Status identity or state changed"
         );
         ensure!(current.state == AgentState::Running, "Agent is not running");
-        self.interrupt(index, update.sequence, &current)?;
-        self.callback_notice(update, "Interrupt sent; no prompt was approved.");
+        match self.interrupt(index, update.sequence, &current) {
+            Ok(()) => self.callback_notice(update, "Interrupt sent; no prompt was approved."),
+            Err(error) => match error.downcast_ref().copied() {
+                Some(why) => self.callback_refusal(update, &not_interrupted(why)),
+                None => return Err(error),
+            },
+        }
         self.status_cache.remove(&format!("card:{index}"));
         self.next_card = index;
         Ok(())

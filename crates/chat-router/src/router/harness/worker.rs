@@ -634,9 +634,9 @@ pub fn open_with(
                         json!({"id":args["id"],"interrupt_sent":false,"rejected":true,"reason":reason}),
                     );
                 }
-                if harness.refuse_interrupt {
+                if let Some(reason) = harness.refuse_interrupt {
                     return Ok(
-                        json!({"id":args["id"],"interrupt_sent":false,"rejected":true,"reason":"not_running"}),
+                        json!({"id":args["id"],"interrupt_sent":false,"rejected":true,"reason":reason}),
                     );
                 }
                 Ok(json!({"id":args["id"],"interrupt_sent":true}))

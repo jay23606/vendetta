@@ -210,7 +210,16 @@ impl Router {
                     },
                 ));
             }
-            self.interrupt(index, update.sequence, &current)?;
+            if let Err(error) = self.interrupt(index, update.sequence, &current) {
+                let Some(why) = error.downcast_ref().copied() else {
+                    return Err(error);
+                };
+                return done(self.rejected_input(
+                    update,
+                    Refusal::Worker(why),
+                    &not_interrupted(why),
+                ));
+            }
             return done(self.notice(
                 &update.destination,
                 "Interrupt sent. This does not approve any terminal prompt.",

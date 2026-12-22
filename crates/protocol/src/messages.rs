@@ -260,7 +260,7 @@ impl InputBlockReason {
                 "Vendetta could not read the agent's terminal, so it cannot tell whether a dialog is open there. Try again, or type it in the terminal."
             }
             Self::HarnessUnavailable => {
-                "Vendetta's plugin for this agent did not answer, so it cannot tell whether a dialog is open in the agent's terminal. Try again, or type it in the terminal."
+                "Vendetta's plugin for this agent did not answer, so a dialog could be open in its terminal. Try again, or type it in the terminal."
             }
             Self::StatusOnly => {
                 "This program only reports its status; it takes no prompts from Vendetta."
@@ -280,6 +280,23 @@ impl InputBlockReason {
             Self::Busy => {
                 "Another key sequence is being typed into the agent's pane; try again shortly."
             }
+        }
+    }
+
+    /// What the owner reads of a Stop refused for it: nothing was typed or
+    /// interrupted.
+    pub fn stop_message(self) -> &'static str {
+        match self {
+            Self::Unavailable => {
+                "The agent didn't take the interrupt; its turn may have just ended."
+            }
+            Self::ScreenUnread => {
+                "Vendetta could not read the agent's terminal, so it cannot tell whether a dialog is open there. Try again, or stop it in the terminal."
+            }
+            Self::HarnessUnavailable => {
+                "Vendetta's plugin for this agent did not answer, so a dialog could be open in its terminal. Try again, or stop it in the terminal."
+            }
+            why => why.message(),
         }
     }
 

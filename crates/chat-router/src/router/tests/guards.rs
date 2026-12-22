@@ -35,6 +35,42 @@ fn input_rechecks_state_and_identity_before_it_is_sent() {
     }
 }
 
+/// A Stop the worker refused sent nothing: the owner reads the worker's
+/// reason, nothing is left uncertain, and the chat goes on.
+#[test]
+fn a_refused_stop_says_why_and_settles() {
+    let (_directory, harness, mut router) = fixture("running");
+    router.tick().unwrap();
+    for (sequence, reason, says) in [
+        (1, "screen_unread", "or stop it in the terminal."),
+        (2, "harness_unavailable", "or stop it in the terminal."),
+        (3, "busy", "try again shortly"),
+        (4, "unavailable", "its turn may have just ended."),
+    ] {
+        harness.lock().refuse_interrupt = Some(reason);
+        update(&mut router, &harness, sequence, "/stop", false);
+        router.tick().unwrap();
+        let said = harness.lock().sent.last().unwrap()["text"].to_string();
+        assert!(
+            said.contains("Not interrupted: ") && said.contains(says),
+            "{said}"
+        );
+        assert!(router.state.topics[0].pending.is_none());
+    }
+    assert!(
+        !harness
+            .lock()
+            .sent
+            .iter()
+            .any(|sent| sent["text"].to_string().contains("uncertain"))
+    );
+    harness.lock().refuse_interrupt = None;
+    update(&mut router, &harness, 5, "/stop", false);
+    router.tick().unwrap();
+    let said = harness.lock().sent.last().unwrap()["text"].to_string();
+    assert!(said.contains("Interrupt sent"), "{said}");
+}
+
 #[test]
 fn stop_requires_running_and_never_approves() {
     for state in ["idle", "input", "approval", "unknown", "running"] {

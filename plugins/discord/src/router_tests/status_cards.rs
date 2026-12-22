@@ -565,11 +565,15 @@ fn a_refused_interrupt_settles_and_claims_nothing_was_sent() {
     harness.lock().drawing = Some(discord_drawing());
     router.tick().unwrap();
     let update = status_click(&router, "stop");
-    harness.lock().refuse_interrupt = true;
-    let error = router.status_callback(&update).unwrap_err();
-    assert!(error.to_string().contains("refused"), "{error}");
+    harness.lock().refuse_interrupt = Some("not_running");
+    router.status_callback(&update).unwrap();
+    let said = format!("{:?}", harness.lock().callbacks);
+    assert!(
+        said.contains("Not interrupted: The agent isn't working on a turn."),
+        "{said}"
+    );
     assert!(router.state.topics[0].pending.is_none());
-    harness.lock().refuse_interrupt = false;
+    harness.lock().refuse_interrupt = None;
     router.status_callback(&update).unwrap();
     let interrupts = harness
         .lock()
