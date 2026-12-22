@@ -311,8 +311,8 @@ pub struct PaneTitle {
     /// A title the steps leave empty stays the terminal's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub empty_keeps_terminal: bool,
-    /// What the title says while a question waits for the owner, in place of
-    /// its spinner: a permission is answered once it goes, or a frame shows.
+    /// What the title says in place of its spinner while a question waits
+    /// for the owner; a permission is answered once it goes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asking: Vec<String>,
 }
@@ -450,10 +450,9 @@ pub struct Detect {
     pub shared_server: Option<SharedServer>,
 }
 
-/// A harness whose terminals may be clients of one background server that
-/// runs their conversations: one of its `services`. Its hooks and tools then
-/// run under the server, and the harness says which conversation each
-/// terminal shows (`clients`).
+/// A harness whose terminals may be clients of one of its `services`, which
+/// runs their conversations, hooks and tools; it says which each shows
+/// (`clients`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SharedServer {
     /// The environment variable a conversation's tools run with, its id.

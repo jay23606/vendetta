@@ -414,8 +414,8 @@ pub struct Closed {
     pub rejected: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// Why what its conversation was doing goes on, or may, in the background
-    /// server its harness's terminals share.
+    /// Why its turn goes on, or may, in the server its harness's terminals
+    /// share.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continues: Option<String>,
 }
@@ -475,8 +475,7 @@ pub struct Restarted {
     /// How many prompts are sent again once it takes input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resending: Option<usize>,
-    /// Why what it was doing goes on, or may, in the server its harness's
-    /// terminals share.
+    /// As [`Closed::continues`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continues: Option<String>,
 }
