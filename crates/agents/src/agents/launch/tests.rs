@@ -25,6 +25,7 @@ fn a_restore_requires_matching_persisted_metadata() {
         cwd: entry.cwd.clone(),
         session: Some(entry.session_id.clone()),
         resumed: None,
+        own: None,
         launched_by: None,
         scheduled_by: None,
         logins: Vec::new(),
@@ -162,6 +163,7 @@ fn saved_profile_cannot_be_missing_or_substituted() {
         cwd: "/tmp".into(),
         session: Some("thread".into()),
         resumed: None,
+        own: None,
         launched_by: None,
         scheduled_by: None,
         logins: Vec::new(),
@@ -202,6 +204,7 @@ fn a_resume_launch_names_its_conversation_for_that_process_alone() {
         cwd: "/tmp".into(),
         session: None,
         resumed: resumed.map(String::from),
+        own: None,
         launched_by: None,
         scheduled_by: None,
         logins: Vec::new(),
@@ -231,6 +234,7 @@ fn a_launch_remembers_the_conversation_or_schedule_that_launched_it() {
         cwd: "/tmp".into(),
         session: None,
         resumed: None,
+        own: None,
         launched_by: None,
         scheduled_by: None,
         logins: Vec::new(),
@@ -267,6 +271,7 @@ fn saved_launch_rejects_corruption_symlinks_and_conversation_changes() {
         cwd: entry.cwd.clone(),
         session: Some(entry.session_id.clone()),
         resumed: None,
+        own: None,
         launched_by: None,
         scheduled_by: None,
         logins: Vec::new(),
@@ -409,75 +414,94 @@ fn master_absence_allows_empty_shell_dead_pane_and_ordinary_projects() {
     );
 }
 
+fn strings(values: &[&str]) -> Vec<String> {
+    values.iter().map(|value| (*value).to_owned()).collect()
+}
+
 #[test]
-fn a_live_choice_replaces_the_saved_launch_flags_in_place() {
-    let strings = |values: &[&str]| {
-        values
-            .iter()
-            .map(|value| (*value).to_owned())
-            .collect::<Vec<_>>()
-    };
+fn a_live_choice_replaces_the_launch_own_flags_in_place() {
     // Both forms of a flag go, the new ones taking the first one's place.
     assert_eq!(
         rechosen(
-            &strings(&[
-                "/bin/claude",
-                "--model=opus",
-                "--verbose",
-                "--effort",
-                "high"
-            ]),
+            &strings(&["--verbose", "--model=opus", "--effort", "high"]),
             &strings(&["--model=sonnet", "--effort=max"]),
-            &[],
         ),
-        Some(strings(&[
-            "/bin/claude",
-            "--model=sonnet",
-            "--effort=max",
-            "--verbose"
-        ]))
+        strings(&["--verbose", "--model=sonnet", "--effort=max"])
     );
-    // Only the part changed is replaced; a launch without it gets it after the executable.
+    // Only the part changed is replaced; a launch without it gets it first.
     assert_eq!(
-        rechosen(
-            &strings(&["env", "--", "A=1", "/bin/fixture", "--model=x", "--yolo"]),
-            &strings(&["--thinking=low"]),
-            &[],
-        ),
-        Some(strings(&[
+        rechosen(&strings(&["--model=x"]), &strings(&["--thinking=low"])),
+        strings(&["--thinking=low", "--model=x"])
+    );
+}
+
+#[test]
+fn a_resume_takes_the_configured_flags_and_variables_as_they_are_now() {
+    let marker = format!("{}=token", crate::agents::session_profiles::MARKER);
+    let saved = |command: &[&str], own: Option<&[&str]>| SavedLaunch {
+        provider: "fixture".into(),
+        cwd: "/tmp".into(),
+        command: strings(command),
+        own: own.map(strings),
+        session: None,
+        resumed: None,
+        launched_by: None,
+        scheduled_by: None,
+        logins: Vec::new(),
+        login: None,
+    };
+    let policy = crate::agents::harnesses::LaunchPolicy {
+        arguments: strings(&["--skip", "--verbose"]),
+        environment: strings(&["NEW=1"]),
+    };
+    let program = strings(&["/opt/new/fixture", "agent.js"]);
+    let resumed = |saved: SavedLaunch| {
+        saved
+            .repeated_with(&policy, &program, &strings(&["agent.js"]))
+            .0
+    };
+    // The launch's model stays; the program, flags, and variables are today's.
+    assert_eq!(
+        resumed(saved(
+            &["env", "--", "OLD=1", "/bin/fixture", "--old", "--model=x"],
+            Some(&["--model=x"]),
+        )),
+        strings(&[
             "env",
             "--",
-            "A=1",
+            "NEW=1",
+            "/opt/new/fixture",
+            "agent.js",
+            "--skip",
+            "--verbose",
+            "--model=x"
+        ])
+    );
+    // A session profile keeps its marker, last, so no variable replaces it.
+    assert_eq!(
+        resumed(saved(
+            &["env", "--", &marker, "/bin/fixture", "--no-tools"],
+            Some(&["--no-tools"]),
+        ))[..5],
+        strings(&["env", "--", "NEW=1", &marker, "/opt/new/fixture"])
+    );
+    // One saved before its own arguments were kept apart: no flag twice.
+    for command in [
+        &["/bin/fixture", "agent.js", "--skip", "--model=x"][..],
+        &[
+            "env",
+            "--",
+            "OLD=a=b",
             "/bin/fixture",
-            "--thinking=low",
+            "--skip",
             "--model=x",
-            "--yolo"
-        ]))
-    );
-    // A session profile keeps its own.
-    let marker = format!("{}=token", crate::agents::session_profiles::MARKER);
-    assert_eq!(
-        rechosen(
-            &strings(&["env", "--", &marker, "/bin/claude"]),
-            &strings(&["--model=sonnet"]),
-            &[],
-        ),
-        None
-    );
-    // A configured command's leading arguments stay right after its program.
-    assert_eq!(
-        rechosen(
-            &strings(&["/bin/node", "/opt/agent.js", "--yolo"]),
-            &strings(&["--model=x"]),
-            &strings(&["/opt/agent.js"]),
-        ),
-        Some(strings(&[
-            "/bin/node",
-            "/opt/agent.js",
-            "--model=x",
-            "--yolo"
-        ]))
-    );
+        ],
+    ] {
+        assert_eq!(
+            resumed(saved(command, None))[5..],
+            strings(&["--skip", "--verbose", "--model=x"])
+        );
+    }
 }
 
 #[test]
