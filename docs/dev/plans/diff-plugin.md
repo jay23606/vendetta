@@ -42,7 +42,8 @@ after on the same kit elements.
   The latest revision records its newest 100 commits, earlier ones only their
   count; the rest read from the mirror, and count as their change's.
   Deleting a conversation (auto-delete included) keeps its changes, listed under
-  the agent's title as it was; the text of its comments goes with its transcript,
+  the agent's title as it was, and closes the open ones whose branch is gone ("Deleted
+  chats" below); the text of its comments goes with its transcript,
   their anchors stay. Agents close their own changes, managers their members';
   only the owner's shell can `vendetta diff forget ID`, which removes one and its pins.
 - **No highlighting** in the first version; each app may add its own later, by the
@@ -72,7 +73,11 @@ changes with open comments; deletion and comment storage as above.
     "side": "new", "line": 42, "state": "open"}]}}}
 ```
 
-- `state`: `open`, `merged`, `closed` (the agent or owner closed it unmerged).
+- `state`: `open`, `merged`, `closed` (the agent or owner closed it unmerged, or its
+  chat was deleted with its branch gone).
+- `branch_gone`: neither the repo nor its `origin` has the branch.
+- `chat_deleted`: its chat's deletion was acted on. The file's `deletions_read`: the
+  journal of deletions was read before.
 - `merged`: `{how, at_ms, base_commit}`, `how` one of `ancestor`, `rebased`, `squashed`,
   `pr`; `partial: N` when some commits landed.
 - `project` is the conversation's project, so the apps colour and filter it.
@@ -95,6 +100,22 @@ owner closes it; its revisions stay browsable from the pins. A merged change is 
 its branch moves: one whose branch or base is gone reads nothing and logs nothing.
 A page the worker refuses is logged once and never ends the plugin; so is a lasting
 error reading an open change.
+
+## Deleted chats
+
+`src/deleted.rs`. A chat is deleted when the worker's journal has a deletion of it carried
+out (`deletions_list`: `ready`, `uncertain`, or `deleted`) and it doesn't run; never by its
+absence from a listing, which an ended chat or a worker out of reach has too.
+
+- The journal is read at start and on `deletions` and `resync`, by generation. Each
+  change is judged once: its repo fetched (once for all of them), closed when open with
+  its branch gone. A repo that cannot be read is tried at the next deletion or start.
+- The first read ever only sets `chat_deleted`, so an update closes nothing that was
+  left open before.
+- The owner closes the rest on the `changes` page: `close_deleted {set, close}`, `set`
+  naming exactly the changes shown, refused to any caller but the owner.
+- No journal here tells of a deletion made by an agent inside a sandbox, or of another
+  worker's chat with no chat bound here: their changes stay open.
 
 ## Watching
 
@@ -165,7 +186,7 @@ None of these name diffs.
 
 | Where | What |
 |---|---|
-| `nav` `changes` | Changes: all changes, newest activity first; `filter_bar` project, agent, team (managers), state, its project and agent options those of the most recently active changes, as many as the worker's 16 KiB a node holds (the rest found by search); the newest 3000 changes in lists of 500, older ones in `vendetta diff list`; badge = changes with open comments |
+| `nav` `changes` | Changes: all changes, newest activity first; `filter_bar` project, agent, team (managers), state, and while there are any, deleted chats' by branch, with the header's button that lists them and the one that closes them; its project and agent options those of the most recently active changes, as many as the worker's 16 KiB a node holds (the rest found by search); the newest 3000 changes in lists of 500, older ones in `vendetta diff list`; badge = changes with open comments |
 | `chat_menu` `changes` | "Changes" → action replying `{page: "agent:KEY"}` |
 | `agent:KEY` | that conversation's changes, open first, then closed and merged by date |
 | `team:KEY` | a manager's members' changes grouped by member, any depth; linked from the manager's agent page and its chat menu |
