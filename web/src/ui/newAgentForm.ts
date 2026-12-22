@@ -91,7 +91,7 @@ export function useNewAgent({ project, manager, place: startOn }: { project?: La
     setChoice: (choice: Choice) => setPicks({ ...kept, choice }),
     setTeam: (team: Choice) => setPicks({ ...kept, team }),
     /** The form for a tap on another project's row: its own place. */
-    formFor: (p: LaunchProject): NewAgentForm => (launchKey(p) === key ? form : newAgentForm({ ...ask, project: p, sandbox: store.sandboxGroup(p.name), place: undefined, seen: undefined }, options, harnesses)),
+    formFor: (p: LaunchProject): NewAgentForm => (launchKey(p) === key ? form : newAgentForm({ ...ask, provider: form.provider, project: p, sandbox: store.sandboxGroup(p.name), place: undefined, seen: undefined }, options, harnesses)),
   };
 }
 

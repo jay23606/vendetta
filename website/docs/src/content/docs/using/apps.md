@@ -212,8 +212,10 @@ videos, or a voice note. Under it are the choices, each its own menu, in the ord
 A harness or login the host's [placement rules](/running/configuration/#placement) refuse shows grayed, and
 a line under the choices says why ("Codex can't start here: …"); picking another host moves off a
 refused one. The same line says when a host is unreachable, or that the project is cloned there first.
+A host, sandbox or shared project you picked that goes away stays picked, and **Start** waits until it is back
+or you pick another. A project none of whose places takes the harness you picked shows grayed, with why.
 
-**Start** starts it. **To Master** sends the text to the Master's chat instead. Its title's menu makes
+**Start** starts it. A voice note sent where the start is refused stays, to be sent again or removed. **To Master** sends the text to the Master's chat instead. Its title's menu makes
 it a manager: the text is then its request, and its team gets a model and effort of its own. **Ephemeral**,
 a switch on the web and the flame on iPhone, makes the chat [ephemeral](/using/agents/#ephemeral-chats). Choosing chats and then **New manager** opens
 the manager's sheet with them as its team. **New agent in team** in a manager's chat menu opens it in the
