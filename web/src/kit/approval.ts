@@ -1,5 +1,5 @@
 // A provider's permission dialog as the chat's card shows it, from the shared kit.
-import type { ToolKind } from "./models";
+import type { Message, ToolKind } from "./models";
 import { answerableNote as kitAnswerableNote, approvalCard } from "./rust";
 import type * as Wire from "./wire";
 
@@ -52,4 +52,11 @@ export function cardOf(approval: Wire.Approval | undefined): ApprovalCard | unde
 /** How a question or approval can still be answered, or why not; undefined while it can be answered now. */
 export function answerableNote(answerable: Wire.Answerable | undefined): string | undefined {
   return answerable ? (kitAnswerableNote(JSON.stringify(answerable)) ?? undefined) : undefined;
+}
+
+/** How the chat of an agent that waits on an approval says so, where only its terminal answers: `told` by a card, else `untold`; undefined while a card here takes the answer. */
+export function terminalApproval(messages: Message[], answers: (message: Message) => boolean): "told" | "untold" | undefined {
+  const open = messages.filter((m) => m.approval && !m.approval.decision);
+  if (open.some(answers)) return undefined;
+  return open.some((m) => m.approval?.terminal) ? "told" : "untold";
 }

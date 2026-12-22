@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { cardOf } from "../kit/approval";
+import { cardOf, terminalApproval } from "../kit/approval";
 import type { Message, Topic } from "../kit/models";
 import { ApprovalCard } from "./ApprovalCard";
 import { TerminalAnswer } from "./chat/MessageBox";
@@ -19,7 +19,17 @@ test("the bar over the message box names the call only where no card tells of it
   const info = { tools: [{ name: "Bash", detail: "cargo test", done: false }] } as unknown as Topic;
   const { rerender } = render(<TerminalAnswer topic="t" info={info} told />);
   expect(screen.getByRole("button", { name: "Open terminal" })).toBeInTheDocument();
-  expect(screen.getByRole("alert")).not.toHaveTextContent(/cargo test|Answer it/);
+  expect(screen.queryByText(/cargo test|Answer it/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
   rerender(<TerminalAnswer topic="t" info={info} told={false} />);
   expect(screen.getByRole("alert")).toHaveTextContent(/cargo test.*Messages you send wait/);
+});
+
+test("a chat whose agent waits says where to answer from its open cards", () => {
+  const card = (approval: object) => ({ approval: { tool: "Bash", ...approval } }) as unknown as Message;
+  const says = (...messages: Message[]) => terminalApproval(messages, (m) => !m.approval?.terminal);
+  expect(says()).toBe("untold");
+  expect(says(card({ decision: "allowed" }), card({ terminal: true, decision: "closed" }))).toBe("untold");
+  expect(says(card({ terminal: true }))).toBe("told");
+  expect(says(card({}))).toBeUndefined();
 });

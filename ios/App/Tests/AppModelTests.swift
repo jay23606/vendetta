@@ -1903,6 +1903,25 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.state.messages["t-approval"]?.count, count)
     }
 
+    /// A subagent's dialog says who asks and what for, takes no answer here, and needs no banner over the chat.
+    func testASubagentsApprovalIsToldAndNeverAnsweredHere() async throws {
+        MockSocket.openApproval = "subagent"
+        defer { MockSocket.openApproval = nil }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let chat = model.state.messages["t-approval"] ?? []
+        let open = try XCTUnwrap(chat.last { $0.approval != nil })
+        let card = try XCTUnwrap(Approvals.card(open))
+        XCTAssertEqual(card.agent, "Release notes review")
+        XCTAssertEqual(card.code, "mkdir -p notes && ls notes")
+        XCTAssertTrue(card.note?.hasPrefix("Answer it in the agent's terminal.") == true)
+        XCTAssertTrue(open.buttons.isEmpty)
+        XCTAssertTrue(Approvals.told(in: chat, answers: { _ in false }))
+        // Without it nothing in the chat says what waits.
+        XCTAssertFalse(Approvals.told(in: chat.filter { $0.id != open.id }, answers: { _ in true }))
+    }
+
     /// The question's menus in Refactor's chat, oldest first.
     func menus(_ model: AppModel) -> [Message] {
         (model.state.messages["t-question"] ?? []).filter { $0.format == .question }

@@ -387,6 +387,10 @@ mod tests {
             Some((None, Some("Wants to run mkdir -p exp".into())))
         );
         assert_eq!(asking(told(Some("closed")), Approval), Some((None, None)));
+        let mut chat = Chat::new();
+        chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+            "root_read": "0", "queues": [], "topics": [topic.clone()], "messages": told(None)}));
+        assert!(!chat.asking(Some("t"), Approval).unwrap().whole);
         assert_eq!(
             asking(
                 vec![question("1", "Which port?", true), said("2")],

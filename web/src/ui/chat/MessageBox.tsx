@@ -247,9 +247,9 @@ function Strip({ topic, info, away }: { topic: string; info: Topic; away: boolea
 export function TerminalAnswer({ topic, info, told }: { topic: string; info: Topic; told: boolean }) {
   const call = told ? undefined : (info.tools ?? []).filter((t) => !t.done).at(-1);
   return (
-    <div className="box__approval" role="alert">
+    <div className="box__approval" role={told ? undefined : "alert"}>
       {call && <code>{toolText(call)}</code>}
-      <p>{!told && "Answer it in the agent's terminal. Messages you send wait until its call is done."}</p>
+      {!told && <p>Answer it in the agent's terminal. Messages you send wait until its call is done.</p>}
       <Button size="sm" icon={<SquareTerminal size={14} />} onClick={() => store.inspect(topic)}>
         Open terminal
       </Button>
@@ -257,12 +257,12 @@ export function TerminalAnswer({ topic, info, told }: { topic: string; info: Top
   );
 }
 
-export function MessageBox({ topic, info, away, terminal, told, children }: { topic?: string; info?: Topic; away: boolean; /** It waits for an approval no card in the chat takes, its terminal here. */ terminal: boolean; /** A card in the chat tells of it. */ told: boolean; /** The message box, or why there is none. */ children: ReactNode }) {
+export function MessageBox({ topic, info, away, terminal, children }: { topic?: string; info?: Topic; away: boolean; /** It waits for an approval no card in the chat takes, its terminal here (`terminalApproval`). */ terminal?: "told" | "untold"; /** The message box, or why there is none. */ children: ReactNode }) {
   return (
     <div className="box">
       {topic && info?.start && <StartCard topic={topic} start={info.start} />}
       {topic && info && <Strip key={topic} topic={topic} info={info} away={away} />}
-      {topic && info && terminal && <TerminalAnswer topic={topic} info={info} told={told} />}
+      {topic && info && terminal && <TerminalAnswer topic={topic} info={info} told={terminal === "told"} />}
       {children}
     </div>
   );
