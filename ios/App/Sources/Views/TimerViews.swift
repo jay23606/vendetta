@@ -1,12 +1,57 @@
 import VendettaKit
 import SwiftUI
 
-/// An agent's timer in its chat, in large light
-/// tabular numerals counting down with a small label, and one round Cancel in
-/// the running tone. Once done or cancelled it shows its length dimmed: ink
-/// weight shows the state. The clock keeps the width of its widest reading, so
-/// nothing around it moves as it ticks.
+/// An agent's timer in its chat: a card while it runs, one line once it has ended.
 struct TimerCard: View {
+    let message: Message
+    let timer: AgentTimer
+
+    var body: some View {
+        if timer.state == .running {
+            RunningTimer(message: message, timer: timer)
+        } else {
+            EndedTimer(message: message, timer: timer)
+        }
+    }
+}
+
+/// A timer that has ended: its text, how it ended and when. The bell plays its sound again.
+private struct EndedTimer: View {
+    @Environment(AppModel.self) private var model
+    let message: Message
+    let timer: AgentTimer
+
+    var body: some View {
+        let done = timer.state == .done
+        let ended = Text(done ? " · rang at " : " · cancelled, was due at ")
+            + Text(timer.ends, format: .dateTime.hour().minute()).monospacedDigit()
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if done, let sound = message.alert {
+                Button { model.alerts.play(sound) } label: { mark("bell").tapArea(above: 13, below: 13, sides: 13) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Play the \(sound.label.lowercased()) again")
+            } else {
+                mark(done ? "bell" : "xmark.circle").accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                (Text(message.text.isEmpty ? "Timer" : message.text).foregroundStyle(Quiet.ink) + ended.foregroundStyle(Quiet.ink2))
+                    .font(Quiet.Fonts.rowTitle)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let source = message.alertSource { MetaLine(source) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("timer-\(timer.state.rawValue)")
+    }
+
+    private func mark(_ symbol: String) -> some View {
+        Image(systemName: symbol).symbolSize(15, .medium).foregroundStyle(Quiet.ink2)
+    }
+}
+
+/// A timer counting down in large light tabular numerals with a small label, and one round Cancel in
+/// the running tone. The clock keeps the width of its widest reading, so nothing around it moves as it ticks.
+private struct RunningTimer: View {
     @Environment(AppModel.self) private var model
     let message: Message
     let timer: AgentTimer
@@ -18,39 +63,32 @@ struct TimerCard: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
-                switch timer.state {
-                case .running:
-                    // Only the digits and Cancel's due check tick, on the timer's
-                    // own second boundaries; the card around them stays put.
-                    ZStack(alignment: .leading) {
-                        BigNumerals(text: AgentTimer.widest(total)).hidden()
-                        ticking { now in
-                            let left = timer.remaining(at: now)
-                            BigNumerals(text: AgentTimer.clock(left)).accessibilityLabel("\(AgentTimer.clock(left)) left")
-                        }
+                // Only the digits and Cancel's due check tick, on the timer's
+                // own second boundaries; the card around them stays put.
+                ZStack(alignment: .leading) {
+                    BigNumerals(text: AgentTimer.widest(total)).hidden()
+                    ticking { now in
+                        let left = timer.remaining(at: now)
+                        BigNumerals(text: AgentTimer.clock(left)).accessibilityLabel("\(AgentTimer.clock(left)) left")
                     }
-                    label(nil)
-                case .done:
-                    BigNumerals(text: AgentTimer.clock(total), finished: true)
-                    label(Text("Done ") + Text(timer.ends, format: .dateTime.hour().minute()).monospacedDigit())
-                case .cancelled:
-                    BigNumerals(text: AgentTimer.clock(total), finished: true)
-                    label(Text("Cancelled"))
                 }
+                Text(message.text.isEmpty ? "Timer" : message.text)
+                    .secondFont()
+                    .foregroundStyle(Quiet.ink2)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let source = message.alertSource {
                     MetaLine(source).padding(.top, 2)
                 }
             }
             Spacer(minLength: 8)
-            if timer.state == .running {
-                ticking { now in
-                    // What is left of the countdown, as a ring around the one round control.
-                    ZStack {
-                        TimerRing(left: 1 - timer.elapsed(at: now, since: message.date))
-                        cancel(due: timer.remaining(at: now) == 0)
-                    }
-                    .frame(width: Self.control, height: Self.control)
+            ticking { now in
+                // What is left of the countdown, as a ring around the one round control.
+                ZStack {
+                    TimerRing(left: 1 - timer.elapsed(at: now, since: message.date))
+                    cancel(due: timer.remaining(at: now) == 0)
                 }
+                .frame(width: Self.control, height: Self.control)
             }
         }
         .padding(.horizontal, Quiet.Metrics.insetPad)
@@ -58,8 +96,8 @@ struct TimerCard: View {
         .frame(maxWidth: 520, alignment: .leading)
         .chatCard()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(accessibility)
-        .accessibilityIdentifier("timer-\(timer.state.rawValue)")
+        .accessibilityLabel([message.text.isEmpty ? "Timer" : "Timer, \(message.text)", message.alertSource].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("timer-running")
     }
 
     /// Redraws each second, as the shown second changes, without animation.
@@ -72,27 +110,6 @@ struct TimerCard: View {
 
     /// The countdown's whole length in seconds, from when the agent set it.
     private var total: Int { max(0, Int(timer.ends.timeIntervalSince(message.date).rounded(.up))) }
-
-    /// The timer's name, after its state once it has ended.
-    private func label(_ state: Text?) -> some View {
-        let name = Text(message.text.isEmpty ? "Timer" : message.text)
-        return (state.map { $0 + Text(" · ") + name } ?? name)
-            .secondFont()
-            .foregroundStyle(Quiet.ink2)
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var accessibility: String {
-        let name = message.text.isEmpty ? "Timer" : "Timer, \(message.text)"
-        let state: String
-        switch timer.state {
-        case .running: state = name
-        case .done: state = "\(name), done"
-        case .cancelled: state = "\(name), cancelled"
-        }
-        return [state, message.alertSource].compactMap { $0 }.joined(separator: ", ")
-    }
 
     /// Cancel while it runs; once due, the server rings it.
     @ViewBuilder private func cancel(due: Bool) -> some View {

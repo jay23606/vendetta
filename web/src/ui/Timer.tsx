@@ -1,5 +1,5 @@
 // An agent's timer: its text, a live countdown in big light numerals over a bar that
-// empties, and Cancel; then one line saying that it finished, or that it was cancelled.
+// empties, and Cancel; then one line saying when it rang, or that it was cancelled.
 import { BellRing, TimerOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { alertLabel } from "../kit/alerts";
@@ -80,12 +80,10 @@ function Ended({ message, timer, highlighted }: { message: Message; timer: Timer
         </span>
       )}
       <span className="timer-line__words">
-        <span className="timer-card__text">
-          {message.text || "Timer"} {timer.state === "done" ? "finished" : "cancelled"}
-        </span>
+        <span className="timer-card__text">{message.text || "Timer"}</span>
         <span className="timer-line__facts num">
           {" · "}
-          {timer.state === "done" ? formatTime(new Date(timer.endsMs)) : `was due at ${formatTime(new Date(timer.endsMs))}`}
+          {timer.state === "done" ? "rang at" : "cancelled, was due at"} {formatTime(new Date(timer.endsMs))}
         </span>
         {source && <span className="alert-source">{source}</span>}
       </span>

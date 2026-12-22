@@ -866,27 +866,19 @@ extension View {
     }
 }
 
-/// A figure set large and light in tabular numerals, with a small label; muted once finished.
+/// A figure set large and light in tabular numerals.
 struct BigNumerals: View {
     var text: String
-    var label: String? = nil
-    var finished = false
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 48
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(text)
-                .font(.system(size: size, weight: .light))
-                .monospacedDigit()
-                .foregroundStyle(finished ? Quiet.muted : Quiet.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .contentTransition(.numericText())
-            if let label {
-                Text(label).secondFont().foregroundStyle(finished ? Quiet.muted : Quiet.ink2)
-            }
-        }
-        .accessibilityElement(children: .combine)
+        Text(text)
+            .font(.system(size: size, weight: .light))
+            .monospacedDigit()
+            .foregroundStyle(Quiet.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .contentTransition(.numericText())
     }
 }
 

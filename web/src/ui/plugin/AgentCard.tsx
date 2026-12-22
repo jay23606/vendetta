@@ -244,7 +244,6 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const live: Topic | undefined = topic && topic.state !== "exited" ? topic : undefined;
   const forcing = useApp((s) => !!live && s.forceStopping.has(live.id));
   const interrupting = useApp((s) => !!live && s.interrupting.has(live.id));
-  const away = state === "unknown";
   const stopControl = useStopControl(live?.stoppingMs);
   const doing = useStrip(state === "running" ? live?.id : undefined, true);
   useEffect(() => {
@@ -264,7 +263,8 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
     out.onfinish = () => onAnswered(cardKey);
   };
 
-  const canReplyInline = Boolean(live && !live.shared && agent.topic);
+  // Nothing reaches one out of reach.
+  const canReplyInline = Boolean(live && allows(live.shared, "send") && state !== "unknown");
   const resume = () =>
     onConfirm(resumeConfirmation({ id: agent.id, provider: agent.provider, project: agent.project, title: agent.title, state: "exited", updatedMs: agent.updated_ms, exited: true, conversationKey: agent.conversation_key, topic: agent.topic, muted, kept: false, ephemeral: false }));
   const replyShowing = !["question", "approval", "limited", "running", "starting"].includes(state);
@@ -285,7 +285,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
     ...(agent.topic ? [{ label: "Open chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
     ...(canReplyInline ? [{ label: "Reply…", icon: <CornerDownLeft size={15} />, onSelect: () => setReplying(true) }] : []),
     // Its turn, interrupted from the card: a card's own item, as the chat row's menu has none.
-    ...(live?.state === "running" && allows(live.shared, "interrupt") && !away ? [{ label: "Interrupt", icon: <Hand size={15} />, disabled: interrupting, onSelect: () => void store.interruptAgent(live.id) }] : []),
+    ...(live && state === "running" && allows(live.shared, "interrupt") ? [{ label: "Interrupt", icon: <Hand size={15} />, disabled: interrupting, onSelect: () => void store.interruptAgent(live.id) }] : []),
     ...(canExpandReply ? [{ label: replyExpanded ? "Hide full reply" : "Read latest reply", icon: replyExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />, onSelect: () => setReplyExpanded((v) => !v) }] : []),
     ...(ended && agent.id && !resuming ? [{ label: "Resume", icon: <RotateCcw size={15} />, onSelect: resume }] : []),
     ...actions.map((a) => ({ label: a.label, icon: <UiIcon icon={a.icon} size={15} />, onSelect: () => onAction(a) })),

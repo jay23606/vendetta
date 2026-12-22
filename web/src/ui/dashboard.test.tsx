@@ -164,9 +164,12 @@ describe("desktop", () => {
       },
     });
     await waitFor(() => expect(texts(".dash-answer", cardEl("Release notes"))).toEqual(["Allow once", "Deny"]));
+    const reply = () => within(cardEl("Release notes")).queryByRole("button", { name: "Reply to Release notes" });
+    expect(reply()).toBeInTheDocument();
     await mock("/fleet?vm=unreachable");
     await waitFor(() => expect(within(cardEl("Release notes")).getByRole("img", { name: "Unknown" })).toBeInTheDocument());
     expect(texts(".dash-card__answers .btn", cardEl("Release notes"))).toEqual(["Open"]);
+    expect(reply()).toBeNull();
     expect(cardEl("Release notes")).not.toHaveTextContent("Wants to run");
     expect(cardEl("Release notes").querySelector(".place .is-down")).toHaveTextContent("vm");
   });

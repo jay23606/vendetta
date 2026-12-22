@@ -482,7 +482,7 @@ test("a timer counts down live, and Cancel ends it without a sound", async () =>
   expect(card()).toHaveTextContent("Rings at");
   await user.click(within(card()).getByRole("button", { name: "Cancel" }));
   // Once Vendetta answers the cancel.
-  await waitFor(() => expect(card()).toHaveTextContent(/^Rest before set 3 cancelled · was due at \d\d:\d\d$/));
+  await waitFor(() => expect(card()).toHaveTextContent(/^Rest before set 3 · cancelled, was due at \d\d:\d\d$/));
   expect(within(card()).queryByRole("button", { name: "Cancel" })).toBeNull();
   expect(seen.tones).toEqual([]);
   // A timer started in another chat is a new message there, as on iOS, though it sounds only once it rings.
@@ -499,7 +499,7 @@ test("a timer that rings plays its sound once, and one that rang before a snapsh
   await waitFor(() => expect(within(card()).getByRole("timer")).toHaveTextContent(/^\d+:\d\d$/));
   expect(seen.tones).toEqual([]);
   await ring(id);
-  await waitFor(() => expect(card()).toHaveTextContent(/^Start set 4 finished · \d\d:\d\d$/));
+  await waitFor(() => expect(card()).toHaveTextContent(/^Start set 4 · rang at \d\d:\d\d$/));
   expect(within(card()).queryByRole("timer")).toBeNull();
   // Its bell plays the sound again.
   expect(within(card()).getByRole("button", { name: "Play the alarm again" })).toBeInTheDocument();
@@ -513,6 +513,6 @@ test("a timer that rings plays its sound once, and one that rang before a snapsh
   // A full refresh brings it in a snapshot.
   await startTimer("t4", "Rang while away", { done: true, sound: "bell" });
   await refresh(user);
-  await waitFor(() => expect(alertCard("Rang while away")).toHaveTextContent("Rang while away finished"));
+  await waitFor(() => expect(alertCard("Rang while away")).toHaveTextContent(/^Rang while away · rang at \d\d:\d\d$/));
   expect(seen.tones).toEqual([]);
 });
