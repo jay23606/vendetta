@@ -397,7 +397,7 @@ class StandIn:
     def approval(self):
         return {'id': APPROVAL_ID, 'tool': 'Bash', 'reason': 'Shell commands need approval',
                 'input': {'command': 'echo step 1 …', 'description': 'Clear the seed trays'},
-                'full': {'command': COMMAND}}
+                'full': {'command': COMMAND, 'description': 'Clear the seed trays'}, 'whole': True}
 
     def history(self, id):
         if id == 'archive-1':

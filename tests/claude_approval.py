@@ -168,8 +168,8 @@ def main():
         agent = wait(lambda: state('approval'), lambda: f'The dialog did not read as an approval: {claude()}')
         read = rpc.call('read_agent_approval', {'id': agent['id']})['approval']
         assert read and read['tool'] == 'Bash' and read['input']['command'] == DECLINE_CALL['command'], read
-        # The command whole, for the app's approval card.
-        assert read['full'] == {'command': DECLINE_CALL['command']}, read
+        # Every argument whole, for the app's approval card, and nothing missing.
+        assert read['full'] == DECLINE_CALL and read['whole'] is True, read
         # Only the owner and plugins the worker supervises answer; a caller
         # with no terminal is neither.
         refused = owned_worker.call_without_terminal(
