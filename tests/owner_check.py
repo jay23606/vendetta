@@ -211,8 +211,10 @@ def main():
                         asked.write(line + '\n')
                     count = len((results / f'{name}.in').read_text().splitlines())
                     answer = results / f'{name}.{count}.json'
-                    return json.loads(wait_for(lambda: answer.exists() and answer.read_text(),
+                    read = json.loads(wait_for(lambda: answer.exists() and answer.read_text(),
                                                f'{name} did not answer {line}'))
+                    # A worker just started, asked again as Vendetta's own client does.
+                    return ask(name, line) if str(read.get('error')).startswith('worker_starting:') else read
 
                 def refused(answer, why):
                     error = answer.get('error') or ''
