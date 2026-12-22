@@ -1,7 +1,6 @@
 # Plugin UI
 
-Plugins put buttons and pages into the apps as data; the apps draw them with their own
-pieces. No plugin code, HTML, or script reaches a device.
+Plugins put buttons and pages into the apps as data. No plugin code, HTML, or script reaches a device.
 
 - Every kind must be drawable by the web, iOS, and the chooser: layouts are rows,
   columns, and pages; colours are tones; motion is optional; text is plain.
@@ -36,8 +35,7 @@ Contribution: `{id, slot, label, icon?, badge?, badge_chats?, status?, key?, hom
 
 ## Pages
 
-`{version: 1, title, root, nodes: {KEY: node}}`. Every node has `kind`; layouts have
-`children` (keys). Any node may set `label` (accessible name), `show: wide|narrow`,
+`{version: 1, title, root, nodes: {KEY: node}}`. Layouts have `children` (keys). Any node may set `label` (accessible name), `show: wide|narrow`,
 `facets`, `search`, `only {FACET: [values]}`, `required`.
 
 ### Layouts
@@ -72,9 +70,8 @@ Contribution: `{id, slot, label, icon?, badge?, badge_chats?, status?, key?, hom
 - `tone`: `ask`, `alarm`, `ok`, `accent`, `muted`. `project {name, person?}` takes the
   app's colour. Theme and accent are the app's.
 - `ask`: [providers](plugin-ui-providers.md#ask).
-- **`page_preview`** draws the page with the app's own page view at 390 px
-  (`ui::PREVIEW_WIDTH`), scaled to the box and inert: no send, save, input, or scroll.
-  Off-screen previews are not loaded; far ones are released.
+- **`page_preview`** draws the page at 390 px (`ui::PREVIEW_WIDTH`), scaled to the box and
+  inert: no send, save, input, or scroll. Off-screen ones are not loaded; far ones are released.
 - **Row `actions`** act without opening the row. One the app can't follow is left out,
   keeping the others' indexes (`item`).
 - **`agent`** is the app's own card: messaging turns the plugin's overview entry into an
