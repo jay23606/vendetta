@@ -298,12 +298,10 @@ public struct TeamLine: Equatable, Sendable, Identifiable {
 
 extension TreeRow {
     /// The chat and everyone a list shows beneath it, in order: nothing
-    /// beneath a folded manager, at any depth, unless the list is searching,
-    /// which shows every match.
-    public func lines(folded: FoldedTeams, searching: Bool, depth: Int = 0, ancestors: [String] = []) -> [TeamLine] {
-        let open = searching || !folded.contains(id)
-        return [TeamLine(row: self, depth: depth, ancestors: ancestors)]
-            + (open ? team.flatMap { $0.lines(folded: folded, searching: searching, depth: depth + 1, ancestors: ancestors + [id]) } : [])
+    /// beneath a folded manager, at any depth.
+    public func lines(folded: FoldedTeams, depth: Int = 0, ancestors: [String] = []) -> [TeamLine] {
+        [TeamLine(row: self, depth: depth, ancestors: ancestors)]
+            + (folded.contains(id) ? [] : team.flatMap { $0.lines(folded: folded, depth: depth + 1, ancestors: ancestors + [id]) })
     }
 }
 

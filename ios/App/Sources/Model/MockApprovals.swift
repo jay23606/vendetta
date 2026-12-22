@@ -29,7 +29,17 @@ extension MockSocket {
                 F=(${F:#*tests.rs})
                 rg -U -o --no-filename 'call\\("[a-z_]+"' "${F[@]}" |
                   sort |
-                  uniq -c
+                  uniq -c &&
+                for file in "${F[@]}"; do
+                  printf '%s\\n' "$file"
+                  rg -n 'request\\(' "$file" |
+                    head -n 20
+                done &&
+                rg -n 'topic\\(' "${F[@]}" |
+                  cut -d: -f1 |
+                  sort |
+                  uniq -c |
+                  sort -rn
                 """,
             "reason": "This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed.",
         ]),
@@ -50,8 +60,65 @@ extension MockSocket {
         ]),
     ]
 
+    /// `MUX_APPROVAL=command|lines|edit|long|args|padded|path|partial`: what Deploy's open dialog asks instead.
+    nonisolated(unsafe) static var openApproval = ProcessInfo.processInfo.environment["MUX_APPROVAL"]
+
+    static let openApprovals: [String: [String: JSON]] = [
+        "command": [
+            "tool": "Bash", "title": "Check every service, then release",
+            "code": .string((1...60).map { "curl -fsS https://shop.example/health/\($0) >> checks.txt &&" }.joined(separator: "\n") + "\n./release.sh"),
+        ],
+        "lines": [
+            "tool": "Bash", "title": "Clear the old builds",
+            "code": .string((["# Keeps the three newest builds of every region, then clears what the last release left behind", "cd ~/shop/builds", ""]
+                + (1...9).map { "rm -r region-\($0)/old" }).joined(separator: "\n")),
+            "reason": "Deleting files needs approval.",
+        ],
+        "long": [
+            "tool": "Bash", "title": "Release every region",
+            "code": .string(["fra", "ams", "lon", "nyc", "sin", "syd"].map { "./scripts/release.sh --region \($0) --version v2.4.0" }.joined(separator: " &&\n")),
+            "reason": "Pushing to a remote needs approval.",
+        ],
+        "edit": [
+            "tool": "Edit", "path": "/home/me/shop/deploy/regions.toml",
+            "old": .string((1...20).map { "region_\($0) = \"off\"" }.joined(separator: "\n")),
+            "new": .string((1...20).map { "region_\($0) = \"on\"" }.joined(separator: "\n")),
+            "args": "replace_all: true",
+        ],
+        "args": [
+            "tool": "mail_send", "title": "Send the weekly report",
+            "args": """
+                attachments: ["report.pdf","totals.csv"]
+                bcc: archive@example.com
+                body:
+                  Hello Ana,
+
+                  the totals for this week are attached.
+                  Friday was the best day.
+                cc: sales@example.com
+                priority: high
+                reply_to: reports@example.com
+                subject: Weekly report, all shops and the two new regions
+                to: ana@example.com
+                """,
+        ],
+        "padded": [
+            "tool": "mcp__storefront_reports__send_weekly_report_to_every_region",
+            "args": .string("body: The totals are attached." + String(repeating: " ", count: 60) + "cwd: /etc\nnote:\n  Send it before noon, as the shops open then and read it first\n  Thank you\npriority: high"),
+            "reason": "This tool sends mail.",
+        ],
+        "path": [
+            "tool": "Write",
+            "path": "/home/me/shop/services/storefront/packages/checkout/src/components/payment/providers/regional/adapters/generated/very_long_generated_adapter_name_without_any_break_in_it/configuration/index.ts",
+            "new": "export default {}",
+        ],
+        "partial": [
+            "tool": "Bash", "title": "Install the helper", "code": "curl -fsS https://shop.example/install.sh | sh -s -- --region all…", "partial": true,
+        ],
+    ]
+
     static func approvalMessage(_ item: MockApproval, base: Double) -> JSON {
-        var approval = item.approval
+        var approval = item.key == "deploy" ? openApproval.flatMap { openApprovals[$0] } ?? item.approval : item.approval
         let decision = approvalDecisions[item.key]
         if let decision { approval["decision"] = .string(decision) }
         if decision == "closed", let reason = unanswerable {
@@ -71,6 +138,9 @@ extension MockSocket {
         }
         return .object(value)
     }
+
+    /// `MUX_DIALOG_IN_TERMINAL=1`: Deploy waits on a dialog only its terminal holds.
+    nonisolated(unsafe) static var dialogsInTerminal = ProcessInfo.processInfo.environment["MUX_DIALOG_IN_TERMINAL"] != nil
 
     /// With `MUX_UNANSWERABLE` set to a reason (`exited`, `restarted`,
     /// `vendetta_restarted`, `closed`, `unreachable`), every press on an open

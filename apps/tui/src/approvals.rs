@@ -1,0 +1,292 @@
+//! A permission dialog where the chooser answers it: its call drawn the same on
+//! its card, in a peek, read in full and over its Allow, and the one line that
+//! says it all when one can. It is allowed only once all of it has been on screen.
+
+use crate::chat::markdown::{code, dim, wrap};
+use crate::dialog::{self, GREEN, RED};
+use ratatui::Frame;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use std::cell::Cell;
+use vendetta_kit::approval::{self, ApprovalCard};
+use vendetta_kit::chat_row;
+use vendetta_protocol::relayed::Approval;
+
+/// An open dialog, as an agent's card, a peek and a confirmation say it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Request {
+    pub id: String,
+    /// All it asks, when a line can say it.
+    pub line: Option<String>,
+    /// Its call; where that is `partial`, not all is known here and its terminal answers it.
+    pub call: ApprovalCard,
+}
+
+impl Request {
+    pub fn of(open: &Approval) -> Request {
+        let wire = open.card();
+        Request {
+            id: open.id.clone(),
+            line: chat_row::asks(&wire).filter(|_| chat_row::says_all(&wire)),
+            call: approval::card(&wire),
+        }
+    }
+}
+
+/// Text as it is, never read as Markdown.
+fn plain(text: &str, style: Style, width: usize) -> Vec<Line<'static>> {
+    let rows = |line: &str| {
+        let line = Span::styled(line.replace('\t', "    "), style);
+        wrap(&[line], width, Vec::new(), Vec::new())
+    };
+    text.split('\n').flat_map(rows).collect()
+}
+
+/// A call in its parts: what it is for, its file, its command, an edit's lines,
+/// its other arguments, and why the provider asks. A long part is folded unless
+/// `opened`. The command and the arguments stand in a box each, a long line
+/// going on under a mark, so nothing in one reads as part of the other.
+pub(crate) fn rows(call: &ApprovalCard, opened: bool, width: usize) -> Vec<Line<'static>> {
+    let more =
+        |hidden: usize| (hidden > 0).then(|| Line::styled(format!("… {hidden} more lines"), dim()));
+    let boxed = |whole: &str, folded: Option<&str>| {
+        let text = folded.filter(|_| !opened).unwrap_or(whole);
+        let mut out = code(None, text, width);
+        out.extend(more(whole.split('\n').count() - text.split('\n').count()));
+        out
+    };
+    let mut out = Vec::new();
+    // Whatever stands over the call names its tool.
+    if call.title != call.tool {
+        let bold = Style::default().add_modifier(Modifier::BOLD);
+        out.extend(plain(&call.title, bold, width));
+    }
+    if let Some(path) = call.path.as_ref().filter(|path| **path != call.title) {
+        out.extend(plain(path, dim(), width));
+    }
+    if let Some(code) = &call.code {
+        out.extend(boxed(code, call.code_folded.as_deref()));
+    }
+    let changed = call.diff.len();
+    let shown = changed.min(if opened {
+        changed
+    } else {
+        call.diff_folded as usize
+    });
+    for line in &call.diff[..shown] {
+        let style = match line.sign.as_str() {
+            "+" => Style::default().fg(GREEN),
+            "-" => Style::default().fg(RED),
+            _ => dim(),
+        };
+        let text = format!("{} {}", line.sign, line.text).replace('\t', "    ");
+        let rest = vec![Span::raw("  ")];
+        out.extend(wrap(&[Span::styled(text, style)], width, Vec::new(), rest));
+    }
+    out.extend(more(changed - shown));
+    if let Some(args) = &call.args {
+        out.extend(boxed(args, call.args_folded.as_deref()));
+    }
+    if let Some(reason) = &call.reason {
+        out.extend(plain(reason, dim(), width));
+    }
+    out
+}
+
+/// The same as text to copy, a blank line between the parts.
+pub(crate) fn text(call: &ApprovalCard) -> String {
+    let changed = call.diff.iter().map(|l| format!("{} {}", l.sign, l.text));
+    let changed = changed.collect::<Vec<_>>().join("\n");
+    let parts = [
+        Some(&call.title),
+        call.path.as_ref(),
+        call.code.as_ref(),
+        Some(&changed).filter(|changed| !changed.is_empty()),
+        call.args.as_ref(),
+        call.reason.as_ref(),
+    ];
+    let parts: Vec<&str> = parts.into_iter().flatten().map(String::as_str).collect();
+    parts.join("\n\n")
+}
+
+/// The question over an Allow, all of its call beneath: it scrolls, and counts
+/// as read once its end was on screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Reading {
+    call: ApprovalCard,
+    scroll: u16,
+    /// How far it scrolls and the rows it shows, as last drawn; none until then.
+    drawn: Cell<Option<(u16, u16)>>,
+}
+
+impl Reading {
+    pub fn new(call: &ApprovalCard) -> Reading {
+        Reading {
+            call: call.clone(),
+            scroll: 0,
+            drawn: Cell::new(None),
+        }
+    }
+
+    fn question(&self) -> String {
+        match &self.call.partial {
+            Some(partial) => partial.confirm.clone(),
+            None => format!("Allow {} once?", self.call.tool),
+        }
+    }
+
+    /// Draws it, `keys` saying what they do: before its end was read, and after.
+    pub fn draw(&self, frame: &mut Frame, keys: impl FnOnce(bool) -> Line<'static>) {
+        let all = |width: usize| {
+            let mut all = Vec::new();
+            if let Some(partial) = &self.call.partial {
+                all.extend(plain(&partial.note, Style::default(), width));
+                all.push(Line::default());
+            }
+            all.extend(rows(&self.call, true, width));
+            all.into()
+        };
+        let drawn = dialog::reading(frame, &self.question(), all, self.scroll, keys);
+        self.drawn.set(Some(drawn));
+    }
+
+    pub fn scroll(&mut self, by: i32) {
+        let end = self.drawn.get().map_or(0, |(end, _)| i32::from(end));
+        self.scroll = i32::from(self.scroll).saturating_add(by).clamp(0, end) as u16;
+    }
+
+    /// A screen of it down or up, its last row staying.
+    pub fn page(&mut self, down: bool) {
+        let rows = self.drawn.get().map_or(1, |(_, rows)| rows);
+        let by = i32::from(rows.saturating_sub(1).max(1));
+        self.scroll(if down { by } else { -by });
+    }
+
+    /// Its end was on screen.
+    pub fn read(&self) -> bool {
+        self.drawn.get().is_some_and(|(end, _)| self.scroll >= end)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::markdown::tests::text as said;
+    use serde_json::json;
+
+    fn request(tool: &str, full: serde_json::Value, whole: bool) -> Request {
+        let open = json!({"id": "a".repeat(32), "tool": tool, "input": full, "full": full,
+            "whole": whole, "reason": "Needs a word"});
+        Request::of(&serde_json::from_value(open).unwrap())
+    }
+
+    #[test]
+    fn a_request_says_every_part_of_its_call_as_it_is_each_by_itself() {
+        let command = request(
+            "Bash",
+            json!({"command": "echo **hi**\n\trm x\ncwd: /tmp", "description": "Say hi", "cwd": "/etc"}),
+            true,
+        );
+        assert_eq!(
+            said(&rows(&command.call, true, 24)),
+            [
+                "Say hi",
+                "╭──────────────────────╮",
+                "│ echo **hi**          │",
+                "│     rm x             │",
+                "│ cwd: /tmp            │",
+                "╰──────────────────────╯",
+                "╭──────────────────────╮",
+                "│ cwd: /etc            │",
+                "╰──────────────────────╯",
+                "Needs a word",
+            ]
+        );
+        assert_eq!(command.call.partial, None);
+        // In one line, a line of the command would read as an argument.
+        assert_eq!(command.line, None);
+        assert_eq!(
+            text(&command.call),
+            "Say hi\n\necho **hi**\n\trm x\ncwd: /tmp\n\ncwd: /etc\n\nNeeds a word"
+        );
+        let line = request("Bash", json!({"command": "rm x", "cwd": "/etc"}), true).line;
+        let line = line.unwrap();
+        assert!(
+            line.contains("rm x") && line.contains("cwd: /etc"),
+            "{line}"
+        );
+        // An edit's lines are to be read, never in one line; a long one is set in.
+        let edit = request(
+            "Edit",
+            json!({"file_path": "/a.rs", "old_string": "a", "new_string": "b then a long + tail"}),
+            true,
+        );
+        assert_eq!(
+            said(&rows(&edit.call, true, 16)),
+            [
+                "a.rs",
+                "/a.rs",
+                "- a",
+                "+ b then a long",
+                "  + tail",
+                "Needs a word"
+            ]
+        );
+        assert_eq!(edit.line, None);
+        let cut = request("Bash", json!({"command": "ls…"}), false);
+        assert_eq!(cut.line, None);
+        assert!(cut.call.partial.is_some());
+    }
+
+    #[test]
+    fn a_padded_value_never_starts_a_row_as_an_argument() {
+        let value = format!("x{}cwd: /etc", " ".repeat(19));
+        let call = request("mail_send", json!({"body": value, "to": "ana"}), true).call;
+        let shown = said(&rows(&call, true, 30));
+        assert!(
+            !shown.iter().any(|row| row.starts_with("│ cwd: /etc")),
+            "{shown:?}"
+        );
+        assert!(
+            shown
+                .iter()
+                .any(|row| row.starts_with("│↪") && row.contains("cwd: /etc")),
+            "{shown:?}"
+        );
+    }
+
+    #[test]
+    fn words_longer_than_the_screen_are_read_once_their_end_was_on_it() {
+        let steps: Vec<String> = (1..=30).map(|n| format!("step {n}.")).collect();
+        let call = request("Bash", json!({"command": steps.join("\n")}), true).call;
+        let mut reading = Reading::new(&call);
+        // Nothing counts before it was drawn.
+        reading.page(true);
+        assert!(!reading.read());
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..steps.len() {
+            let rows = crate::test_support::rows(40, 12, |frame| {
+                reading.draw(frame, |read| Line::raw(if read { "Enter" } else { "More" }));
+            });
+            for step in &steps {
+                if rows.iter().any(|row| row.contains(step.as_str())) {
+                    seen.insert(step.clone());
+                }
+            }
+            let shown = rows.join("\n");
+            assert!(shown.contains("Allow Bash once?"), "{shown}");
+            assert_eq!(reading.read(), shown.contains("Needs a word"), "{shown}");
+            assert_eq!(reading.read(), shown.contains("Enter"), "{shown}");
+            if reading.read() {
+                break;
+            }
+            reading.page(true);
+        }
+        // No page passed over a line.
+        assert!(reading.read() && seen.len() == steps.len(), "{seen:?}");
+        reading.scroll(-1);
+        assert!(!reading.read());
+        reading.scroll(5);
+        assert!(reading.read());
+    }
+}

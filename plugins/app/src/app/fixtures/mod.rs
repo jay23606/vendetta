@@ -437,6 +437,8 @@ fn muted() -> Value {
         path: None,
         old: None,
         new: None,
+        args: None,
+        partial: false,
         reason: None,
         agent: None,
         terminal: false,

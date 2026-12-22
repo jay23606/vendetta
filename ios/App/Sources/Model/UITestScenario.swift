@@ -46,6 +46,12 @@ struct UITestScenario {
         }
         // `MUX_DRAFT=TEXT` starts the running chat (or `MUX_DRAFT_CHAT`) with TEXT typed, for isim, whose keyboard covers the composer.
         let environment = ProcessInfo.processInfo.environment
+        // `MUX_TAB=more` or `tasks` starts on that tab.
+        switch environment["MUX_TAB"] {
+        case "more": model.tab = .more
+        case "tasks": model.tab = .tasks
+        default: break
+        }
         MockSocket.startMidTurn()
         // A voice call talks to the mock's ElevenLabs, with no microphone or speaker.
         model.voiceTransports = [ElevenLabsModule(make: { (MockElevenLabsLine(), MockCallAudio()) })]
@@ -57,6 +63,15 @@ struct UITestScenario {
         if let tap = environment["MUX_PUSH_TAP"] {
             let parts = tap.split(separator: ",", maxSplits: 1).map(String.init)
             model.openPush(Self.pushTap(parts[0], fleet: parts.count > 1 ? parts[1] : nil))
+        }
+        // `MUX_NEW_AGENT=PROJECT` starts on that project's New agent, `MUX_NEW_AGENT_DRAFT` (its `_` read as spaces) typed.
+        if let project = environment["MUX_NEW_AGENT"] {
+            let draft = environment["MUX_NEW_AGENT_DRAFT"]?.replacingOccurrences(of: "_", with: " ")
+            Task { @MainActor in
+                // Once online, as a person opens it: the form reads its projects as it opens.
+                while !model.synced { try? await Task.sleep(for: .milliseconds(100)) }
+                model.newAgentAsk = NewAgentAsk(project: project, draft: draft)
+            }
         }
         if let draft = environment["MUX_DRAFT"] { model.setDraft(draft, for: environment["MUX_DRAFT_CHAT"] ?? "t-running") }
         return model
@@ -113,8 +128,8 @@ enum MockFleet {
 
     /// The coordinator's other worker, which serves only once desk fails.
     static let other: JSON = ["id": "8899aabbccddeeff", "name": "vm", "os": "macos", "url": "wss://vm.mock.invalid/v1", "state": "linked"]
-    /// Whether the coordinator hears vm.
-    nonisolated(unsafe) static var vmLinked = true
+    /// Whether the coordinator hears vm (`MUX_VM_DOWN=1` starts without it).
+    nonisolated(unsafe) static var vmLinked = ProcessInfo.processInfo.environment["MUX_VM_DOWN"] == nil
 
     /// Every worker, as the coordinator lists them.
     static var workers: JSON {

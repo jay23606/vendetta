@@ -90,6 +90,7 @@ extension MockSocket {
                 value["buttons"] = .array(labels.indices.map { [["text": .string("\($0 + 1)"), "data": .string("x:\(extra.id):pick:\($0)")]] })
             case "approval":
                 value["text"] = .string("Approval needed\nBash(git push origin \(extra.project)-release)")
+                value["approval"] = ["tool": "Bash", "code": .string("git push origin \(extra.project)-release")]
                 value["buttons"] = [[["text": "Allow", "data": .string("a:\(extra.id):allow")], ["text": "Deny", "data": .string("a:\(extra.id):deny")]]]
             default:
                 return nil

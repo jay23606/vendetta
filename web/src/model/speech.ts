@@ -360,7 +360,7 @@ export interface VoiceInput {
 export interface WordHearing {
   readonly available: boolean;
   open(track?: MediaStreamTrack): Promise<boolean>;
-  /** A turn begins; `keepCurrent` keeps a result still being heard, as speech that barged in. */
+  /** A turn begins; `keepCurrent` keeps a result still being heard, as speech is noticed. */
   begin(keepCurrent?: boolean): void;
   /** What was said this turn, once settled; `wait` ms at most. */
   take(wait?: number): Promise<string>;
@@ -385,10 +385,12 @@ export interface VoiceOptions {
   words?: WordHearing;
   /** Where the device hears no words itself: the server transcribes a short note, so it can be matched; undefined when it could not. */
   transcribe?: (note: VoiceNote) => Promise<string | undefined>;
-  /** A short utterance's words: true when they were handled here, so nothing is sent. */
-  intercept?: (text: string) => boolean;
+  /** A short utterance's words, said in `turn`: true when they were handled here, so nothing is sent. */
+  intercept?: (text: string, turn: number) => boolean;
   /** While the agent works, the line still listens: words are matched, anything else is sent. */
   overhear?: boolean;
+  /** Speech began, in a turn or over a reading: `turn` tells its words from others'. */
+  onSpeech?: (turn: number) => void;
   /** The phase changed. */
   onPhase?: (phase: VoicePhase) => void;
   /** A reading ended, read through or stopped. */
@@ -416,7 +418,8 @@ type VoiceAction =
   | { kind: "wordsBegin"; keep: boolean }
   | { kind: "speak"; id: string; topic?: string; text: string; server: string }
   | { kind: "tone"; attempt: number }
-  | { kind: "intercept"; text: string }
+  | { kind: "speechBegan"; turn: number }
+  | { kind: "intercept"; text: string; turn: number }
   | { kind: "sendText"; text: string }
   | { kind: "read"; id: string }
   | { kind: "heardWhileMuted"; text: string };
@@ -571,8 +574,10 @@ export class VoiceMode {
           .catch(() => undefined)
           .then((text) => this.run(this.engine.transcribed(text)));
       }
+      case "speechBegan":
+        return options.onSpeech?.(action.turn);
       case "intercept": {
-        const handled = !!options.intercept?.(action.text);
+        const handled = !!options.intercept?.(action.text, action.turn);
         if (handled) this.note = undefined;
         return this.reading((engine) => this.engine.intercepted(engine, handled));
       }

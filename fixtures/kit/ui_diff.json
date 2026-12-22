@@ -185,7 +185,7 @@
  },
  {
   "read": "tree",
-  "why": "a folder holding one folder alone folds into it; folders sort, files keep order; keys are paths",
+  "why": "files keep their order; one without a path is left out",
   "in": [
    {
     "path": "src/kit/a.rs",
@@ -242,58 +242,6 @@
      "status": "modified",
      "add": 0,
      "del": 0
-    }
-   ],
-   "rows": [
-    {
-     "key": "docs/dev/",
-     "name": "docs/dev",
-     "depth": 0
-    },
-    {
-     "key": "docs/dev/a.md",
-     "name": "a.md",
-     "depth": 1,
-     "file": 4
-    },
-    {
-     "key": "src/",
-     "name": "src",
-     "depth": 0
-    },
-    {
-     "key": "src/kit/",
-     "name": "kit",
-     "depth": 1
-    },
-    {
-     "key": "src/kit/a.rs",
-     "name": "a.rs",
-     "depth": 2,
-     "file": 0
-    },
-    {
-     "key": "src/kit/b.rs",
-     "name": "b.rs",
-     "depth": 2,
-     "file": 1
-    },
-    {
-     "key": "src/ui/",
-     "name": "ui",
-     "depth": 1
-    },
-    {
-     "key": "src/ui/c.rs",
-     "name": "c.rs",
-     "depth": 2,
-     "file": 2
-    },
-    {
-     "key": "README.md",
-     "name": "README.md",
-     "depth": 0,
-     "file": 3
     }
    ]
   }

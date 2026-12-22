@@ -4,14 +4,15 @@ import SwiftUI
 /// An agent's request for a secret: who asks, what for, its own words and
 /// command marked as its own, a save's vault picker, an ask's masked field,
 /// a confirmation's changes, and the ways to allow beside Deny. Once decided
-/// it folds to one line saying how it ended, which opens on a tap. Never
+/// it is one quiet line saying how it ended, which opens to the request. Never
 /// shows a value: the request holds none, and what the owner types for an
 /// ask lives only in the field until Send carries it.
 struct SecretCardView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.chatScroll) private var scroll
     let card: WireSecretCard
     let message: Message
+    /// Whether it takes an answer: not where its chat is out of reach.
+    var answers = true
     @State private var opened = false
     /// A choice pressed, until the card changes.
     @State private var pressed: String?
@@ -22,6 +23,7 @@ struct SecretCardView: View {
     /// What the owner types for an ask: kept nowhere else, cleared once sent,
     /// settled, or gone from the screen.
     @State private var typed = ""
+    @FocusState private var typing: Bool
 
     private var open: Bool { card.decision == nil }
     /// Asked of the kit as the card changed (`Message.secretWords`); none for a message read back without them.
@@ -37,14 +39,15 @@ struct SecretCardView: View {
 
     var body: some View {
         Group {
-            if open || opened {
-                full
+            if open {
+                request
+                    .padding(14)
+                    .chatCard(edge: answers ? Quiet.alarm.opacity(0.45) : Quiet.rule)
             } else {
                 settled
             }
         }
         .frame(maxWidth: 520, alignment: .leading)
-        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onChange(of: message.buttons) { _, _ in pressed = nil }
         .onChange(of: card) { _, now in
             pressed = nil
@@ -59,7 +62,7 @@ struct SecretCardView: View {
             titleVisibility: .visible
         ) {
             if let choice = always {
-                Button("Always Allow") { press(choice, confirmed: true) }
+                Button("Always allow") { press(choice, confirmed: true) }
                     .accessibilityIdentifier("secret-always-confirm")
             }
             Button("Cancel", role: .cancel) { always = nil }
@@ -68,54 +71,38 @@ struct SecretCardView: View {
         }
     }
 
-    private var full: some View {
+    private var request: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if open {
-                header
-            } else {
-                Button(action: toggle) { settledLine(open: true) }
-                    .buttonStyle(.plain)
-            }
+            if open { header }
             headline
             details
             if let save = card.save { vault(save) }
             if card.confirm != nil { changes }
             if let label = words.wordsLabel { agentWords(label) }
-            if open, card.ask != nil { field }
-            if open { actions }
+            if open, answers, card.ask != nil { field }
+            if open, answers { ChatAnswers(request: card.request) { actions } }
         }
-        .padding(14)
     }
 
     private var header: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "key.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Quiet.ask)
-                .frame(width: ToolIcon.side, height: ToolIcon.side)
-            Text(words.provider)
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.ink2)
-            Text("·").font(Quiet.Fonts.kicker).foregroundStyle(Quiet.faint)
-            Text("Needs approval")
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.ask)
-            Spacer(minLength: 8)
+        AskHeader {
+            KindIcon(symbol: "key", color: Quiet.ink2, size: 12)
+            Text(words.provider).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(1)
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 Text(card.left(now: context.date))
                     .font(Quiet.Fonts.time)
-                    .foregroundStyle(Quiet.faint)
+                    .foregroundStyle(Quiet.muted)
+                    .lineLimit(1)
                     .accessibilityIdentifier("secret-left")
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     /// "Agent “Release” asks for GitHub PAT": the agent's title quoted as its own.
     private var headline: some View {
-        (Text("Agent ").foregroundColor(Quiet.muted) + Text(words.agent).fontWeight(.semibold)
+        (Text("Agent ").foregroundColor(Quiet.ink2) + Text(words.agent).fontWeight(.semibold)
             + Text(" \(words.verb) ") + Text(words.what).fontWeight(.semibold))
-            .font(.body)
+            .font(.callout)
             .foregroundStyle(Quiet.ink)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("secret-title")
@@ -127,21 +114,21 @@ struct SecretCardView: View {
         let said = words
         return VStack(alignment: .leading, spacing: 4) {
             if !said.requester.isEmpty {
-                Text(said.requester).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                Text(said.requester).font(.footnote).foregroundStyle(Quiet.ink2)
             }
             if said.items.count == 1, let item = said.items.first {
-                Text(item.words).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                Text(item.words).font(.footnote).foregroundStyle(Quiet.ink2)
             } else {
                 ForEach(Array(said.items.enumerated()), id: \.offset) { _, item in
                     (Text(item.title).foregroundColor(Quiet.ink2) + Text("  " + item.words).foregroundColor(Quiet.muted))
-                        .font(Quiet.Fonts.meta)
+                        .font(.footnote)
                 }
             }
             if let save = said.save {
-                Text(save).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                Text(save).font(.footnote).foregroundStyle(Quiet.ink2)
             }
             if let origin = said.origin {
-                Text(origin).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                Text(origin).font(.footnote).foregroundStyle(Quiet.ink2)
                     .accessibilityIdentifier("secret-origin")
             }
         }
@@ -160,8 +147,8 @@ struct SecretCardView: View {
         let current = picked(save)
         let names = Dictionary(words.vaults.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         return HStack(spacing: 8) {
-            Text("Save to").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-            if open && save.vaults.count > 1 {
+            Text("Save to").font(.footnote).foregroundStyle(Quiet.ink2)
+            if open, answers, save.vaults.count > 1 {
                 HStack(spacing: 6) {
                         ForEach(save.vaults, id: \.id) { option in
                             let on = option.id == current
@@ -179,7 +166,7 @@ struct SecretCardView: View {
                                     .overlay(
                                         RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
                                             .strokeBorder(on ? Color.clear : Quiet.rule2))
-                                    .contentShape(Rectangle())
+                                    .tapArea(above: 7, below: 7, sides: 3)
                             }
                             .buttonStyle(.plain)
                             .disabled(pressed != nil)
@@ -201,7 +188,7 @@ struct SecretCardView: View {
             ForEach(Array(words.changes.enumerated()), id: \.offset) { index, change in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(change.title)
-                        .font(.subheadline.weight(.medium))
+                        .secondFont(.medium)
                         .foregroundStyle(Quiet.ink)
                     if !change.detail.isEmpty {
                         Text(change.detail)
@@ -227,11 +214,15 @@ struct SecretCardView: View {
             .autocorrectionDisabled()
             .submitLabel(.send)
             .onSubmit { if let send = sendButton { press(send) } }
+            .focused($typing)
             .font(.body)
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
-            .background(Quiet.paper, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Quiet.rule2))
+            // The room around the text writes too.
+            .contentShape(Rectangle())
+            .onTapGesture { typing = true }
+            .background(Quiet.paper, in: RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: ChatButtonStyle.radius, style: .continuous).strokeBorder(Quiet.rule2))
             .disabled(pressed != nil)
             .accessibilityIdentifier("secret-ask-field")
     }
@@ -253,8 +244,8 @@ struct SecretCardView: View {
         let said = words
         return VStack(alignment: .leading, spacing: 6) {
             Text(label)
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.faint)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Quiet.muted)
             if let reason = said.reason {
                 Text(reason)
                     .font(.footnote)
@@ -281,29 +272,24 @@ struct SecretCardView: View {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     if let first = choices.first {
-                        Button { press(first.button) } label: { label(first.choice.label) }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.large)
+                        Button(first.choice.label) { press(first.button) }
+                            .buttonStyle(ChatButtonStyle(primary: true, dimmed: pressed != nil || !Self.ready(card, typed: typed)))
                             .disabled(!Self.ready(card, typed: typed))
                             .accessibilityIdentifier("secret-choice-\(first.choice.scope.rawValue)")
                     }
                     if let deny {
-                        Button(role: .cancel) { press(deny) } label: { label(deny.text) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
+                        Button(deny.text, role: .cancel) { press(deny) }
+                            .buttonStyle(ChatButtonStyle(dimmed: pressed != nil))
                             .accessibilityIdentifier("secret-deny")
                     }
                 }
                 if choices.count > 1 {
-                    HStack(spacing: 8) {
+                    // How far each goes is read whole.
+                    AdaptiveStack(spacing: 8) {
                         ForEach(choices.dropFirst()) { option in
-                            Button { press(option.button) } label: {
-                                Text(option.choice.label).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.regular)
-                            .accessibilityIdentifier("secret-choice-\(option.choice.scope.rawValue)")
+                            Button(option.choice.label) { press(option.button) }
+                                .buttonStyle(ChatButtonStyle(dimmed: pressed != nil))
+                                .accessibilityIdentifier("secret-choice-\(option.choice.scope.rawValue)")
                         }
                     }
                 }
@@ -319,55 +305,30 @@ struct SecretCardView: View {
         var id: String { choice.data }
     }
 
-    private func label(_ text: String) -> some View {
-        Text(text).font(.body.weight(.semibold)).lineLimit(1).frame(maxWidth: .infinity)
-    }
-
     private var settled: some View {
-        Button(action: toggle) { settledLine(open: false) }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-    }
-
-    private func settledLine(open: Bool) -> some View {
         let said = words
         let outcome = said.outcome ?? ""
-        return HStack(spacing: 6) {
-            Image(systemName: Self.symbol(card.decision?.state))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Self.tone(card.decision?.state))
-                .frame(width: 16)
-            Text(outcome)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Quiet.ink2)
-                .fixedSize()
-            Image(systemName: "key")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Quiet.muted)
-                .frame(width: ToolIcon.side, height: ToolIcon.side)
-                .accessibilityHidden(true)
-            Text(open ? said.provider : "\(said.agent) · \(said.what)")
-                .font(.footnote)
-                .foregroundStyle(Quiet.muted)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 4)
-            Image(systemName: open ? "chevron.up" : "chevron.down")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Quiet.faint)
+        return VStack(alignment: .leading, spacing: 4) {
+            QuietLine(
+                symbol: Self.symbol(card.decision?.state), tone: Self.tone(card.decision?.state), lead: outcome,
+                what: opened ? said.provider : "\(said.agent) · \(said.what)", open: opened
+            ) { opened.toggle() }
+            .accessibilityLabel(Text(verbatim: "\(outcome): agent \(said.agent), \(said.what)"))
+            .accessibilityHint(opened ? "Folds the request" : "Shows the request")
+            if opened {
+                request
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .chatCard()
+                    .transition(.opacity)
+            }
         }
-        .frame(minHeight: 24)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(outcome): agent \(said.agent), \(said.what)"))
-        .accessibilityHint(open ? "Folds the request" : "Shows the request")
     }
 
     static func symbol(_ state: WireSecretState?) -> String {
         switch state {
-        case .allowed: "checkmark.circle.fill"
-        case .denied: "xmark.circle.fill"
+        case .allowed: "checkmark.circle"
+        case .denied: "xmark.circle"
         case .expired: "clock"
         default: "minus.circle"
         }
@@ -375,15 +336,10 @@ struct SecretCardView: View {
 
     static func tone(_ state: WireSecretState?) -> Color {
         switch state {
-        case .allowed: Quiet.live
-        case .denied: Quiet.alarm
+        case .allowed: Quiet.liveInk
+        case .denied: Quiet.alarmInk
         default: Quiet.muted
         }
-    }
-
-    private func toggle() {
-        scroll?.holdPlace()
-        withAnimation(.quietMotion) { opened.toggle() }
     }
 
     /// A choice or Deny; a save's choice carries the vault picked here, an

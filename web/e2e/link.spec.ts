@@ -128,7 +128,7 @@ test("a send whose link died after it went goes again once on the next, and asks
   await expect(first).toHaveCount(0);
   const second = mine(page, "Second thought");
   await second.locator(".failed-mark").click();
-  await page.getByRole("dialog", { name: "Send this again?" }).getByRole("button", { name: "Send Again" }).click();
+  await page.getByRole("dialog", { name: "Send this again?" }).getByRole("button", { name: "Send again" }).click();
   await expect(second.locator(".receipt")).toHaveText("Read");
   await expect(second).toHaveCount(1);
   expect((await link()).heard).toHaveLength(1);
@@ -152,5 +152,5 @@ test("going offline shows the link down at once, and coming back online replaces
   await expect(page.locator(".sidebar .banner")).toBeVisible();
   await context.setOffline(false);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(page.locator(".link-dot.link-online")).toBeVisible({ timeout: 5_000 });
+  await expect(page.locator('[data-link="online"]')).toBeVisible({ timeout: 5_000 });
 });

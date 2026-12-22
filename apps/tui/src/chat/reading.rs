@@ -149,7 +149,11 @@ impl ChatView {
                         .topic(&topic)
                         .map_or_else(|| "Agent".to_owned(), |t| t.title.clone()),
                 };
-                self.reader = Some(Reader::new(who, found.text.trim().to_owned()));
+                self.reader = Some(match &found.approval {
+                    // An approval's text only sums it up: all it asks.
+                    Some(asked) => Reader::call(who, vendetta_kit::approval::card(asked)),
+                    None => Reader::new(who, found.text.trim().to_owned()),
+                });
                 self.mouse_to_terminal(true);
             }
             Act::SendAgain | Act::Discard | Act::SendNow | Act::Cancel => {

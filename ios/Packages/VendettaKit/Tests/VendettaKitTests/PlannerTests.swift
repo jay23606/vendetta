@@ -114,6 +114,21 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(list.count(in: "dot"), 0)
     }
 
+    /// Today ends with the day in the hub's zone, and the sections are read again then.
+    func testTasksDueTodayLeadUntilTheHubsDayEnds() {
+        let list = TaskList(available: true, tasks: [
+            PersonalTask(id: "late", hash: "h", title: "Late", deadline: .moment(date("2026-10-24T08:00:00Z"), zone: athens), projectIds: ["shop"]),
+            PersonalTask(id: "today", hash: "h", title: "Today's", deadline: .day("2026-10-24", zone: athens), projectIds: ["shop"]),
+            PersonalTask(id: "next", hash: "h", title: "Next", deadline: .day("2026-10-26", zone: athens), projectIds: ["shop"]),
+        ], timezone: athens)
+        let noon = date("2026-10-24T09:00:00Z")
+        XCTAssertEqual(list.sections(byProject: true, at: noon).map(\.title), ["Overdue", "Today", "shop"])
+        XCTAssertEqual(list.sections(byProject: true, at: noon).map(\.overdue), [true, false, false])
+        XCTAssertEqual(list.sections(byProject: false, at: noon).map(\.title), ["Overdue", "Today", "Upcoming"])
+        XCTAssertEqual(list.nextBoundary(after: noon), date("2026-10-24T21:00:00Z"))
+        XCTAssertNil(TaskList(available: true).nextBoundary(after: noon))
+    }
+
     func testHubTimesParseFractionsAndDays() {
         XCTAssertEqual(HubTime.parse("2026-10-24T06:08:03.047733Z"), HubTime.parse("2026-10-24T06:08:03Z"))
         XCTAssertEqual(HubTime.parse("2026-10-24T09:08:03+03:00"), HubTime.parse("2026-10-24T06:08:03Z"))
@@ -151,6 +166,7 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(status.schedules.map(\.id), ["daily", "launch"])
         let daily = status.schedules[0]
         XCTAssertTrue(daily.recoveryNeeded)
+        XCTAssertFalse(daily.isOn, "paused until its last run is checked, so not counted as on")
         XCTAssertEqual(daily.lastOutcome?.status, .uncertain)
         XCTAssertTrue(daily.lastOutcome!.status.troubled)
         XCTAssertNil(daily.nextRun, "blocked until acknowledged")
@@ -237,10 +253,10 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(runs[1].trigger, "webhook deploy")
         XCTAssertFalse(runs[1].manual)
         XCTAssertEqual(runs[1].replaced?.sessionId, "s1")
-        XCTAssertEqual(runs[1].replacedReason, "it was deleted from the history")
+        XCTAssertEqual(runs[1].replacedReason, "was deleted")
         XCTAssertNil(runs[0].trigger)
         XCTAssertTrue(runs[0].manual)
-        XCTAssertEqual(runs[0].replacedReason, "its provider no longer has it")
+        XCTAssertEqual(runs[0].replacedReason, "was gone from its harness")
     }
 
     func testSchedulesAndPreviewsCarryTheSchedulersTiming() {
@@ -362,7 +378,7 @@ final class PlannerTests: XCTestCase {
         let chat = AgentDeletion.chat("t-lead", title: "Release lead")
         XCTAssertEqual(chat.args, ["topic": "t-lead"])
         XCTAssertEqual(AgentDeletion.question([chat]), "Delete Release lead?")
-        XCTAssertEqual(AgentDeletion.question([chat, coach]), "Delete 2 Chats?")
+        XCTAssertEqual(AgentDeletion.question([chat, coach]), "Delete 2 chats?")
         XCTAssertTrue(AgentDeletion.message([chat]).hasPrefix("This deletes the chat and its history"))
         XCTAssertTrue(AgentDeletion.message([chat, coach]).hasPrefix("This deletes the chats and their history"))
         XCTAssertEqual(AgentDeletion.outcome(deleted: [chat], of: 1, error: nil), "Deleted Release lead")

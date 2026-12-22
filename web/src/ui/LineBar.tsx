@@ -1,10 +1,12 @@
 // Command mode's line: its state, what is said or heard, and Mute, Repeat, and End.
 import { Mic, MicOff, Repeat2, SkipForward, Square, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { store, useApp } from "../model/store";
+import { useAnswerGuard } from "./answerGuard";
 import { Button, cx } from "./common";
-import { isTextField } from "./viewport";
+import { goingWords, usePriorityCards } from "./PriorityCards";
+import { covered, isTextField } from "./viewport";
 
 export function useNow(every: number, on = true): number {
   const [now, setNow] = useState(() => Date.now());
@@ -23,7 +25,7 @@ export function CommandSince() {
   const now = useNow(30_000, !!since);
   if (!since) return null;
   const minutes = Math.floor((now - since) / 60_000);
-  return <span className="num">{minutes < 1 ? "· on just now" : `· on for ${minutes} min`}</span>;
+  return <span className="num">{minutes < 1 ? "· just started" : `· on for ${minutes} min`}</span>;
 }
 
 /** The words being read: what was read last of the text, up to where the reading is. */
@@ -35,9 +37,9 @@ function reading(text: string, progress: number): string {
   return (start > 0 ? "…" : "") + flat.slice(start, Math.max(at, Math.min(flat.length, start + 60))).trim();
 }
 
-/** The open line's state, what is said or heard, and Mute, Repeat, and End. */
-export function LineBar() {
-  const voice = useApp((s) => s.voiceMode);
+/** The open line's state, what is said or heard, and Mute, Repeat, and End. `strip`: an agent's sheet stands over all but it. */
+export function LineBar({ strip }: { strip: boolean }) {
+  const voice = useApp((s) => (s.command ? s.voiceMode : undefined));
   const phase = useApp((s) => s.voiceMode?.phase ?? "paused");
   const heard = useApp((s) => s.voiceMode?.heard ?? false);
   // Why the microphone failed, or a lesser way it listens: shown, never a silent line.
@@ -47,8 +49,8 @@ export function LineBar() {
   const sentAt = useApp((s) => s.voiceMode?.sentAt);
   const canRepeat = useApp((s) => !!s.voiceMode?.last);
   const spoken = useApp((s) => (s.speaker.current ? reading(s.speaker.current.text, s.speaker.progress) : ""));
+  const lookingAt = useApp((s) => s.command?.lookingAt);
   const looking = useApp((s) => (s.command?.lookingAt ? chat.displayName(s.state, s.command.lookingAt) : undefined));
-  const column = useApp((s) => !!s.command?.lookingAt);
   const thinking = phase === "sending" || phase === "waiting";
   // Stop ends the Master's turn, as the composer's Stop does.
   const master = useApp((s) => s.masterTopic);
@@ -58,12 +60,27 @@ export function LineBar() {
   const muted = phase === "muted";
   // What the device hears now, where it recognises words itself.
   const live = useApp((s) => s.commandLine?.words.live ?? "");
+  // The card its answer is on its way for is under the sheet: it counts down here meanwhile.
+  const going = useApp((s) => (strip ? s.commandLine?.pending : undefined));
+
+  // A and D answer by which approvals wait and whose chat is open: when either changes, a press may be meant for another.
+  const approvals = usePriorityCards().filter((card) => card.kind === "approval");
+  const [keysHeld] = useAnswerGuard(approvals.length ? [lookingAt, ...approvals.map((card) => card.message)].join("/") : undefined);
+  const held = useRef(keysHeld);
+  held.current = keysHeld;
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (document.querySelector("dialog[open], .menu-layer")) return;
       const target = event.target instanceof Element ? event.target : null;
+      const letter = event.key.toLowerCase();
+      // Whatever stands over the line, M mutes it; it listens again only in sight.
+      if (letter === "m" && !event.defaultPrevented && !(target && isTextField(target))) {
+        event.preventDefault();
+        if (!event.repeat) store.voiceMode?.setMuted(covered() || store.voiceMode.phase !== "muted");
+        return;
+      }
+      if (covered()) return;
       if (event.defaultPrevented) {
         // Escape left the agent's message box, which had no use for it: the column closes too.
         if (event.key === "Escape" && target?.closest(".command-column .composer") && document.activeElement !== target) store.lookAt(undefined);
@@ -78,11 +95,7 @@ export function LineBar() {
         return;
       }
       if (target && isTextField(target)) return;
-      const letter = event.key.toLowerCase();
-      if (letter === "m") {
-        event.preventDefault();
-        store.voiceMode?.setMuted(store.voiceMode.phase !== "muted");
-      } else if (letter === "r") {
+      if (letter === "r") {
         event.preventDefault();
         store.voiceMode?.repeat();
       } else if (letter === "a" || letter === "d") {
@@ -90,6 +103,7 @@ export function LineBar() {
         const line = store.commandLine;
         if (!line) return;
         event.preventDefault();
+        if (event.repeat || held.current) return;
         const text = line.answerLookedAt(letter === "a");
         if (text) store.showToast(text);
       }
@@ -98,7 +112,27 @@ export function LineBar() {
     return () => window.removeEventListener("keydown", key);
   }, []);
 
-  if (!voice) return null;
+  const end = (
+    <Button size="sm" variant="secondary" icon={<X size={14} />} onClick={() => store.leaveCommand()}>
+      End {!lookingAt && <kbd className="key-hint">Esc</kbd>}
+    </Button>
+  );
+  // The line opens once Vendetta answers.
+  if (!voice)
+    return (
+      <section className="line-bar tone-quiet" aria-label="Command line">
+        <span className="line-bar__orb" aria-hidden>
+          <MicOff size={14} />
+        </span>
+        <span className="line-bar__state" role="status" aria-live="polite">
+          Connecting
+        </span>
+        <span className="line-bar__detail" data-testid="line-detail">
+          Nothing is heard yet.
+        </span>
+        <span className="line-bar__actions">{end}</span>
+      </section>
+    );
   let state: string;
   let detail: string;
   let tone: string;
@@ -106,7 +140,7 @@ export function LineBar() {
     case "listening":
       state = "Listening";
       detail = heard ? (live ? `“${live}”` : "Hearing you…") : problem ?? (looking ? `looking at ${looking}` : "Say what you need.");
-      tone = heard ? "alarm" : "accent";
+      tone = "live";
       break;
     case "sending":
     case "waiting":
@@ -117,7 +151,7 @@ export function LineBar() {
     case "speaking":
       state = "Speaking";
       detail = spoken || "…";
-      tone = "live";
+      tone = "ready";
       break;
     case "muted":
       state = "Muted";
@@ -140,7 +174,7 @@ export function LineBar() {
         {muted ? <MicOff size={14} /> : <Mic size={14} />}
       </span>
       <span className="line-bar__state" role="status" aria-live="polite">
-        {state}
+        {going ? goingWords(going) : state}
       </span>
       <span className="line-bar__detail" data-testid="line-detail">
         {detail}
@@ -159,15 +193,19 @@ export function LineBar() {
             Skip
           </Button>
         )}
-        <Button size="sm" variant={muted ? "primary" : "secondary"} icon={muted ? <Mic size={14} /> : <MicOff size={14} />} pressed={muted} onClick={() => voice.setMuted(!muted)}>
-          {muted ? "Unmute" : "Mute"} <kbd className="key-hint">M</kbd>
-        </Button>
+        {going ? (
+          <Button size="sm" variant="secondary" icon={<X size={13} />} onClick={() => store.commandLine?.cancel()}>
+            Cancel
+          </Button>
+        ) : (
+          <Button size="sm" variant={muted ? "primary" : "secondary"} icon={muted ? <Mic size={14} /> : <MicOff size={14} />} pressed={muted} onClick={() => voice.setMuted(!muted)}>
+            {muted ? "Unmute" : "Mute"} <kbd className="key-hint">M</kbd>
+          </Button>
+        )}
         <Button size="sm" variant="secondary" className="line-bar__extra" icon={<Repeat2 size={14} />} disabled={!canRepeat || muted} onClick={() => voice.repeat()}>
           Repeat <kbd className="key-hint">R</kbd>
         </Button>
-        <Button size="sm" variant="secondary" icon={<X size={14} />} onClick={() => store.leaveCommand()}>
-          End {!column && <kbd className="key-hint">Esc</kbd>}
-        </Button>
+        {end}
       </span>
     </section>
   );

@@ -28,6 +28,7 @@ const { winEmit, docEmit, clearListeners } = vi.hoisted(() => {
     window: win,
     document: { ...doc, visibilityState: "visible", hasFocus: () => true, title: "", documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } } },
     location: { hash: "", pathname: "/", search: "" },
+    history: { state: null, replaceState() {} },
   });
   return {
     winEmit: (type: string) => win.dispatchEvent(new Event(type)),
@@ -185,7 +186,7 @@ describe("a conversation link no chat here is known by", () => {
       await vi.advanceTimersByTimeAsync(500);
     }
     await done;
-    expect(toasts).toEqual(["Vendetta can’t find that conversation"]);
+    expect(toasts).toEqual(["Vendetta can't find that conversation"]);
     expect(asked().length).toBeLessThan(13);
   });
 });
@@ -1164,7 +1165,7 @@ describe("a frame the client cannot apply", () => {
     // Again soon after: said, and no loop.
     store.frameFailed(new Error("still unreadable"), { type: "snapshot" });
     expect(resyncs).toBe(1);
-    expect(store.toast).toMatchObject({ error: true, text: "Couldn’t read a snapshot update from Vendetta: still unreadable" });
+    expect(store.toast).toMatchObject({ error: true, text: "Couldn't read a snapshot update from Vendetta: still unreadable" });
     vi.unstubAllGlobals();
   });
 });
@@ -1287,7 +1288,7 @@ describe("plugin pages", () => {
   it("routes a plugin page by its address", () => {
     expect(parseRoute("#/p/dashboard/overview")).toEqual({ kind: "plugin", plugin: "dashboard", page: "overview" });
     expect(routePath({ kind: "plugin", plugin: "dashboard", page: "overview" })).toBe("p/dashboard/overview");
-    expect(parseRoute("#/overview")).toEqual({ kind: "home" });
+    expect(parseRoute("#/overview")).toEqual({ kind: "overview" });
   });
 
   it("asks once for a page shown twice, takes only its newest ask's reply, and applies patches that follow on", () => {

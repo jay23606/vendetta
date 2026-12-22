@@ -1,10 +1,10 @@
 // Live code-change cards shown inside a running turn's chat messages,
 // reusing the diff viewer's `.ui-file`, `.ui-stats`, `.ui-hunk`, and `.ui-line` styles.
-import { AlertCircle, ArrowUpRight, Check, ChevronDown, ChevronRight } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Check, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type * as Wire from "../kit/wire";
 import { appLink } from "../model/store";
-import { cx } from "./common";
+import { FilePath, cx } from "./common";
 
 /** One file's bounded live diff: collapsed to its path, status, and +N −M until clicked. */
 function LiveEditCard({ editKey, status, file }: { editKey: string; status: Wire.EditStatus; file: Wire.EditFile }) {
@@ -13,10 +13,8 @@ function LiveEditCard({ editKey, status, file }: { editKey: string; status: Wire
     <section className={cx("ui-file live-edit", !open && "is-collapsed", `is-${status}`)} data-edit={editKey} data-status={status} aria-label={file.path}>
       <header className="ui-file__head">
         <button type="button" className="ui-file__toggle live-edit__toggle" aria-expanded={open} onClick={() => setOpen((was) => !was)} aria-label={`${open ? "Collapse" : "Expand"} ${file.path}`}>
-          {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-          <span className="ui-file__path" title={file.path}>
-            <bdi className="ui-file__path-text">{file.path}</bdi>
-          </span>
+          <ChevronRight size={14} className={cx("live-edit__chevron", open && "is-open")} aria-hidden />
+          <FilePath path={file.path} />
         </button>
         {file.new_file && <span className="ui-reason">New</span>}
         {status === "pending" && (

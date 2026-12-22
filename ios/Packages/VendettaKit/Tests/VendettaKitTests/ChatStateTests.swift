@@ -259,7 +259,7 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(state.tree(exited: true).written.count, 11, "shown, nothing moves")
     }
 
-    /// Mark as Read covers the list's nesting, whatever a view hides: a chat
+    /// Mark as read covers the list's nesting, whatever a view hides: a chat
     /// and every row beneath each of its rows, a project's section, and all
     /// of them, the Master first and any chat in no row last.
     func testMarkAsReadCoversTheListsNesting() {
@@ -286,7 +286,7 @@ final class ChatStateTests: XCTestCase {
         let tree = Tree(
             list: .written([("g1", "p", rows)]), topics: topics, groups: ["g1": ProjectGroup(id: "g1", name: "p")], filter: "",
             exited: true, starting: [], project: nil)
-        let lines = tree.sections[0].rows[0].lines(folded: FoldedTeams(), searching: false)
+        let lines = tree.sections[0].rows[0].lines(folded: FoldedTeams())
         XCTAssertEqual(lines.count, length + 1, "nobody is lost")
         XCTAssertEqual(lines.map(\.depth).max(), Tree.deepest)
         XCTAssertEqual(lines.filter { $0.depth == Tree.deepest }.count, length + 1 - Tree.deepest)
@@ -327,12 +327,12 @@ final class ChatStateTests: XCTestCase {
         let team: [ChatAction] = [.removeFromManager, .teamChoices, .stopManaging]
         XCTAssertFalse(actions("t2").contains(where: team.contains))
         XCTAssertFalse(actions("tm").contains(where: team.contains))
-        // A manager's team model and effort sit with its team, before Stop Managing.
+        // A manager's team model and effort sit with its team, before Stop managing.
         XCTAssertEqual(actions("lead").suffix(5), [.teamChoices, .stopManaging, .restart, .stop, .delete])
     }
 
     /// A sub-manager leaves its manager's team keeping its own; releasing
-    /// it, as Stop Managing would, only takes it out, so that waits until it
+    /// it, as Stop managing would, only takes it out, so that waits until it
     /// heads no team. Nobody manages a manager above it.
     func testASubManagersMenuAndCycles() {
         var state = ChatState()
@@ -618,7 +618,7 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(info.limits?.first?.usedPercent, 5)
         XCTAssertEqual(AgentInfo.tokens(950), "950")
         XCTAssertEqual(AgentInfo.tokens(12_340), "12.3k")
-        XCTAssertEqual(AgentInfo.tokens(713_695), "714k")
+        XCTAssertEqual(AgentInfo.tokens(713_695), "713k")
         XCTAssertEqual(AgentInfo.tokens(1_000_000), "1M")
         XCTAssertEqual(AgentInfo.tokens(4_500_000), "4.5M")
         let now = Date(timeIntervalSince1970: 0)
@@ -737,7 +737,7 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(state.rowPreview("t1", state: .running), "Thinking…")
         // Interrupted before a word: the row says the agent's state.
         XCTAssertEqual(state.rowPreview("t1", state: .idle), "Ready")
-        XCTAssertEqual(state.rowPreview("t1", state: .exited), "Exited")
+        XCTAssertEqual(state.rowPreview("t1", state: .exited), "Ended")
         _ = state.apply(messageEvent(7, [
             "id": "300", "topic": "t1", "from": "agent", "ts": 4000, "format": "progress",
             "responses": ["Weighing the options", "Second reply"], "thinking": [0], "rev": 1,

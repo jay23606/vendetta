@@ -279,16 +279,18 @@ impl Plugin {
             } else {
                 "open"
             };
-            let mut kicker = format!("Mark {}", comment.mark);
-            if !origin.is_empty() {
-                kicker.push_str(" · ");
-                kicker.push_str(&origin);
-            }
-            if outdated {
-                kicker.push_str(", changed since");
+            let since = if outdated {
+                "changed since"
             } else if at.is_none() && file.lazy && comment.line.is_some() {
-                kicker.push_str(" · load the diff for its line");
-            }
+                "load the diff for its line"
+            } else {
+                ""
+            };
+            let kicker = [origin.as_str(), since]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
             let note = self
                 .texts
                 .notes

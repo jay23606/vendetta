@@ -167,9 +167,7 @@ extension MockSocket {
         var topic: [String: JSON] = [
             "id": .string(id), "title": .string(names[id] ?? title), "state": .string(stopped.contains(id) ? "exited" : state),
             "group": .string(group),
-            "provider": .string(
-                ["t-approval", "t-docs", "t-payments"].contains(id) ? "codex"
-                    : ["t-question", "t-banner", "t-notes"].contains(id) ? "omp" : "claude"),
+            "provider": .string(provider(id)),
             "master": .bool(master), "manager": .bool(teams[id] != nil), "read": "0", "created_ms": 0,
             "muted": .bool(muted.contains(id)), "kept": false, "ephemeral": false, "reload_pending": false,
         ]
@@ -199,6 +197,8 @@ extension MockSocket {
         }
         // Checklist's Claude runs an older build than a launch starts now, until restarted.
         if let build = staleBuilds[id], restarted[id] == nil, topic["state"] != "exited" { topic["stale_build"] = build }
+        // This one asks before nothing.
+        if id == "t-running" { topic["permission_mode"] = "bypassPermissions" }
         // MUX_BACKGROUND names a running chat whose turn ended twelve minutes ago with two
         // background jobs still running.
         if id == ProcessInfo.processInfo.environment["MUX_BACKGROUND"], topic["state"] == "running" {
@@ -220,7 +220,7 @@ extension MockSocket {
         if let until = MockSocket.snoozed[id] { topic["snoozed_until_ms"] = .number(until) }
         if MockSocket.settledChats.contains(id) { topic["settled"] = ["at_ms": .number(base - 3_600_000), "why": "manual"] }
         if let git = MockSocket.gitTotals[id] { topic["git"] = git }
-        topic["sandbox"] = sandboxes[id]
+        topic["sandbox"] = Self.stoppedSandboxes.contains(id) ? ["name": "home", "state": "stopped"] : sandboxes[id]
         topic["checkout"] = checkout(id, group: group)
         topic["declared"] = declaredChats[id].map { ["folder": .string(Self.shopFolder), "id": .string($0), "paused": false, "idle_stopped": false] }
         for (key, value) in MockSharing.shared.fields(id, group: group) { topic[key] = value }
@@ -281,6 +281,10 @@ extension MockSocket {
             topics.append(Self.topic("t-long", "Manage Team Agents and Their Changes", "running", group: "g-mux"))
             Self.holdLongChat()
         }
+        // A row with everything to say (MUX_CROWDED=1): a long title, a host, a sandbox, a project and a branch.
+        if ProcessInfo.processInfo.environment["MUX_CROWDED"] == "1" {
+            topics.append(Self.topic("t-crowded", "Reconnect the app link with a backoff that grows", "running", group: "g-mux"))
+        }
         topics += MockPerf.topics()
         topics.append(Self.topic("t-notes", "Wire the release notes into the docs site", "running", group: "g-mux"))
         topics.append(Self.topic("t-audit", "Audit the voice limit across every client", "idle", group: "g-mux"))
@@ -289,7 +293,7 @@ extension MockSocket {
         topics.append(Self.topic("t-banner", "Holiday banner", "idle", group: "g-shop"))
         topics.append(Self.topic("t-payments", "Payment retries", "running", group: "g-shop"))
         topics.append(Self.topic("t-tax", "Tax rules", "idle", group: "g-shop"))
-        topics.append(Self.topic("t-grocery", "Grocery list", "idle", group: "g-groceries"))
+        topics.append(Self.topic("t-grocery", ProcessInfo.processInfo.environment["MUX_LONG_TITLE"] == nil ? "Grocery list" : "Plan the groceries for the whole of next week", "idle", group: "g-groceries"))
         topics.append(Self.topic("t-pantry", "Pantry check", "exited", group: "g-groceries"))
         // A project whose only conversation ended.
         topics.append(Self.topic("t-legacy", "Old migration", "exited", group: "g-legacy"))
@@ -341,7 +345,7 @@ extension MockSocket {
         messages.append(message(
             90, "t-approval", "owner", 5.5, "Push the release tag too",
             ["outcome": "rejected", "reason": "The agent is waiting on an approval. Nothing was sent; send it again once it is answered."]))
-        messages += Self.approvals.map { Self.approvalMessage($0, base: base) }
+        messages += (Self.dialogsInTerminal ? [] : Self.approvals).map { Self.approvalMessage($0, base: base) }
         messages += Self.secretMessages(base: base)
         messages.append(message(7, "t-running", "agent", 3.5, "", ["kind": "image", "blobs": [chart]]))
         // Videos and photos an agent sent, an album mixing both, and the owner's marks on it.
@@ -566,6 +570,10 @@ extension MockSocket {
         // MUX_QUEUE_SENDING=<topic>: its queue is empty, its last message still with the agent.
         if let topic = ProcessInfo.processInfo.environment["MUX_QUEUE_SENDING"] {
             queues.append(["topic": .string(topic), "items": [], "sending": "9", "paused": false])
+        }
+        // `MUX_QUEUE_STOPPED=t-thinking`: a queue stopped by a refused message.
+        if let topic = ProcessInfo.processInfo.environment["MUX_QUEUE_STOPPED"] {
+            queues.append(["topic": .string(topic), "items": [["id": "p1", "text": "Then update the changelog"]], "paused": true])
         }
         snapshot["queues"] = .array(queues)
         snapshot["seq"] = .number(Double(seq))

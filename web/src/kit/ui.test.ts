@@ -38,7 +38,7 @@ import {
   readHunks,
   markNote,
   treeEntries,
-  treeRows,
+  treeFiles,
 } from "./ui";
 
 const page = (nodes: UiPage["nodes"], root = "top"): UiPage => ({ rev: 1, title: "T", root, nodes });
@@ -177,14 +177,12 @@ describe("plugin UI", () => {
     expect(next[1].lines[0]).toMatchObject({ text: "c", new: 2 });
   });
 
-  it("folds folders to their common path", () => {
-    const rows = treeRows([
-      { path: "crates/kit/src/ui.rs", status: "modified", add: 3, del: 1 },
-      { path: "crates/kit/src/diff.rs", status: "added", add: 40, del: 0 },
-      { path: "web/src/kit/ui.ts", status: "modified", add: 2, del: 2 },
-      { path: "README.md", status: "modified", add: 1, del: 0 },
+  it("lists a tree's files in the order given, junk left out", () => {
+    const files = treeFiles([{ path: "crates/kit/src/ui.rs", status: "modified", add: 3, del: 1, node: "f:0" }, "junk", { path: "README.md", status: "added", add: 40 }]);
+    expect(files).toEqual([
+      { path: "crates/kit/src/ui.rs", status: "modified", add: 3, del: 1, node: "f:0" },
+      { path: "README.md", status: "added", add: 40, del: 0 },
     ]);
-    expect(rows.map((r) => `${"  ".repeat(r.depth)}${r.name}`)).toEqual(["crates/kit/src", "  ui.rs", "  diff.rs", "web/src/kit", "  ui.ts", "README.md"]);
   });
 
   it("words where a mark is, and keeps a range within 50 lines", () => {
@@ -280,13 +278,11 @@ describe("plugin UI", () => {
       "tree:2": { kind: "file_tree", entries: [{ path: "b/three.ts", status: "untracked", add: 3, del: 0, node: "f:2" }] },
       other: { kind: "text", entries: [{ path: "no.ts" }] },
     });
-    const rows = treeRows(treeEntries(held, held.nodes.tree));
-    expect(rows.flatMap((r) => (r.kind === "file" ? [[r.file.path, r.file.status]] : []))).toEqual([
+    expect(treeFiles(treeEntries(held, held.nodes.tree)).map((f) => [f.path, f.status])).toEqual([
       ["a/one.ts", "modified"],
       ["a/two.ts", "staged"],
       ["b/three.ts", "untracked"],
     ]);
-    expect(rows.map((r) => r.name)).toEqual(["a", "one.ts", "two.ts", "b", "three.ts"]);
     expect(treeEntries(held, { kind: "file_tree" })).toEqual([]);
   });
 

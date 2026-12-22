@@ -1,10 +1,11 @@
 // One tool-call line inside a shown response: expands on demand via `tool_detail`
 // to show pretty-printed input, capped tail output, status, and truncation notes.
-import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { AlertCircle, Check, ChevronRight, Loader2 } from "lucide-react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { parseToolLine } from "../kit/models";
 import type * as Wire from "../kit/wire";
 import { store, useApp } from "../model/store";
+import { HoldPlace } from "./chat/holdPlace";
 import { cx } from "./common";
 import { ToolLine } from "./Markdown";
 
@@ -49,6 +50,8 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
   }, [everything, toolKey, topic]);
 
   const expandRef = useRef<() => Promise<void>>(async () => {});
+  const holdPlace = useContext(HoldPlace);
+  const line = useRef<HTMLButtonElement>(null);
 
   if (!toolKey) {
     return (
@@ -73,6 +76,8 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
     setLoading(true);
     const fetched = await store.fetchToolDetail(topic, toolKey);
     if (seq.current !== req) return;
+    // It may come long after the press held the chat's place.
+    if (!autoOpened.current && line.current) holdPlace?.(line.current);
     setLoading(false);
     setDetail(fetched);
   };
@@ -97,16 +102,12 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
       data-status={status}
     >
       <button
+        ref={line}
         type="button"
         className="tool-call__toggle"
         aria-expanded={open}
         onClick={() => void toggle()}
       >
-        {open ? (
-          <ChevronDown size={13} className="tool-call__chevron" aria-hidden />
-        ) : (
-          <ChevronRight size={13} className="tool-call__chevron" aria-hidden />
-        )}
         <ToolLine name={name} detail={summary} />
         {loading ? (
           <span className="tool-call__status is-loading" aria-label="Loading">
@@ -126,6 +127,7 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
             Failed
           </span>
         ) : null}
+        <ChevronRight size={14} className={cx("tool-call__chevron", open && "is-open")} aria-hidden />
       </button>
       {open && (
         <div className="tool-call__panel">

@@ -13,6 +13,8 @@ pub struct KitConstants {
     pub trust_note: String,
     pub no_reply: String,
     pub voice_seconds: i64,
+    pub answer_guard_ms: i64,
+    pub command_note_ms: i64,
     pub chats: String,
 }
 
@@ -24,6 +26,8 @@ pub fn kit_constants() -> KitConstants {
         trust_note: TRUST_NOTE.into(),
         no_reply: NO_REPLY.into(),
         voice_seconds: VOICE_SECONDS,
+        answer_guard_ms: ANSWER_GUARD_MS,
+        command_note_ms: COMMAND_NOTE_MS,
         chats: CHATS.into(),
     }
 }
@@ -81,12 +85,6 @@ pub fn approval_card(approval: String) -> Option<crate::approval::ApprovalCard> 
     serde_json::from_str(&approval)
         .ok()
         .map(|approval| crate::approval::card(&approval))
-}
-
-/// Where each message sits among the approvals next to it.
-#[uniffi::export]
-pub fn approval_group_places(approvals: Vec<bool>) -> Vec<crate::approval::GroupPlace> {
-    crate::approval::group_places(&approvals)
 }
 
 /// One entry of the search popup's list (`switcher::Choice`): a chat, or a project.
@@ -411,6 +409,11 @@ pub fn declared_state_label(state: String) -> String {
         .to_owned()
 }
 
+#[uniffi::export]
+pub fn chat_notes(chat: crate::chat_notes::ChatHolds, now_ms: i64) -> Vec<String> {
+    crate::chat_notes::chat_notes(&chat, now_ms)
+}
+
 /// A declared agent's state with why the worker says.
 #[uniffi::export]
 pub fn declared_detail(state: String, reason: Option<String>) -> String {
@@ -697,37 +700,10 @@ pub fn photo_edit_arrow_head(from: KitPoint, to: KitPoint, width: f64) -> Vec<Ki
         .collect()
 }
 
-/// A harness's Login row on a place (`logins::row`); `options` is
-/// `agents options`' JSON, `place` empty for the host. Empty when the
-/// options do not read.
+/// The one of a project's `places` (JSON) a chat runs on, by its name; none
+/// when the project has no place there (`placement::place_of_chat`).
 #[uniffi::export]
-pub fn logins_row(
-    options: String,
-    place: String,
-    provider: String,
-) -> Vec<crate::logins::KitLoginEntry> {
-    crate::logins::parse(&options)
-        .map(|options| crate::logins::row(&options, &place, &provider))
-        .unwrap_or_default()
-}
-
-/// What placement rules deny a harness on a place (`placement::verdict`);
-/// none when the options do not read.
-#[uniffi::export]
-pub fn placement_verdict(
-    options: String,
-    place: String,
-    provider: String,
-) -> Option<crate::placement::KitPlacementVerdict> {
-    let options = crate::logins::parse(&options)?;
-    Some(crate::placement::verdict(&options, &place, &provider))
-}
-
-/// The indexes of a harness's models offered on the picked login
-/// (`logins::models`).
-#[uniffi::export]
-pub fn logins_models(options: String, provider: String, login: String, source: String) -> Vec<u32> {
-    crate::logins::parse(&options)
-        .map(|options| crate::logins::models(&options, &provider, &login, &source))
-        .unwrap_or_default()
+pub fn placement_of_chat(places: String, chat: crate::placement::KitChatPlace) -> Option<String> {
+    let places: Vec<vendetta_app_wire::ProjectPlace> = serde_json::from_str(&places).ok()?;
+    crate::placement::place_of_chat(&places, &chat)
 }

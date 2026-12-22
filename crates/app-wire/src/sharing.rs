@@ -160,13 +160,14 @@ pub struct AgentLogin {
     pub source: LoginSource,
 }
 
-/// A login a new agent of a harness can start on here, as the Login row
-/// names it ("Claude · This worker").
+/// A login a new agent of a harness can start on here.
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LaunchLogin {
     pub provider: LoginProvider,
     pub source: LoginSource,
+    /// What the Login row calls a harness's own login ("omp's own login");
+    /// it words the others by the place's computer ("Claude on desk").
     pub label: String,
 }
 

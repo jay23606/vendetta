@@ -3,6 +3,9 @@
 import { expect, test } from "vitest";
 import { all, go, mock, openApp, openRuns, reloadApp, screen, sentFrames, waitFor, within } from "../test/app";
 
+/** The file a card is for: its name, then its folder, the whole path on hover. */
+const file = (card: HTMLElement | null) => card?.querySelector(".file-path");
+
 test("renders live edit cards from the fixture, expands/collapses diffs, and applies deltas", async () => {
   const { user } = await openApp("#/topic/t1");
   await mock("/live-edits?topic=t1&failed=1");
@@ -13,17 +16,18 @@ test("renders live edit cards from the fixture, expands/collapses diffs, and app
 
   await waitFor(() => expect(parseCard()).not.toBeNull());
   expect(parseCard()!).toHaveAttribute("data-status", "applied");
-  expect(parseCard()!).toHaveTextContent("src/parse.rs");
+  expect(file(parseCard())).toHaveAttribute("title", "src/parse.rs");
+  expect(file(parseCard())).toHaveTextContent(/^parse\.rs ?src$/);
   expect(parseCard()!).toHaveTextContent("+1");
   expect(parseCard()!).toHaveTextContent("−1");
 
   expect(newCard()!).toHaveAttribute("data-status", "pending");
-  expect(newCard()!).toHaveTextContent("src/new.rs");
+  expect(file(newCard())).toHaveAttribute("title", "src/new.rs");
   expect(newCard()!).toHaveTextContent("New");
   expect(newCard()!).toHaveTextContent("Pending");
 
   expect(failedCard()!).toHaveAttribute("data-status", "failed");
-  expect(failedCard()!).toHaveTextContent("src/config.rs");
+  expect(file(failedCard())).toHaveAttribute("title", "src/config.rs");
   expect(failedCard()!).toHaveTextContent("Failed");
 
   // Edit tool lines were replaced by cards; non-edit tool lines remain, in their run.
@@ -61,7 +65,7 @@ test("renders live edit cards from the fixture, expands/collapses diffs, and app
   const libCard = document.querySelector<HTMLElement>('.live-edit[data-edit="kc3"]');
   expect(libCard).not.toBeNull();
   expect(libCard!).toHaveAttribute("data-status", "pending");
-  expect(libCard!).toHaveTextContent("src/lib.rs");
+  expect(file(libCard)).toHaveAttribute("title", "src/lib.rs");
 });
 
 test("hides live edit cards when showLiveDiffs is off and sends live_diffs: false in hello", async () => {

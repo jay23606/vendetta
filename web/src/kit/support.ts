@@ -13,15 +13,6 @@ export interface PairingLink {
 /** Plain `ws://` is accepted on this device's loopback, where a development server runs. */
 const LOOPBACK_PLAIN = true;
 
-export function normalizeCode(code: string): string {
-  return kit.linkNormalizeCode(code);
-}
-
-/** Only `wss://` endpoints are accepted, except plain `ws://` on this device's loopback for development. */
-export function serverUrl(text: string): string | undefined {
-  return kit.linkServerUrl(text, LOOPBACK_PLAIN);
-}
-
 const found = (json: string | undefined): PairingLink | undefined => (json === undefined ? undefined : (JSON.parse(json) as PairingLink));
 
 /** `vendetta://pair?url=wss://…&code=…`, as printed by `vendetta app pair`. */
@@ -154,21 +145,6 @@ export function parseHistory(value: unknown): HistoryEntry[] {
   });
 }
 
-/** How long an agent's status has gone unreported, as its chat says it: "Status stale for 3h". */
-export function staleFor(staleMs: number | undefined, now = Date.now()): string | undefined {
-  return staleMs === undefined ? undefined : kit.wordsStaleFor(staleMs, now);
-}
-
-/** When a limited agent's usage limit resets, as its chat says it: "Resets in 2h 10m"; nothing without a time. */
-export function limitResets(resetsMs: number | undefined, now = Date.now()): string | undefined {
-  return resetsMs === undefined ? undefined : kit.wordsLimitResets(BigInt(Math.trunc(resetsMs)), BigInt(Math.trunc(now))) || undefined;
-}
-
-/** Background work keeping an ended turn running, as its chat says it: "Background · 2 jobs · 12m", since the turn ended. */
-export function backgroundWords(jobs: number, sinceMs: number | undefined, now = Date.now()): string {
-  return kit.wordsBackground(jobs, sinceMs, now);
-}
-
 /**
  * When auto-delete removes a stopped conversation, as its row says it: in days,
  * in hours under a day, in minutes under an hour; nothing without a time.
@@ -226,15 +202,15 @@ export function historyMoved(before: ChatState["topics"], after: ChatState["topi
 }
 
 /**
- * A history entry as shown: an exited one whose chat has come back takes the
- * chat's state, and one being resumed reads as starting.
+ * A history entry as shown: in its chat's state while that is live, newer than the
+ * history read, and one being resumed as starting.
  */
 export function shownEntry(entry: HistoryEntry, resuming: ReadonlyMap<string, Resuming>, topics: ChatState["topics"]): HistoryEntry {
   const chat = entry.topic ? topics[entry.topic] : undefined;
   // The chat's topic events are newer than the history read: keeping and the sandbox follow them.
   const kept = chat ? withMute(withSandbox(withKeep(entry, chat), chat), chat) : entry;
+  if (chat && chat.state !== "exited") return !entry.exited && kept.state === chat.state ? kept : live(kept, chat.state);
   if (!entry.exited) return kept;
-  if (chat && chat.state !== "exited") return live(kept, chat.state);
   return resuming.has(resumeKey(entry)) ? live(kept, "starting") : kept;
 }
 
@@ -323,8 +299,3 @@ export function fnv(text: string): number {
   return hash;
 }
 
-export function initials(name: string): string {
-  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const letters = words.slice(0, 2).map((w) => Array.from(w)[0].toUpperCase());
-  return letters.length ? letters.join("") : "?";
-}

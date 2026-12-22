@@ -260,6 +260,10 @@ extension MockSocket {
         if members.contains("t-master") { return refuse("The Master never joins a team") }
         switch action {
         case "create":
+            if Self.createsFailing > 0 {
+                Self.createsFailing -= 1
+                return refuse("vm is not linked to the coordinator")
+            }
             // No project is a chat in Chats, as the worker starts it; a record by its id, on a place.
             let record = args["project_id"].string.flatMap { id in Self.records.first { $0.id == id } }
             if args["project_id"].string != nil && record == nil { return refuse("project_unknown: no project has that id") }

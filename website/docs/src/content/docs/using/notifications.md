@@ -70,7 +70,7 @@ ranks them after the unmuted.
 A manager's reply to a team update ([Managers](/using/master/#managers)) is quiet by default: it
 shows in its chat, and alerts you only when the manager flags it. **Manager updates** in
 Settings (or `vendetta agent team-updates on`) makes every manager's reply alert like any
-reply. A manager's own **Notify on Team Updates** or **Quiet Team Updates** in its chat
+reply. A manager's own **Notify on team updates** or **Quiet team updates** in its chat
 menu (or `vendetta agent team-updates AGENT on|off`) overrides the global setting, and
 stays when the global setting changes. A muted manager, a muted sub-manager included,
 always gets quiet updates: its replies never reach you or its managers unflagged. A change
@@ -88,7 +88,7 @@ unread. Telegram and Discord send it silently.
 
 ## Unread
 
-A chat counts unread replies until you open it, or mark it read: **Mark as Read** in its
+A chat counts unread replies until you open it, or mark it read: **Mark as read** in its
 menu (a manager's whole team with it), a project's menu, **Alt+r** in the chooser, or
 **Shift+R** in the web client for every chat. Every device follows. The app badge, project
 dots, and the browser tab count every unmuted chat's unread replies. With exited agents
@@ -118,15 +118,16 @@ memory; restarting it drops them. An agent in a sandbox can't sound one.
 ## Live Activities
 
 On an iPhone with push set up ([The iPhone app](https://docs.vendetta.sh/running/iphone-app/)),
-the lock screen and Dynamic Island show a status activity for the whole fleet: a ring with
-one segment per agent in its state's colour, "2 need you" (else "3 working", "2 ready", or
-"All quiet") with the working and ready counts and the machines they run on, and the
-question and the approval waiting longest. Each shows its agent and wait, its text only with
-`preview` on, up to two answer buttons for a question and Open; Allow sits behind Face ID.
-An answer sends what the chat's card sends, and one that does not go through says so on the
-activity. With no ask waiting it shows one plain line of busy projects, such as
-"atlas-api 2 · infra 1 · shop 1", and how much of your plan's usage is left per window,
-in the attention colour under 20%. Only a question, an approval, or an alert makes a
+the lock screen and Dynamic Island show a status activity for all your agents, muted ones too;
+a muted one out of usage and the chats you snoozed or settled count nothing. An agent that waits alone
+leads with its name, the machine it runs on, and since when it waits ("since 09:26", "since Mon"), then what
+it asks (only with `preview` on), up to two answer buttons and Open. When several wait it leads with
+"3 need you", with "12 working" beside it, then the two longest waits; tap a row to open its chat, or hold
+the island to answer there. An approval's answers are Allow and Deny, both behind Face ID, and they show only
+where all it asks can be read, so an edit is opened instead; in the island a second approval offers Allow alone. An answer sends what the chat's card sends, and one
+that does not go through says so on the activity. When nobody waits it says "12 working" or
+"Nothing running", with a row per plan: how much is used and when it resets. The bar turns amber
+at 80% used and red at 95%. Only a question, an approval, or an alert makes a
 sound; a reply arrives silently. **Settings → Notifications → Live Activities** turns it off on that iPhone.
 
 An agent can show its own, such as a training's set and rest countdown, ranked above the

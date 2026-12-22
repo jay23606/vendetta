@@ -1,0 +1,115 @@
+/* MARK: Rail
+ * Every screen at the window's edge: an icon over its name, with a count or a dot beside the icon. */
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 0;
+  /* Its first item is level with the list's header and the panel's bar. */
+  padding: calc(var(--panel-gap) + 1px + (var(--bar) - var(--rail-item)) / 2) 0 var(--panel-gap);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.rail__item {
+  position: relative;
+  flex: none;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  width: 60px;
+  height: var(--rail-item);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--ink-2);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+.rail__item:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.rail__item.is-current {
+  background: var(--fill);
+  color: var(--ink);
+}
+.rail__item:focus-visible {
+  outline-offset: -2px;
+}
+.rail__icon {
+  position: relative;
+  display: grid;
+}
+.rail__label {
+  max-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail__count {
+  position: absolute;
+  left: calc(100% + 1px);
+  top: -4px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink-3);
+}
+.rail__count.is-asking {
+  color: var(--tone-ask-ink);
+}
+.rail__dot {
+  position: absolute;
+  right: -3px;
+  top: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.rail__space {
+  flex: 1;
+}
+.rail__ring {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.rail__ring-track {
+  stroke: currentColor;
+  stroke-opacity: 0.22;
+}
+.rail__ring-used {
+  stroke: var(--bar-low);
+}
+.rail__ring[data-fill="mid"] .rail__ring-used {
+  stroke: var(--bar-mid);
+}
+.rail__ring[data-fill="high"] .rail__ring-used {
+  stroke: var(--bar-high);
+}
+/* Its key, while Alt is held. */
+.rail__item .key-hint {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  background: var(--bg);
+}
+/* A short window keeps every screen in reach: names give way first. */
+@media (max-height: 620px) {
+  .rail {
+    --rail-item: 36px;
+  }
+  .rail__label {
+    display: none;
+  }
+}

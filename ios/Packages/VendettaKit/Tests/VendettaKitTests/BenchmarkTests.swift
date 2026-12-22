@@ -10,7 +10,7 @@ enum Bench {
     static let words = [
         "deploy", "cache", "tests", "release", "notes", "checkout", "anchor", "build", "pipeline", "schema",
         "migration", "the", "and", "with", "fixes", "panel", "server", "client", "socket", "worker", "queue",
-        "review", "branch", "merge", "commit", "Swift", "Rust", "React", "layout", "—", "→", "it’s", "`code`", "**bold**",
+        "review", "branch", "merge", "commit", "Swift", "Rust", "React", "layout", "—", "→", "it's", "`code`", "**bold**",
     ]
 
     struct Words {

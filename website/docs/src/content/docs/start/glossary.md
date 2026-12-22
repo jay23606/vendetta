@@ -70,7 +70,7 @@ default.
 **Kept.** A conversation marked so auto-delete never removes it.
 
 **Held prompt.** A message Vendetta accepted that waits until the agent takes input, as for a
-new agent that is still starting. Its mark reads Waiting until the agent reads it.
+new agent that is still starting. Its mark reads Queued until the agent reads it.
 
 **Restart.** Stopping an agent and resuming its conversation on the provider build a new launch
 gets now, after you update the provider.
@@ -205,8 +205,8 @@ its subtitles.
 
 **Cue.** One timed line of a track. You can suggest new wording for a cue as a mark.
 
-**Working line.** The line above the message box while an agent works: how long the turn has run, the
-tool call running now, and the plan's current step.
+**Working line.** The message box's top edge while an agent isn't ready: the plan's step in hand or the
+tool call running now, or what it waits for, and for how long.
 
 **Plan.** An agent's own todo list, kept live. It shows on the working line, in the chat, and
 on the agent's overview card.

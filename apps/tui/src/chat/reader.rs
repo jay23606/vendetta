@@ -2,6 +2,7 @@
 //! nothing beside it. The chooser lets go of the mouse while it shows, so the
 //! terminal's own selection copies its text as it reads.
 use super::markdown::wrap;
+use crate::approvals;
 use crate::dialog::{FG, MUTED};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
@@ -9,10 +10,14 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
+use vendetta_kit::approval::ApprovalCard;
 
 pub(crate) struct Reader {
     pub title: String,
+    /// What `C` copies.
     pub text: String,
+    /// An approval's call, drawn in its parts.
+    call: Option<ApprovalCard>,
     /// Lines down from the top.
     scroll: usize,
     /// The lines and height last drawn, for paging.
@@ -33,9 +38,17 @@ impl Reader {
         Reader {
             title,
             text,
+            call: None,
             scroll: 0,
             total: 0,
             height: 1,
+        }
+    }
+
+    pub(crate) fn call(title: String, call: ApprovalCard) -> Self {
+        Reader {
+            call: Some(call.clone()),
+            ..Reader::new(title, approvals::text(&call))
         }
     }
 
@@ -63,18 +76,17 @@ impl Reader {
             return;
         }
         let width = usize::from(area.width).max(8);
-        let lines: Vec<Line<'static>> = self
-            .text
-            .lines()
-            .flat_map(|line| {
-                let wrapped = wrap(&[Span::raw(line.to_owned())], width, Vec::new(), Vec::new());
-                if wrapped.is_empty() {
-                    vec![Line::default()]
-                } else {
-                    wrapped
-                }
-            })
-            .collect();
+        let bold = Style::default().add_modifier(Modifier::BOLD);
+        let lines: Vec<Line<'static>> = match &self.call {
+            Some(call) => std::iter::once(Line::styled(format!("⏺ {}", call.tool), bold))
+                .chain(approvals::rows(call, true, width))
+                .collect(),
+            None => self
+                .text
+                .lines()
+                .flat_map(|line| wrap(&[Span::raw(line.to_owned())], width, Vec::new(), Vec::new()))
+                .collect(),
+        };
         self.height = usize::from(area.height) - 2;
         self.total = lines.len();
         self.scroll = self.scroll.min(self.total.saturating_sub(self.height));

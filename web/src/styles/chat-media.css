@@ -44,8 +44,8 @@
   place-items: center;
   padding: 0;
   border: 0;
-  background: var(--color-paper-3);
-  color: var(--color-muted);
+  background: var(--fill);
+  color: var(--ink-2);
   cursor: zoom-in;
   overflow: hidden;
 }
@@ -67,9 +67,9 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: var(--color-photo-scrim);
-  color: var(--color-photo-ink);
-  font-size: var(--text-xl);
+  background: var(--photo-scrim);
+  color: var(--photo-ink);
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 .photo-grid {
@@ -79,7 +79,7 @@
 }
 .photo-grid .tile {
   aspect-ratio: 1;
-  border-radius: var(--radius-tag);
+  border-radius: var(--radius-control);
 }
 
 @keyframes fade {
@@ -88,6 +88,7 @@
   }
 }
 
+/* A recording, and the control that plays any sound. */
 .audio {
   display: flex;
   align-items: center;
@@ -101,10 +102,16 @@
   height: 32px;
   flex: none;
   border: 0;
-  border-radius: var(--radius-control);
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--panel);
   cursor: pointer;
+}
+.audio__play svg {
+  fill: currentColor;
+}
+.audio__play svg.spin {
+  fill: none;
 }
 .audio__play:disabled {
   opacity: 0.55;
@@ -116,9 +123,9 @@
   flex: 1;
 }
 .audio__time {
+  color: var(--ink-2);
   font-size: var(--text-xs);
-  color: var(--color-muted);
-  font: 400 var(--text-2xs) / 1.4 var(--font-mono);
+  line-height: 1.4;
 }
 .waveform {
   display: flex;
@@ -130,100 +137,148 @@
   flex: 1;
   min-width: 2px;
   border-radius: 1px;
-  background: color-mix(in oklab, var(--color-ink) 30%, transparent);
+  background: color-mix(in oklab, var(--ink) 30%, transparent);
 }
 .waveform span.is-played {
-  background: var(--color-ink);
+  background: var(--ink);
+}
+/* A file in a chat: a card with its name in ink and its size or length in grey. */
+.document,
+.audio-file {
+  width: min(420px, 100%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
 }
 .document {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  min-width: 240px;
-  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-control);
-  background: var(--color-paper-2);
-  box-shadow: inset 0 0 0 var(--rule-hair) var(--color-rule);
+  gap: 10px;
+  min-height: 52px;
+  padding: 7px 8px 7px 14px;
+}
+.document > svg {
+  flex: none;
+  color: var(--ink-2);
 }
 .document__body {
   display: grid;
   flex: 1;
   min-width: 0;
 }
-.document__name {
-  font-weight: 500;
-  font-size: var(--text-sm);
+.document__name,
+.audio-file__name {
+  min-width: 0;
   overflow: hidden;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 500 var(--text-xs) / 1.4 var(--font-mono);
 }
-.document__meta {
+.document__meta,
+.audio-file__meta,
+.audio-file__note {
+  color: var(--ink-2);
   font-size: var(--text-xs);
-  color: var(--color-muted);
+  line-height: 1.4;
 }
 .audio-file {
   display: grid;
-  gap: var(--space-xs);
-  width: min(360px, 100%);
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-control);
-  background: var(--color-paper-2);
-  box-shadow: inset 0 0 0 var(--rule-hair) var(--color-rule);
+  gap: 6px;
+  padding: 7px 8px 10px 14px;
 }
-.audio-file__head {
+.audio-file__head,
+.audio-file__player {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
   min-width: 0;
-  color: var(--color-muted);
+}
+.audio-file__head {
+  gap: 2px;
+  min-height: var(--control-sm);
 }
 .audio-file__name {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-ink);
-  font: 500 var(--text-xs) / 1.4 var(--font-mono);
-}
-.audio-file__meta,
-.audio-file__note {
-  font-size: var(--text-xs);
-  color: var(--color-muted);
 }
 .audio-file__player {
-  width: 100%;
-  height: 36px;
+  gap: 10px;
 }
-.audio-file__play {
-  justify-self: start;
+.audio-file__player > .audio-file__meta:last-child {
+  margin-right: 6px;
+}
+.audio-file__speed {
+  min-width: 34px;
+  padding: 0 4px;
+}
+.audio-file__buttons {
+  display: flex;
+  align-items: center;
+  margin-left: -4px;
+}
+/* A sound's place, or how loud it is: a thin bar on a track, with a knob. */
+input[type="range"].seek {
+  --at: 0%;
+  flex: 1;
+  min-width: 40px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  background: linear-gradient(to right, var(--ink) var(--at), color-mix(in oklab, var(--ink) 18%, transparent) var(--at)) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+input[type="range"].audio-file__volume {
+  flex: none;
+  width: 56px;
+  margin: 0 6px 0 2px;
+}
+input[type="range"].seek::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  appearance: none;
+  background: var(--ink);
+}
+input[type="range"].seek::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+}
+input[type="range"].seek:disabled {
+  opacity: 1;
+  cursor: default;
 }
 .page-card {
   position: relative;
-  color: var(--color-ink);
+  color: var(--ink);
   width: min(640px, 100%);
   min-width: min(420px, 100%);
   border-radius: var(--radius-card);
-  border: var(--rule-hair) solid var(--color-rule-2);
+  border: 1px solid var(--line);
   overflow: hidden;
-  background: var(--color-paper);
+  background: var(--panel);
 }
 .page-card__bar {
-  color: var(--color-ink);
   display: flex;
   align-items: center;
-  gap: var(--space-3xs);
-  padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm);
-  border-bottom: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-paper-2);
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
 }
 .page-card__title {
-  flex: 1;
   min-width: 0;
-  font-weight: 500;
-  font-size: var(--text-sm);
   overflow: hidden;
+  font-size: var(--text-row);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -256,7 +311,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 600 var(--text-body) / 1.3 var(--font-body);
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 1.3;
   letter-spacing: 0;
   text-transform: none;
 }
@@ -282,7 +339,7 @@
 }
 .page-card__pinned {
   flex: none;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 
 /* What a page sent, and the agent's answer as it comes. */
@@ -291,8 +348,8 @@
   display: flex;
   flex-direction: column;
   max-height: min(42vh, 360px);
-  border-top: var(--rule-hair) solid var(--color-rule-2);
-  background: var(--color-paper-2);
+  border-top: 1px solid var(--line);
+  background: var(--panel);
   animation: rise var(--dur-short) var(--ease-out);
 }
 .sent-panel__head {
@@ -310,7 +367,7 @@
   font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .sent-panel__link {
   display: inline-flex;
@@ -321,14 +378,14 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--color-ink);
-  font: 500 var(--text-sm) / 1 var(--font-body);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
 }
 .sent-panel__link:hover {
-  background: var(--color-hover);
+  background: var(--hover);
 }
 .sent-panel__body {
   display: flex;
@@ -345,8 +402,9 @@
   gap: 6px;
   max-width: min(88%, 640px);
   padding: 7px 12px;
-  border-radius: var(--radius-control);
-  background: var(--color-owner);
+  border: 1px solid var(--owner-edge);
+  border-radius: var(--radius-card);
+  background: var(--owner);
 }
 .sent-panel__text {
   min-width: 0;
@@ -361,16 +419,12 @@
 .sent-panel__mark {
   flex: none;
   display: inline-flex;
-  color: var(--color-muted);
+  color: var(--ink-2);
   font-size: var(--text-xs);
 }
 .sent-panel__reply {
   align-self: flex-start;
-  max-width: min(92%, 720px);
-  padding: 8px 14px;
-  border-radius: var(--radius-control);
-  background: var(--color-paper);
-  border: var(--rule-hair) solid var(--color-rule);
+  max-width: min(100%, 720px);
   overflow-wrap: anywhere;
 }
 .sent-panel__working,
@@ -381,7 +435,7 @@
   min-width: 0;
   min-height: 28px;
   font-size: var(--text-sm);
-  color: var(--color-ink-2);
+  color: var(--ink-2);
 }
 .sent-panel__working > span:last-child {
   min-width: 0;
@@ -389,143 +443,106 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* An alert's colour is its sound's: on its bell in the chat, and on the banner. */
+.alert-tint--ping {
+  --alert-tint: var(--tone-ready);
+}
+.alert-tint--chime {
+  --alert-tint: color-mix(in oklab, var(--tone-ready) 50%, var(--tone-live));
+}
+.alert-tint--bell {
+  --alert-tint: var(--tone-ask);
+}
+.alert-tint--alarm {
+  --alert-tint: var(--tone-alarm);
+}
 /* An agent's alert: a bell that plays it again, beside its text. */
-.bubble--alert {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  padding: 10px var(--space-sm);
-  background: var(--color-paper-2);
-  border: var(--rule-hair) solid color-mix(in oklab, var(--tone-alarm) 45%, var(--color-rule));
-  border-radius: var(--radius-card);
-  color: var(--color-ink);
+.card.alert-card {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px 14px 12px 8px;
 }
-.alert-bubble__bell {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: color-mix(in oklab, var(--tone-alarm) 18%, transparent);
-  color: var(--tone-alarm);
-  cursor: pointer;
-  transition: background-color var(--dur-micro) var(--ease-out);
+.alert-card__bell,
+.alert-card__bell:hover {
+  color: var(--alert-tint);
 }
-.alert-bubble__bell:hover {
-  background: color-mix(in oklab, var(--tone-alarm) 28%, transparent);
-}
-.alert-bubble__body {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-}
-.alert-bubble__label {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--tone-alarm);
-  font: 500 var(--text-2xs) / 1.4 var(--font-mono);
-}
-/* What sounded a root-chat alert or timer: a quiet sans line, never a link. */
-.alert-source {
-  display: block;
-  overflow-wrap: anywhere;
-  color: var(--q-muted);
-  font: 400 var(--q-meta) / 1.35 var(--font-body);
-}
-/* An agent's timer: the same size as it ticks, so the chat never moves. Big light
-   numerals in ink while it runs, muted once it ended; one round control in the running tone. */
-.timer-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-md);
-  width: 340px;
-  max-width: 100%;
-  padding: 12px 14px;
-  border: var(--rule-hair) solid var(--q-rule);
-  border-radius: var(--radius-card);
-  background: var(--q-paper-2);
-  color: var(--q-ink);
-}
-.timer-card__body {
+.alert-card__body {
   display: grid;
   gap: 2px;
   min-width: 0;
+  padding-top: 5px;
 }
-.timer-card__readout {
-  display: block;
-  white-space: nowrap;
+.alert-card__label {
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 18px;
 }
-.timer-card.is-done .q-numerals__value,
-.timer-card.is-cancelled .q-numerals__value {
-  font-size: calc(var(--q-numeral) * 0.75);
-  line-height: 1.4;
+.alert-card__label time {
+  margin-left: 4px;
+  color: var(--ink-3);
+  font-weight: 400;
 }
-.timer-card__text {
+/* What sounded a root-chat alert or timer: a quiet line, never a link. */
+.alert-source {
   display: block;
   overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.4;
 }
-.timer-card__meta {
-  font-family: var(--font-mono);
-  font-size: var(--q-meta);
-  font-variant-numeric: tabular-nums;
-  color: var(--q-faint);
+/* An agent's timer: the same size as it ticks, so the chat never moves. */
+.card.timer-card {
+  gap: 8px;
 }
-.timer-card__control {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
+.timer-card__text {
+  min-width: 0;
+  font-size: var(--text-row);
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
-.timer-card__ring {
-  position: absolute;
-  inset: 0;
+.timer-card__count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+.timer-card__bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fill);
+}
+.timer-card__bar > span {
   display: block;
-  pointer-events: none;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--tone-live);
+  transform-origin: left;
+  transition: transform 250ms linear;
 }
-.timer-card__track,
-.timer-card__left {
-  fill: none;
-  stroke-width: 2;
+/* Ended: one line. */
+.timer-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-left: -6px;
+  color: var(--ink);
 }
-.timer-card__track {
-  stroke: var(--q-rule-2);
-}
-.timer-card__left {
-  stroke: var(--tone-live);
-  stroke-linecap: round;
-  transition: stroke-dashoffset 250ms linear;
-}
-.timer-card__action {
+.timer-line__icon {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border: 0;
-  border-radius: 50%;
-  background: color-mix(in oklab, var(--tone-live) 16%, transparent);
-  color: var(--tone-live);
-  cursor: pointer;
-  transition: background-color var(--q-dur) var(--q-ease);
+  width: var(--control-sm);
+  height: var(--control-sm);
+  color: var(--ink-2);
 }
-.timer-card__action:hover {
-  background: color-mix(in oklab, var(--tone-live) 26%, transparent);
+.timer-line__words {
+  min-width: 0;
+  padding-top: 4px;
 }
-.timer-card__action:disabled {
-  cursor: default;
-}
-.timer-card.is-done .timer-card__action {
-  width: 46px;
-  height: 46px;
-  background: var(--q-paper-3);
-  color: var(--q-ink-2);
-}
-.timer-card.is-done .timer-card__action:hover {
-  color: var(--q-ink);
+.timer-line__facts {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
 }
 .alert-tries {
   display: flex;
@@ -539,8 +556,8 @@
   gap: 4px;
   max-width: 100%;
   padding: 0 var(--space-2xs);
-  font-size: 0.72rem;
-  color: var(--color-muted);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -563,13 +580,13 @@
   flex-direction: column;
 }
 .page-view__head {
-  padding-inline: var(--q-gutter) var(--space-sm);
+  padding-inline: var(--space-md) var(--space-sm);
 }
 .page-view__titles {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: var(--q-line-gap);
+  gap: var(--line-gap);
   padding-block: var(--space-xs);
 }
 /* A page's title is the agent's words: as written, on one line. */
@@ -577,13 +594,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 600 var(--q-heading) / 1.25 var(--font-body);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.25;
   letter-spacing: 0;
 }
 .page-view__note {
   margin: 0;
-  color: var(--q-muted);
-  font-size: var(--q-meta);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
 }
 .page-view__actions {
   flex: none;
@@ -617,8 +636,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: var(--rule-hair) solid var(--q-rule);
-  background: var(--q-paper);
+  border-left: 1px solid var(--line);
+  background: var(--ground);
 }
 .page-view__chat > .chat,
 .page-view__sheet > .chat {
@@ -638,41 +657,41 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  min-height: var(--q-row-2);
-  padding: var(--space-xs) var(--q-gutter);
+  min-height: var(--row-2);
+  padding: var(--space-xs) var(--space-md);
   padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
   border: 0;
-  border-top: var(--rule-hair) solid var(--q-rule-2);
-  background: var(--q-paper-2);
-  color: var(--q-ink);
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .page-view__peek:focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .page-view__peek > svg {
   flex: none;
-  color: var(--q-muted);
+  color: var(--ink-2);
 }
 .page-view__peek-text {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: var(--q-line-gap);
+  gap: var(--line-gap);
 }
 .page-view__peek-name {
-  font-size: var(--q-label);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .page-view__peek-line {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--q-ink-2);
-  font-size: var(--q-row-secondary);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
 }
 .page-view__sheet {
   position: fixed;
@@ -680,53 +699,11 @@
   z-index: var(--z-modal);
   display: flex;
   flex-direction: column;
-  border-top: var(--rule-hair) solid var(--q-rule-2);
+  border-top: 1px solid var(--line);
   border-radius: var(--radius-card) var(--radius-card) 0 0;
-  background: var(--q-paper);
+  background: var(--ground);
   box-shadow: var(--shadow-card);
   animation: rise var(--dur-short) var(--ease-out);
 }
 
 /* MARK: A Home Screen pin full screen: its page, a bar to close it, and what it sent. */
-.pin-screen {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-  background: var(--color-paper);
-}
-.pin-screen__bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-height: 44px;
-  padding: 0 var(--space-sm) 0 var(--space-xs);
-  border-bottom: var(--rule-hair) solid var(--color-rule);
-}
-.pin-screen__title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 600 var(--text-body) / 1.3 var(--font-body);
-}
-.pin-screen__frame {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-.pin-screen__frame > .page-frame--full {
-  flex: 1;
-  height: auto;
-}
-.pin-screen > .page-view__main,
-.pin-screen__frame > .page-card__loading,
-.pin-screen__frame > .page-card__missing {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  margin: 0;
-}

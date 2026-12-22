@@ -31,7 +31,7 @@ struct SendPanel: View {
                     spoken > 0 ? "\(spoken) spoken" : nil,
                 ].compactMap { $0 }.joined(separator: " · ")
             )
-            .font(.subheadline)
+            .secondFont()
             .foregroundStyle(.secondary)
             HStack(alignment: .bottom, spacing: 10) {
                 if recorder.active {
@@ -105,7 +105,7 @@ struct MarkRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(mark.note.isEmpty ? (mark.voice == nil ? "No note" : "Spoken note") : mark.note)
-                    .font(.subheadline)
+                    .secondFont()
                     .foregroundStyle(mark.note.isEmpty ? .secondary : .primary)
                     .lineLimit(3)
             }
@@ -135,7 +135,7 @@ struct StripThumb: View {
     private var audio: some View {
         VStack(spacing: 2) {
             Image(systemName: "waveform").font(.callout).foregroundStyle(.white)
-            Text(item.blob.fileName ?? "Audio").font(.system(size: 8)).foregroundStyle(.secondary).lineLimit(2)
+            Text(item.blob.fileName ?? "Audio").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
                 .multilineTextAlignment(.center).truncationMode(.middle)
         }
         .padding(2)
@@ -173,7 +173,7 @@ struct StripThumb: View {
             .overlay(alignment: .topTrailing) {
                 if count > 0 {
                     Text("\(count)")
-                        .font(.caption2.bold())
+                        .font(.caption.bold())
                         .foregroundStyle(.black)
                         .padding(.horizontal, 4)
                         .background(Color(uiColor: MarkDrawing.ink), in: Capsule())
@@ -282,7 +282,7 @@ struct CueRow: View {
                         .overlay { if let thumb { Image(uiImage: thumb).resizable().scaledToFill() } }
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(MarkFormat.time(cue.startMs))–\(MarkFormat.time(cue.endMs))").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        Text("\(MarkFormat.time(cue.startMs))–\(MarkFormat.time(cue.endMs))").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         words
                     }
                     Spacer(minLength: 0)
@@ -293,8 +293,8 @@ struct CueRow: View {
             Menu {
                 Button { edit(.change) } label: { Label("Change", systemImage: "pencil") }
                 Button(role: .destructive) { edit(.remove) } label: { Label("Remove", systemImage: "minus.circle") }
-                Button { edit(.add) } label: { Label("Add After", systemImage: "plus") }
-                Button(action: addHere) { Label("Add at Play Head", systemImage: "plus.viewfinder") }
+                Button { edit(.add) } label: { Label("Add after", systemImage: "plus") }
+                Button(action: addHere) { Label("Add at play head", systemImage: "plus.viewfinder") }
                 Button { edit(.note) } label: { Label("Note", systemImage: "text.bubble") }
             } label: {
                 Image(systemName: mark == nil ? "ellipsis.circle" : "pencil.circle.fill")
@@ -319,12 +319,12 @@ struct CueRow: View {
         switch mark?.cue?.edit {
         case .change?:
             Text(cue.text).font(.caption).strikethrough().foregroundStyle(.secondary)
-            Text(mark?.cue?.suggest ?? "").font(.subheadline).foregroundStyle(Color(uiColor: MarkDrawing.ink))
+            Text(mark?.cue?.suggest ?? "").secondFont().foregroundStyle(Color(uiColor: MarkDrawing.ink))
         case .remove?:
-            Text(cue.text).font(.subheadline).strikethrough().foregroundStyle(.secondary)
-            Text("Remove").font(.caption2.bold()).foregroundStyle(Color(uiColor: MarkDrawing.ink))
+            Text(cue.text).secondFont().strikethrough().foregroundStyle(.secondary)
+            Text("Remove").font(.caption.bold()).foregroundStyle(Color(uiColor: MarkDrawing.ink))
         default:
-            Text(cue.text).font(.subheadline)
+            Text(cue.text).secondFont()
         }
         if let mark, !mark.note.isEmpty {
             Label(mark.note, systemImage: "text.bubble").font(.caption).foregroundStyle(.secondary)
@@ -435,7 +435,7 @@ struct CueEditSheet: View {
                 }
                 if editing.mark != nil {
                     Section {
-                        Button("Remove Suggestion", role: .destructive) { done(nil) }
+                        Button("Remove suggestion", role: .destructive) { done(nil) }
                     }
                 }
             }

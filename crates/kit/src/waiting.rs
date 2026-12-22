@@ -1,6 +1,6 @@
-//! The next chat that needs the owner, for the "Next needing you" keys: a
-//! question or an approval first, then an unread reply to a finished turn,
-//! then any unread reply, each searched from the open chat in the list's order.
+//! The next chat that needs the owner, for the "Next needing you" keys: one
+//! that waits on them first, then an unread reply to a finished turn, then
+//! any unread reply, each searched from the open chat in the list's order.
 use crate::models::AgentState;
 
 /// A chat as the list shows it, in the list's order.
@@ -15,7 +15,7 @@ pub struct Waiting {
 
 /// How much `chat` waits on the owner: 0 most, `None` not at all.
 fn tier(chat: &Waiting) -> Option<u8> {
-    if chat.state.needs_attention() {
+    if chat.state.waits_on_owner() {
         Some(0)
     } else if chat.unread == 0 || chat.muted {
         None
@@ -82,6 +82,13 @@ mod tests {
         assert_eq!(next(&chats, Some("d"), true), Some("b"));
         assert_eq!(next(&chats, Some("e"), false), Some("d"));
         assert_eq!(next(&chats, None, false), Some("d"));
+    }
+
+    #[test]
+    fn one_out_of_usage_waits_as_a_question_does() {
+        let mut chats = list();
+        chats[4].state = AgentState::Limited;
+        assert_eq!(next(&chats, Some("d"), true), Some("e"));
     }
 
     #[test]

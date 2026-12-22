@@ -88,16 +88,15 @@ impl Context {
 }
 
 fn state_span(change: &Change) -> Value {
-    let (text, tone) = match change.state {
+    match change.state {
         State::Open if change.merged.as_ref().is_some_and(|m| m.how == "partial") => {
-            ("Partly merged", "accent")
+            json!({"text": "Partly merged"})
         }
-        State::Open if change.branch_gone => ("Branch gone", "alarm"),
-        State::Open => ("Open", "accent"),
-        State::Merged => ("Merged", "ok"),
-        State::Closed => ("Closed", "muted"),
-    };
-    json!({"text": text, "tone": tone})
+        State::Open if change.branch_gone => json!({"text": "Branch gone", "tone": "alarm"}),
+        State::Open => json!({"text": "Open"}),
+        State::Merged => json!({"text": "Merged", "tone": "ok"}),
+        State::Closed => json!({"text": "Closed", "tone": "muted"}),
+    }
 }
 
 fn plural(count: usize, one: &str, many: &str) -> String {
@@ -203,10 +202,8 @@ fn row(change: &Change, context: &Context) -> Value {
     let latest = change.latest();
     let title = context.title(change);
     let branch = change.branch.as_deref().unwrap_or("fixed range");
-    let mut spans = vec![json!({"text": branch, "faint": true}), state_span(change)];
-    if let Some(latest) = latest {
-        spans.push(json!({"text": format!("+{} −{}", latest.add, latest.del), "mono": true}));
-    }
+    // What matters most first: a narrow row cuts its end.
+    let mut spans = vec![state_span(change)];
     let open = change.open_comments();
     if open > 0 {
         spans.push(json!({"text": plural(open, "comment", "comments"), "tone": "ask"}));
@@ -214,6 +211,13 @@ fn row(change: &Change, context: &Context) -> Value {
     let deleted = of_deleted(change, context);
     if deleted {
         spans.push(json!({"text": "Chat deleted", "faint": true}));
+    }
+    if !title.is_empty() && title != change.title {
+        spans.push(json!({"text": title, "faint": true}));
+    }
+    spans.push(json!({"text": branch, "faint": true}));
+    if let Some(latest) = latest {
+        spans.push(json!({"text": format!("+{} −{}", latest.add, latest.del), "mono": true}));
     }
     spans.push(json!({"time": change.active_ms.max(change.created_ms), "style": "age"}));
     let mut row = json!({
@@ -289,8 +293,8 @@ pub fn changes(all: &BTreeMap<String, Change>, context: &Context) -> Value {
     ];
     if deleted.count() > 0 {
         facets.push(
-            json!({"id": CHAT, "label": "Deleted chat", "style": "menu", "options": [
-            {"value": GONE, "label": "Branch gone"}, {"value": THERE, "label": "Branch still there, or not known"}]}),
+            json!({"id": CHAT, "label": "Chat", "style": "menu", "options": [
+            {"value": GONE, "label": "Deleted, branch gone"}, {"value": THERE, "label": "Deleted, branch there or not known"}]}),
         );
     }
     nodes.insert(

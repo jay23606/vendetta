@@ -33,7 +33,7 @@ extension MockSocket {
         "r-stripe": ["state": "expired"], "r-ssh": ["state": "denied"], "r-npm": ["state": "allowed", "scope": "session"],
     ]
 
-    static let deployer: JSON = ["name": "Deploy", "provider": "omp", "project": "shop"]
+    static let deployer: JSON = ["name": "Deploy", "provider": "codex", "project": "shop"]
 
     static func secretItem(_ vault: String, _ title: String, _ field: String = "password", kind: String = "login") -> JSON {
         [

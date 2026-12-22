@@ -12,16 +12,24 @@ struct TopicListView: View {
     @State private var stopping: Topic?
     @State private var resuming: HistoryEntry?
     /// Choosing agents for a team, and the ones chosen, in the order chosen.
-    @State private var selecting = false
+    @State private var selecting = !Self.preselected.isEmpty
     /// The chosen chats, to delete once confirmed.
     @State private var deletingChosen: [AgentDeletion]?
-    @State private var selected: [String] = []
+    @State private var selected = Self.preselected
     @State private var choosingManager = false
     /// Chats to take out of their teams, waiting for the owner to confirm ending a team.
     @State private var releasing: [String]?
     @State private var more = false
     /// What the More sheet picked, run once it has closed.
     @State private var afterMore: (() -> Void)?
+    /// `MUX_SELECT=t-a,t-b` starts choosing agents with those chosen.
+    private static var preselected: [String] {
+        #if DEBUG
+            return (ProcessInfo.processInfo.environment["MUX_SELECT"] ?? "").split(separator: ",").map(String.init)
+        #else
+            return []
+        #endif
+    }
     static let projectLimitKey = "projectLimit"
     static let projectLimits = [1, 2, 3, 5, 8, 10, 15, 20, 0]
 
@@ -105,7 +113,6 @@ struct TopicListView: View {
             guard let action else { return }
             model.homeAction = nil
             switch action {
-            case .select: withAnimation(.quietMotion) { selecting = true }
             case .editPins: editingPins = true
             }
         }
@@ -130,7 +137,7 @@ struct TopicListView: View {
             titleVisibility: .visible
         ) {
             if let topics = releasing {
-                Button("Stop Managing", role: .destructive) {
+                Button("Stop managing", role: .destructive) {
                     Task {
                         if await model.release(topics) { withAnimation(.quietMotion) { selecting = false } }
                     }
@@ -163,8 +170,8 @@ struct TopicListView: View {
                 Button("Resume") { Task { await model.resume(entry) } }
             }
         }
-        .task(id: model.isOnline) {
-            // Project headers show task and schedule buttons when a project has any.
+        .task(id: [model.isOnline, model.listing.personalHub]) {
+            // Project headings show how many tasks and schedules a project has.
             // Each connection reloads them: changes made while away arrive
             // only this way; while connected, the server pushes task changes.
             guard model.isOnline else { return }
@@ -237,10 +244,7 @@ private struct ChatsTabView: View, Equatable {
     @AppStorage("collapsedProjects") private var collapsedRaw = ""
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
     @AppStorage(TopicListView.projectLimitKey) private var projectLimit = 5
-    @State private var labelRoom: CGFloat = 0
-    /// The folding By State sections the owner opened.
-    @State private var opened: Set<String> = []
-    @ScaledMetric(relativeTo: .subheadline) private var labelScale: CGFloat = 1
+    @AppStorage(SectionFolds.storageKey) private var sectionsRaw = ""
 
     static func == (lhs: ChatsTabView, rhs: ChatsTabView) -> Bool {
         lhs.grouping == rhs.grouping
@@ -249,12 +253,6 @@ private struct ChatsTabView: View, Equatable {
 
     var body: some View {
         List {
-            // The plugins' screens scroll with the list, as its first row.
-            if !selecting {
-                PlacesStrip()
-                    .listRowInsets(EdgeInsets())
-                    .quietListRows()
-            }
             rows
                 .quietListRows()
         }
@@ -297,7 +295,7 @@ private struct ChatsTabView: View, Equatable {
         let master = listing.topics.values.first { $0.master }
         if let master {
             RouteLink(route: .topic(master.id), highlight: false, button: true) {
-                TopicRow(topic: master, title: "Master", icon: "crown.fill").equatable()
+                TopicRow(topic: master, title: "Master", rule: false).equatable()
             }
             // Never in a team: while choosing agents it is only shown.
             .disabled(selecting)
@@ -318,14 +316,11 @@ private struct ChatsTabView: View, Equatable {
                 // Before the first sync: placeholders, not a claim that nothing exists.
                 Section { ForEach(0..<4, id: \.self) { _ in SkeletonRow() } }
             } else {
-                ContentUnavailableView {
-                    Label("No agents yet", systemImage: "terminal")
-                } description: {
-                    Text("Start one, or resume one from History.")
-                } actions: {
-                    Button("New Agent") { newAgent = .init() }.buttonStyle(.borderedProminent)
+                EmptyState("No agents yet", "Start one, or resume one from History.") {
+                    Button("New agent") { newAgent = .init() }.buttonStyle(QuietButtonStyle(primary: true))
                 }
-                .listRowBackground(Color.clear)
+                .aloneInScroll()
+                .quietListRows()
             }
         }
     }
@@ -339,20 +334,23 @@ private struct ChatsTabView: View, Equatable {
     /// The kit's sections of chats, the folding ones opened by their header.
     @ViewBuilder
     private func sections(_ groups: [StateGroup], _ listing: Listing) -> some View {
+        let folds = SectionFolds(sectionsRaw)
         ForEach(groups) { group in
-            let open = !group.folds || opened.contains(group.id)
+            let open = folds.open(group)
             Section {
                 if open {
                     ForEach(group.topics, id: \.self) { id in
-                        if let topic = listing.topics[id] { chatRow(topic, projectName: group.projects[id]) }
+                        if let topic = listing.topics[id] {
+                            chatRow(topic, rule: id != group.topics.last, lent: id == group.topics.first ? rowSize.headerReach : 0)
+                        }
                     }
                 }
             } header: {
                 StateHeader(group: group, open: open) {
                     Haptics.select()
-                    withAnimation(.quietMotion) {
-                        if opened.contains(group.id) { opened.remove(group.id) } else { opened.insert(group.id) }
-                    }
+                    var folds = folds
+                    folds.toggle(group)
+                    withAnimation(.quietMotion) { sectionsRaw = folds.raw }
                 }
             }
         }
@@ -361,117 +359,55 @@ private struct ChatsTabView: View, Equatable {
     /// Every project's chats in its tree: teams nested under their managers, each project folding.
     @ViewBuilder
     private func projectRows(_ tree: Tree) -> some View {
-        // Each project's agents by state, exited ones counted too.
-        let summaries = model.summaries
         ForEach(tree.sections) { section in
             let folded = collapsed.contains(section.title)
             Section {
                 if !folded {
                     // A team counts as one: its members show with their manager.
                     let limit = projectLimit <= 0 ? section.rows.count : projectLimit
-                    // Folded teams unfold while the titles filter the list, so matches show.
                     // A dragged manager's team folds until the drop.
                     let folds = FoldedTeams(foldedRaw + (model.rowDrag.flatMap { $0.shown ? "\n\($0.id)" : nil } ?? ""))
-                    let filtered = false
                     // A project's chats beneath it, whatever checkout or worktree each runs in;
                     // a manager's team beneath it, a sub-manager's beneath that.
-                    let lines = section.rows.prefix(limit).flatMap { $0.lines(folded: folds, searching: filtered) }
+                    let lines = section.rows.prefix(limit).flatMap { $0.lines(folded: folds) }
                     // Each row moves only among its siblings: its level, beneath the same manager, in its group.
-                    let moves = !filtered && !selecting
                     ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
-                        let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: section.teams) { fold(line.row.id) }
+                        let team = TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: section.teams) { fold(line.row.id) }
                         chatRow(
-                            line.topic, depth: line.depth, ancestors: line.ancestors, team: team,
-                            siblings: moves ? { TreeSection.siblings(lines, at: at) } : nil)
+                            line.topic, depth: line.depth, ancestors: line.ancestors, team: team, inProject: true,
+                            rule: at + 1 < lines.count,
+                            siblings: selecting ? nil : { TreeSection.siblings(lines, at: at) })
                     }
                     if section.rows.count > limit {
                         RouteLink(route: .project(section.title), button: true) {
                             Text("See all \(section.topics.count) agents")
-                                .font(Quiet.Fonts.rowSecondary.weight(.medium))
-                                .foregroundStyle(Quiet.muted)
-                                .frame(minHeight: 36)
-                                .padding(.leading, rowSize.mark(nested: false) + rowSize.gap)
+                                .secondLine(weight: .medium)
+                                .frame(minHeight: 44)
+                                .padding(.leading, Quiet.Metrics.icon + Quiet.Metrics.iconGap)
                         }
                         .listRowInsets(TopicRow.insets)
                         .accessibilityIdentifier("project-all-\(section.title)")
                     }
                 }
             } header: {
-                let todos = model.tasks?.count(in: section.title) ?? 0
-                let scheduled = model.schedules?.schedules.filter { $0.tmuxSession == section.title }.count ?? 0
-                let pinnedProject = model.pins.pinned(project: section.title)
-                let need = model.projectFiles.need(project: section.title)
-                let fit = ProjectLabelFit(
-                    room: labelRoom, scale: labelScale, title: section.title, pinned: pinnedProject, need: need,
-                    summary: summaries[section.title], tasks: todos, schedules: scheduled,
-                    plus: true)
-                VStack(spacing: Quiet.Metrics.sectionBelow) {
-                    HStack(spacing: 2) {
-                        FoldChevron(project: section.title, folded: folded, noun: "agents") {
-                            withAnimation(.quietMotion) { toggle(section.title) }
-                        }
-                        Button {
-                            tapHeader(section.title)
-                        } label: {
-                            ProjectHeader(
-                                section: section, summary: summaries[section.title], chevron: false,
-                                pinned: pinnedProject, need: need, fit: fit)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens the project and shows its agents; on the open project, hides them")
-                        if todos > 0 && fit.extras {
-                            Button {
-                                Haptics.select()
-                                model.show(.projectTasks(section.title))
-                            } label: {
-                                HeaderCount(count: todos, word: todos == 1 ? "task" : "tasks")
-                            }
-                            .buttonStyle(.plain)
-                            .textCase(nil)
-                            .accessibilityLabel("\(section.title) tasks, \(todos)")
-                            .accessibilityIdentifier("project-tasks-\(section.title)")
-                        }
-                        if scheduled > 0 && fit.extras {
-                            Button {
-                                Haptics.select()
-                                model.show(.projectSchedules(section.title))
-                            } label: {
-                                HeaderCount(count: scheduled, word: "sched.")
-                            }
-                            .buttonStyle(.plain)
-                            .textCase(nil)
-                            .accessibilityLabel("\(section.title) schedules, \(scheduled)")
-                            .accessibilityIdentifier("project-schedules-\(section.title)")
-                        }
-                        // A shared project's agents start at its sharer's: none while they are out of reach.
-                        if model.listing.groups[section.id]?.startsAgents ?? true {
-                            NewAgentHere(project: section.title) { newAgent = .init(project: section.title, here: true) }
-                        }
-                        Menu { projectMenu(section.title, group: section.id) } label: { SectionMenuLabel() }
-                            .accessibilityIdentifier("project-menu-\(section.title)")
-                    }
-                    // The room the row has, never what its label takes: measure on the first section
-                    // only instead of attaching a geometry observer to every section header while scrolling.
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(FirstSectionRoom(measure: section.id == tree.sections.first?.id, room: $labelRoom))
+                ProjectHeading(
+                    section: section, folded: folded, fold: { withAnimation(.quietMotion) { toggle(section.title) } },
+                    open: { tapHeader(section.title) }, newAgent: { newAgent = .init(project: section.title, here: true) }
+                )
+                .padding(.top, rowSize.headerAbove / 2)
+                .quietHeaderSurface()
+                // From edge to edge, where the rows' own start at their words: a project ends here.
+                .overlay(alignment: .top) { Hairline(color: Quiet.rule2).padding(.horizontal, -Quiet.Metrics.side) }
+                .contextMenu {
+                    ProjectMenu(project: section.title, group: section.id) { newAgent = .init(project: section.title, here: true) }
                 }
-                .padding(.top, rowSize.headerAbove)
-                .padding(.bottom, 2)
-                .quietHeaderSurface(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter - 4, bottom: 0, trailing: Quiet.Metrics.gutter - 8))
-                .contextMenu { projectMenu(section.title, group: section.id) }
             }
         }
     }
 
-    /// A project's actions, from its label's `···` and its long press: a view of their
-    /// own, as whether the project has unread chats changes with any new message.
-    private func projectMenu(_ project: String, group: String) -> some View {
-        ProjectMenu(project: project, group: group) { newAgent = .init(project: project, here: true) }
-    }
-
     private func chatRow(
         _ topic: Topic, depth: Int = 0, ancestors: [String] = [], team: TeamFold? = nil,
-        siblings: (() -> [String])? = nil, projectName: String? = nil
+        inProject: Bool = false, rule: Bool = true, lent: CGFloat = 0, siblings: (() -> [String])? = nil
     ) -> some View {
         let choice = selecting
             ? ChatListRow.Choice(selected: selected.contains(topic.id)) {
@@ -485,7 +421,7 @@ private struct ChatsTabView: View, Equatable {
             : nil
         return ChatListRow(
             topic: topic, title: topic.title, depth: depth, ancestors: ancestors, team: team, choice: choice,
-            siblings: siblings, projectName: projectName
+            siblings: siblings, inProject: inProject, rule: rule, lent: lent
         ) { stopping = $0 }
     }
 
@@ -512,21 +448,6 @@ private struct ChatsTabView: View, Equatable {
         let tap = ProjectHeaderTap(project: project, open: model.current, collapsed: collapsed)
         withAnimation(.quietMotion) { collapsedRaw = tap.collapsed.sorted().joined(separator: "\n") }
         if tap.opens { model.show(.project(project)) }
-    }
-}
-
-private struct FirstSectionRoom: ViewModifier {
-    var measure: Bool
-    @Binding var room: CGFloat
-
-    func body(content: Content) -> some View {
-        if measure {
-            content.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                if abs(room - width) > 0.5 { room = width }
-            }
-        } else {
-            content
-        }
     }
 }
 

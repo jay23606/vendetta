@@ -242,16 +242,22 @@ final class LiveActivities {
 
     static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
 
-    /// The status activity's first content, from the chats the app holds,
-    /// until the server's first update counts the Overview's lanes. It has
-    /// the counts for the ring and no answers: the server's update brings them.
-    static func status(_ topics: [Topic]) -> LiveContent {
-        let live = topics.filter { $0.state != .exited }
+    /// The status activity's first content, from the chats the app holds, until the server's first update,
+    /// and counted as the server counts it: a muted agent too, but not a muted one out of usage, nor a chat
+    /// snoozed or settled. It holds no answers: the server's update brings them. A tap opens the longest
+    /// wait, by `active`, a chat's last activity; else the working agent active last.
+    static func status(_ topics: [Topic], now: Date = Date(), active: (Topic) -> Int64) -> LiveContent {
+        let at = Int64(now.timeIntervalSince1970 * 1000)
+        let live = topics.filter { $0.state != .exited && $0.settled == nil && ($0.snoozedUntilMs ?? 0) <= at }
         let asking = live.filter { $0.state.needsAttention }
+        let limited = live.filter { $0.state == .limited && !$0.muted }
         let working = live.filter { $0.state.working }
         let summary = LiveContent.Summary(
-            needs: asking.count, working: working.count, approvals: asking.filter { $0.state == .approval }.count)
+            needs: asking.count + limited.count, working: working.count,
+            approvals: asking.filter { $0.state == .approval }.count, limited: limited.count)
+        func first(_ topics: [Topic]) -> Topic? { topics.min { (active($0), $0.id) < (active($1), $1.id) } }
         return LiveContent(
-            title: LiveFleet(summary).headline, summary: summary, topic: asking.first?.id ?? working.first?.id)
+            title: LiveFleet(summary).headline, summary: summary,
+            topic: (first(asking) ?? first(limited) ?? working.max { (active($0), $0.id) < (active($1), $1.id) })?.id)
     }
 }

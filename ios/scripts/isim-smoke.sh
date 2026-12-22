@@ -24,7 +24,9 @@ says() { grep -q "text=.*$2" "$out/$1.txt"; }
 chat() {
   until_says Master; look list; to "shot $out/list.png"
   to "openurl vendetta://topic/t-thinking"; until_has composer
-  to "tapid composer; type Smoke check from isim"; until_has send
+  # Typed before the field has the focus, the words go nowhere.
+  to "tapid composer"; wait_for grep -q 'id=composer .*(editing)'
+  to "type Smoke check from isim"; until_has send
   to "tapid send"
   until_says "Smoke check from isim"; look chat; to "shot $out/chat.png"
 }
@@ -50,11 +52,11 @@ page() {
 }
 gone() { ! grep -q "text=.*Direct to desk" "$1"; }
 fleet() {
-  until_says Master; until_has place-vm; look fleet-up; to "shot $out/fleet-up.png"
+  until_says Master; until_has place-line; look fleet-up; to "shot $out/fleet-up.png"
   to "openurl vendetta://mock-fleet/down"
   until_says "Direct to desk"; look fleet-direct; to "shot $out/fleet-direct.png"
   to "openurl vendetta://mock-fleet/up"
-  wait_for gone; until_has place-vm; look fleet-back; to "shot $out/fleet-back.png"
+  wait_for gone; until_has place-line; look fleet-back; to "shot $out/fleet-back.png"
 }
 drive chat chat
 drive question question MUX_DIALOG=1
@@ -74,11 +76,11 @@ check [ "$(grep -c 'MOCK dialog press:' "$out/question.log")" = 1 ]
 check has page card-conv-t-store
 check has page lane-tab-working
 
-check has fleet-up place-vm
-check has fleet-up place-desk
+check says fleet-up "vm · "
+check says fleet-up "desk · "
 check not has fleet-up connection-banner
 check has fleet-direct connection-banner
-check has fleet-direct worker-mark-vm-unreachable
+check says fleet-direct "vm offline"
 check not says fleet-back "Direct to"
 
 if [ -n "${SHOTS:-}" ]; then mkdir -p "$SHOTS" && cp "$out"/*.png "$SHOTS"/ 2>/dev/null; fi

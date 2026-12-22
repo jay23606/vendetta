@@ -15,7 +15,7 @@ import { base64ToBlob, credentials, draftAttachments, keptVoice, persistence, re
 import { uploads as uploaded } from "../upload";
 import { testMs } from "../words";
 import type { AppStore } from "../store";
-import { FETCH_PREFIX, type LostSend, PASSED_ON, REQUESTS, currentPath, parseRoute } from "./types";
+import { FETCH_PREFIX, type LostSend, PASSED_ON, REQUESTS, currentPath } from "./types";
 
 export class ConnectionSlice {
   /** Reads the history held again shortly, once for a burst of chat changes. */
@@ -187,8 +187,6 @@ export class ConnectionSlice {
     writeLocal("draftMedia", null);
     this.collapsed = [];
     this.foldedTeams = [];
-    this.foldedFiles = {};
-    writeLocal("foldedFiles", null);
     writeLocal("drafts", null);
     writeLocal("collapsed", null);
     writeLocal("foldedTeams", null);
@@ -301,7 +299,7 @@ export class ConnectionSlice {
     const what = frame?.type ? `a ${String(frame.type)} update` : "an update";
     const now = Date.now();
     if (now - this.startedOver < 60_000) {
-      this.showToast(`Couldn’t read ${what} from Vendetta: ${error instanceof Error ? error.message : String(error)}`, true);
+      this.showToast(`Couldn't read ${what} from Vendetta: ${error instanceof Error ? error.message : String(error)}`, true);
       return;
     }
     this.startedOver = now;
@@ -322,6 +320,15 @@ export class ConnectionSlice {
     this.state = chat.emptyState();
     this.changed();
     this.session?.resync();
+  }
+
+  /** Keeps when each chat's turn was first seen running here. */
+  noteRunning(this: AppStore) {
+    for (const id of this.runningSince.keys()) if (!this.state.topics[id]) this.runningSince.delete(id);
+    for (const { id, state } of Object.values(this.state.topics)) {
+      if (state !== "running") this.runningSince.delete(id);
+      else if (!this.runningSince.has(id)) this.runningSince.set(id, Date.now());
+    }
   }
 
   handle(this: AppStore, frame: Record<string, unknown>, text?: string) {
@@ -345,9 +352,11 @@ export class ConnectionSlice {
       this.carry(this.carrySwitch.named(JSON.stringify(this.carryTopics()), JSON.stringify(this.drafts)));
       if (!this.carrySwitch.isWaiting()) clearTimeout(this.carryTimer);
     }
-    if (this.state.topics !== topicsBefore) this.openPendingPush();
+    if (this.state.topics !== topicsBefore) {
+      this.openPendingPush();
+      this.noteRunning();
+    }
     if (this.history && historyMoved(topicsBefore, this.state.topics)) this.historySoon();
-    this.applySuppression();
     for (const event of events) {
       if (this.takeUi(event)) continue;
       if (event.type === "page_state") {
@@ -527,8 +536,7 @@ export class ConnectionSlice {
     // Voice mode reads the chat as this frame left it.
     this.voiceMode?.update();
     this.commandLine?.update();
-    // Opened by its address; not on the way out, before the address change is heard.
-    if (this.route.kind === "command" && !this.command && parseRoute(location.hash).kind === "command") this.enterCommand();
+    this.startAsked();
     // Read here or anywhere, or answered: those notices are done.
     const clears = events.flatMap((e): webPush.Cleared[] => {
       const topic = typeof e.topic === "string" ? e.topic : null;

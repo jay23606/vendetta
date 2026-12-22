@@ -187,8 +187,8 @@ prompts always alert. A muted sub-manager's events and flagged replies reach its
 managers, never one further up.
 
 To be alerted to every such reply, turn on **Manager updates** in Settings, or run
-`vendetta agent team-updates on`. A manager can override it: **Notify on Team Updates** or
-**Quiet Team Updates** in its menu, or `vendetta agent team-updates AGENT on|off`. A
+`vendetta agent team-updates on`. A manager can override it: **Notify on team updates** or
+**Quiet team updates** in its menu, or `vendetta agent team-updates AGENT on|off`. A
 manager's own setting stays when the global one changes. A setting applies from the next update sent. A muted manager's
 updates are always quiet, so its replies never reach you unflagged.
 

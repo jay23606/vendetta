@@ -1,6 +1,6 @@
 //! What clients derive from the list, keeping its order (docs/app-protocol.md,
 //! Chat list): rows left shown while exited chats hide, search, and the chats
-//! Mark as Read covers.
+//! Mark as read covers.
 use std::collections::HashSet;
 
 /// A row of the list as a view reads it.
@@ -219,7 +219,7 @@ pub fn moved(depths: &[u32], keys: &[&str], moving: &[&str]) -> Vec<usize> {
     out
 }
 
-/// What Mark as Read covers, each chat once, in order, of `sections`, each
+/// What Mark as read covers, each chat once, in order, of `sections`, each
 /// its rows' `(chat, depth)`: each of `chats` itself, though no row holds it
 /// (the Master), then its rows with every row beneath them, wherever they
 /// are; then every row of each section at `projects`.

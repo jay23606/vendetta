@@ -13,6 +13,8 @@ type ButtonProps = {
   size?: "sm" | "md";
   busy?: boolean;
   disabled?: boolean;
+  /** Takes no press yet (`useAnswerGuard`), and looks as it will. */
+  held?: boolean;
   onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   title?: string;
   className?: string;
@@ -20,16 +22,19 @@ type ButtonProps = {
   pressed?: boolean;
   label?: string;
   id?: string;
+  ref?: React.Ref<HTMLButtonElement>;
 };
 
-export function Button({ children, icon, variant = "secondary", size = "md", busy, disabled, onClick, title, className, type = "button", pressed, label, id }: ButtonProps) {
+export function Button({ children, icon, variant = "secondary", size = "md", busy, disabled, held, onClick, title, className, type = "button", pressed, label, id, ref }: ButtonProps) {
   return (
     <button
+      ref={ref}
       id={id}
       type={type}
       className={cx("btn", `btn--${variant}`, `btn--${size}`, !children && "btn--icon", busy && "is-busy", className)}
       disabled={disabled || busy}
-      onClick={onClick}
+      aria-disabled={held || undefined}
+      onClick={held ? undefined : onClick}
       title={title ?? label}
       aria-label={label}
       aria-pressed={pressed}
@@ -67,6 +72,9 @@ export function Empty({ icon, title, children, action }: { icon?: ReactNode; tit
   );
 }
 
+/** How wide a placeholder's two lines are, in turn, so a list of them does not read as a table. */
+const SKELETON_LINES = [["40%", "64%"], ["52%", "46%"], ["34%", "58%"], ["46%", "52%"]] as const;
+
 /** Placeholder rows while a list loads; with a label, it is announced as loading. */
 export function SkeletonRows({ count = 4, label }: { count?: number; label?: string }) {
   return (
@@ -75,8 +83,9 @@ export function SkeletonRows({ count = 4, label }: { count?: number; label?: str
         <div className="skeleton-row" key={i}>
           <span className="skeleton skeleton--circle" />
           <span className="skeleton-lines">
-            <span className="skeleton" style={{ width: "40%" }} />
-            <span className="skeleton" style={{ width: "70%" }} />
+            {SKELETON_LINES[i % SKELETON_LINES.length].map((width) => (
+              <span key={width} className="skeleton" style={{ width }} />
+            ))}
           </span>
         </div>
       ))}

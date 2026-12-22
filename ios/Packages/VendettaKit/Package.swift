@@ -24,7 +24,7 @@ let package = Package(
         .target(name: "VendettaKit", dependencies: ["VendettaKitFFI"]),
         .target(name: "ShareQueue"),
         .target(name: "LiveActivity"),
-        .testTarget(name: "VendettaKitTests", dependencies: ["VendettaKit", "LiveActivity"]),
+        .testTarget(name: "VendettaKitTests", dependencies: ["VendettaKit"]),
         .testTarget(name: "ShareQueueTests", dependencies: ["ShareQueue"]),
         .testTarget(name: "LiveActivityTests", dependencies: ["LiveActivity"]),
     ]

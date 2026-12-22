@@ -84,7 +84,8 @@ pub enum Mark {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RowLook {
-    /// The state its mark draws: unknown while its worker is out of reach.
+    /// The state its mark draws: unknown while its worker is out of reach, and while its sandbox or
+    /// the share is, unless it ended.
     pub state: AgentState,
     pub tone: Tone,
     /// A ring around the picture; none for an unknown state.
@@ -101,10 +102,12 @@ pub struct RowLook {
 }
 
 pub fn look(facts: &RowFacts) -> RowLook {
-    let state = if facts.away {
+    let known = facts.state.unwrap_or(AgentState::Unknown);
+    let gone = facts.sandbox_down || facts.unlinked;
+    let state = if facts.away || gone && known != AgentState::Exited {
         AgentState::Unknown
     } else {
-        facts.state.unwrap_or(AgentState::Unknown)
+        known
     };
     let busy = &facts.busy;
     let mark = if facts.starting {
@@ -129,7 +132,7 @@ pub fn look(facts: &RowFacts) -> RowLook {
         } else if busy.muting {
             Some(if facts.muted { "Unmuting" } else { "Muting" })
         } else if busy.team_updating {
-            Some("Changing Team Updates")
+            Some("Changing team updates")
         } else if busy.keeping {
             Some(if facts.kept {
                 "No longer keeping"
@@ -207,6 +210,404 @@ pub fn right(
     }
 }
 
+/// What a row says in words beneath its title.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Words {
+    /// On a line of its own, for a row that waits on the owner or on a limit:
+    /// the question, the call an approval holds, when the limit resets.
+    pub ask: Option<String>,
+    /// A manager's team: "1 needs you", "2 of 4 working", "4 agents".
+    pub team: Option<TeamWords>,
+    /// "3 subagents", its own helpers at work.
+    pub subagents: Option<String>,
+    /// A finished chat's last words, while they are unread; the Master's always.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+    /// Put away, or over with nothing unread: its row says its name alone.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rests: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TeamWords {
+    pub text: String,
+    pub tone: Tone,
+}
+
+/// What a row's words are read from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WordFacts {
+    pub state: Option<AgentState>,
+    /// What it asks while it waits on the owner (`Chat::asking`), else its newest message in
+    /// one line (`Chat::row_preview`).
+    pub preview: Option<String>,
+    /// When its usage limit resets.
+    pub resets_ms: Option<i64>,
+    pub now_ms: i64,
+    /// The states of everyone in its team, at any depth.
+    pub team: Vec<AgentState>,
+    pub subagents: u32,
+    pub master: bool,
+    pub unread: bool,
+    /// Its agent is starting, or failed to.
+    pub starting: bool,
+    /// The owner settled it, or snoozed it and that has not ended.
+    pub put_away: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Call {
+    pub name: String,
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+impl Call {
+    /// What it acts on, in one line: a command written over several reads on.
+    fn detail(&self) -> String {
+        let text = self.detail.as_deref().unwrap_or("");
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// The same where the owner decides on it ([`on_one_line`]).
+    fn marked(&self) -> String {
+        on_one_line(self.detail.as_deref().unwrap_or(""))
+    }
+}
+
+/// A line break within a text shown in one line.
+const BREAK: &str = " \u{21b5} ";
+
+/// A command or a request in one line, its line breaks marked: beside an Allow button a second
+/// command never reads as the end of the first, or of a comment before it.
+pub fn on_one_line(text: &str) -> String {
+    text.lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(BREAK)
+}
+
+/// The same as it is said aloud.
+pub fn said_on_one_line(text: &str) -> String {
+    text.split(BREAK)
+        .map(|line| line.trim_end_matches(','))
+        .collect::<Vec<_>>()
+        .join(", next line ")
+}
+
+/// What a held call would do, before its argument and without it: `("run", "run a command")`;
+/// none for a tool known by its name alone.
+fn asks_to(call: &Call) -> Option<(&'static str, &'static str)> {
+    use crate::markdown::ToolKind;
+    let search = call.name.to_lowercase().contains("search");
+    match crate::markdown::tool_kind(&call.name) {
+        ToolKind::Terminal => Some(("run", "run a command")),
+        ToolKind::Read => Some(("read", "read a file")),
+        ToolKind::Edit => Some(("edit", "edit a file")),
+        ToolKind::Web if search => Some(("search the web for", "search the web")),
+        ToolKind::Web => Some(("open", "open a page")),
+        _ => None,
+    }
+}
+
+/// The call an approval holds: its tool with all its arguments but an edit's text, a line or more
+/// each. Its name is empty where the dialog doesn't say which tool asks. The mark of a line break
+/// goes by its code where a text holds one.
+pub fn held(approval: &vendetta_app_wire::Approval) -> Call {
+    let arguments = [&approval.code, &approval.path, &approval.args];
+    let said: Vec<String> = arguments
+        .into_iter()
+        .flatten()
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| crate::secret_card::visible(text).replace(BREAK.trim(), "\\u{21b5}"))
+        .collect();
+    Call {
+        name: crate::secret_card::visible(approval.tool.trim()),
+        detail: (!said.is_empty()).then(|| said.join("\n")),
+    }
+}
+
+/// Whether the line [`asks`] makes says all of a request, so it may be allowed beside that line
+/// alone: nothing of the call is missing, no edit has lines to read, no line of it could read as
+/// an argument it isn't, and the line keeps every space but those that set a line in.
+pub fn says_all(approval: &vendetta_app_wire::Approval) -> bool {
+    let text = |part: &Option<String>| part.as_deref().unwrap_or("").trim().to_owned();
+    let (code, path) = (text(&approval.code), text(&approval.path));
+    // A text of several lines stands set in beneath its name.
+    let args = approval.args.as_deref().unwrap_or("");
+    let set_in = args.lines().any(|line| line.starts_with("  "));
+    let apart = if path.is_empty() && args.is_empty() {
+        !code.lines().skip(1).any(reads_as_argument)
+    } else {
+        code.lines().count() < 2 && path.lines().count() < 2 && !set_in
+    };
+    let kept = |line: &str| on_one_line(line) == line.trim_start();
+    !approval.partial
+        && approval.old.is_none()
+        && approval.new.is_none()
+        && apart
+        && held(approval)
+            .detail
+            .is_none_or(|text| text.lines().all(kept))
+}
+
+/// Whether a line begins as a call's arguments do, `name: value`, the name in quotes where it is
+/// not a plain one.
+fn reads_as_argument(line: &str) -> bool {
+    let line = line.trim_start();
+    let plain = |c: char| c.is_alphanumeric() || "_-.$".contains(c);
+    let named = match line.strip_prefix('"') {
+        Some(rest) => rest.split_once("\":"),
+        None => line
+            .split_once(':')
+            .filter(|(name, _)| name.chars().all(plain)),
+    };
+    named.is_some_and(|(name, value)| {
+        !name.is_empty() && (value.is_empty() || value.starts_with(char::is_whitespace))
+    })
+}
+
+/// What an approval asks for, in one line: the call it holds. One without an argument adds what
+/// its agent says it is for, in quotes: those are the agent's words, not the call's. None while
+/// nothing is known of it.
+pub fn asks(approval: &vendetta_app_wire::Approval) -> Option<String> {
+    let call = held(approval);
+    let title = on_one_line(approval.title.as_deref().unwrap_or(""));
+    if call.detail.is_some() || title.is_empty() {
+        let known = call.detail.is_some() || !call.name.is_empty();
+        return known.then(|| wants(&call));
+    }
+    let separator = if call.name.is_empty() { " for" } else { ":" };
+    Some(format!(
+        "{}{separator} \u{201c}{title}\u{201d}",
+        wants(&call)
+    ))
+}
+
+/// "Wants to run git push origin main", "Wants to use mail_send: to Ana": a held call as a
+/// request, with all it acts on.
+pub fn wants(call: &Call) -> String {
+    let detail = call.marked();
+    match asks_to(call) {
+        Some((verb, _)) if !detail.is_empty() => format!("Wants to {verb} {detail}"),
+        _ if detail.is_empty() => wants_over(call),
+        _ if call.name.is_empty() => format!("{} for {detail}", wants_over(call)),
+        _ => format!("{}: {detail}", wants_over(call)),
+    }
+}
+
+/// "Wants to run a command": the same over the call itself.
+pub fn wants_over(call: &Call) -> String {
+    match asks_to(call) {
+        Some((_, act)) if !call.detail().is_empty() => format!("Wants to {act}"),
+        _ if call.name.is_empty() => "Wants your approval".into(),
+        _ => format!("Wants to use {}", call.name),
+    }
+}
+
+/// "Usage limit · resets in 2h 10m", without the time when nobody knows it.
+fn out_of_usage(resets_ms: Option<i64>, now_ms: i64) -> String {
+    let label = AgentState::Limited.label();
+    match crate::words::limit_resets(resets_ms, now_ms) {
+        resets if resets.is_empty() => label.to_owned(),
+        resets => format!("{label} \u{b7} {}", resets.to_lowercase()),
+    }
+}
+
+pub fn words(facts: &WordFacts) -> Words {
+    let state = facts.state.unwrap_or(AgentState::Unknown);
+    let said = || facts.preview.clone().filter(|line| !line.trim().is_empty());
+    let ask = match state {
+        AgentState::Question | AgentState::Approval => {
+            Some(said().unwrap_or_else(|| state.label().into()))
+        }
+        AgentState::Limited => Some(out_of_usage(facts.resets_ms, facts.now_ms)),
+        _ => None,
+    };
+    let size = facts.team.len();
+    let waiting = facts.team.iter().filter(|s| s.waits_on_owner()).count();
+    let working = facts.team.iter().filter(|s| s.working()).count();
+    let team = (size > 0).then(|| match (waiting, working) {
+        (0, 0) => TeamWords {
+            text: if size == 1 {
+                "1 agent".into()
+            } else {
+                format!("{size} agents")
+            },
+            tone: Tone::Quiet,
+        },
+        (0, n) => TeamWords {
+            text: format!("{n} of {size} working"),
+            tone: Tone::Live,
+        },
+        (n, _) => TeamWords {
+            text: format!("{n} need{} you", if n == 1 { "s" } else { "" }),
+            tone: Tone::Ask,
+        },
+    });
+    let subagents = match facts.subagents {
+        0 => None,
+        1 => Some("1 subagent".into()),
+        n => Some(format!("{n} subagents")),
+    };
+    let finished = facts.unread
+        && matches!(
+            state,
+            AgentState::Idle | AgentState::Unknown | AgentState::Exited
+        );
+    let last = (ask.is_none() && !facts.starting && (facts.master || finished))
+        .then(said)
+        .flatten()
+        .filter(|line| line != state.label());
+    Words {
+        ask,
+        team,
+        subagents,
+        last,
+        // One that ended with something unread still has it to say.
+        rests: (facts.put_away || state == AgentState::Exited && !facts.unread)
+            && !facts.starting
+            && !facts.master,
+    }
+}
+
+/// The line on a message box's top edge: what the agent is at, whenever it
+/// isn't simply ready.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Strip {
+    pub state: AgentState,
+    pub text: String,
+    /// The app counts up from here beside the text; none where the text says the time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StripFacts {
+    pub state: Option<AgentState>,
+    /// Its host's name, when it can't be reached.
+    pub away: Option<String>,
+    /// Its sandbox's name and why it is down.
+    pub sandbox: Option<String>,
+    pub sandbox_down: Option<String>,
+    /// A card in the chat takes the answer it waits for (`Chat::asking` names its message):
+    /// the card says so, and the line isn't there to say it again.
+    pub asked: bool,
+    /// Who shares it: an approval of its agent is theirs to give.
+    pub sharer: Option<String>,
+    /// The plan's step in hand.
+    pub step: Option<String>,
+    /// The tool call a running turn has in flight.
+    pub call: Option<Call>,
+    /// A manager's team, at any depth.
+    pub team: Vec<AgentState>,
+    /// Background jobs that keep an ended turn going, and since when.
+    pub jobs: u32,
+    pub jobs_since_ms: Option<i64>,
+    pub resets_ms: Option<i64>,
+    /// When the turn started, or when it began to wait.
+    pub since_ms: Option<i64>,
+    /// An ended conversation that a message can't start again.
+    pub over: bool,
+    pub now_ms: i64,
+}
+
+/// "Editing session.ts", "Running cargo test": a call that is going on.
+pub fn doing(call: &Call) -> String {
+    use crate::markdown::ToolKind;
+    let detail = call.detail();
+    let file = detail.rsplit('/').next().unwrap_or(&detail);
+    match (crate::markdown::tool_kind(&call.name), detail.as_str()) {
+        (ToolKind::Todo, _) => "Planning".into(),
+        (ToolKind::Agent, _) => "Starting an agent".into(),
+        (ToolKind::Terminal, "") => "Running a command".into(),
+        (ToolKind::Read, "") => "Reading".into(),
+        (ToolKind::Edit, "") => "Editing".into(),
+        (ToolKind::Search, "") => "Searching".into(),
+        (ToolKind::Web, "") => "Reading the web".into(),
+        (ToolKind::Terminal, detail) => format!("Running {detail}"),
+        (ToolKind::Read, _) => format!("Reading {file}"),
+        (ToolKind::Edit, _) => format!("Editing {file}"),
+        (ToolKind::Search, detail) => format!("Searching {detail}"),
+        (ToolKind::Web, detail) => format!("Reading {detail}"),
+        (ToolKind::Other, _) => format!("Using {}", call.name),
+    }
+}
+
+/// None for an agent that is ready: there is nothing to say.
+pub fn strip(facts: &StripFacts) -> Option<Strip> {
+    let state = facts.state.unwrap_or(AgentState::Unknown);
+    let say = |state, text: String, since_ms| {
+        Some(Strip {
+            state,
+            text,
+            since_ms,
+        })
+    };
+    if let Some(host) = &facts.away {
+        return say(AgentState::Unknown, format!("{host} is unreachable"), None);
+    }
+    // An ended one runs nowhere: its sandbox down says nothing of it.
+    if let (Some(sandbox), Some(why)) = (&facts.sandbox, &facts.sandbox_down)
+        && state != AgentState::Exited
+    {
+        return say(AgentState::Unknown, format!("{sandbox} is {why}"), None);
+    }
+    let step = || {
+        facts
+            .step
+            .clone()
+            .filter(|step| !step.trim().is_empty())
+            .or_else(|| facts.call.as_ref().map(doing))
+    };
+    match state {
+        AgentState::Question | AgentState::Approval if facts.asked => None,
+        AgentState::Question => say(state, "Waiting for your answer".into(), facts.since_ms),
+        AgentState::Approval => say(
+            state,
+            match &facts.sharer {
+                Some(name) => format!("Waiting for {name}'s approval"),
+                None => "Waiting for your approval".into(),
+            },
+            facts.since_ms,
+        ),
+        AgentState::Limited => say(state, out_of_usage(facts.resets_ms, facts.now_ms), None),
+        AgentState::Running if facts.jobs > 0 => say(
+            state,
+            crate::words::background_head(facts.jobs),
+            facts.jobs_since_ms,
+        ),
+        AgentState::Running => say(
+            state,
+            step().unwrap_or_else(|| state.label().into()),
+            facts.since_ms,
+        ),
+        AgentState::Starting => say(state, "Starting".into(), facts.since_ms),
+        AgentState::TeamWorking => {
+            let working = facts.team.iter().filter(|s| s.working()).count();
+            say(
+                state,
+                match facts.team.len() {
+                    0 => "Its team is working".into(),
+                    size => format!("Its team is working, {working} of {size}"),
+                },
+                None,
+            )
+        }
+        AgentState::Exited if facts.over => say(state, state.label().to_owned(), None),
+        AgentState::Exited => say(
+            state,
+            format!("{}, a message starts it again", state.label()),
+            None,
+        ),
+        AgentState::Idle | AgentState::Unknown => None,
+    }
+}
+
 /// An unread count as rows and badges show it: "99+" past 99.
 pub fn unread_count(count: u32) -> String {
     if count > 99 {
@@ -245,7 +646,7 @@ pub fn counts(states: impl IntoIterator<Item = AgentState>) -> Vec<(AgentState, 
         .collect()
 }
 
-/// "2 running, 1 question waiting, 3 exited", or "No agents".
+/// "2 working, 1 question waiting, 3 ended", or "No agents".
 pub fn spoken(counts: &[(AgentState, u32)]) -> String {
     let parts: Vec<String> = counts
         .iter()
@@ -269,7 +670,7 @@ pub struct TeamFold {
     pub counts: Vec<(AgentState, u32)>,
     /// Folded, how many hidden members need the owner.
     pub waiting: u32,
-    /// Its members by state, read aloud: "2 running, 1 starting".
+    /// Its members by state, read aloud: "2 working, 1 starting".
     pub spoken: String,
 }
 
@@ -281,7 +682,7 @@ pub fn team_fold(members: &[AgentState], folded: bool) -> TeamFold {
         format!("{n} members")
     };
     let waiting = if folded {
-        members.iter().filter(|s| s.needs_attention()).count() as u32
+        members.iter().filter(|s| s.waits_on_owner()).count() as u32
     } else {
         0
     };
@@ -326,7 +727,7 @@ pub struct Summary {
     pub counts: Vec<(AgentState, u32)>,
     /// Exited chats here, and history's exited conversations here whose chat no list holds.
     pub exited: u32,
-    /// The most urgent state an agent here waits on the owner in.
+    /// The state that waits on the owner here, the most urgent of them.
     pub attention: Option<AgentState>,
     /// What VoiceOver reads after the name.
     pub spoken: String,
@@ -351,7 +752,7 @@ pub fn summary(
         all.push((AgentState::Exited, exited as u32));
     }
     Summary {
-        attention: counts.iter().map(|(s, _)| *s).find(|s| s.needs_attention()),
+        attention: counts.iter().map(|(s, _)| *s).find(|s| s.waits_on_owner()),
         spoken: spoken(&all),
         counts,
         exited: exited as u32,
@@ -388,6 +789,43 @@ mod tests {
             let facts: RowFacts = serde_json::from_value(case["facts"].clone()).unwrap();
             let got = serde_json::to_value(look(&facts)).unwrap();
             assert_eq!(got, case["look"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn a_strip_says_what_the_agent_is_at() {
+        for case in fixture()["strips"].as_array().unwrap() {
+            let facts: StripFacts = serde_json::from_value(case["facts"].clone()).unwrap();
+            assert_eq!(
+                serde_json::to_value(strip(&facts)).unwrap(),
+                case["strip"],
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn an_approval_asks_for_the_call_it_holds() {
+        for case in fixture()["asks"].as_array().unwrap() {
+            let approval = serde_json::from_value(case["approval"].clone()).unwrap();
+            assert_eq!(
+                serde_json::to_value(asks(&approval)).unwrap(),
+                case["asks"],
+                "{}",
+                case["name"]
+            );
+            let whole = case["whole"].as_bool().unwrap_or(true);
+            assert_eq!(says_all(&approval), whole, "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn words_say_what_waits_the_team_and_the_subagents() {
+        for case in fixture()["words"].as_array().unwrap() {
+            let facts: WordFacts = serde_json::from_value(case["facts"].clone()).unwrap();
+            let got = serde_json::to_value(words(&facts)).unwrap();
+            assert_eq!(got, case["words"], "{}", case["name"]);
         }
     }
 

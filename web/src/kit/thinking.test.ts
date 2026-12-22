@@ -78,7 +78,7 @@ describe("thinking", () => {
     expect(chat.rowPreview(state, "t", "running")).toBe("Thinking…");
     // Interrupted before a word: the row says the agent's state.
     expect(chat.rowPreview(state, "t", "idle")).toBe("Ready");
-    expect(chat.rowPreview(state, "t", "exited")).toBe("Exited");
+    expect(chat.rowPreview(state, "t", "exited")).toBe("Ended");
     expect(chat.rowPreview(engineState([turnWire]), "t", "idle")).toBe("Found it");
     expect(chat.rowPreview(state, "none", "idle")).toBeUndefined();
   });

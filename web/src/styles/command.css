@@ -1,12 +1,12 @@
 /* Command mode: the open line to the Master, its own screen over the whole app. Quiet tokens only. */
 .command-screen {
-  --command-inline: max(var(--q-gutter), calc((100% - var(--measure)) / 2));
+  --command-inline: max(var(--space-md), calc((100% - var(--measure)) / 2));
   position: fixed;
   inset: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  background: var(--q-paper);
-  color: var(--q-ink);
+  background: var(--ground);
+  color: var(--ink);
 }
 /* The agent beside the Master: a column on the right, where the inspector sits. */
 .command-screen.has-column {
@@ -20,40 +20,8 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 .command-screen__head {
-  display: flex;
-  align-items: center;
-  gap: var(--q-mark-gap);
-  padding: var(--space-sm) var(--q-gutter);
-  padding-top: max(var(--space-sm), env(safe-area-inset-top));
-  border-bottom: var(--rule-hair) solid var(--q-rule);
-}
-.command-screen__mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--q-mark);
-  height: var(--q-mark);
-  border-radius: var(--radius-round);
-  background: var(--q-paper-3);
-  color: var(--q-ink);
-}
-.command-screen__title {
-  min-width: 0;
-}
-.command-screen__title h1 {
-  margin: 0;
-  font-size: var(--q-heading);
-  font-weight: 600;
-}
-.command-screen__title p {
-  margin: 0;
-  color: var(--q-muted);
-  font-size: var(--q-meta);
-}
-.command-screen__actions {
-  display: flex;
-  gap: var(--space-2xs);
-  margin-left: auto;
+  box-sizing: content-box;
+  padding-top: env(safe-area-inset-top);
 }
 .command-screen .priority {
   padding-inline: var(--command-inline);
@@ -75,42 +43,41 @@
 .command-screen__turns > :first-child {
   margin-top: auto;
 }
+/* What the owner said is blue, as in a chat. */
 .command-screen__said {
+  align-self: flex-start;
   margin: 0;
-  padding-left: var(--space-sm);
-  border-left: 2px solid var(--q-rule-2);
-  color: var(--q-ink-2);
-  font-size: var(--q-label);
+  padding: 7px 12px;
+  border: 1px solid var(--owner-edge);
+  border-radius: var(--radius-card);
+  background: var(--owner);
+  font-size: var(--text-sm);
 }
 .command-screen__reply.is-earlier {
-  color: var(--q-ink-2);
-  font-size: var(--q-row-secondary);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
 }
 .command-screen__reply.is-latest {
-  font-size: var(--text-3xl);
-  line-height: 1.35;
+  font-size: var(--text-xl);
+  line-height: 1.4;
   overflow-wrap: anywhere;
-}
-@media (max-width: 640px) {
-  .command-screen__reply.is-latest {
-    font-size: var(--text-2xl);
-  }
+  text-wrap: pretty;
 }
 .command-screen__reply.is-latest .agent-row {
   margin-top: var(--space-xs);
-  font-size: var(--q-row-title);
-  line-height: var(--line);
+  font-size: var(--text-row);
+  line-height: var(--leading);
 }
 .command-screen__reply.is-latest .md-list .agent-row {
   margin-top: 0;
 }
 .command-screen__empty {
   margin: auto 0 0;
-  color: var(--q-muted);
-  font-size: var(--text-xl);
+  color: var(--ink-2);
+  font-size: var(--text-lg);
 }
 .command-screen .line-bar {
-  border-top: var(--rule-hair) solid var(--q-rule);
+  border-top: 1px solid var(--line);
   padding-inline: var(--command-inline);
 }
 
@@ -123,8 +90,8 @@
   align-items: center;
   gap: var(--space-sm);
   min-height: 52px;
-  padding: var(--space-xs) var(--q-gutter);
-  background: var(--q-paper);
+  padding: var(--space-xs) var(--space-md);
+  background: var(--ground);
 }
 .line-bar__orb {
   display: grid;
@@ -133,27 +100,18 @@
   width: 26px;
   height: 26px;
   border-radius: var(--radius-round);
-  color: var(--q-ink);
-  background: var(--q-paper-3);
+  color: var(--ink);
+  background: var(--fill);
   transition: transform var(--dur-micro) var(--ease-out);
 }
-.line-bar.tone-accent .line-bar__orb,
-.line-bar.tone-alarm .line-bar__orb {
-  color: var(--color-paper);
-  background: var(--tone-live);
-}
-.line-bar.tone-live .line-bar__orb {
-  color: var(--color-paper);
-  background: var(--tone-ready);
-}
-.line-bar.tone-ask .line-bar__orb {
-  color: var(--color-paper);
-  background: var(--tone-ask);
+.line-bar:not(.tone-quiet) .line-bar__orb {
+  color: var(--on-tone);
+  background: var(--tone);
 }
 .line-bar__state {
   flex: none;
   font-weight: 600;
-  font-size: var(--q-label);
+  font-size: var(--text-sm);
 }
 .line-bar__detail {
   flex: 1 1 auto;
@@ -161,8 +119,8 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--q-ink-2);
-  font-size: var(--q-label);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
 }
 .line-bar__actions {
   display: flex;
@@ -173,50 +131,49 @@
   margin-left: var(--space-2xs);
 }
 
-/* An agent the Master named, live. */
+/* An agent the Master named, live: its state, title and what it does now, over where it runs. */
 .agent-row {
   display: grid;
-  grid-template-columns: auto minmax(0, max-content) auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
   align-items: center;
-  gap: var(--space-xs);
+  gap: 1px 10px;
   width: 100%;
   margin: var(--space-2xs) 0;
-  padding: var(--q-row-pad) var(--space-sm);
-  border: var(--rule-hair) solid var(--q-rule-2);
-  border-radius: var(--q-inset-radius);
-  background: var(--q-paper-2);
-  color: var(--q-ink);
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: none;
+  color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background var(--q-dur) var(--q-ease), border-color var(--q-dur) var(--q-ease);
+  transition: background var(--dur-micro) var(--ease-out);
 }
 .agent-row:hover {
-  background: var(--q-paper-3);
+  background: var(--hover);
 }
 .agent-row.is-open {
-  border-color: var(--q-ink-2);
+  background: var(--fill);
 }
-.agent-row__title {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-weight: 500;
-}
-.agent-row__project {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  color: var(--q-muted);
-  font-size: var(--q-meta);
-  white-space: nowrap;
-}
+.agent-row__title,
 .agent-row__now {
   overflow: hidden;
-  white-space: nowrap;
+  line-height: var(--row-line);
   text-overflow: ellipsis;
-  color: var(--q-ink-2);
-  font-size: var(--q-row-secondary);
+  white-space: nowrap;
+}
+.agent-row__title {
+  font-size: var(--text-row);
+  font-weight: 500;
+}
+.agent-row__now {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.agent-row__place {
+  grid-column: 2 / -1;
+  font-size: var(--text-sm);
+  line-height: var(--row-line-2);
 }
 .md-item .agent-row {
   margin: 0;
@@ -228,8 +185,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: var(--rule-hair) solid var(--q-rule);
-  background: var(--q-paper);
+  border-left: 1px solid var(--line);
+  background: var(--ground);
 }
 .command-column > .chat {
   flex: 1;
@@ -242,7 +199,7 @@
   inset: 12% 0 var(--line-strip) 0;
   z-index: var(--z-modal);
   border-left: 0;
-  border-top: var(--rule-hair) solid var(--q-rule-2);
+  border-top: 1px solid var(--line);
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   box-shadow: var(--shadow-card);
   animation: rise var(--dur-short) var(--ease-out);
@@ -252,18 +209,23 @@
   .line-bar {
     flex-wrap: wrap;
   }
+  /* Why the microphone failed is read whole. */
   .line-bar__detail {
-    flex-basis: calc(100% - 120px);
+    flex-basis: calc(100% - 140px);
+    white-space: normal;
   }
   .line-bar__actions {
     width: 100%;
     justify-content: flex-end;
   }
+  .command-screen .key-hint {
+    display: none;
+  }
   .agent-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
   }
   .agent-row__now {
-    grid-column: 2 / -1;
+    grid-column: 2;
   }
 }
 /* A phone hides a chat header's buttons behind More; the agent's sheet keeps its two. */
@@ -302,146 +264,44 @@
 /* What needs the owner, pinned atop the Master's column until answered. */
 .priority {
   display: grid;
+  flex: none;
   gap: var(--space-xs);
-  padding: var(--space-xs) var(--q-gutter) var(--space-sm);
-  border-bottom: var(--rule-hair) solid var(--q-rule);
-  background: var(--q-paper);
-  max-height: 45%;
+  padding-block: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--line);
+  max-height: 50%;
   overflow-y: auto;
 }
-.priority__top {
-  position: relative;
+.priority .q-section {
+  margin: 0 -10px 0 0;
 }
-.priority__head {
-  margin: 0;
-  color: var(--q-muted);
-  font-size: var(--q-meta);
-  font-weight: 500;
-}
-/* Beside the count, never adding to its height. */
-.priority__aside {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
-  padding: 2px var(--space-2xs);
-  font-size: var(--q-meta);
-  border: 0;
-  border-radius: var(--q-inset-radius);
-  background: none;
-  color: var(--q-ink-2);
-  font-family: inherit;
-  cursor: pointer;
-}
-.priority__aside:hover {
-  background: var(--q-paper-3);
-  color: var(--q-ink);
-}
-.priority-card {
-  display: grid;
-  gap: var(--space-2xs);
-  padding: var(--q-row-pad) var(--space-sm);
-  border: var(--rule-hair) solid var(--q-rule-2);
-  border-left: 3px solid var(--tone-ask);
-  border-radius: var(--q-inset-radius);
-  background: var(--q-paper-2);
-  color: var(--q-ink);
-}
-.priority-card.is-approval {
-  border-left-color: var(--tone-alarm);
-}
-.priority-card__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-.priority-card__title {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-weight: 600;
-}
-.priority-card__kind {
-  flex: none;
-  color: var(--q-muted);
-  font-size: var(--q-meta);
-}
-.priority-card__open {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
-  padding: 2px var(--space-2xs);
-  border: 0;
-  border-radius: var(--q-inset-radius);
-  background: none;
-  color: var(--q-ink-2);
-  font: inherit;
-  font-size: var(--q-meta);
-  cursor: pointer;
-}
-.priority-card__open:hover,
-.priority-card__open.is-open {
-  background: var(--q-paper-3);
-  color: var(--q-ink);
-}
-.priority-card__call {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-.priority-card__tool-icon {
-  flex: none;
-  color: var(--q-ink-2);
-}
-.priority-card__tool {
-  flex: none;
-  font-weight: 500;
-  font-size: var(--q-label);
-}
-.priority-card__code {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-family: var(--font-mono);
-  font-size: var(--q-meta);
-  color: var(--q-ink-2);
-}
-.priority-card__text {
-  margin: 0;
-  color: var(--q-ink-2);
-  font-size: var(--q-label);
-}
-.priority-card__actions,
 .priority-card__pending {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2xs);
+  gap: 6px;
 }
 .priority-card__hint {
   margin-left: var(--space-2xs);
-  color: var(--q-muted);
-  font-size: var(--q-meta);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
 }
-.priority-card__actions .key-hint {
-  margin-left: var(--space-2xs);
+/* A key on the filled button. */
+.command-screen .btn--primary .key-hint {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 30%, transparent);
+  color: inherit;
+  opacity: 0.7;
 }
 .priority-card__countdown {
   font-weight: 600;
-  font-size: var(--q-label);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 .priority-card__bar {
   flex: 1 1 80px;
-  height: 3px;
+  height: 4px;
   overflow: hidden;
   border-radius: var(--radius-round);
-  background: var(--q-paper-3);
+  background: var(--fill);
 }
 .priority-card__bar > span {
   display: block;
@@ -451,23 +311,19 @@
   transition: transform 100ms linear;
 }
 
-/* An agent line this client has no chat for: a quiet row, never the address, never large. */
+/* An agent line this client has no chat for: a grey line, never the address, never large. */
 .agent-row--unknown,
 .command-screen__reply.is-latest .agent-row--unknown {
   grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-  border-style: dashed;
-  background: none;
-  color: var(--q-muted);
-  font-size: var(--q-row-secondary);
+  padding: 0;
+  border: 0;
+  color: var(--ink-2);
   cursor: default;
 }
 .agent-row--unknown:hover {
   background: none;
 }
 .agent-row--unknown .agent-row__title {
+  font-size: var(--text-sm);
   font-weight: 400;
-}
-.agent-row--unknown .agent-row__now {
-  color: var(--q-muted);
-  font-size: var(--q-meta);
 }

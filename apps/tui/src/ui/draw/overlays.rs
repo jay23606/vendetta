@@ -34,6 +34,16 @@ impl App {
         }
     }
 
+    /// Whether [`Self::overlay`] shows all of `lines` at once.
+    pub(in crate::ui) fn overlay_fits(&self, area: Rect, lines: &[Line], max_width: u16) -> bool {
+        let compact = self.config.compact.active(area.width, area.height);
+        let width = self.overlay_width(area, max_width).saturating_sub(2);
+        let rows = Paragraph::new(lines.to_vec())
+            .wrap(Wrap { trim: false })
+            .line_count(width);
+        rows + 2 <= usize::from(area.height.saturating_sub(if compact { 0 } else { 2 }))
+    }
+
     pub(in crate::ui) fn help_text(&self, area: Rect, legend: &str) -> Text<'static> {
         let inner = usize::from(self.overlay_width(area, 140).saturating_sub(4));
         let sections = self.config.keys.sections();

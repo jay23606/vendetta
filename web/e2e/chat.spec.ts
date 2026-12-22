@@ -147,7 +147,7 @@ const projectGroup = (page: Page, name: string) => page.locator(".sidebar").getB
 test("a project's + opens the new chat screen on that project, and its menu finds any other", async ({ page }) => {
   await open(page);
   await projectGroup(page, "acme-art.shop").getByRole("button", { name: "Start an agent in acme-art.shop" }).click();
-  const screen = page.getByRole("dialog", { name: "New chat" });
+  const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
   const project = screen.getByRole("button", { name: /^Project: / });
   await expect(project).toHaveAccessibleName("Project: acme-art.shop");
   await project.click();
@@ -160,16 +160,16 @@ test("a project's + opens the new chat screen on that project, and its menu find
   await options.first().click();
   await expect(project).toHaveAccessibleName("Project: garden-planner");
   await screen.getByRole("textbox", { name: "First message" }).fill("Plan the beds");
-  await screen.getByRole("button", { name: "Start in garden-planner" }).click();
+  await screen.getByRole("button", { name: "Start the agent in garden-planner" }).click();
   await expect.poll(async () => (await launched()).map((l) => l.project_id)).toEqual([recordId("garden-planner")]);
 });
 
 test("a project's page starts an agent there", async ({ page }) => {
   await open(page, "#/project/acme-art.shop");
-  await page.getByRole("navigation", { name: "Project shortcuts" }).getByRole("button", { name: "New agent" }).click();
-  const screen = page.getByRole("dialog", { name: "New chat" });
+  await page.locator(".screen--project .screen__head").getByRole("button", { name: "New agent" }).click();
+  const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
   await screen.getByRole("textbox", { name: "First message" }).fill("Check the cart");
-  await screen.getByRole("button", { name: "Start in acme-art.shop" }).click();
+  await screen.getByRole("button", { name: "Start the agent in acme-art.shop" }).click();
   await expect.poll(async () => (await launched()).map((l) => l.project_id)).toEqual([recordId("acme-art.shop")]);
 });
 
@@ -180,7 +180,7 @@ test("a project's page searches its agents and earlier conversations by name", a
   const titles = screen.locator(".row__title");
   await expect(titles.first()).toBeVisible();
   await expect(screen.getByRole("status", { name: "Loading earlier conversations" })).toHaveCount(0);
-  const resume = screen.getByRole("region", { name: "Resume" });
+  const resume = screen.getByRole("region", { name: "Ended" });
   await expect(resume.locator(".row__title", { hasText: "Flaky test triage" })).toBeVisible();
   const before = await titles.count();
   // An earlier conversation is found by its name too, in any case.
@@ -211,7 +211,7 @@ test("an alert outside its chat shows a banner tinted by its sound that opens th
   await fireAlert("t7", "Start set 4", "alarm");
   // The page applies what it was just sent before this alert: on a busy host that takes a while.
   await expect(banner).toHaveAccessibleName("Alert from Training coach: Start set 4", { timeout: 15_000 });
-  await expect(banner).toHaveClass(/alert-banner--alarm/);
+  await expect(banner).toHaveClass(/alert-tint--alarm/);
   await expect(banner.locator(".alert-banner__chat")).toHaveText("Training coach");
   await expect(banner.locator(".alert-banner__body")).toHaveText("Start set 4");
   // Never the plain toast.
@@ -220,7 +220,7 @@ test("an alert outside its chat shows a banner tinted by its sound that opens th
   const tints: string[] = [];
   for (const sound of ["ping", "chime", "bell", "alarm"]) {
     await fireAlert("t7", `A ${sound}`, sound);
-    await expect(banner).toHaveClass(new RegExp(`alert-banner--${sound}`));
+    await expect(banner).toHaveClass(new RegExp(`alert-tint--${sound}`));
     tints.push(await banner.locator(".alert-banner__icon").evaluate((el) => getComputedStyle(el).color));
   }
   expect(new Set(tints).size).toBe(4);
@@ -302,7 +302,7 @@ test("an on-demand schedule's next run says when it runs, and a reusing one says
   await dialog.getByPlaceholder("daily-health-check").fill("standup");
   await dialog.getByRole("radio", { name: "On demand" }).click();
   await dialog.getByRole("radio", { name: "Same agent each time" }).click();
-  await dialog.getByLabel("Provider").selectOption("codex");
+  await dialog.getByLabel("Harness").selectOption("codex");
   await dialog.getByLabel("Folder").fill("/home/me/projects/vendetta");
   await dialog.getByPlaceholder("What the agent should do").fill("Summarize what changed.");
   await dialog.getByRole("button", { name: "Add" }).click();

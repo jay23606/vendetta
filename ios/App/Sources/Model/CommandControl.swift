@@ -16,6 +16,10 @@ extension AppModel {
             toast = Toast(text: "Command mode needs voice: Vendetta has no transcription set up.", isError: true)
             return
         }
+        if let unheard = unheard(master) {
+            toast = unheard
+            return
+        }
         endVoiceMode()
         let mode = CommandMode(master: master, model: self)
         command = mode
@@ -34,6 +38,7 @@ extension AppModel {
     /// Ends the line: the Master hears no more from this phone as command mode.
     func leaveCommand() {
         guard let mode = command else { return }
+        forgetAsked()
         command = nil
         mode.close()
         send(["type": "command", "on": false])

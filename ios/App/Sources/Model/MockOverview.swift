@@ -8,10 +8,14 @@ import VendettaKit
 extension MockSocket {
     /// The newest prompt sent to each chat, which its peek shows.
     nonisolated(unsafe) static var prompts: [String: String] = [:]
-    static let providers = [
-        "t-master": "claude", "t-running": "claude", "t-question": "omp", "t-starting": "omp", "t-approval": "omp",
-        "t-thinking": "codex", "t-coach": "claude", "t-lead": "claude", "t-grocery": "claude", "t-pantry": "claude",
-    ]
+    /// The harness each chat runs, the same wherever the mock names it.
+    static func provider(_ topic: String) -> String {
+        switch topic {
+        case "t-approval", "t-docs", "t-payments": "codex"
+        case "t-question", "t-banner", "t-notes": "omp"
+        default: "claude"
+        }
+    }
 
     /// Every conversation, as the server lists it: clean titles, live first, running leading.
     static func history(now: Double) -> [JSON] {
@@ -34,9 +38,9 @@ extension MockSocket {
             ["id": "h-11", "title": "Review the release checklist and notes", "provider": "claude", "project": "vendetta",
              "state": "idle", "updated_ms": .number(now - 200_000), "topic": "t-checklist", "conversation_key": "conv-t-checklist",
              "kept": false, "ephemeral": false],
-            ["id": "h-10", "title": "Deploy", "provider": "omp", "project": "shop", "state": "approval",
+            ["id": "h-10", "title": "Deploy", "provider": "codex", "project": "shop", "state": "approval",
              "updated_ms": .number(now - 240_000), "topic": "t-approval", "conversation_key": "conv-t-approval", "kept": false, "ephemeral": false],
-            ["id": "h-6", "title": "Docs pass", "provider": "claude", "project": "vendetta", "state": "exited",
+            ["id": "h-6", "title": "Docs pass", "provider": "codex", "project": "vendetta", "state": "exited",
              "updated_ms": .number(now - 2 * 86_400_000), "topic": "t-docs", "conversation_key": "conv-docs", "kept": false, "ephemeral": false],
             ["id": "h-7", "title": "Grocery list", "provider": "claude", "project": "groceries", "state": "idle",
              "updated_ms": .number(now - 120_000), "topic": "t-grocery", "conversation_key": "conv-t-grocery", "kept": false, "ephemeral": false,
@@ -71,7 +75,11 @@ extension MockSocket {
     /// Pantry check's stopped, so it is exited and a prompt to it is refused.
     static let sandboxes: [String: JSON] = [
         "t-grocery": ["name": "groceries", "state": "running"], "t-pantry": ["name": "groceries", "state": "stopped"],
+        "t-crowded": ["name": "home-office", "state": "running"],
     ]
+    /// Chats whose sandbox stopped under their running agent (`MUX_SANDBOX_DOWN=t-approval,t-question`).
+    nonisolated(unsafe) static var stoppedSandboxes = Set(
+        (ProcessInfo.processInfo.environment["MUX_SANDBOX_DOWN"] ?? "").split(separator: ",").map(String.init))
     static let sandboxStopped = "groceries is stopped. Start it, or resume the conversation, which starts it."
     static let projects = [
         "g-mux": "vendetta", "g-shop": "shop", "g-master": "Chats", "g-coach": "peak-coach", "g-groceries": "groceries",
@@ -156,6 +164,30 @@ extension MockSocket {
         }
     }
 
+    /// A lane's order: the newest reply first, then the newest activity.
+    static func sortByLastReply(_ list: [JSON]) -> [JSON] {
+        func rank(_ agent: JSON) -> Double {
+            let state = agent["state"].string ?? ""
+            let reply = agent["last_reply_ms"].number
+            let updated = agent["updated_ms"].number ?? 0
+            switch state {
+            case "question", "approval": return max(reply ?? 0, updated)
+            case "exited": return reply ?? updated
+            case "running", "starting", "team_working": return reply ?? 0
+            default: return reply ?? ((agent["peek"].array?.isEmpty == false) ? 0 : updated)
+            }
+        }
+        return list.sorted { a, b in
+            let ra = rank(a), rb = rank(b)
+            if ra != rb { return ra > rb }
+            let ua = a["updated_ms"].number ?? 0, ub = b["updated_ms"].number ?? 0
+            if ua != ub { return ua > ub }
+            let ka = a["conversation_key"].string ?? a["id"].string ?? ""
+            let kb = b["conversation_key"].string ?? b["id"].string ?? ""
+            return ka < kb
+        }
+    }
+
     func overview() -> JSON {
         let now = (Date().timeIntervalSince1970 * 1000).rounded()
         let all = snapshot()["topics"].array ?? []
@@ -171,35 +203,13 @@ extension MockSocket {
             if ["running", "starting", "team_working"].contains(state) { return nil }
             return peek.last(where: { $0["owner"] != true && !($0["text"].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?["ts_ms"].number
         }
-        func sortByLastReply(_ list: [JSON]) -> [JSON] {
-            func rank(_ agent: JSON) -> Double {
-                let state = agent["state"].string ?? ""
-                let reply = agent["last_reply_ms"].number
-                let updated = agent["updated_ms"].number ?? 0
-                switch state {
-                case "question", "approval": return max(reply ?? 0, updated)
-                case "exited": return reply ?? updated
-                case "running", "starting", "team_working": return reply ?? 0
-                default: return reply ?? ((agent["peek"].array?.isEmpty == false) ? 0 : updated)
-                }
-            }
-            return list.sorted { a, b in
-                let ra = rank(a), rb = rank(b)
-                if ra != rb { return ra > rb }
-                let ua = a["updated_ms"].number ?? 0, ub = b["updated_ms"].number ?? 0
-                if ua != ub { return ua > ub }
-                let ka = a["conversation_key"].string ?? a["id"].string ?? ""
-                let kb = b["conversation_key"].string ?? b["id"].string ?? ""
-                return ka < kb
-            }
-        }
         func agent(_ topic: JSON) -> JSON {
             let id = topic["id"].string ?? ""
             let state = topic["state"].string ?? ""
             let extra = Self.extra(id)
             var value: [String: JSON] = [
                 "id": .string("h-\(id)"), "title": topic["master"] == true ? "Master" : topic["title"],
-                "provider": .string(Self.providers[id] ?? extra?.provider ?? "claude"),
+                "provider": .string(extra?.provider ?? Self.provider(id)),
                 "project": .string(project(topic)), "state": topic["state"],
                 "detail": .string(extra.map { Self.extraDetail($0, state: state) } ?? Self.details[id] ?? ""),
                 "updated_ms": .number(now - (extra.map { Double($0.index % 50) * 47_000 } ?? 60_000)), "topic": .string(id),
@@ -220,9 +230,9 @@ extension MockSocket {
             value["sandbox"] = Self.sandboxes[id]
             return Self.withKeep(.object(value))
         }
-        let attention = sortByLastReply(topics.filter { ["question", "approval"].contains($0["state"].string ?? "") }.map(agent))
-        let running = sortByLastReply(topics.filter { ["running", "starting", "team_working"].contains($0["state"].string ?? "") }.map(agent))
-        let ready = sortByLastReply(topics.filter { ["idle", "limited", "unknown"].contains($0["state"].string ?? "") }.map(agent))
+        let attention = Self.sortByLastReply(topics.filter { ["question", "approval"].contains($0["state"].string ?? "") }.map(agent))
+        let running = Self.sortByLastReply(topics.filter { ["running", "starting", "team_working"].contains($0["state"].string ?? "") }.map(agent))
+        let ready = Self.sortByLastReply(topics.filter { ["idle", "limited", "unknown"].contains($0["state"].string ?? "") }.map(agent))
         let endedExtras: [JSON] = all.filter { $0["state"] == "exited" && Self.extra($0["id"].string ?? "") != nil }.map { topic in
             let id = topic["id"].string ?? ""
             var endedEntry: [String: JSON] = [
@@ -237,13 +247,13 @@ extension MockSocket {
         let baseEnded: [JSON] = [
             ["id": "h-3", "title": "Personal coach", "provider": "claude", "project": "peak-coach", "state": "exited",
              "detail": "", "updated_ms": .number(now - 3 * 3_600_000), "conversation_key": "conv-coach", "kept": false, "ephemeral": false],
-            ["id": "h-6", "title": "Docs pass", "provider": "claude", "project": "vendetta", "state": "exited", "detail": "",
+            ["id": "h-6", "title": "Docs pass", "provider": "codex", "project": "vendetta", "state": "exited", "detail": "",
              "updated_ms": .number(now - 5 * 3_600_000), "topic": "t-docs", "conversation_key": "conv-docs", "kept": false, "ephemeral": false],
             ["id": "h-8", "title": "Pantry check", "provider": "claude", "project": "groceries", "state": "exited", "detail": "",
              "updated_ms": .number(now - 10 * 3_600_000), "topic": "t-pantry", "conversation_key": "conv-t-pantry", "kept": false, "ephemeral": false,
              "sandbox": Self.sandboxes["t-pantry"]!],
         ].filter { !MockSocket.deleted.contains($0["id"].string ?? "") }.map(Self.withKeep).map(Self.withMuted)
-        let ended = sortByLastReply(baseEnded + endedExtras)
+        let ended = Self.sortByLastReply(baseEnded + endedExtras)
         let names = Set(topics.map(project).filter { !$0.isEmpty })
         return [
             "as_of_ms": .number(now), "attention": .array(attention), "running": .array(running), "ready": .array(ready),
@@ -257,11 +267,11 @@ extension MockSocket {
                 "available": true, "worker_running": true, "paused": 0,
                 "next": [["id": "daily-health", "provider": "claude", "project": "dot", "prompt": "Daily cluster health check",
                           "reminder": false, "next_ms": .number(now + 3 * 3_600_000)],
-                         ["id": "file-5a1c0ffee123-nightly-review", "provider": "claude", "project": "shop",
+                         ["id": "file-5a1c0ffee123-nightly-review", "name": "nightly-review", "provider": "claude", "project": "shop",
                           "prompt": "Review yesterday's merges.", "reminder": false, "file": true,
                           "next_ms": .number(now + 9 * 3_600_000)]],
                 "problems": [["id": "weekly-report", "provider": "pi", "project": "vendetta",
-                              "prompt": "Summarize last week's commits", "reminder": false, "problem": "recovery",
+                              "prompt": "Summarize last week's commits", "reminder": false, "status": "recovery",
                               "at_ms": .number(now - 90_000_000)]],
             ],
             "tasks": [

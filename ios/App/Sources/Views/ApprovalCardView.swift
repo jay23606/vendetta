@@ -3,113 +3,89 @@ import SwiftUI
 
 /// A provider's permission dialog as a card: the tool and what the call is
 /// for, its command or edit folded to a few lines, why the provider asks, and
-/// the dialog's own buttons. Once answered it folds to one quiet line saying
-/// how it ended, which opens on a tap; one that can no longer be answered from
-/// here says how it still can be, or why not. Approvals in a row share one panel.
+/// the dialog's own buttons. Once answered it is one quiet line saying how it
+/// ended, which opens to the call; one that can no longer be answered from
+/// here says how it still can be, or why not.
 struct ApprovalCardView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.chatScroll) private var scroll
     let card: ApprovalCard
     let message: Message
-    var place: GroupPlace = .alone
     /// Whether its buttons show (`MessageLook.showsButtons`); in another person's
     /// chat they stay the sharer's.
     var buttons = true
     @State private var opened = false
     @State private var pressed: String?
+    /// The Allow that waits on the dialog of a call not shown whole, and since when it asks.
+    @State private var allowing: Choice?
+    @State private var asksSince = ContinuousClock.now
 
     var body: some View {
         Group {
-            if card.open || opened {
-                full
+            if card.open {
+                asked
+                    .padding(14)
+                    .chatCard(edge: buttons ? Quiet.alarm.opacity(0.45) : Quiet.rule)
             } else {
                 settled
             }
         }
         .frame(maxWidth: 520, alignment: .leading)
-        .background(Quiet.paper2, in: shape)
-        .onChange(of: message.buttons) { _, _ in pressed = nil }
+        .onChange(of: message.buttons) { _, _ in (pressed, allowing) = (nil, nil) }
+        .onChange(of: card) { _, _ in allowing = nil }
+        .onChange(of: buttons) { _, _ in allowing = nil }
+        .alert(
+            card.partial?.confirm ?? "", isPresented: Binding(get: { allowing != nil }, set: { if !$0 { allowing = nil } }),
+            presenting: allowing
+        ) { choice in
+            Button(choice.text) {
+                // Held as the card's answers are: a second tap on Allow answers nothing here.
+                if Self.stood(since: asksSince) { press(choice) }
+            }
+            .accessibilityIdentifier("approval-partial-confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(card.partial?.note ?? "")
+        }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(card.open ? "approval-card" : "approval-settled")
         .onAppear { if card.open && message.edited == nil { Haptics.attention() } }
     }
 
-    private var shape: UnevenRoundedRectangle {
-        let radius: CGFloat = 12
-        let top = place == .alone || place == .first || place == .none ? radius : 3
-        let bottom = place == .alone || place == .last || place == .none ? radius : 3
-        return UnevenRoundedRectangle(
-            topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top,
-            style: .continuous)
+    private var asked: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            call
+            if let partial = card.partial { ApprovalNote(text: partial.note, tone: Quiet.askInk) }
+            if buttons { ChatAnswers(request: message.id) { actions } }
+            if let note = card.note { ApprovalNote(text: note) }
+        }
     }
 
-    private var full: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if card.open {
-                header
-            } else {
-                Button(action: toggle) { settledLine(open: true) }
-                    .buttonStyle(.plain)
-            }
-            if let agent = card.agent {
-                Text("Subagent: \(agent)")
-                    .font(.footnote)
-                    .foregroundStyle(Quiet.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("approval-agent")
-            }
-            Text(card.title)
-                .font(Quiet.Fonts.heading)
-                .foregroundStyle(Quiet.ink)
+    /// What the provider asked to run: its title, then the call.
+    @ViewBuilder private var call: some View {
+        if let agent = card.agent {
+            Text("Subagent: \(agent)")
+                .font(.footnote)
+                .foregroundStyle(Quiet.ink2)
+                .unhyphenated()
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("approval-title")
-            if let path = card.path, card.title != path {
-                Label {
-                    Text(path).font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                } icon: {
-                    Image(systemName: "doc").font(.caption)
-                }
-                .foregroundStyle(Quiet.muted)
-                .labelStyle(.titleAndIcon)
-            }
-            if let code = card.code {
-                ApprovalCode(code: code, folded: card.codeFolded)
-            }
-            if !card.diff.isEmpty {
-                ApprovalDiff(lines: card.diff, folded: Int(card.diffFolded))
-            }
-            if let reason = card.reason {
-                Text(reason)
-                    .font(.caption)
-                    .foregroundStyle(Quiet.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("approval-reason")
-            }
-            if card.open && buttons {
-                actions
-            }
-            if let note = card.note {
-                ApprovalNote(text: note)
-            }
+                .accessibilityIdentifier("approval-agent")
         }
-        .padding(14)
+        Text(card.title)
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(Quiet.ink)
+            .unhyphenated()
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("approval-title")
+        ApprovalCall(card: card)
     }
 
     private var header: some View {
-        HStack(spacing: 6) {
-            Image(systemName: ToolIcon.symbol(card.kind))
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Quiet.ask)
-                .frame(width: ToolIcon.side, height: ToolIcon.side)
-            Text(card.tool)
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.ink2)
-            Text("·").font(Quiet.Fonts.kicker).foregroundStyle(Quiet.faint)
-            Text("Needs approval")
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.ask)
-            Spacer(minLength: 0)
+        AskHeader {
+            KindIcon(symbol: ToolIcon.symbol(card.kind), color: Color(uiColor: Quiet.kindUI(card.kind)))
+            Text(card.tool).font(.footnote).foregroundStyle(Quiet.ink2).unhyphenated()
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var actions: some View {
@@ -118,17 +94,8 @@ struct ApprovalCardView: View {
         return HStack(spacing: 8) {
             ForEach(buttons, id: \.self) { button in
                 let role = ChoiceRole(button)
-                let label = Text(button.text).font(.body.weight(.semibold)).frame(maxWidth: .infinity)
-                Group {
-                    if button == primary {
-                        Button(role: role == .destructive ? .destructive : nil) { press(button) } label: { label }
-                            .buttonStyle(.borderedProminent)
-                    } else {
-                        Button(role: role == .cancel ? .cancel : nil) { press(button) } label: { label }
-                            .buttonStyle(.bordered)
-                    }
-                }
-                .controlSize(.large)
+                Button(button.text, role: role == .destructive ? .destructive : role == .cancel ? .cancel : nil) { answer(button) }
+                    .buttonStyle(ChatButtonStyle(primary: button == primary, dimmed: pressed != nil))
                 .disabled(pressed != nil)
                 .accessibilityIdentifier("approval-\(button.text)")
             }
@@ -136,64 +103,53 @@ struct ApprovalCardView: View {
     }
 
     private var settled: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button(action: toggle) { settledLine(open: false) }
-                .buttonStyle(.plain)
-            if let note = card.note {
-                ApprovalNote(text: note)
+        VStack(alignment: .leading, spacing: 4) {
+            QuietLine(
+                symbol: Self.symbol(card.outcome), tone: Self.tone(card.outcome), lead: card.outcome ?? "",
+                what: opened ? card.tool : "\(card.tool) · \(card.title)", open: opened
+            ) { opened.toggle() }
+            .accessibilityLabel("\(card.outcome ?? ""): \(card.tool), \(card.title)")
+            .accessibilityHint(opened ? "Folds the approval" : "Shows the call")
+            if let note = card.note { ApprovalNote(text: note) }
+            if opened {
+                VStack(alignment: .leading, spacing: 10) { call }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .chatCard()
+                    .transition(.opacity)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-    }
-
-    private func settledLine(open: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: Self.symbol(card.outcome))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Self.tone(card.outcome))
-                .frame(width: 16)
-            Text(card.outcome ?? "")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Quiet.ink2)
-                .fixedSize()
-            ToolIcon(name: card.tool)
-            Text(open ? card.tool : "\(card.tool) · \(card.title)")
-                .font(.footnote)
-                .foregroundStyle(Quiet.muted)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 4)
-            Image(systemName: open ? "chevron.up" : "chevron.down")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Quiet.faint)
-        }
-        .frame(minHeight: 24)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(card.outcome ?? ""): \(card.tool), \(card.title)")
-        .accessibilityHint(open ? "Folds the approval" : "Shows the call")
     }
 
     static func symbol(_ outcome: String?) -> String {
         switch outcome {
-        case .some(let text) where text.hasPrefix("Allowed"): "checkmark.circle.fill"
-        case "Denied": "xmark.circle.fill"
+        case .some(let text) where text.hasPrefix("Allowed"): "checkmark.circle"
+        case "Denied": "xmark.circle"
         default: "minus.circle"
         }
     }
 
     static func tone(_ outcome: String?) -> Color {
         switch outcome {
-        case .some(let text) where text.hasPrefix("Allowed"): Quiet.live
-        case "Denied": Quiet.alarm
+        case .some(let text) where text.hasPrefix("Allowed"): Quiet.liveInk
+        case "Denied": Quiet.alarmInk
         default: Quiet.muted
         }
     }
 
-    private func toggle() {
-        scroll?.holdPlace()
-        withAnimation(.quietMotion) { opened.toggle() }
+    private func answer(_ button: Choice) {
+        guard Self.asksFirst(button, card) else { return press(button) }
+        asksSince = .now
+        allowing = button
+    }
+
+    /// Whether `button` lets a call go that the card does not show whole. A refusal goes at once.
+    static func asksFirst(_ button: Choice, _ card: ApprovalCard) -> Bool {
+        card.partial != nil && ChoiceRole(button) != .cancel && ChoiceRole(button) != .destructive && !button.data.hasSuffix(":deny")
+    }
+
+    static func stood(since: ContinuousClock.Instant) -> Bool {
+        ContinuousClock.now - since >= .milliseconds(Kit.constants.answerGuardMs)
     }
 
     private func press(_ button: Choice) {
@@ -207,52 +163,282 @@ struct ApprovalCardView: View {
     }
 }
 
+/// A call as every screen draws it, whole: its file, its command, an edit's lines, then its other arguments,
+/// each folded by itself, and last why the provider asks.
+struct ApprovalCall: View {
+    let card: ApprovalCard
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let path = card.path {
+                Label {
+                    Text(path)
+                        .font(.system(.footnote, design: .monospaced))
+                        .unhyphenated()
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("approval-path")
+                } icon: {
+                    Image(systemName: "doc").font(.caption)
+                }
+                .foregroundStyle(Quiet.ink2)
+                .labelStyle(.titleAndIcon)
+            }
+            if let code = card.code { ApprovalCode(code: code, folded: card.codeFolded) }
+            if !card.diff.isEmpty { ApprovalDiff(lines: card.diff, folded: Int(card.diffFolded)) }
+            if let args = card.args { ApprovalCode(code: args, folded: card.argsFolded, arguments: true, id: "approval-args") }
+            if let reason = card.reason {
+                Text(reason)
+                    .font(.footnote)
+                    .foregroundStyle(Quiet.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("approval-reason")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A chat card's button: the one that goes on filled with ink, which reads in light and dark whatever
+/// the project's colour, the others outlined.
+struct ChatButtonStyle: ButtonStyle {
+    var primary = false
+    /// As wide as its share of the row.
+    var fills = true
+    /// Whether it draws as one that takes no press; nil goes by whether it does. An answer held for a moment does not.
+    var dimmed: Bool?
+    static let radius: CGFloat = 10
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        configuration.label
+            .secondFont(.semibold)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            // Buttons side by side keep one size in large letters.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .foregroundStyle(primary ? Quiet.paper : configuration.role == .destructive ? Quiet.alarmInk : Quiet.ink)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: 44)
+            .background(primary ? Quiet.ink : Quiet.paper, in: shape)
+            .overlay(shape.strokeBorder(primary ? .clear : Quiet.rule2))
+            .opacity(dimmed ?? !enabled ? 0.45 : configuration.isPressed ? 0.7 : 1)
+            .contentShape(shape)
+    }
+}
+
+/// What leads a card that waits for the owner: that it needs them, then what asks, under it where one line has no room.
+struct AskHeader<Asks: View>: View {
+    @ViewBuilder var asks: Asks
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                needs
+                Spacer(minLength: 8)
+                asks
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) { needs }
+                HStack(alignment: .firstTextBaseline, spacing: 6) { asks }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var needs: some View {
+        StateGlyph(state: .approval, size: 14).accessibilityHidden(true)
+        Text("Needs your approval").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.alarmInk)
+    }
+}
+
 /// How a card that lost its buttons can still be answered, or why not.
 struct ApprovalNote: View {
     let text: String
+    /// Its colour where it warns.
+    var tone: Color?
 
     var body: some View {
         Label {
             Text(text)
                 .font(.footnote)
-                .foregroundStyle(Quiet.ink2)
+                .foregroundStyle(tone ?? Quiet.ink2)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "info.circle")
                 .font(.footnote)
-                .foregroundStyle(Quiet.muted)
+                .foregroundStyle(tone ?? Quiet.muted)
         }
         .labelStyle(.titleAndIcon)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("answerable-note")
+        .accessibilityIdentifier(tone == nil ? "answerable-note" : "partial-note")
     }
 }
 
-/// A command, monospaced, folded to its first lines until opened.
+/// A command or a call's arguments, monospaced, folded to its first lines until opened. A command of several lines
+/// numbers them, so a wrapped line never reads as the next.
 struct ApprovalCode: View {
     let code: String
     let folded: String?
+    /// Whether it is `name: value` a line each, a row of its own for every one.
+    var arguments = false
+    var id = "approval-code"
     @State private var open = false
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(open || folded == nil ? code : folded!)
+            words(open ? code : folded ?? code)
                 .font(.system(.footnote, design: .monospaced))
                 .foregroundStyle(Quiet.ink)
+                .unhyphenated()
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("approval-code")
-            if folded != nil {
-                FoldToggle(open: open, lines: code.split(separator: "\n", omittingEmptySubsequences: false).count) {
-                    scroll?.holdPlace()
+                .accessibilityIdentifier(id)
+            if let folded {
+                FoldToggle(open: open, hidden: Self.lines(code) - Self.lines(folded)) {
+                    // Opened, what was read stays; folded, what follows does.
+                    scroll?.holdPlace(in: open ? nil : rowID)
                     withAnimation(.quietMotion) { open.toggle() }
                 }
             }
         }
         .padding(10)
-        .background(Quiet.paper, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Quiet.codeGround, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).strokeBorder(Quiet.rule))
+    }
+
+    @ViewBuilder private func words(_ text: String) -> some View {
+        if arguments {
+            rows(text) {
+                ForEach(Array(ApprovalArgument.all(text).enumerated()), id: \.offset) { ApprovalArgumentRow(argument: $1) }
+            }
+        } else if let digits {
+            rows(text) {
+                ForEach(Array(Self.split(text).enumerated()), id: \.offset) { ApprovalCodeRow(number: $0 + 1, digits: digits, line: $1) }
+            }
+        } else {
+            Text(text)
+        }
+    }
+
+    /// Read as the one text it is.
+    private func rows(_ text: String, @ViewBuilder _ rows: () -> some View) -> some View {
+        // As far apart as a wrapped line's own.
+        VStack(alignment: .leading, spacing: 2, content: rows)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+            .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// How wide the line numbers are, folded or open; nil for a command of one line, which has none.
+    var digits: Int? {
+        let lines = Self.lines(code)
+        return lines > 1 ? String(lines).count : nil
+    }
+
+    static func split(_ text: String) -> [String] {
+        text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) }
+    }
+
+    static func lines(_ text: String) -> Int { split(text).count }
+}
+
+/// A command's line beside its number: a wrapped one goes on under its words.
+private struct ApprovalCodeRow: View {
+    let number: Int
+    let digits: Int
+    let line: String
+    @ScaledMetric(relativeTo: .footnote) private var gap: CGFloat = 12
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(verbatim: String(repeating: "0", count: digits)).hidden()
+                .overlay(alignment: .trailing) { Text(verbatim: "\(number)").foregroundStyle(Quiet.faint) }
+                .fixedSize()
+                // The largest letters leave their room to the words.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .padding(.trailing, min(gap, 16))
+            Text(line.isEmpty ? " " : line).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// One argument of a call: its name, and its value's lines.
+struct ApprovalArgument: Equatable {
+    var name: String
+    var value: [String]
+    /// A value of several lines stands beneath its name.
+    var beneath = false
+
+    /// Those of `text`: `name: value` a line, or `name:` over lines that begin with two spaces.
+    static func all(_ text: String) -> [Self] {
+        var all: [Self] = []
+        for line in ApprovalCode.split(text) {
+            let letters = line.unicodeScalars
+            if !all.isEmpty, letters.starts(with: "  ".unicodeScalars) || line.isEmpty {
+                all[all.count - 1].value += pieces(Substring(letters.dropFirst(2)))
+                all[all.count - 1].beneath = true
+            } else if let colon = colon(letters) {
+                let value = Substring(letters[letters.index(after: colon)...])
+                let lines = value.isEmpty ? [] : pieces(value.hasPrefix(" ") ? value.dropFirst() : value)
+                all.append(.init(name: String(letters[...colon]), value: lines, beneath: lines.count > 1))
+            } else {
+                all.append(.init(name: "", value: pieces(line[...])))
+            }
+        }
+        return all
+    }
+
+    /// Where a line's name ends. A name in quotes, written as JSON writes a string, ends after its closing one.
+    private static func colon(_ line: String.UnicodeScalarView) -> String.Index? {
+        guard line.first == "\"" else { return line.firstIndex(of: ":") }
+        var escaped = false
+        for at in line.indices.dropFirst() {
+            if !escaped, line[at] == "\"" {
+                let next = line.index(after: at)
+                return next < line.endIndex && line[next] == ":" ? next : nil
+            }
+            escaped = !escaped && line[at] == "\\"
+        }
+        return nil
+    }
+
+    /// A value's own breaks, of any kind, each a line set in as the others.
+    private static func pieces(_ text: Substring) -> [String] {
+        text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+    }
+}
+
+/// An argument on one line where it fits, else its name with the value set in beneath, wrapped lines too: only a
+/// name stands at the edge.
+private struct ApprovalArgumentRow: View {
+    let argument: ApprovalArgument
+
+    var body: some View {
+        if argument.beneath || argument.value.isEmpty {
+            beneath
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Text(([argument.name].filter { !$0.isEmpty } + argument.value).joined(separator: " ")).lineLimit(1)
+                beneath
+            }
+        }
+    }
+
+    private var beneath: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if !argument.name.isEmpty { Text(argument.name).fixedSize(horizontal: false, vertical: true) }
+            ForEach(Array(argument.value.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(verbatim: "  ").accessibilityHidden(true)
+                    Text(line.isEmpty ? " " : line).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }
 
@@ -262,6 +448,7 @@ struct ApprovalDiff: View {
     let folded: Int
     @State private var open = false
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
 
     var body: some View {
         let shown = open ? lines : Array(lines.prefix(folded))
@@ -269,7 +456,7 @@ struct ApprovalDiff: View {
             ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(line.sign == " " ? " " : line.sign)
-                        .foregroundStyle(line.sign == "+" ? Quiet.live : line.sign == "-" ? Quiet.alarm : Quiet.faint)
+                        .foregroundStyle(line.sign == "+" ? Quiet.add : line.sign == "-" ? Quiet.remove : Quiet.faint)
                     Text(line.text.isEmpty ? " " : line.text)
                         .foregroundStyle(line.sign == " " ? Quiet.muted : Quiet.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -278,11 +465,13 @@ struct ApprovalDiff: View {
                 .font(.system(.footnote, design: .monospaced))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 1)
-                .background(line.sign == "+" ? Quiet.live.opacity(0.1) : line.sign == "-" ? Quiet.alarm.opacity(0.1) : .clear)
+                // A shape of its own: a plain colour takes the block's round corners, line by line.
+                .background { Rectangle().fill(line.sign == "+" ? Quiet.diffAdd : line.sign == "-" ? Quiet.diffRemove : .clear) }
             }
             if lines.count > folded {
-                FoldToggle(open: open, lines: lines.count) {
-                    scroll?.holdPlace()
+                FoldToggle(open: open, hidden: lines.count - folded) {
+                    // Opened, what was read stays; folded, what follows does.
+                    scroll?.holdPlace(in: open ? nil : rowID)
                     withAnimation(.quietMotion) { open.toggle() }
                 }
                 .padding(.horizontal, 10)
@@ -290,25 +479,34 @@ struct ApprovalDiff: View {
             }
         }
         .padding(.vertical, 8)
+        .unhyphenated()
         .textSelection(.enabled)
-        .background(Quiet.paper, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Quiet.codeGround, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).strokeBorder(Quiet.rule))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("approval-diff")
     }
 }
 
+private extension View {
+    /// Breaks a long word without a hyphen, which would read as part of a command or a path: the words are in no language.
+    func unhyphenated() -> some View { typesettingLanguage(Locale.Language(identifier: "zxx")) }
+}
+
 private struct FoldToggle: View {
     let open: Bool
-    let lines: Int
+    /// How many lines the fold hides.
+    let hidden: Int
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Label(open ? "Show less" : "Show all \(lines) lines", systemImage: open ? "chevron.up" : "chevron.down")
+            Label(open ? "Show less" : "Show \(hidden) more lines", systemImage: open ? "chevron.up" : "chevron.down")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Quiet.ink2)
                 .labelStyle(.titleAndIcon)
                 .frame(minHeight: 28)
-                .contentShape(Rectangle())
+                .tapArea(above: 6, below: 10)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("approval-fold")

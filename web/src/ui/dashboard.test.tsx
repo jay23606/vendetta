@@ -3,8 +3,9 @@
 // conversations, and a phone's pages. How cards travel between lanes, the todo bar's width,
 // what a phone's pager scrolls into view, and frame times with many cards need a browser:
 // e2e/dashboard.spec.ts.
+import { act } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
-import { all, mock, openApp, poll, reloadApp, screen, sentFrames, waitFor, within, doAction } from "../test/app";
+import { agentsSent, all, go, mock, openApp, poll, reloadApp, screen, sentFrames, waitFor, within, doAction } from "../test/app";
 
 const dashEl = () => screen.getByRole("main", { name: "Overview" });
 const dash = () => within(dashEl());
@@ -30,35 +31,37 @@ async function openDash() {
 describe("desktop", () => {
   test("shows every agent in its lane with counts, its project, provider, todo, team, and schedule", async () => {
     await openDash();
-    await waitFor(() => expect(dashEl().querySelector(".dash-verdict")?.textContent).toMatch(/^2 agents need you · \d+ working$/));
-    await waitFor(() => expect(lane("Needs you").getAllByRole("group")).toHaveLength(2));
-    expect(count("Needs you")).toHaveTextContent(/^2$/);
-    expect(card("Fix the HUD resize")).toBeInTheDocument();
-    expect(lane("Needs you").getByRole("group", { name: "Release notes" })).toBeInTheDocument();
+    await waitFor(() => expect(dashEl().querySelector(".screen__sub")?.textContent).toMatch(/^3 need you · \d+ working$/));
+    // What asks first, then what is out of usage.
+    await waitFor(() => expect(laneCardNames("Needs you")).toEqual(["Fix the HUD resize", "Release notes", "Invoice export"]));
+    expect(count("Needs you")).toHaveTextContent(/^3$/);
     expect(lane("Working").getByRole("group", { name: "Web client parity" })).toBeInTheDocument();
     expect(lane("Ready").getByRole("group", { name: "Checkout copy" })).toBeInTheDocument();
     expect(lane("Ended today").getByRole("group", { name: "Personal coach" })).toBeInTheDocument();
     expect(count("Working")).toHaveTextContent(new RegExp(`^${lane("Working").getAllByRole("group").length}$`));
 
-    // A question says so in its tone; an approval shows its call in mono.
-    expect(cardEl("Fix the HUD resize").querySelector(".dash-card__kicker")).toHaveTextContent(/^Question$/);
-    expect(cardEl("Release notes").querySelector(".dash-card__kicker")).toHaveTextContent(/^Approval$/);
-    expect(cardEl("Release notes").querySelector("code")).toHaveTextContent(/^Run git push origin main$/);
-    // A tool call in flight in mono; a ready agent's last reply.
-    await waitFor(() => expect(cardEl("Web client parity").querySelector(".dash-card__line.is-mono")).toHaveTextContent(/^Bash\(bun run e2e --grep 'working line'\)$/));
-    expect(cardEl("Checkout copy").querySelector(".dash-card__line")?.textContent).not.toBe("");
+    // The state's mark, then what it asks, wants to run, or waits for.
+    const line = (title: string) => cardEl(title).querySelector(".dash-card__line");
+    expect(within(cardEl("Fix the HUD resize")).getByRole("img", { name: "Question waiting" })).toBeInTheDocument();
+    expect(line("Fix the HUD resize")).toHaveTextContent(/^Where should the HUD anchor\?$/);
+    expect(within(cardEl("Release notes")).getByRole("img", { name: "Approval required" })).toBeInTheDocument();
+    expect(line("Release notes")).toHaveTextContent(/^Wants to run git push origin main$/);
+    expect(line("Invoice export")).toHaveTextContent(/^Usage limit · resets in /);
+    // What a working one does; a ready one's last reply.
+    await waitFor(() => expect(line("Web client parity")).toHaveTextContent(/^Running bun run e2e --grep 'working line'$/));
+    expect(line("Checkout copy")?.textContent).not.toBe("");
 
-    // The meta line: project, provider, todo progress, team, and the schedule that started it.
+    // Its harness and where it runs, then its plan's progress and its team.
     const parity = cardEl("Web client parity");
-    expect(parity.querySelector(".dash-meta")).toHaveTextContent(/^vendetta$/);
-    expect(within(parity).getByRole("img", { name: "Claude" })).toBeInTheDocument();
+    expect(within(parity.querySelector<HTMLElement>(".place")!).getByRole("img", { name: "Claude" })).toBeInTheDocument();
+    expect(parity.querySelector(".place")).toHaveTextContent(/^vendetta$/);
     expect(parity.querySelector(".dash-todo")).toHaveTextContent(/^2\/5$/);
-    expect(parity.querySelector(".dash-team")).toHaveTextContent(/^↳ Fix the HUD resize$/);
-    expect(cardEl("Fix the HUD resize").querySelector(".dash-team")).toHaveTextContent(/^Manages 2$/);
+    expect(parity.querySelector(".dash-team")).toHaveTextContent(/^under Fix the HUD resize$/);
+    // A manager's members fold under it, or are counted on its card where their cards are elsewhere.
+    expect(lane("Needs you").getByRole("button", { name: /^Team of Fix the HUD resize: 2 members/ })).toBeInTheDocument();
+    expect(cardEl("Docs lead").querySelector(".dash-members")).toHaveTextContent(/^2 of 4 working$/);
     // Muted agents (such as Resumed audit) are hidden by default until Show muted is selected.
     expect(card("Resumed audit")).toBeNull();
-    // The project's colour square is coloured.
-    await waitFor(() => expect(parity.querySelectorAll(".dash-square.has-pc")).toHaveLength(1));
 
     // The todo moves on.
     await mock("/todo?topic=t1&done=4&total=5");
@@ -73,7 +76,7 @@ describe("desktop", () => {
     await user.click(mutedToggle().getByRole("radio", { name: "Show muted" }));
     await waitFor(() => expect(mutedToggle().getByRole("radio", { name: "Show muted" })).toHaveAttribute("aria-checked", "true"));
     await waitFor(() => expect(card("Resumed audit")).not.toBeNull());
-    expect(cardEl("Resumed audit").querySelector(".dash-schedule")).toHaveTextContent(/^⏱ daily-health-check$/);
+    expect(cardEl("Resumed audit").querySelector(".dash-schedule")).toHaveTextContent(/^daily-health-check$/);
     // Toggled state is remembered per device.
     await reloadApp();
     await waitFor(() => expect(mutedToggle().getByRole("radio", { name: "Show muted" })).toHaveAttribute("aria-checked", "true"));
@@ -91,16 +94,38 @@ describe("desktop", () => {
     await poll(() => presses.length, (n) => expect(n).toBe(1));
     expect(presses[0]).toMatchObject({ type: "press", topic: "t2" });
     await waitFor(() => expect(lane("Needs you").queryByRole("group", { name: "Fix the HUD resize" })).toBeNull());
-    await waitFor(() => expect(count("Needs you")).toHaveTextContent(/^1$/));
+    await waitFor(() => expect(count("Needs you")).toHaveTextContent(/^2$/));
     // The agent goes on working, then is ready.
     await waitFor(() => expect(lane("Working").queryByRole("group", { name: "Fix the HUD resize" }) ?? lane("Ready").queryByRole("group", { name: "Fix the HUD resize" })).not.toBeNull());
+  });
+
+  test("each lane's title has its state's mark, and a long command opens to all of it", async () => {
+    // Only its height tells a line that is cut: no layout here.
+    const tall = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
+    Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get() { return (this as Element).classList.contains("is-ask") && this.textContent.startsWith("Wants to run") ? 200 : 0; } });
+    try {
+      const { user } = await openDash();
+      await waitFor(() => expect(cardEl("Release notes")).toBeInTheDocument());
+      expect(laneEl("Needs you").querySelector(".dash-lane__head .state-dot")).toHaveClass("tone-ask");
+      expect(laneEl("Working").querySelector(".dash-lane__head .state-dot")).toHaveClass("tone-live");
+      const all = await within(cardEl("Release notes")).findByRole("button", { name: "Show all" });
+      expect(within(cardEl("Fix the HUD resize")).queryByRole("button", { name: "Show all" })).toBeNull();
+      act(() => all.focus());
+      await user.keyboard("{Enter}");
+      expect(cardEl("Release notes").querySelector(".dash-card__line")).toHaveClass("is-open");
+      expect(location.hash).toBe("#/p/dashboard/overview");
+      await user.click(within(cardEl("Release notes")).getByRole("button", { name: "Show less" }));
+      expect(cardEl("Release notes").querySelector(".dash-card__line")).not.toHaveClass("is-open");
+    } finally {
+      if (tall) Object.defineProperty(Element.prototype, "scrollHeight", tall);
+    }
   });
 
   test("approves and denies on the card, by button and by key", async () => {
     const presses = sentFrames(["press"]);
     let { user } = await openDash();
-    await waitFor(() => expect(texts(".dash-answer", cardEl("Release notes"))).toEqual(["Approve", "Deny"]));
-    await user.click(all(".dash-answer", cardEl("Release notes")).find((el) => el.textContent?.includes("Approve"))!);
+    await waitFor(() => expect(texts(".dash-answer", cardEl("Release notes"))).toEqual(["Allow once", "Deny"]));
+    await user.click(all(".dash-answer", cardEl("Release notes")).find((el) => el.textContent?.includes("Allow"))!);
     await poll(() => presses.map((p) => p.data), (data) => expect(data).toEqual(["a:t3dialog:allow"]));
     await waitFor(() => expect(lane("Needs you").queryByRole("group", { name: "Release notes" })).toBeNull());
 
@@ -114,25 +139,62 @@ describe("desktop", () => {
     await waitFor(() => expect(lane("Needs you").queryByRole("group", { name: "Release notes" })).toBeNull());
   });
 
-  test("filters by project and provider, and searches", async () => {
+  test("a card's words and its answers are one request's, whatever came after it", async () => {
+    const presses = sentFrames(["press"]);
+    const { user } = await openDash();
+    const line = () => cardEl("Release notes").querySelector(".dash-card__line");
+    await waitFor(() => expect(line()).toHaveTextContent(/^Wants to run git push origin main$/));
+    // A reply after it takes no words from over its buttons.
+    await mock(`/say?topic=t3&text=${encodeURIComponent("The changelog is tidy too.")}`);
+    await waitFor(() => expect(cardEl("Release notes").querySelector(".dash-card__end")).toHaveTextContent("now"));
+    expect(line()).toHaveTextContent(/^Wants to run git push origin main$/);
+    // A second request takes the card, buttons and all.
+    await mock("/command-approval?topic=t3");
+    await waitFor(() => expect(line()).toHaveTextContent(/^Wants to run \.\/deploy\.sh --env staging$/));
+    await user.click(all(".dash-answer", cardEl("Release notes"))[0]);
+    await poll(() => presses.map((p) => p.data), (data) => expect(data).toEqual([expect.stringMatching(/^a:t3dialog\d+:allow$/)]));
+  });
+
+  test("an agent out of reach says so on its card, and takes no answer there", async () => {
+    await openApp("#/p/dashboard/overview", {
+      ...DESKTOP,
+      before: async () => {
+        await mock("/fleet?on");
+        await mock("/on-workers?vm=t3");
+      },
+    });
+    await waitFor(() => expect(texts(".dash-answer", cardEl("Release notes"))).toEqual(["Allow once", "Deny"]));
+    const reply = () => within(cardEl("Release notes")).queryByRole("button", { name: "Reply to Release notes" });
+    expect(reply()).toBeInTheDocument();
+    await mock("/fleet?vm=unreachable");
+    await waitFor(() => expect(within(cardEl("Release notes")).getByRole("img", { name: "Unknown" })).toBeInTheDocument());
+    expect(texts(".dash-card__answers .btn", cardEl("Release notes"))).toEqual(["Open"]);
+    expect(reply()).toBeNull();
+    expect(cardEl("Release notes")).not.toHaveTextContent("Wants to run");
+    expect(cardEl("Release notes").querySelector(".place .is-down")).toHaveTextContent("vm");
+  });
+
+  test("filters by project and harness, and searches", async () => {
     const { user } = await openDash();
     const filters = () => within(dash().getByRole("toolbar", { name: "Filters" }));
-    await waitFor(() => expect(filters().getByRole("button", { name: "All projects" })).toHaveAttribute("aria-pressed", "true"));
-    await user.click(await waitFor(() => filters().getByRole("button", { name: "acme-art.shop" })));
-    await waitFor(() => expect(filters().getByRole("button", { name: "All projects" })).toHaveAttribute("aria-pressed", "false"));
+    // The project is a menu however few there are, beside the others.
+    await user.click(await waitFor(() => filters().getByRole("button", { name: "Any project" })));
+    await user.click(await screen.findByRole("menuitemradio", { name: "acme-art.shop" }));
+    await waitFor(() => expect(filters().getByRole("button", { name: "acme-art.shop" })).toHaveClass("is-on"));
     await waitFor(() => expect(card("Checkout copy")).not.toBeNull());
     await waitFor(() => expect(card("Web client parity")).toBeNull());
     expect(count("Needs you")).toHaveTextContent(/^0$/);
     expect(laneEl("Needs you")).toHaveTextContent("Nothing waiting");
-    await user.click(filters().getByRole("button", { name: "All projects" }));
+    await user.click(filters().getByRole("button", { name: "acme-art.shop" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Any project" }));
     await waitFor(() => expect(card("Web client parity")).not.toBeNull());
 
-    await user.click(filters().getByRole("button", { name: "Any provider" }));
+    await user.click(filters().getByRole("button", { name: "Any harness" }));
     await user.click(await screen.findByRole("menuitemradio", { name: /OpenCode/ }));
     await waitFor(() => expect(card("Product photos")).not.toBeNull());
     await waitFor(() => expect(card("Checkout copy")).toBeNull());
     await user.click(filters().getByRole("button", { name: "OpenCode" }));
-    await user.click(await screen.findByRole("menuitemradio", { name: /Any provider/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: /Any harness/ }));
     await waitFor(() => expect(card("Checkout copy")).not.toBeNull());
 
     // `/` searches; Esc clears it.
@@ -206,14 +268,14 @@ describe("desktop", () => {
   test("schedule problems and project files waiting show as notices", async () => {
     await openDash();
     const notices = () => dash().getByRole("list", { name: "Notices" });
-    await waitFor(() => expect(notices()).toHaveTextContent("Needs recovery"));
+    await waitFor(() => expect(notices()).toHaveTextContent(/Paused\s*tesla-news: check the last run/));
     await waitFor(() => expect(notices()).toHaveTextContent("vendetta.toml waits for you to trust its folder"));
   });
 
   test("a worker an install left on its old build asks for a restart, first among the notices", async () => {
     await openDash();
     const notices = () => dash().getByRole("list", { name: "Notices" });
-    await waitFor(() => expect(notices()).toHaveTextContent("Needs recovery"));
+    await waitFor(() => expect(notices()).toHaveTextContent(/Paused\s*tesla-news: check the last run/));
     // It comes after the page was drawn, as the dashboard publishes it again.
     await mock("/ui?replaced=1");
     await waitFor(() => expect(within(notices()).getAllByRole("listitem")[0]).toHaveTextContent("Restart the worker"));
@@ -234,7 +296,8 @@ describe("desktop", () => {
     for (const title of ["Docs lead", "Changelog sweep", "API reference lead", "Endpoint examples", "Error codes table"]) expect(card(title)).not.toBeNull();
     expect(card("Web client parity")).toBeNull();
     // With a project: only the team's agents in it.
-    await user.click(filters().getByRole("button", { name: "docs-site" }));
+    await user.click(filters().getByRole("button", { name: "Any project" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "docs-site" }));
     await waitFor(() => expect(card("Changelog sweep")).toBeNull());
     expect(card("Endpoint examples")).not.toBeNull();
     expect(within(active()!).getByText("Team: Docs lead")).toBeInTheDocument();
@@ -314,11 +377,12 @@ describe("desktop", () => {
     // Long reply gets a Read more toggle that expands and collapses in place.
     const longReply = "Updated the hero headline, pricing comparison copy, and checkout guarantee badge so customers immediately see free returns.";
     await mock(`/say?topic=t4&text=${encodeURIComponent(longReply)}`);
+    await waitFor(() => expect(cardEl("Checkout copy")).toHaveTextContent("Updated the hero headline"));
     await waitFor(() => expect(within(cardEl("Checkout copy")).getByRole("button", { name: "Read more" })).toBeInTheDocument());
     await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Read more" }));
-    expect(cardEl("Checkout copy").querySelector(".dash-card__line")).toHaveClass("is-expanded");
+    expect(cardEl("Checkout copy").querySelector(".dash-card__opened")).toHaveTextContent(longReply);
     await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Show less" }));
-    expect(cardEl("Checkout copy").querySelector(".dash-card__line")).not.toHaveClass("is-expanded");
+    expect(cardEl("Checkout copy").querySelector(".dash-card__opened")).toBeNull();
 
     // Inline reply composer sends to that agent's topic without leaving Overview.
     await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Reply to Checkout copy" }));
@@ -375,15 +439,34 @@ describe("desktop", () => {
     await screen.findByRole("dialog", { name: "Delete Personal coach?" });
     await user.keyboard("{Escape}");
 
-    // New agent in project opens New chat dialog with project selected.
+    // New agent in project opens its form with project selected.
     await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "New agent in acme-art.shop" }));
-    const newChatDialog = await screen.findByRole("dialog", { name: "New chat" });
+    const newChatDialog = await screen.findByRole("dialog", { name: "New agent" });
     await waitFor(() => expect(newChatDialog).toHaveTextContent("acme-art.shop"));
     await user.keyboard("{Escape}");
 
     // Open project navigates to the agent's project.
     await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Open project" }));
     await waitFor(() => expect(location.hash).toBe("#/project/acme-art.shop"));
+  });
+
+  test("a shared agent's card opens its sharer's project, and starts an agent there", async () => {
+    const creates = agentsSent("create");
+    const { user } = await openApp("#/p/dashboard/overview", { ...DESKTOP, before: () => mock("/sharing?on") });
+    try {
+      const menu = async (name: string | RegExp) => {
+        await user.click(await waitFor(() => within(cardEl("Meal plan")).getByRole("button", { name: "Actions for Meal plan" })));
+        await user.click(await screen.findByRole("menuitem", { name }));
+      };
+      await menu(/^New agent in .* · Ana$/);
+      await poll(() => creates.length, (n) => expect(n).toBe(1));
+      expect(creates[0]).toMatchObject({ group: expect.stringMatching(/^g-peer-ana-/) });
+      go("#/p/dashboard/overview");
+      await menu("Open project");
+      await waitFor(() => expect(decodeURIComponent(location.hash)).toMatch(/^#\/project\/.* · Ana$/));
+    } finally {
+      await mock("/sharing?off");
+    }
   });
 
   test("opens Projects management subpage and pins, opens, or starts an agent in a project", async () => {
@@ -406,7 +489,7 @@ describe("desktop", () => {
     // Start new agent in acme-art.shop from Projects row actions.
     await user.click(shopActions());
     await user.click(await screen.findByRole("menuitem", { name: "New agent here" }));
-    const projectNewChat = await screen.findByRole("dialog", { name: "New chat" });
+    const projectNewChat = await screen.findByRole("dialog", { name: "New agent" });
     await waitFor(() => expect(projectNewChat).toHaveTextContent("acme-art.shop"));
     await user.keyboard("{Escape}");
 
@@ -418,6 +501,15 @@ describe("desktop", () => {
 });
 
 describe("phone", () => {
+  test("a page opened by its address has one way back: the shell's, to the page its own names", async () => {
+    const { user } = await openApp("#/p/dashboard/projects", PHONE);
+    const page = await waitFor(() => within(screen.getByRole("main", { name: "Projects" })));
+    await waitFor(() => expect(page.getByRole("button", { name: "New agent" })).toBeInTheDocument());
+    expect(page.queryByRole("button", { name: "Overview" })).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Back" }));
+    await waitFor(() => expect(location.hash).toBe("#/p/dashboard/overview"));
+  });
+
   /** A phone's overview, opened from the chat list. */
   async function openOverview() {
     const app = await openApp("#/p/dashboard/overview", PHONE);
@@ -433,10 +525,10 @@ describe("phone", () => {
     await waitFor(() => {
       const shown = tabs().getAllByRole("tab").map((el) => el.textContent ?? "");
       expect(shown).toHaveLength(4);
-      expect(shown[0]).toMatch(/^Needs you\s*2$/);
+      expect(shown[0]).toMatch(/^Needs you\s*3$/);
       expect(shown[1]).toMatch(/^Working\s*\d+$/);
       expect(shown[2]).toMatch(/^Ready\s*\d+$/);
-      expect(shown[3]).toBe("Ended");
+      expect(shown[3]).toMatch(/^Ended\s*\d+$/);
     });
     expect(tabs().getByRole("tab", { name: /Needs you/ })).toHaveAttribute("aria-selected", "true");
     expect(card("Fix the HUD resize")).not.toBeNull();
@@ -447,7 +539,8 @@ describe("phone", () => {
 
     // The filter sheet narrows to a project.
     await user.click(dash().getByRole("button", { name: "Filter" }));
-    await user.click(await waitFor(() => within(screen.getByRole("dialog", { name: "Filter" })).getByRole("button", { name: "acme-art.shop" })));
+    await user.click(await waitFor(() => within(screen.getByRole("dialog", { name: "Filter" })).getByRole("button", { name: "Any project" })));
+    await user.click(await screen.findByRole("menuitemradio", { name: "acme-art.shop" }));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(card("Web client parity")).toBeNull());
     expect(card("Checkout copy")).not.toBeNull();
@@ -468,7 +561,8 @@ describe("phone", () => {
     await user.click(await waitFor(() => sheet().getByRole("radio", { name: "Show muted" })));
     await user.click(await waitFor(() => sheet().getByRole("button", { name: "Any team" })));
     await user.click(await screen.findByRole("menuitemradio", { name: "Docs lead" }));
-    await user.click(await waitFor(() => sheet().getByRole("button", { name: "docs-site" })));
+    await user.click(await waitFor(() => sheet().getByRole("button", { name: "Any project" })));
+    await user.click(await screen.findByRole("menuitemradio", { name: "docs-site" }));
     await waitFor(() => expect(within(sheet().getByRole("group", { name: "Active filters" })).getByText("Team: Docs lead")).toBeInTheDocument());
     await user.keyboard("{Escape}");
     await waitFor(() => expect(dash().getByRole("button", { name: "Filter" })).toHaveAttribute("aria-pressed", "true"));

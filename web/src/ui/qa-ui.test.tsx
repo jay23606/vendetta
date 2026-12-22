@@ -15,9 +15,9 @@ test("#14 #15 a running chat: Send sends, Queue keeps one message for after the 
   const { user } = await open("#/topic/t1");
   const row = () => within(document.querySelector<HTMLElement>(".composer__row")!);
   await waitFor(() => expect(document.querySelector(".composer__row")).not.toBeNull());
-  // No mode to turn on: idle chats have no Queue at all.
-  expect(screen.queryByRole("button", { name: /Queue on/ })).toBeNull();
-  const field = () => document.querySelector<HTMLElement>(".composer__row .composer__field")!;
+  // With nothing typed there is no Queue.
+  expect(screen.queryByRole("button", { name: /^Queue/ })).toBeNull();
+  const field = () => document.querySelector<HTMLElement>(".composer .composer__field")!;
   await user.type(field(), "later, please");
   // Queue beside Send; Stop comes back once the box is empty.
   await waitFor(() => expect(row().queryByRole("button", { name: "Stop" })).toBeNull());
@@ -36,8 +36,8 @@ test("#14 #15 a running chat: Send sends, Queue keeps one message for after the 
 test("#16 for a person who uses only the apps, New agent says nothing of terminals", async () => {
   const { user } = await openApp("#/", { ...PHONE, before: () => mock("/empty") });
   await user.click(screen.getAllByRole("button", { name: "New agent" })[0]);
-  const chat = within(await screen.findByRole("dialog", { name: "New chat" }));
-  await waitFor(() => expect(chat.getByText(/It starts in the project\./)).toBeInTheDocument());
+  const chat = within(await screen.findByRole("dialog", { name: "New agent" }));
+  expect(await chat.findByLabelText("Host: This computer")).toBeInTheDocument();
   expect(chat.queryAllByText(/Agents window|at the terminal/)).toHaveLength(0);
 });
 

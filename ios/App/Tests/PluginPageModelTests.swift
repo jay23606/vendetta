@@ -52,7 +52,8 @@ extension AppModelTests {
         // The diff plugin's Changes follows it, then the forges plugin's Issues, as the real plugins order them.
         XCTAssertEqual(nav.map(\.label), ["Overview", "Changes", "Issues"])
         XCTAssertEqual(nav.first?.on, .page("overview"))
-        XCTAssertEqual(nav.first?.badge, MockSocket.uiOwner?.overview()["attention"].array?.count, "the agents needing the owner")
+        let page = try page(model), needing = page.nodes["lane:needs"]?.strings("children") ?? []
+        XCTAssertEqual(nav.first?.badge, needing.count { page.nodes[$0]?["only"] == .null }, "the agents needing the owner, muted ones left out")
         XCTAssertGreaterThan(nav.first?.badge ?? 0, 0)
         XCTAssertEqual(model.uiHome?.name, "overview")
         model.run(try XCTUnwrap(nav.first))
@@ -77,8 +78,12 @@ extension AppModelTests {
         // What a card shows comes with its agent.
         let running = try XCTUnwrap(page.agents["agent:conv-t-running"])
         XCTAssertEqual(running.todo, WireTodoProgress(done: 1, total: 3))
-        XCTAssertTrue(running.cardLineIsCall)
+        XCTAssertEqual(model.feed("t-running").strip?.state, .running, "its line is what it is doing")
         XCTAssertNotNil(model.projectColor("vendetta"), "colours come with the overview")
+        // Its notices and next run name their project, as the plugin sends them.
+        XCTAssertEqual(page.nodes["notice:schedule:weekly-report"]?["project"]["name"], "vendetta")
+        XCTAssertEqual(page.nodes["notice:schedule:weekly-report"]?["kicker"], "Paused")
+        XCTAssertEqual(page.nodes["strip:next"]?["spans"].array?.contains { $0["text"] == "dot" }, true)
 
         // Filters and search narrow every lane, through the kit.
         let atlas = page.layouts(UiFilter(facets: ["project": ["atlas-api"]])).wide
@@ -117,7 +122,7 @@ extension AppModelTests {
         XCTAssertEqual(model.current, .plugin(plugin: "dashboard", page: "projects"))
     }
 
-    /// A card's line and its Read More come from the same reply: the overview's peek follows the chat.
+    /// A card's line and its Read more come from the same reply: the overview's peek follows the chat.
     func testACardsPeekIsItsChatsNewestReply() async throws {
         let model = try await pageModel()
         let coach = try XCTUnwrap(try page(model).agents["agent:conv-t-coach"])
@@ -131,12 +136,13 @@ extension AppModelTests {
         XCTAssertTrue(moved, "the peek follows the coach's reply")
     }
 
-    func testTeamBadgesComeFromTheChatsAndShowTeamNarrowsToTheWholeTeam() async throws {
+    func testACardSaysItsChatsTeamAndShowTeamNarrowsToTheWholeTeam() async throws {
         let model = try await pageModel()
-        XCTAssertEqual(TeamBadge.of("t-x2", in: model.listing.topics), .manages(3))
+        let words = try XCTUnwrap(model.feed("t-x2").words.team?.text)
+        XCTAssertTrue(words.contains("of 3"), words)
         let manager = try XCTUnwrap(model.listing.topics["t-x2"]?.title)
-        XCTAssertEqual(TeamBadge.of("t-x4", in: model.listing.topics)?.text, "↳ \(manager)")
-        XCTAssertNil(TeamBadge.of("t-coach", in: model.listing.topics))
+        XCTAssertEqual(model.feed("t-x4").place.last, PlacePart(kind: .manager, text: "under \(manager)"))
+        XCTAssertNil(model.feed("t-coach").words.team)
         // The manager's card carries the plugin's Show team, a filter on the team facet.
         let page = try page(model)
         let action = try XCTUnwrap(page.nodes["agent:conv-t-x2"]?["actions"][0])
@@ -169,6 +175,77 @@ extension AppModelTests {
         XCTAssertTrue(moved, "in Working once the page says so: \(uiState("conv-t-x0", model))")
         XCTAssertGreaterThan(try page(model).rev, rev, "by a patch")
         XCTAssertNil(model.answerErrors["conv-t-x0"])
+    }
+
+    /// What a card says it asks and what its buttons answer are one request, whatever came after it.
+    func testACardAnswersTheRequestItsWordsName() async throws {
+        let model = try await pageModel()
+        let socket = try XCTUnwrap(MockSocket.live)
+        let card = try XCTUnwrap(try page(model).agents["agent:conv-t-x1"])
+        let feed = model.feed("t-x1")
+        let push = "Wants to run git push origin \(card.project)-release"
+        let first = try XCTUnwrap(model.cardAnswer(card)).message.id
+        XCTAssertEqual(feed.words.ask, push)
+        func send(_ id: String, _ fields: [String: JSON]) {
+            var message: [String: JSON] = ["id": .string(id), "topic": "t-x1", "from": "agent", "ts": socket.now(), "kind": "text", "format": "plain"]
+            message.merge(fields) { _, new in new }
+            socket.event(["type": "message", "message": .object(message)])
+        }
+        // A newer message asks nothing: the dialog under it still does.
+        send(socket.next(), ["text": "By the way"])
+        let said = await wait { feed.latest?.text == "By the way" }
+        XCTAssertTrue(said)
+        XCTAssertEqual(feed.words.ask, push)
+        XCTAssertEqual(model.cardAnswer(card)?.message.id, first)
+        // A second dialog takes the words and the buttons together, and gives both back once it is answered.
+        let second = socket.next()
+        send(second, [
+            "text": "Approval needed", "approval": ["tool": "Bash", "code": "rm -r dist"],
+            "buttons": [[["text": "Allow", "data": "a:second:allow"], ["text": "Deny", "data": "a:second:deny"]]],
+        ])
+        let asked = await wait { feed.words.ask == "Wants to run rm -r dist" }
+        XCTAssertTrue(asked)
+        XCTAssertEqual(model.cardAnswer(card)?.message.id, second)
+        send(second, ["text": "Approval needed", "approval": ["tool": "Bash", "code": "rm -r dist", "decision": "allowed"], "buttons": []])
+        let back = await wait { feed.words.ask == push }
+        XCTAssertTrue(back)
+        XCTAssertEqual(model.cardAnswer(card)?.message.id, first)
+    }
+
+    /// A request its line doesn't say all of is answered in its chat: an edit's, and one not shown whole.
+    func testACardAllowsOnlyWhatItsLineSaysWhole() async throws {
+        let model = try await pageModel()
+        let socket = try XCTUnwrap(MockSocket.live)
+        let card = try XCTUnwrap(try page(model).agents["agent:conv-t-x1"])
+        let feed = model.feed("t-x1")
+        let first = try XCTUnwrap(model.cardAnswer(card)).message.id
+        for (name, approval) in [
+            ("edit", ["tool": "Edit", "path": "/a.toml", "old": "a", "new": "b"]), ("part", ["tool": "Bash", "code": "curl", "partial": true]),
+        ] as [(String, JSON)] {
+            let id = socket.next()
+            func send(_ approval: JSON, _ buttons: JSON) {
+                socket.event([
+                    "type": "message",
+                    "message": [
+                        "id": .string(id), "topic": "t-x1", "from": "agent", "ts": socket.now(), "kind": "text", "format": "plain",
+                        "text": "Approval needed", "approval": approval, "buttons": buttons,
+                    ],
+                ])
+            }
+            send(approval, [[["text": "Allow once", "data": "a:part:allow"], ["text": "Deny", "data": "a:part:deny", "role": "cancel"]]])
+            let asked = await wait { feed.asking == id }
+            XCTAssertTrue(asked, name)
+            XCTAssertNil(model.cardAnswer(card), name)
+            XCTAssertEqual(AnswerShown(model.cardAnswer(card)), .open)
+            // A card put away for the answer before comes back at once for it.
+            model.answered["conv-t-x1"] = DashboardAnswer(message: first, at: .now)
+            model.settleAnswers()
+            XCTAssertNil(model.answered["conv-t-x1"], name)
+            send(["tool": "Bash", "decision": "denied"], [])
+            let back = await wait { feed.asking == first }
+            XCTAssertTrue(back, name)
+        }
+        XCTAssertEqual(model.cardAnswer(card)?.message.id, first)
     }
 
     func testADeniedDialogGoesToReady() async throws {

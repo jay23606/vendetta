@@ -1,10 +1,13 @@
-import { ChevronDown, ChevronUp, CircleCheck, CircleMinus, CircleX, Clock, KeyRound } from "lucide-react";
+import { CircleCheck, CircleMinus, CircleX, Clock, KeyRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Choice, Message } from "../kit/models";
 import { isolated, type SecretCardWords, secretWords, timeLeft } from "../kit/secrets";
 import type * as Wire from "../kit/wire";
 import { store } from "../model/store";
-import { Button, type Confirmation, ConfirmDialog, cx } from "./common";
+import { CodeLines } from "./ApprovalCall";
+import { ApprovalHead } from "./ApprovalCard";
+import { useAnswerGuard } from "./answerGuard";
+import { Button, type Confirmation, ConfirmDialog, QuietLine, cx } from "./common";
 import { useNow } from "./plugin/motion";
 
 /** A press the server answers only with a toast must not lock the card. */
@@ -20,9 +23,12 @@ const PRESS_HOLD_MS = 8000;
  * none. Only buttons the message still holds can be pressed, and Always, which
  * outlives the request, asks first. Its words are the kit's, under one text rule
  * for secret cards, and the agent's title is quoted, so none reads as the app's.
+ * `readOnly`: its agent is out of reach, so it says what is asked and takes no answer.
  */
-export function SecretCard({ card, message }: { card: Wire.SecretCard; message: Message }) {
+export function SecretCard({ card, message, readOnly = false }: { card: Wire.SecretCard; message: Message; readOnly?: boolean }) {
   const open = !card.decision;
+  const answerable = open && !readOnly;
+  const [guarded, answers] = useAnswerGuard(answerable ? card.request : undefined);
   const [opened, setOpened] = useState(false);
   const [pressed, setPressed] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirmation>();
@@ -62,18 +68,19 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
   const outcome = words.outcome ?? "";
   return (
     <section
-      className={cx("approval-card approval-card--alone secret-card", !open && "is-settled", (open || opened) && "is-full")}
+      className={cx("approval-card secret-card", open ? "chat-card" : "is-settled", (open || opened) && "is-full", answerable && "is-asking tone-alarm")}
       data-testid={open ? "secret-card" : "secret-settled"}
       aria-label={open ? `Agent ${name} ${words.verb} ${what}` : `${outcome}: agent ${name}, ${what}`}
     >
       {open ? (
-        <Header card={card} words={words} />
+        <ApprovalHead>
+          <KeyRound size={13} aria-hidden />
+          {words.provider}
+          <TimeLeft until={card.expires_ms} />
+        </ApprovalHead>
       ) : (
-        <button type="button" className="approval-card__line" aria-expanded={opened} onClick={() => setOpened((o) => !o)}>
-          <Outcome state={card.decision!.state} />
-          <span className="approval-card__outcome">{outcome}</span>
-          <KeyRound size={14} className="approval-card__line-icon" aria-hidden />
-          <span className="approval-card__summary">
+        <QuietLine className="approval-card__line" mark={<Outcome state={card.decision!.state} />} lead={outcome} open={opened} onToggle={() => setOpened((o) => !o)}>
+          <span className="quiet-line__what">
             {opened ? (
               words.provider
             ) : (
@@ -82,11 +89,10 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
               </>
             )}
           </span>
-          {opened ? <ChevronUp size={14} aria-hidden className="approval-card__chevron" /> : <ChevronDown size={14} aria-hidden className="approval-card__chevron" />}
-        </button>
+        </QuietLine>
       )}
       {(open || opened) && (
-        <div className="approval-card__body">
+        <div className={cx("approval-card__body", !open && "chat-card")}>
           <p className="secret-card__headline" data-testid="secret-title">
             <span className="secret-card__muted">Agent </span>
             <strong>
@@ -99,11 +105,11 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
           </p>
           <Details words={words} />
           {card.confirm && <Changes changes={words.changes} />}
-          {card.ask && open && <AskField label={words.ask_label ?? ""} value={typed} busy={pressed !== null} onChange={setTyped} onSend={() => {
+          {card.ask && answerable && <AskField label={words.ask_label ?? ""} value={typed} busy={pressed !== null} onChange={setTyped} onSend={() => {
             const send = card.choices[0] && button(card.choices[0].data);
             if (send && typed) press(send, undefined, typed);
           }} />}
-          {card.save && <SaveTo save={card.save} names={words.vaults} decided={words.decided_vault} open={open} picked={vault} busy={pressed !== null} onPick={setVault} />}
+          {card.save && <SaveTo save={card.save} names={words.vaults} decided={words.decided_vault} open={answerable} picked={vault} busy={pressed !== null} onPick={setVault} />}
           {words.words_label && (
             <div className="secret-card__words">
               <span className="secret-card__kicker">{words.words_label}</span>
@@ -114,14 +120,12 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
               )}
               {words.command !== null && (
                 <div className="approval-card__code">
-                  <pre className="agent-text" dir="auto" data-testid="secret-command">
-                    {words.command}
-                  </pre>
+                  <CodeLines text={words.command} className="agent-text" testid="secret-command" />
                 </div>
               )}
             </div>
           )}
-          {open && <Actions card={card} pressed={pressed} needsValue={!!card.ask && !typed} button={button} onChoose={choose} onDeny={(deny) => press(deny)} />}
+          {answerable && <Actions ref={answers} card={card} pressed={pressed} guarded={guarded} needsValue={!!card.ask && !typed} button={button} onChoose={choose} onDeny={(deny) => press(deny)} />}
         </div>
       )}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
@@ -129,20 +133,13 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
   );
 }
 
-function Header({ card, words }: { card: Wire.SecretCard; words: SecretCardWords }) {
+/** How long the owner has to answer. */
+function TimeLeft({ until }: { until: number }) {
   const now = useNow();
   return (
-    <div className="approval-card__head">
-      <KeyRound size={14} className="approval-card__icon" aria-hidden />
-      <span className="approval-card__tool">{words.provider}</span>
-      <span className="approval-card__dot" aria-hidden>
-        ·
-      </span>
-      <span className="approval-card__ask">Needs approval</span>
-      <span className="secret-card__left num" data-testid="secret-left">
-        {timeLeft(card.expires_ms, now)}
-      </span>
-    </div>
+    <span className="secret-card__left num" data-testid="secret-left">
+      {timeLeft(until, now)}
+    </span>
   );
 }
 
@@ -245,7 +242,7 @@ function AskField({ label, value, busy, onChange, onSend }: { label: string; val
 }
 
 /** The default way to allow beside Deny; the other ways under them. */
-function Actions({ card, pressed, needsValue, button, onChoose, onDeny }: { card: Wire.SecretCard; pressed: string | null; needsValue: boolean; button: (data: string) => Choice | undefined; onChoose: (choice: Choice, scope: Wire.SecretScope) => void; onDeny: (deny: Choice) => void }) {
+function Actions({ ref, card, pressed, guarded, needsValue, button, onChoose, onDeny }: { ref: React.Ref<HTMLDivElement>; card: Wire.SecretCard; pressed: string | null; guarded: boolean; needsValue: boolean; button: (data: string) => Choice | undefined; onChoose: (choice: Choice, scope: Wire.SecretScope) => void; onDeny: (deny: Choice) => void }) {
   const choices = card.choices.flatMap((c) => {
     const held = button(c.data);
     return held ? [{ choice: c, button: held }] : [];
@@ -254,23 +251,23 @@ function Actions({ card, pressed, needsValue, button, onChoose, onDeny }: { card
   if (!choices.length && !deny) return null;
   const [first, ...rest] = choices;
   return (
-    <div className="secret-card__actions" role="group" aria-label="Answer">
-      <div className="secret-card__row">
+    <div ref={ref} className="secret-card__actions" role="group" aria-label="Answer">
+      <div className="chat-card__actions">
         {first && (
-          <Button variant="primary" disabled={pressed !== null || needsValue} busy={pressed === first.button.data} onClick={() => onChoose(first.button, first.choice.scope)} className="secret-card__main">
+          <Button variant="primary" disabled={pressed !== null || needsValue} busy={pressed === first.button.data} held={guarded} onClick={() => onChoose(first.button, first.choice.scope)}>
             {first.choice.label}
           </Button>
         )}
         {deny && (
-          <Button variant="secondary" disabled={pressed !== null} busy={pressed === deny.data} onClick={() => onDeny(deny)} className="secret-card__main">
+          <Button variant="secondary" disabled={pressed !== null} busy={pressed === deny.data} held={guarded} onClick={() => onDeny(deny)}>
             {deny.text}
           </Button>
         )}
       </div>
       {rest.length > 0 && (
-        <div className="secret-card__row secret-card__row--more">
+        <div className="secret-card__more">
           {rest.map((o) => (
-            <Button key={o.choice.data} size="sm" disabled={pressed !== null} busy={pressed === o.button.data} onClick={() => onChoose(o.button, o.choice.scope)}>
+            <Button key={o.choice.data} size="sm" variant="ghost" disabled={pressed !== null} busy={pressed === o.button.data} held={guarded} onClick={() => onChoose(o.button, o.choice.scope)}>
               {o.choice.label}
             </Button>
           ))}
@@ -281,8 +278,8 @@ function Actions({ card, pressed, needsValue, button, onChoose, onDeny }: { card
 }
 
 function Outcome({ state }: { state: Wire.SecretState }) {
-  if (state === "allowed") return <CircleCheck size={15} className="approval-card__mark is-allowed" aria-hidden />;
-  if (state === "denied") return <CircleX size={15} className="approval-card__mark is-denied" aria-hidden />;
-  if (state === "expired") return <Clock size={15} className="approval-card__mark" aria-hidden />;
-  return <CircleMinus size={15} className="approval-card__mark" aria-hidden />;
+  if (state === "allowed") return <CircleCheck size={14} className="quiet-line__mark is-allowed" aria-hidden />;
+  if (state === "denied") return <CircleX size={14} className="quiet-line__mark is-denied" aria-hidden />;
+  if (state === "expired") return <Clock size={14} className="quiet-line__mark" aria-hidden />;
+  return <CircleMinus size={14} className="quiet-line__mark" aria-hidden />;
 }

@@ -28,7 +28,7 @@ A :term[slot] is a place that takes contributions. An app skips a contribution f
 
 | Slot | Where it shows | Context sent with a click |
 | --- | --- | --- |
-| `nav` | The sidebar on the web, the tab bar or sidebar on iOS, tabs in the chooser | none |
+| `nav` | The rail on the web, More or the sidebar on iOS, tabs in the chooser | none |
 | `chat_menu` | A chat's actions menu | `{topic}`; the app plugin adds `conversation_key` |
 | `connections` | CLI only (`vendetta providers`) | `{secret}` from a secret flow |
 | `new_project` | CLI only (`vendetta providers`) | `{query?, cursor?}` |
@@ -46,7 +46,7 @@ A :term[slot] is a place that takes contributions. An app skips a contribution f
 | Field | Meaning |
 | --- | --- |
 | `id`, `slot`, `label` | Required. `id` and `slot` are lowercase words; `label` is one line of up to 64 characters. |
-| `icon` | `{symbol}`: a provider's symbol, or `grid`, `plus`, `team`, `list`, `bell`, `check`, `image`, `table`, `form`, `chart`, `cards`, `calendar`, `columns`, `utensils`, `calculator`. Any other draws as `box`. |
+| `icon` | `{symbol}`: a provider's symbol, or `grid`, `plus`, `team`, `list`, `bell`, `check`, `image`, `table`, `form`, `chart`, `cards`, `calendar`, `columns`, `utensils`, `calculator`, `pin`, `undo`, `refresh`. Any other draws as `box`. |
 | `badge` | A count the plugin keeps current. |
 | `status` | `nav` only. `{text, tone?}`, at most 12 characters, drawn where the count goes; `ask` or `alarm` adds a dot. Drawn instead of `badge`. |
 | `key` | `nav` only. The letter the page's keyboard shortcut asks for; the worker gives another of the label's when that one is taken. |
@@ -117,7 +117,7 @@ The worker checks these, that every key in `children`, `footer`, and `trailing` 
 | --- | --- | --- |
 | `stack` | `axis` (`column`, `row`), `style` (`strip` for a footer bar; `media` for a `page_preview` beside the rest) | Children in order |
 | `lanes` | `open` (a lane's key), `animate: "move"` | `lane` children side by side when wide; when narrow, one lane at a time under tabs with counts |
-| `lane` | `id`, `title`, `tab_title?`, `tab_count?` (`false`: no count on its narrow tab), `state` (`question`, `running`, `idle`, `exited`), `tone?`, `count` (`visible`, `none`), `empty`, `footer?` | A titled column |
+| `lane` | `id`, `title`, `tab_title?`, `tab_count?` (`false`: no count on its narrow tab while it is empty), `state` (`question`, `running`, `idle`, `exited`), `tone?`, `count` (`visible`, `none`), `empty`, `footer?` | A titled column |
 | `list` | `title?`, `empty?`, `style?` (`notices`) | Rows. Nothing when empty and no `empty` text is set |
 | `grid` | `min_width`, in characters | Cells, in fewer columns when narrow |
 | `sections`, `section` | `title`, `style?` (`card`), `provider?` (harness icon in the title), `collapsed?`, `subtitle?`, `tone?`, `trailing?` (keys, such as compact `meter`s) | Titled groups; `collapsed` shows only the title line until opened on that device |
@@ -130,7 +130,7 @@ The worker checks these, that every key in `children`, `footer`, and `trailing` 
 | `header` | `title`, `subtitle` (wide only), `search: true` for the page's query field, `search_label?`, `trailing` (keys of buttons) |
 | `text` | `text`, `style` (`title`, `body`, `caption`, `mono`, `kicker`), `tone` |
 | `badge` | `text` or `count`, `tone` |
-| `button` | `label`, `icon`, `style` (`primary`, `secondary`, `ghost`), `on`, `confirm?` (a sentence asked first), `ask?`, `back?` (goes back to the page this one was opened from) |
+| `button` | `label`, `icon`, `style` (`primary`, `secondary`, `ghost`: with an `icon`, that alone, `label` its name), `on`, `confirm?` (a sentence asked first), `ask?`, `back?` (goes back to the page this one was opened from) |
 | `row` | `kicker?`, `icon?`, `title?`, `spans?`, `text?` (up to two lines under the title), `project?`, `tone?`, `on?`, `actions?`, `media?` (a `page_preview` node's key, drawn on top of a tile) |
 | `page_preview` | `page` (a page an agent wrote), `aspect?` (width over height, 0.25 to 4; a phone's when absent), `label`. Draws the page as it looks, scaled down, with no input. |
 | `notice` | `kicker`, `text`, `tone`, `project?`, `on` |
@@ -156,7 +156,7 @@ Smaller parts that several kinds share:
 
 ### The agent card
 
-The `agent` element is the app's own agent card. The plugin passes an entry from the worker's `overview` as it read it, and the app adds what it holds from the chat: the state glyph, provider mark, running tool, team badge, and the answers to an open question or approval when `answers` is set.
+The `agent` element is the app's own agent card. The plugin passes an entry from the worker's `overview` as it read it, and the app adds what it holds from the chat: the state glyph, provider mark, running tool, how its team stands, and the answers to an open question or approval when `answers` is set.
 
 Open chat, Terminal, Stop, and Resume are the app's own requests. `actions` are extra buttons the plugin adds. A plugin cannot answer, stop, or resume an agent through a page.
 
@@ -178,11 +178,12 @@ A node with `facets` passes when, for each facet with picks, its values meet the
 
 | | Web client | iPhone app | Chooser |
 | --- | --- | --- | --- |
-| `nav` | Sidebar entry with its badge | Home dock with its badge | A tab |
+| `nav` | A screen in the rail with its badge | More, or the sidebar when wide, with its badge | A tab |
 | `home` page | The main area when no chat is open | The detail area when wide and nothing is open | The page shown first |
 | `chat_menu` | A chat's actions menu | A chat's row and header menus | An agent card's actions |
 | `lanes` | Columns when wide; tabs when narrow | Columns from 900 points; else pages a swipe apart under tabs | Columns from 100 columns; else one lane under tabs |
 | A page without lanes | Its nodes down the page | A document, with the header in the navigation bar | One scrolling column |
+| `filter_bar` | One line above the page: `chips` side by side, `menu` facets beside them. When narrow it scrolls sideways; with menus alone it waits behind a Filter button | As the web client | <kbd>f</kbd> opens it |
 | `animate: "move"` | Cards move between lanes | Cards move between lanes | Nothing |
 | `diff_hunk` | Unified when narrow, side by side when wide | Unified under 700 points, side by side from there | Unified |
 | `picker` | A button that opens a list of rows | The platform's menu or sheet | A line that <kbd>Enter</kbd> opens into rows |

@@ -15,8 +15,6 @@ struct MessageRow: View, Equatable {
     var toggle: (() -> Void)? = nil
     /// A resolved question menu's thread: the pages of its question, shown as one.
     var thread: QuestionThread? = nil
-    /// Where a permission dialog sits among the approvals next to it.
-    var place: GroupPlace = .none
     /// Its text collapsed, as the chat passes it: read here, every row of a long
     /// chat would redraw when any one collapses. Nil reads it from the model.
     var collapsed: Bool? = nil
@@ -39,7 +37,7 @@ struct MessageRow: View, Equatable {
     nonisolated static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
         lhs.message == rhs.message && lhs.look == rhs.look && lhs.latest == rhs.latest
             && lhs.running == rhs.running
-            && (lhs.toggle == nil) == (rhs.toggle == nil) && lhs.thread == rhs.thread && lhs.place == rhs.place
+            && (lhs.toggle == nil) == (rhs.toggle == nil) && lhs.thread == rhs.thread
             && lhs.collapsed == rhs.collapsed && lhs.shared == rhs.shared && lhs.readOnly == rhs.readOnly
             && lhs.speaking == rhs.speaking
     }
@@ -53,8 +51,7 @@ struct MessageRow: View, Equatable {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 0) {
-            if owner { Spacer(minLength: 48) }
-            VStack(alignment: owner ? .trailing : .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
                 if owner, let page = message.page {
                     PageOrigin(title: page)
                 }
@@ -78,16 +75,14 @@ struct MessageRow: View, Equatable {
                         thread: thread
                             ?? QuestionThread(
                                 menus: [message], ending: .resolved, titles: look.asked.map { [$0] } ?? [], note: look.askedNote))
-                case .progressCard: if let progress = message.progress { ProgressCard(message: message, progress: progress).turnRule() }
-                case .progressUpdate: if let update = message.progressUpdate { ProgressUpdateLine(update: update).turnRule() }
-                case .secret: if let secret = message.secret { SecretCardView(card: secret, message: message) }
+                case .progressCard: if let progress = message.progress { ProgressCard(message: message, progress: progress) }
+                case .progressUpdate: if let update = message.progressUpdate { ProgressUpdateLine(update: update) }
+                case .secret: if let secret = message.secret { SecretCardView(card: secret, message: message, answers: !readOnly) }
                 case .approval:
                     if let card = look.approval {
-                        ApprovalCardView(
-                            card: card, message: message, place: place == .none ? .alone : place,
-                            buttons: buttons)
+                        ApprovalCardView(card: card, message: message, buttons: buttons)
                     }
-                case .bubble: if !cardOnly { bubble }
+                case .bubble: if !cardOnly { bubble.fixedSize(horizontal: false, vertical: true) }
                 }
                 if !message.buttons.isEmpty && message.approval == nil && message.secret == nil {
                     if let card = QuestionCard(message: message) {
@@ -100,10 +95,9 @@ struct MessageRow: View, Equatable {
                     Button {
                         reply(message)
                     } label: {
-                        Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
-                            .font(.subheadline.weight(.semibold))
+                        Label("Reply", systemImage: "arrowshape.turn.up.left")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(ChatButtonStyle(fills: false))
                     .accessibilityIdentifier("reply-prompt")
                 }
                 // A prompt that needs the owner, or that the owner took back, shows its mark wherever it is in a run.
@@ -118,7 +112,7 @@ struct MessageRow: View, Equatable {
                             ProgressView().controlSize(.small)
                         } else {
                             Image(systemName: "waveform")
-                                .foregroundStyle(.tint)
+                                .foregroundStyle(Quiet.mine)
                                 .symbolEffect(.variableColor.iterative, isActive: !model.speaker.paused)
                         }
                     }
@@ -127,8 +121,9 @@ struct MessageRow: View, Equatable {
                     .transition(.scale.combined(with: .opacity))
                     .accessibilityLabel(model.speaker.loading ? "Preparing to read aloud" : "Reading aloud")
                 }
-                Spacer(minLength: 0)
             }
+            // Whoever wrote it, it starts at the chat's edge, however narrow it is.
+            Spacer(minLength: 0)
         }
         .contextMenu {
             // A note is between people: the agent never saw it, so nothing replies to it.
@@ -146,20 +141,20 @@ struct MessageRow: View, Equatable {
             }
             if !message.text.isEmpty {
                 if !answerCard {
-                    Button { open(message) } label: { Label("Open in Reader", systemImage: "doc.text.magnifyingglass") }
+                    Button { open(message) } label: { Label("Open in reader", systemImage: "doc.text.magnifyingglass") }
                 }
                 Button { UIPasteboard.general.string = message.text } label: { Label("Copy", systemImage: "doc.on.doc") }
                 // Holding a link opens this menu, so its links can be copied here.
                 let links = message.webLinks
                 if links.count == 1, let link = links.first {
-                    Button { UIPasteboard.general.url = link } label: { Label("Copy Link", systemImage: "link") }
+                    Button { UIPasteboard.general.url = link } label: { Label("Copy link", systemImage: "link") }
                 } else if links.count > 1 {
                     Menu {
                         ForEach(links, id: \.self) { link in
                             Button(link.absoluteString) { UIPasteboard.general.url = link }
                         }
                     } label: {
-                        Label("Copy Link", systemImage: "link")
+                        Label("Copy link", systemImage: "link")
                     }
                 }
                 ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") }
@@ -186,21 +181,18 @@ struct MessageRow: View, Equatable {
             cut: look.collapse, short: look.short, sizes: look.sizes, toggle: toggle ?? { model.toggleCollapsed(message.id) })
         if message.kind == .image || message.kind == .video || message.kind == .album, message.text.isEmpty {
             content
-        } else if message.format == .progress || (!owner && message.step == true) {
-            // A turn's working lines sit under a thin rule, quieter than its answer.
-            content.turnRule()
         } else if owner {
-            // Only the owner's prompts sit on a surface, a neutral one.
+            // What the owner wrote: a card in their blue, the width of the chat, on every project.
             content
+                .foregroundStyle(Quiet.ink)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
-                .foregroundStyle(Quiet.ink)
+                .padding(.vertical, 10)
+                .frame(maxWidth: 680, alignment: .leading)
+                .chatCard(Quiet.owner, edge: Quiet.ownerEdge)
         } else {
-            // Answers sit on the page at reading width.
+            // What the agent says sits on the page at reading width, in full ink.
             content
                 .foregroundStyle(Quiet.ink)
-                .padding(.horizontal, 2)
                 .frame(maxWidth: 680, alignment: .leading)
         }
     }
@@ -221,8 +213,15 @@ struct MessageRow: View, Equatable {
         }
         .font(Quiet.Fonts.time)
         .monospacedDigit()
-        .foregroundStyle(Quiet.faint)
-        .padding(.horizontal, 2)
+        .foregroundStyle(Quiet.muted)
+    }
+}
+
+extension Message {
+    /// Whether what it asks takes an answer here, on buttons `ChatAnswers` holds.
+    func takesAnswer(_ look: MessageLook, shared: WireSharedFrom?, readOnly: Bool) -> Bool {
+        guard !readOnly, !buttons.isEmpty else { return false }
+        return secret.map { $0.decision == nil } ?? look.showsButtons(shared: shared)
     }
 }
 
@@ -250,28 +249,28 @@ struct DeliveryMark: View {
         case .delivered:
             Image(systemName: "checkmark.circle").accessibilityLabel("Delivered")
         case .accepted:
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Quiet.live).accessibilityLabel("Accepted")
+            Image(systemName: "checkmark.circle").foregroundStyle(Quiet.liveInk).accessibilityLabel("Accepted")
         case .rejected:
             RefusalMark(message: message)
         case .failed where message.refusal != nil:
             // Refused for its sandbox before anything reached it: the
             // worker's sentence, never a resend.
-            Label(message.error ?? "Not sent", systemImage: "exclamationmark.circle.fill")
-                .foregroundStyle(Quiet.alarm)
+            Label(message.error ?? "Not sent", systemImage: "exclamationmark.circle")
+                .foregroundStyle(Quiet.alarmInk)
                 .accessibilityIdentifier("delivery-refused")
         case .failed:
             let unconfirmed = message.error == ChatState.unconfirmed
             Button {
                 if unconfirmed { confirming = true } else { model.resend(message) }
             } label: {
-                Label(message.error ?? "Not sent", systemImage: "exclamationmark.circle.fill")
-                    .foregroundStyle(Quiet.alarm)
+                Label(message.error ?? "Not sent", systemImage: "exclamationmark.circle")
+                    .foregroundStyle(Quiet.alarmInk)
             }
             .buttonStyle(.plain)
             .accessibilityHint(unconfirmed ? "Asks to send it again or discard it" : "Sends it again")
             .accessibilityIdentifier("delivery-failed")
             .confirmationDialog("Send this again?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Send Again") { model.resend(message) }
+                Button("Send again") { model.resend(message) }
                 Button("Discard", role: .destructive) { model.discard(message) }
             } message: {
                 Text("The connection dropped before Vendetta confirmed it. Sending it again is safe: if Vendetta already has it, it runs once.")
@@ -289,8 +288,8 @@ struct RefusalMark: View {
 
     var body: some View {
         Button { explaining = true } label: {
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(Quiet.alarm)
+            Image(systemName: "xmark.circle")
+                .foregroundStyle(Quiet.alarmInk)
                 // A finger-sized target around the small mark, without moving it.
                 .padding(10)
                 .contentShape(Rectangle())
@@ -322,7 +321,7 @@ struct RefusalSheet: View {
 
     private var reason: some View {
         Text(Self.reason(message))
-            .font(Quiet.Fonts.label)
+            .secondFont()
             .foregroundStyle(Quiet.ink2)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
@@ -333,7 +332,7 @@ struct RefusalSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: "xmark.circle.fill").foregroundStyle(Quiet.alarm)
+                Image(systemName: "xmark.circle").foregroundStyle(Quiet.alarmInk)
                 Text("Not taken").font(Quiet.Fonts.heading).foregroundStyle(Quiet.ink)
             }
             // A long reason scrolls; a short one sits under the heading.
@@ -348,10 +347,8 @@ struct RefusalSheet: View {
                     model.resend(message)
                 } label: {
                     Label("Send again", systemImage: "arrow.clockwise")
-                        .font(Quiet.Fonts.label.weight(.semibold))
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(ChatButtonStyle(primary: true))
                 .accessibilityIdentifier("refusal-send-again")
             }
         }
@@ -374,7 +371,7 @@ struct ReceiptMark: View {
         switch receipt {
         case .waiting:
             // Send now and Cancel are on the queued card above the composer.
-            mark("Waiting", "clock").accessibilityIdentifier("receipt-waiting")
+            mark("Queued", "clock").accessibilityIdentifier("receipt-waiting")
             .task(id: message.id) {
                 // Send now needs the chat's harness, which history names.
                 if let topic = message.topic, model.isOnline, !model.history.contains(where: { $0.topic == topic }) {
@@ -382,27 +379,27 @@ struct ReceiptMark: View {
                 }
             }
         case .read:
-            mark("Read", "checkmark.circle.fill").accessibilityIdentifier("receipt-read")
+            mark("Read", "checkmark.circle").accessibilityIdentifier("receipt-read")
         case .cancelled:
             mark("Cancelled", "xmark.circle").accessibilityIdentifier("receipt-cancelled")
         case .dropped:
             HStack(spacing: 6) {
-                mark("Not delivered", "exclamationmark.circle.fill")
-                    .foregroundStyle(Quiet.alarm)
+                mark("Not delivered", "exclamationmark.circle")
+                    .foregroundStyle(Quiet.alarmInk)
                     .accessibilityIdentifier("receipt-dropped")
                 let enabled = model.canResend(message)
                 Button { model.resendDropped(message) } label: {
                     Text("Resend")
                         .fixedSize()
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(enabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(enabled ? Quiet.mine : Quiet.faint)
                         .padding(.vertical, 6)
-                        .contentShape(Rectangle())
+                        .tapArea(above: 7, below: 7, sides: 6)
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)
-                    .accessibilityHint("Sends its text again as a new message")
-                    .accessibilityIdentifier("receipt-resend")
+                .accessibilityHint("Sends its text again as a new message")
+                .accessibilityIdentifier("receipt-resend")
             }
         }
     }
@@ -459,7 +456,7 @@ struct OriginCard: View {
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 10)
-        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .chatCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(origin.title)
         .accessibilityIdentifier("origin-\(message.id)")
@@ -485,7 +482,7 @@ struct OriginCard: View {
                         Haptics.select()
                         model.push(.topic(topic))
                     } label: {
-                        Text(name).fontWeight(.semibold).foregroundStyle(Color.app)
+                        Text(name).fontWeight(.semibold).foregroundStyle(Quiet.mine)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens its chat")
@@ -534,11 +531,11 @@ struct NoteCard: View {
         .padding(.horizontal, 13)
         .padding(.vertical, 10)
         .frame(maxWidth: 520, alignment: .leading)
-        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+        .chatCard()
         .overlay(alignment: .leading) {
             if message.mentionsMe {
                 // Written to this person: a quiet mark down its edge.
-                RoundedRectangle(cornerRadius: 1).fill(Color.app).frame(width: 2).padding(.vertical, 8)
+                RoundedRectangle(cornerRadius: 1).fill(Quiet.mine).frame(width: 2).padding(.vertical, 8)
             }
         }
         .accessibilityElement(children: .combine)
@@ -558,9 +555,8 @@ struct PageOrigin: View {
             Image(systemName: "doc.richtext")
         }
         .labelStyle(.titleAndIcon)
-        .font(.caption2.weight(.medium))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 4)
+        .font(.footnote)
+        .foregroundStyle(Quiet.ink2)
         .accessibilityLabel("Sent from the page \(title)")
         .accessibilityIdentifier("page-origin")
     }
@@ -574,19 +570,18 @@ struct ReplyQuote: View {
     private var line: AttributedString {
         guard let from else { return AttributedString(text) }
         var name = AttributedString(from + " ")
-        name.font = .caption.bold()
+        name.font = .footnote.weight(.semibold)
         return name + AttributedString(text)
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Rectangle().fill(Quiet.rule2).frame(width: 1)
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 1).fill(Quiet.rule2).frame(width: 2)
             Text(line)
-                .font(.caption)
-                .foregroundStyle(Quiet.muted)
+                .font(.footnote)
+                .foregroundStyle(Quiet.ink2)
                 .lineLimit(2)
         }
-        .padding(.horizontal, 2)
         .padding(.vertical, 2)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -664,7 +659,7 @@ struct MessageContent: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: ChatBubble.gap) {
             messageBody
             // The owner's files on their way up, in pieces.
             if message.delivery == .sending, let client = message.clientId,
@@ -763,14 +758,14 @@ struct VoiceTranscript: View {
         let long = toggle != nil && short != nil
         VStack(alignment: .leading, spacing: 4) {
             Text(long && collapsed ? short ?? text : text)
-                .font(.subheadline)
-                .opacity(0.9)
+                .font(.callout)
+                .foregroundStyle(Quiet.ink)
                 .fixedSize(horizontal: false, vertical: true)
             if long {
                 MoreButton(title: collapsed ? "Show more" : "Show less", expand: collapsed, action: toggle)
             }
         }
-        .frame(maxWidth: 260, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Transcription: \(text)")
     }
 }
@@ -781,7 +776,7 @@ func styled(_ text: String, bold: [[Int]]) -> AttributedString {
     let length = (text as NSString).length
     for range in bold where range.count == 2 && range[0] < range[1] && range[1] <= length {
         value.addAttribute(
-            .font, value: UIFont.preferredFont(forTextStyle: .body).withTraits(.traitBold),
+            .font, value: UIFont.preferredFont(forTextStyle: .callout).withTraits(.traitBold),
             range: NSRange(location: range[0], length: range[1] - range[0]))
     }
     var result = (try? AttributedString(value, including: \.uiKit)) ?? AttributedString(text)
@@ -808,7 +803,7 @@ struct ProgressContent: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 if active {
-                    StateGlyph(state: .running, size: 8)
+                    StateGlyph(state: .running, size: 14)
                     Text("Working")
                 } else {
                     Text("Activity")
@@ -818,7 +813,7 @@ struct ProgressContent: View {
             .foregroundStyle(Quiet.muted)
             if !message.text.isEmpty {
                 MarkdownView(
-                    text: message.text, dimQuotes: true, cut: cut, collapsed: collapsed, toggle: toggle)
+                    text: message.text, cut: cut, collapsed: collapsed, toggle: toggle)
             }
         }
     }
@@ -855,7 +850,7 @@ struct MessageReader: View {
                 Group {
                     switch message.format {
                     case .markdown, .progress:
-                        MarkdownView(text: message.text, dimQuotes: message.format == .progress)
+                        MarkdownView(text: message.text)
                     case .styled:
                         RichText(styled(message.text, bold: message.bold))
                     case .plain, .question, .progressCard, .progressUpdate:
@@ -889,6 +884,12 @@ struct ChoiceButtons: View {
     @State private var pressed: String?
 
     var body: some View {
+        ChatAnswers(request: message.id) { rows }
+            .frame(maxWidth: 360)
+            .onChange(of: message.buttons) { _, _ in pressed = nil }
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(message.buttons.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: 6) {
@@ -898,66 +899,48 @@ struct ChoiceButtons: View {
                             pressed = button.data
                             model.press(button, on: message)
                         } label: {
-                            Text(button.text).frame(maxWidth: .infinity)
+                            Text(button.text)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
+                        .buttonStyle(ChatButtonStyle(dimmed: pressed != nil))
                         .disabled(pressed != nil)
                         .accessibilityIdentifier("choice-\(button.text)")
                     }
                 }
             }
         }
-        .frame(maxWidth: 360)
-        .onChange(of: message.buttons) { _, _ in pressed = nil }
     }
 }
 
-/// The agent's thinking: dimmed, under its own label beside a thin rule, and
-/// folded to a few lines until tapped, so it never reads as a reply.
+/// The agent's thinking in the second grey under its own mark, folded to a
+/// few lines until tapped, so it never reads as a reply.
 struct ThinkingNote: View {
     let text: String
     @State private var open = false
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            // A faint label, then muted italic text: no colour, no rule of its own.
-            Text("Thinking")
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.faint)
-            Text(RenderedMarkdown.inline(text))
-                .font(.callout.italic())
-                .foregroundStyle(Quiet.muted)
+            HStack(spacing: 8) {
+                KindIcon(symbol: ToolIcon.thinking, color: Quiet.thinking)
+                Text("Thinking").secondFont().foregroundStyle(Quiet.ink2)
+            }
+            RichText(RenderedMarkdown.inline(text), font: TextFont(style: .subheadline), secondary: true)
                 .lineLimit(open ? nil : 3)
         }
-        .turnRule()
+        .frame(maxWidth: 680, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 2)
         // A tap anywhere on it opens or closes it.
         .contentShape(Rectangle())
         .onTapGesture {
-            scroll?.holdPlace()
+            scroll?.holdPlace(in: open ? nil : rowID)
             withAnimation(.quietMotion) { open.toggle() }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAction(named: open ? "Collapse" : "Expand") {
-            scroll?.holdPlace()
+            scroll?.holdPlace(in: open ? nil : rowID)
             open.toggle()
         }
-    }
-}
-
-extension View {
-    /// A turn's working lines: thinking, tool calls, and what it said on the
-    /// way, under a one-point rule at the leading edge, in a quieter ink.
-    func turnRule(_ rule: Color = Quiet.rule2, width: CGFloat = 1) -> some View {
-        padding(.leading, 12)
-            .padding(.vertical, 2)
-            .overlay(alignment: .leading) { Rectangle().fill(rule).frame(width: width) }
-            .environment(\.messageInk, MessageInk(text: Quiet.ink2UI))
-            .foregroundStyle(Quiet.ink2)
-            .frame(maxWidth: 680, alignment: .leading)
     }
 }
 
@@ -977,7 +960,7 @@ struct UploadBar: View {
                         .foregroundStyle(Quiet.muted)
                     ProgressView(value: progress)
                         .progressViewStyle(.linear)
-                        .tint(Color.app)
+                        .tint(Quiet.mine)
                 }
                 Button {
                     model.cancelUpload(message)

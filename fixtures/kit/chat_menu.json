@@ -35,11 +35,11 @@
           "enabled": true
         },
         "stop": {
-          "title": "Stop Agent",
+          "title": "Stop agent",
           "destructive": true
         },
         "delete": {
-          "title": "Delete Agent…",
+          "title": "Delete agent…",
           "destructive": true
         }
       }
@@ -68,7 +68,7 @@
       ]
     },
     {
-      "name": "on the board: Open Chat and a voice note first, then Interrupt",
+      "name": "on the board: Open chat and a voice note first, then Interrupt",
       "chat": {
         "running": true
       },
@@ -109,7 +109,7 @@
           "enabled": true
         },
         "read": {
-          "title": "Mark as Read"
+          "title": "Mark as read"
         }
       }
     },
@@ -231,10 +231,10 @@
           "title": "Unmute"
         },
         "unkeep": {
-          "title": "Don’t Keep"
+          "title": "Don't keep"
         },
         "notEphemeral": {
-          "title": "Not Ephemeral"
+          "title": "Not ephemeral"
         }
       }
     },
@@ -279,7 +279,59 @@
       ]
     },
     {
-      "name": "a manager: its team's model and effort, then Stop Managing",
+      "name": "a conversation that can't go on is not talked to",
+      "chat": {
+        "exited": true,
+        "over": true
+      },
+      "context": {
+        "voice": true,
+        "voiceMode": true
+      },
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "snooze",
+          "settle",
+          "managers",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "nor on the board, nor another person's",
+      "chat": {
+        "exited": true,
+        "over": true,
+        "shared": true
+      },
+      "context": {
+        "window": true,
+        "voice": true,
+        "voiceMode": true
+      },
+      "sections": [
+        [
+          "open"
+        ],
+        [
+          "mute",
+          "usage",
+          "terminal",
+          "snooze",
+          "settle"
+        ]
+      ]
+    },
+    {
+      "name": "a manager: its team's model and effort, then Stop managing",
       "chat": {
         "manager": true
       },
@@ -338,7 +390,7 @@
       ],
       "items": {
         "removeFromManager": {
-          "title": "Remove from A very long manager nam…’s Team"
+          "title": "Remove from A very long manager nam…'s team"
         }
       }
     },
@@ -378,7 +430,7 @@
       ],
       "items": {
         "removeFromManager": {
-          "title": "Remove from Other’s Team"
+          "title": "Remove from Other's team"
         }
       }
     },
@@ -412,7 +464,7 @@
       ],
       "items": {
         "removeFromManager": {
-          "title": "Remove from Every Team"
+          "title": "Remove from every team"
         }
       }
     },
@@ -476,7 +528,7 @@
       ],
       "items": {
         "pause": {
-          "title": "Pause Agent",
+          "title": "Pause agent",
           "destructive": true
         }
       }
@@ -563,7 +615,7 @@
       ],
       "items": {
         "retry": {
-          "title": "Retry Start"
+          "title": "Retry start"
         }
       }
     },
@@ -695,7 +747,7 @@
       ],
       "items": {
         "restart": {
-          "title": "Restart · Update Available",
+          "title": "Restart · update available",
           "badge": "1",
           "enabled": false
         },
@@ -842,7 +894,7 @@
       ],
       "items": {
         "restart": {
-          "title": "Restart · Update Available",
+          "title": "Restart · update available",
           "badge": "1"
         },
         "interrupt": {
@@ -949,6 +1001,43 @@
           "enabled": false
         }
       }
+    },
+    {
+      "name": "bar: a conversation that can't go on is not talked to",
+      "menu": "bar",
+      "chat": {
+        "exited": true,
+        "over": true
+      },
+      "context": {
+        "voiceMode": true
+      },
+      "sections": [
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage"
+        ],
+        [
+          "pin",
+          "snooze",
+          "settle",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "picture",
+          "stop",
+          "delete"
+        ]
+      ]
     },
     {
       "name": "bar: a starting agent keeps Interrupt first and its Stop",
@@ -1076,7 +1165,7 @@
           "title": "Unpin"
         },
         "voiceNote": {
-          "title": "Voice Note"
+          "title": "Voice note"
         }
       }
     },
@@ -1108,6 +1197,26 @@
       "menu": "swipes",
       "chat": {
         "starting": true
+      },
+      "context": {
+        "voice": true
+      },
+      "sections": [
+        [],
+        [
+          "delete",
+          "pin",
+          "snooze",
+          "settle"
+        ]
+      ]
+    },
+    {
+      "name": "swipes: a conversation that can't go on takes no voice note",
+      "menu": "swipes",
+      "chat": {
+        "exited": true,
+        "over": true
       },
       "context": {
         "voice": true
@@ -1280,7 +1389,7 @@
       ],
       "items": {
         "teamUpdatesOff": {
-          "title": "Quiet Team Updates",
+          "title": "Quiet team updates",
           "enabled": true
         }
       }
@@ -1318,7 +1427,7 @@
       ],
       "items": {
         "teamUpdatesOn": {
-          "title": "Notify on Team Updates",
+          "title": "Notify on team updates",
           "enabled": false
         }
       }
@@ -1357,7 +1466,7 @@
       ],
       "items": {
         "teamUpdatesOff": {
-          "title": "Quiet Team Updates",
+          "title": "Quiet team updates",
           "enabled": false
         }
       }

@@ -1,5 +1,6 @@
 {
  "now_ms": 1000,
+ "tomorrow_ms": 1300,
  "tasks": [
   {
    "id": "late",
@@ -61,15 +62,28 @@
  ],
  "cases": [
   {
-   "why": "every task by project: personal first, then projects by name ignoring case, snoozed apart; an overdue one is never resting; names differing only in case are two sections, each once",
+   "why": "every task: overdue, today's, personal ones, then projects by name ignoring case, snoozed apart; an overdue one is never resting; names differing only in case are two sections, each once",
    "by_project": true,
    "out": [
+    {
+     "title": "Overdue",
+     "personal": false,
+     "tasks": [
+      "late_rest",
+      "late"
+     ]
+    },
+    {
+     "title": "Today",
+     "personal": false,
+     "tasks": [
+      "alpha3"
+     ]
+    },
     {
      "title": "Personal",
      "personal": true,
      "tasks": [
-      "late_rest",
-      "late",
       "any",
       "woke"
      ]
@@ -87,7 +101,6 @@
      "project": "alpha",
      "personal": false,
      "tasks": [
-      "alpha3",
       "any2"
      ]
     },
@@ -109,7 +122,7 @@
    ]
   },
   {
-   "why": "one project's view: Overdue, Later after overdue ones, Anytime, Snoozed",
+   "why": "one project's view: Overdue, Today, Upcoming, Anytime, Snoozed",
    "by_project": false,
    "out": [
     {
@@ -121,10 +134,16 @@
      ]
     },
     {
-     "title": "Later",
+     "title": "Today",
      "personal": false,
      "tasks": [
-      "alpha3",
+      "alpha3"
+     ]
+    },
+    {
+     "title": "Upcoming",
+     "personal": false,
+     "tasks": [
       "start",
       "soon"
      ]

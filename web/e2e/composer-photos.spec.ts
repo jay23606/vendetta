@@ -57,7 +57,6 @@ test("a draft's attachments stay on the device until the message is sent", async
   await online(page);
   await expect(page.locator(".message--owner .images .tile").last()).toBeVisible();
   await expect(tray(page)).toHaveCount(0);
-  await expect(page.locator(".sidebar .row__draft")).toHaveCount(0);
 });
 
 test("removing a draft's last attachment forgets it", async ({ page }) => {
@@ -79,7 +78,6 @@ test("removing a draft's last attachment forgets it", async ({ page }) => {
   await expect(page.getByRole("main").getByLabel("Message", { exact: true })).toBeVisible();
   await settled(page);
   await expect(tray(page)).toHaveCount(0);
-  await expect(page.locator(".sidebar .row__draft")).toHaveCount(0);
 });
 
 test("@ lists the message's own photos first, as chips that send their references", async ({ page }) => {
@@ -300,7 +298,7 @@ test("a failed message shows its @Photo chips before Vendetta has it, and Send a
 test("the new chat's attached photo opens in the editor, and Done puts the edited one in its place", async ({ page }) => {
   await open(page, "#/");
   await newAgent(page);
-  const screen = page.getByRole("dialog", { name: "New chat" });
+  const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
   await expect(screen).toBeVisible();
   const buffer = await png(page, 400, 300);
   await screen.locator("input[type=file][accept='image/*,video/*']:not([capture])").setInputFiles({ name: "a.png", mimeType: "image/png", buffer });

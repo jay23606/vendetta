@@ -3,14 +3,28 @@ import * as chat from "../../kit/chatState";
 import { type CarryTopic } from "../../kit/connect";
 import { type Ref, type Reference, parseReference, withoutReferenceLink } from "../../kit/references";
 import { chatVisit, projectVisit, withVisit } from "../../kit/switcher";
-import { above } from "../../kit/teams";
+import { above, managersOf } from "../../kit/teams";
 import type { LinkedChat } from "../../kit/wire";
 import { workerIcon } from "../../kit/workers";
 import * as webPush from "../push";
 import { writeLocal } from "../storage";
 import { testMs } from "../words";
+import { sectionsNow } from "../sections";
 import type { AppStore } from "../store";
-import { REQUESTS, type Route, nextFocusId, parseRoute, routePath } from "./types";
+import { REQUESTS, type Route, nextFocusId, pageCovered, parseRoute, routePath } from "./types";
+
+/** The addresses the shown screen was opened from, nearest first: kept with its entry in the browser's history, so
+ * going back or a reload brings them again, and a visit by any other road has none. */
+export function wayBack(): readonly string[] {
+  const kept = history.state as { at?: string; from?: string[] } | null;
+  return kept?.at === location.hash ? (kept.from ?? []) : [];
+}
+
+function goTo(path: string, inPlace: boolean, from: readonly string[]) {
+  if (inPlace) location.replace(path);
+  else location.hash = path;
+  history.replaceState(from.length ? { at: location.hash, from } : null, "");
+}
 
 export class NavigationSlice {
   /** `#/conversation/<hash>[/reply/<anchor>]`, as ntfy alerts name a conversation: opens its chat. */
@@ -47,7 +61,7 @@ export class NavigationSlice {
       if (this.pendingPush !== pending) return;
       this.pendingPush = undefined;
       if (location.hash !== pending.from) return;
-      this.showToast(this.isOnline ? "That chat is no longer in Vendetta" : "Couldn’t reach Vendetta to open that chat", true);
+      this.showToast(this.isOnline ? "That chat is no longer in Vendetta" : "Couldn't reach Vendetta to open that chat", true);
     }, testMs("PUSH_WAIT", 30_000));
   }
 
@@ -113,16 +127,16 @@ export class NavigationSlice {
         const outcome = await this.call("agents", "conversation", { hash }, 8);
         if (outcome.kind === "done") {
           const { topic, reason } = outcome.value as LinkedChat;
-          if (!topic) return this.showToast(reason ?? "Vendetta can’t find that conversation", true);
+          if (!topic) return this.showToast(reason ?? "Vendetta can't find that conversation", true);
           if (this.state.topics[topic]) return this.focusChat(topic, anchor);
           // Its `topic` event may be on its way; a chat this client is never told of can't open here.
           named ??= Date.now();
-          if (Date.now() - named >= 5_000) return this.showToast("Vendetta can’t find that conversation", true);
+          if (Date.now() - named >= 5_000) return this.showToast("Vendetta can't find that conversation", true);
         } else if (outcome.kind === "failed" && outcome.message !== REQUESTS.offline) return this.showToast(outcome.message, true);
       }
       await new Promise((r) => setTimeout(r, 500));
     }
-    this.showToast("Couldn’t reach Vendetta to open that conversation", true);
+    this.showToast("Couldn't reach Vendetta to open that conversation", true);
   }
 
   /** `#/voice` talks to Master from wherever you are; `#/voice/<topic>` opens that chat to talk there. */
@@ -130,13 +144,68 @@ export class NavigationSlice {
     const match = /^#\/voice(?:\/(.+))?$/.exec(location.hash);
     if (!match || !this.hasCredentials) return false;
     const topic = match[1] ? decodeURIComponent(match[1]) : undefined;
+    // This talk takes the line's place, open or not yet.
+    if (this.route.kind === "command") {
+      this.closeLine();
+      this.route = this.backFromCommand();
+    }
     history.replaceState(null, "", topic ? `#/topic/${encodeURIComponent(topic)}` : location.pathname + location.search + (this.route.kind === "home" ? "#/" : "#/" + routePath(this.route)));
     if (topic) this.route = { kind: "topic", topic };
     this.syncOverride();
     this.noteVisit();
-    this.startVoiceMode(topic ?? this.masterTopic);
-    this.changed();
+    this.ask({ topic });
     return true;
+  }
+
+  /**
+   * Asks for a voice link's talk, or for command mode. What listens now ends at once: what is said next is meant for
+   * another. The new one starts once the server has said what it offers and the page is in sight: a page loading, a tab
+   * opened behind others, or a page beneath a dialog listens to nothing. Not within 30 s, it starts no more, as the
+   * owner no longer expects to be heard.
+   */
+  ask(this: AppStore, what: { topic?: string; command?: true }) {
+    this.endVoiceMode();
+    const until = Date.now() + testMs("VOICE_WAIT", 30_000);
+    // A dialog says nothing as it closes: looked at again meanwhile.
+    const looking = setInterval(() => {
+      if (Date.now() <= until) return this.startAsked();
+      this.askedTooLongAgo();
+      if (document.visibilityState === "visible" && !this.isOnline) this.showToast("Couldn't reach Vendetta to start listening", true);
+    }, 200);
+    this.asked = { ...what, until, looking };
+    this.startAsked();
+    this.changed();
+  }
+
+  /** Starts what was asked for, if it can start now. */
+  startAsked(this: AppStore) {
+    const asked = this.asked;
+    if (!asked || document.visibilityState !== "visible") return;
+    // A tab behind others, or suspended, has its timers late.
+    if (Date.now() > asked.until) return this.askedTooLongAgo();
+    if (!this.isOnline || !this.state.epoch || pageCovered()) return;
+    if (asked.command) {
+      // Not on the way out, before the address change is heard.
+      if (parseRoute(location.hash).kind === "command") this.openLine();
+      return;
+    }
+    this.forgetAsked();
+    const { topic } = asked;
+    // Its chat is not here, or was left meanwhile.
+    if (topic !== undefined && !(this.route.kind === "topic" && this.route.topic === topic && this.state.topics[topic])) return;
+    this.startVoiceMode(topic ?? this.masterTopic);
+  }
+
+  /** What was asked for did not start in time: the Command screen, with no line to come, closes. */
+  askedTooLongAgo(this: AppStore) {
+    if (this.asked?.command) this.leaveCommand();
+    else this.forgetAsked();
+  }
+
+  /** What was asked for starts no more: it did, or the owner started or ended something themselves. */
+  forgetAsked(this: AppStore) {
+    clearInterval(this.asked?.looking);
+    this.asked = undefined;
   }
 
   /** Remembers that the chat or project page on screen was shown now, for the jump dialog. */
@@ -147,6 +216,23 @@ export class NavigationSlice {
     writeLocal("visits", this.visits);
   }
 
+  /** The chats, from another screen: the one last open here, as the list beside it was left; on a narrow window the list alone. */
+  showInbox(this: AppStore) {
+    if (window.innerWidth < 900) return this.show({ kind: "home" });
+    if (this.route.kind === "topic") return;
+    const last = Object.entries(this.visits)
+      .filter(([key]) => key.startsWith(chatVisit("")) && this.state.topics[key.slice(chatVisit("").length)])
+      .sort((a, b) => b[1] - a[1])[0]?.[0]
+      .slice(chatVisit("").length);
+    const topic = last ?? this.masterTopic;
+    this.show(topic ? { kind: "topic", topic } : { kind: "home" });
+  }
+
+  /** Home, from the rail or a key: on a narrow window, where the start is the chat list, a screen of its own. */
+  showOverview(this: AppStore) {
+    this.show({ kind: window.innerWidth < 900 ? "overview" : "home" });
+  }
+
   /** Opens a chat from the Cmd+K palette, unfolding its project/team and marking it for top-aligned scroll. */
   openFromSwitcher(this: AppStore, topic: string) {
     this.reveal(topic);
@@ -155,11 +241,13 @@ export class NavigationSlice {
     this.changed();
   }
 
-  /** Unfolds the chat list where it lists a chat: its projects and every team above it. */
+  /** Unfolds the chat list where it lists a chat: its projects, every team above it, and the section that holds it. */
   reveal(this: AppStore, topic: string) {
     if (!this.state.topics[topic]) return;
     const listing = new Set(chat.tree(this.view, "", true, { once: true }).sections.filter((s) => s.topics.some((t) => t.id === topic)).map((s) => s.id));
     this.unfold(listing, new Set(above(this.state, topic)));
+    const section = sectionsNow(this.listBy, this.view).sections.sections.find((s) => s.kind !== "project" && s.rows.some((r) => r.topic === topic));
+    if (section && this.sectionFolds[section.kind]) this.unfoldSection(section.kind);
   }
 
   /** Unfolds a project in the chat list: each of its sections, folded by their group. */
@@ -235,6 +323,19 @@ export class NavigationSlice {
     return listed ? workerIcon(listed) : undefined;
   }
 
+  /** A worker's name as a person reads it: never its id, which a server names a worker by when it has no name for it yet. */
+  workerNameOf(this: AppStore, worker: { id: string; name: string } | undefined): string | undefined {
+    if (!worker) return undefined;
+    if (worker.name && worker.name !== worker.id) return worker.name;
+    return this.workerList.find((listed) => listed.id === worker.id)?.name ?? "another host";
+  }
+
+  /** Who a chat works under, by its first manager's name; the Master manages everyone, so it goes unsaid. */
+  managerNameOf(this: AppStore, topic: string): string | undefined {
+    const first = managersOf(this.state, topic).find((id) => !this.state.topics[id].master);
+    return first ? this.state.topics[first].title : undefined;
+  }
+
   carryTopics(this: AppStore): CarryTopic[] {
     return Object.values(this.state.topics).map((topic) => ({ id: topic.id, fleet_key: topic.fleetKey }));
   }
@@ -273,11 +374,12 @@ export class NavigationSlice {
     if (this.voiceLink() || this.conversationLink() || this.pushLink()) return;
     const before = this.route;
     this.route = parseRoute(location.hash);
+    this.cameFrom = wayBack();
     this.syncOverride();
     // Ending the line goes back to where the owner was.
     if (this.route.kind === "command" && before.kind !== "command") this.commandFrom = before;
     if (this.route.kind === "command") this.enterCommand();
-    else if (this.command) this.leaveCommand();
+    else if (this.command || this.asked?.command) this.leaveCommand();
     // A reference's reply is shown only by the chat it opened.
     if (this.focus && !(this.route.kind === "topic" && this.route.topic === this.focus.topic)) this.focus = undefined;
     this.sendPresence();
@@ -298,14 +400,23 @@ export class NavigationSlice {
     return true;
   }
 
-  /** Opens an app page; `inPlace` puts it in the shown page's place in the browser's history, as a picker's choice does. */
-  show(this: AppStore, route: Route, inPlace = false) {
+  /**
+   * Opens an app page; `inPlace` puts it in the shown page's place in the browser's history, as a picker's choice does.
+   * With `fromHere` its way back leads to the shown one, as from a page in the viewer always.
+   */
+  show(this: AppStore, route: Route, inPlace = false, fromHere = route.kind === "page_view") {
     if (route.kind === "topic" && route.topic && !this.state.topics[route.topic]) return;
     const path = "#/" + routePath(route);
     if (location.hash === path) return;
-    if (route.kind === "page_view") this.pageViewFrom = location.hash || "#/";
-    if (inPlace) location.replace(path);
-    else location.hash = path;
+    // One that led here is gone back to, so ways back never go round.
+    const way = [location.hash || "#/", ...this.cameFrom];
+    goTo(path, inPlace, inPlace ? this.cameFrom : fromHere ? way.slice(way.indexOf(path) + 1) : []);
+  }
+
+  /** Back to the screen the shown one was opened from, which keeps its own way back. */
+  goBack(this: AppStore) {
+    const [to, ...from] = this.cameFrom;
+    if (to) goTo(to, false, from);
   }
 
   /** The chat state as shown: chats of conversations being resumed read as starting. */

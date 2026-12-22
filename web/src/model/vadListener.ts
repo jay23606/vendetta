@@ -253,7 +253,7 @@ export class VadListener implements VoiceInput {
   async finish(): Promise<VoiceNote | undefined> {
     if (this.fallback) return this.fallback.finish();
     if (this.mode !== "turn" || !this.media || !this.format) return undefined;
-    // Sent before the pause (Send Now, the longest turn): the delayed recording catches up with what was just said.
+    // Sent before the pause (Send now, the longest turn): the delayed recording catches up with what was just said.
     if (!this.ended) await new Promise((resolve) => setTimeout(resolve, VadListener.lead * 1000));
     this.mode = "off";
     this.generation++;

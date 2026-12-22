@@ -1,7 +1,7 @@
 ---
 title: "Usage"
 description: "The Usage screen lays out one card per login for every provider quota Vendetta reads from running sessions and local caches, with no extra sign-in or credentials."
-lastUpdated: 2026-12-14
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -36,7 +36,7 @@ the freshest reading for each window:
 
 Desktop lays the cards out in a responsive grid; on a phone they stack into a single column.
 A meter turns its warning colour when a window approaches or hits its limit; cards stay
-otherwise uniform, and the sidebar badge shows the highest percentage used across all windows.
+otherwise uniform, and the figure at the rail's foot is the highest percentage used across all windows.
 
 ## Refresh
 

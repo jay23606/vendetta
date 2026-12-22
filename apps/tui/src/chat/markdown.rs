@@ -241,7 +241,8 @@ fn list_item(item: &BlockItem, width: usize) -> Vec<Line<'static>> {
     paragraph(&item.text, style, width, &first, &[Span::raw(hang)])
 }
 
-fn code(language: Option<&str>, text: &str, width: usize) -> Vec<Line<'static>> {
+/// Text as it is in a box, each long line going on beneath itself.
+pub(crate) fn code(language: Option<&str>, text: &str, width: usize) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(4).max(1);
     let label = language.map(|l| format!(" {l} ")).unwrap_or_default();
     let label = clip(&label, width.saturating_sub(4));

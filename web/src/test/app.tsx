@@ -30,13 +30,15 @@ export interface OpenOptions {
   height?: number;
   /** Before the app loads, after the mock's reset: a mock control such as `/checkouts`. */
   before?: () => Promise<unknown>;
+  /** How long a request's answers hold still (`KIT.answerGuardMs`), in ms: they take a press at once unless given. */
+  answersHold?: number;
 }
 
 /**
  * Opens the app at `route` on fresh fixtures, as `options` say, and waits for the link and the
  * open chat's first page.
  */
-export async function openApp(route = "#/", { prefs = {}, delays = {}, width = 1600, height = 1000, before }: OpenOptions = {}) {
+export async function openApp(route = "#/", { prefs = {}, delays = {}, width = 1600, height = 1000, before, answersHold = 0 }: OpenOptions = {}) {
   // The last test's page goes, link and all, and with it what the browser kept.
   cleanup();
   (last as { session?: { stop(): void } } | undefined)?.session?.stop();
@@ -53,7 +55,7 @@ export async function openApp(route = "#/", { prefs = {}, delays = {}, width = 1
   // Tests open with the manual project folding; the follow-the-screen option is set where it is tested.
   for (const [name, value] of Object.entries({ followProjects: "false", ...prefs })) localStorage.setItem(`vendetta.${name}`, value);
   history.replaceState(null, "", `/${route}`);
-  return load();
+  return load(answersHold);
 }
 
 /** Loads the page again, as a reload does: a new store, with what the browser kept (localStorage, IndexedDB). */
@@ -82,7 +84,7 @@ async function recordingListeners<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-async function load() {
+async function load(answersHold = 0) {
   // A fresh document root, as a page load has: what the last page set on <html> goes.
   for (const attribute of [...document.documentElement.attributes]) document.documentElement.removeAttribute(attribute.name);
   document.title = "";
@@ -90,7 +92,11 @@ async function load() {
   // with its page: its listeners on the window and document (a route change, visibility) too.
   for (const [target, type, listener, options] of pageListeners.splice(0)) target.removeEventListener(type, listener, options);
   vi.resetModules();
-  const [{ App }, model] = await recordingListeners(() => Promise.all([import("../App"), import("../model/store")]));
+  const [{ App }, model, { KIT }] = await recordingListeners(() => Promise.all([import("../App"), import("../model/store"), import("../kit/constants")]));
+  KIT.answerGuardMs = answersHold;
+  // Speech is noticed here as it begins.
+  const page = globalThis as { VENDETTA_TEST?: Record<string, unknown> };
+  page.VENDETTA_TEST = { SPEECH_LAG_MS: 0, ...page.VENDETTA_TEST };
   const user = userEvent.setup({ delay: null });
   last = model.store;
   const view = render(<App />);
@@ -100,7 +106,7 @@ async function load() {
 }
 
 /** The link is up. */
-export const online = () => waitFor(() => expectSome(".link-dot.link-online"), { timeout: 10_000 });
+export const online = () => waitFor(() => expectSome('[data-link="online"]'), { timeout: 10_000 });
 
 function expectSome(selector: string) {
   if (!document.querySelector(selector)) throw new Error(`no ${selector}`);
@@ -117,6 +123,10 @@ export function row(title: string | RegExp): HTMLElement {
   if (!rows.length) throw new Error(`no row ${title}`);
   return rows[0];
 }
+
+/** Opens a photo over the page: `openMedia` is the open page's own, from "../model/viewer". */
+export const openPhoto = (openMedia: typeof import("../model/viewer").openMedia) =>
+  openMedia({ items: [{ id: "p1", blob: { id: "p1", mime: "image/png", size: 1, width: 40, height: 30 } }], start: "p1" });
 
 /** Every element matching `selector`, in document order. */
 export const all = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document) => [...root.querySelectorAll<T>(selector)];
@@ -196,7 +206,7 @@ export async function openProject(user: Opened["user"], within: ParentNode) {
 }
 
 /** The new chat screen. */
-export const newChatScreen = () => within(screen.getByRole("dialog", { name: "New chat" }));
+export const newChatScreen = () => within(screen.getByRole("dialog", { name: /^New (agent|manager)$/ }));
 
 /** Polls `read` until `check` passes, as Playwright's `expect.poll`. */
 export function poll<T>(read: () => T | Promise<T>, check: (value: T) => void, timeout = 5000) {
@@ -223,9 +233,9 @@ export async function openRow(user: Opened["user"], title: string | RegExp) {
  * first message (a manager's request), and starts it.
  */
 export async function startNewChat(user: Opened["user"], { project, provider, text = "Hello" }: { project?: string; provider?: string; text?: string } = {}) {
-  const chat = within(await screen.findByRole("dialog", { name: "New chat" }));
+  const chat = within(await screen.findByRole("dialog", { name: "New agent" }));
   if (provider) {
-    await user.click(chat.getByRole("button", { name: /^Provider: / }));
+    await user.click(chat.getByRole("button", { name: /^Harness: / }));
     await user.click(await screen.findByRole("menuitemradio", { name: provider }));
   }
   if (project) {
@@ -236,7 +246,7 @@ export async function startNewChat(user: Opened["user"], { project, provider, te
     await user.click((await chat.findAllByRole("option", { name: named }))[0]);
   }
   await user.type(chat.getByRole("textbox", { name: /^(First message|Request)$/ }), text);
-  await user.click(chat.getByRole("button", { name: /^Start in / }));
+  await user.click(chat.getByRole("button", { name: /^Start the (agent|manager) in / }));
 }
 
 /** Runs an action from the palette (Ctrl+K, `>`, the action's name, Enter): what the sidebar's old strip and nav did. */
@@ -261,11 +271,18 @@ export function navEntry(label: string) {
   return list.find((c) => "page" in (c.on as object) && c.label.includes(label) && (c as { slot?: string }).slot !== "chat_menu");
 }
 
-/** Opens the new agent flow: the phone's compose button, else the palette's action. */
+/** Opens the info window of the open chat, from its title: a window under it, on a phone a sheet. */
+export async function openAbout(user: Opened["user"], name: string) {
+  await user.click(screen.getByRole("main", { name }).querySelector<HTMLElement>(".chat__about")!);
+  return screen.findByRole("dialog", { name: (n) => n === `About ${name}` || n === name });
+}
+
+/** The strip on the open chat's message box: what its agent is at; none while it is simply ready. */
+export const strip = () => document.querySelector<HTMLElement>(".strip");
+
+/** Opens the new agent flow from the chat list's header. */
 export async function newAgent(user: Opened["user"]) {
-  const compose = document.querySelector<HTMLElement>(".tabbar__compose");
-  if (compose) await user.click(compose);
-  else await doAction(user, "New agent");
+  await user.click(within(document.querySelector<HTMLElement>(".list-head")!).getByRole("button", { name: "New agent" }));
 }
 
 /** Normal folds tool calls into run lines: open them until `find` shows what a test wants (the lines come and go as the chat loads). */

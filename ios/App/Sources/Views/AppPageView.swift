@@ -103,11 +103,11 @@ struct AppPageScreen: View {
             }
             BlobLoader(blob: ref.loadable) { url, finished in
                 ZStack {
-                    Color(uiColor: .systemBackground)
+                    Quiet.paper
                     if let url, let html = try? String(contentsOf: url, encoding: .utf8) {
                         PageWebView(html: html, topic: chat, page: ref, preview: view.preview)
                     } else if finished {
-                        Label("Page unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                        Label("Page unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(Quiet.ink2)
                     } else {
                         ProgressView()
                     }
@@ -132,30 +132,30 @@ struct AppPageScreen: View {
         }
     }
 
-    /// The chat as a sheet: a header of its own (Open Chat, the agent, Hide) over the chat,
+    /// The chat as a sheet: a header of its own (Open chat, the agent, Hide) over the chat,
     /// whose bar it replaces, so nothing stands between the grabber and the header.
     private var chatSheet: some View {
         VStack(spacing: 0) {
             if let chat {
                 ZStack {
                     Text(model.listing.displayName(chat))
-                        .font(Quiet.Fonts.label.weight(.semibold))
+                        .secondFont(.semibold)
                         .foregroundStyle(Quiet.ink)
                         .lineLimit(1)
                         .padding(.horizontal, 120)
                     HStack {
-                        Button("Open Chat") {
+                        Button("Open chat") {
                             chatOpen = false
                             model.pageViewAsk = nil
                             model.show(.topic(chat))
                         }
-                        .font(Quiet.Fonts.label.weight(.semibold))
+                        .secondFont(.semibold)
                         .accessibilityIdentifier("page-view-open-chat")
                         Spacer(minLength: 0)
                         Button { chatOpen = false } label: {
                             Image(systemName: "chevron.down").frame(minWidth: 44, minHeight: 44)
                         }
-                        .accessibilityLabel("Hide Chat")
+                        .accessibilityLabel("Hide chat")
                         .accessibilityIdentifier("page-view-hide-chat")
                     }
                 }
@@ -173,24 +173,24 @@ struct AppPageScreen: View {
     }
 }
 
-/// An iPhone's chat, folded under the page: its agent and newest line; a tap opens it.
+/// An iPhone's chat, folded under the page: its agent, and what it asks or its newest line; a tap opens it.
 struct ChatPeek: View {
     @Environment(AppModel.self) private var model
     let topic: String
     var open: () -> Void
 
     var body: some View {
-        let info = model.listing.topics[topic]
-        let line = info.flatMap { info in model.feed(topic).latest.flatMap { _ in model.rowPreview(topic, state: info.state) } }
+        let feed = model.feed(topic)
+        let line = feed.words.ask ?? (feed.topic == nil || feed.latest == nil ? nil : feed.lines.subtitle)
         Button(action: open) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.listing.displayName(topic))
-                        .font(Quiet.Fonts.label.weight(.semibold))
+                        .secondFont(.semibold)
                         .foregroundStyle(Quiet.ink)
                     if let line {
                         Text(line)
-                            .font(Quiet.Fonts.rowSecondary)
+                            .secondFont()
                             .foregroundStyle(Quiet.ink2)
                             .lineLimit(1)
                     }
@@ -228,7 +228,7 @@ struct SaveAsAppButton: View {
                 model.saveAsApp(page: page, title: title, topic: topic)
                 saved()
             } label: {
-                Label("Save as App", systemImage: "square.and.arrow.down.on.square")
+                Label("Save as app", systemImage: "square.and.arrow.down.on.square")
             }
             .accessibilityIdentifier("page-save-as-app")
         }

@@ -59,7 +59,10 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         MockSocket.made += 1
         return MockSocket.made
     }
-    nonisolated(unsafe) static var queues: [String: [[String: JSON]]] = [
+    /// `MUX_START_QUEUED=1`: a message waits behind a starting agent's first.
+    nonisolated(unsafe) static var queues: [String: [[String: JSON]]] = ProcessInfo.processInfo.environment["MUX_START_QUEUED"] == nil
+        ? runningQueue : runningQueue.merging(["t-starting": [["id": "s1", "text": "Then compare the sizes before and after"]]]) { $1 }
+    private static let runningQueue: [String: [[String: JSON]]] = [
         "t-running": [
             ["id": "1", "text": "Then run the full suite on CI"],
             // Queued with a mention: the queue shows the text, the agent gets the block.
@@ -274,15 +277,15 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         "t-running", "t-checklist", "t-notes", "t-audit", "t-checkout", "t-banner", "t-payments", "t-tax",
     ]
     /// Chats snoozed until a time (ms) and chats settled, as the worker keeps them; `MUX_LIFECYCLE=1` starts some of each,
-    /// and gives some chats git totals.
+    /// settles those of `MUX_SETTLED=t-a,t-b` too, and gives some chats git totals.
     nonisolated(unsafe) static var snoozed: [String: Double] = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
         ? ["t-pantry": MockSocket.base + 3 * 3_600_000, "t-legacy": MockSocket.base + 20 * 3_600_000] : [:]
     nonisolated(unsafe) static var settledChats: Set<String> = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
-        ? ["t-docs"] : []
+        ? Set(["t-docs"] + (ProcessInfo.processInfo.environment["MUX_SETTLED"] ?? "").split(separator: ",").map(String.init)) : []
     /// A chat's git totals and pull request under `MUX_LIFECYCLE=1`.
     static let gitTotals: [String: JSON] = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
         ? [
-            "t-coach": ["added": 14, "removed": 2], "t-media": ["added": 128, "removed": 31],
+            "t-crowded": ["added": 212, "removed": 48], "t-coach": ["added": 14, "removed": 2], "t-media": ["added": 128, "removed": 31],
             "t-grocery": ["added": 0, "removed": 0, "pr": ["number": 41, "state": "open"]],
             "t-checklist": ["added": 0, "removed": 0, "pr": ["number": 38, "state": "merged"]],
         ] : [:]
@@ -436,13 +439,13 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         "t-thinking": [
             [
                 "id": "a-totals", "description": "Find where cart totals round", "status": "running", "kind": "Explore",
-                "model": "claude-sonnet-5-5", "started_ms": .number(MockSocket.base + 540_000),
+                "model": "Sonnet 5.5", "started_ms": .number(MockSocket.base + 540_000),
                 "activity": "Reading the totals module",
                 "tools": [["name": "Grep", "detail": "roundTotal"], ["name": "Read", "detail": "src/cart/totals.ts"]],
             ],
             [
                 "id": "a-tax", "description": "Check tax rules for the EU", "status": "waiting", "kind": "general-purpose",
-                "model": "claude-opus-5-5", "started_ms": .number(MockSocket.base + 420_000),
+                "model": "Opus 5.5", "started_ms": .number(MockSocket.base + 420_000),
                 "tools": [["name": "Bash", "detail": "bun test tax"]],
             ],
             [
@@ -459,18 +462,6 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         // one at a time on the main thread, as the tests read that state.
         await MainActor.run { self.handle(frame) }
         MockLiveDiffs.note(frame)
-    }
-
-    /// The server's `lanes` frame: the Overview's counts, a starting agent
-    /// working, as the mock's Overview counts it.
-    func lanesFrame() -> JSON {
-        let states = (snapshot()["topics"].array ?? []).compactMap { $0["state"].string }
-        return [
-            "type": "lanes",
-            "asking": .number(Double(states.filter { $0 == "question" }.count)),
-            "approvals": .number(Double(states.filter { $0 == "approval" }.count)),
-            "working": .number(Double(states.filter { $0 == "running" || $0 == "starting" }.count)),
-        ]
     }
 
     /// As the app plugin: `agents` `pin {topic, pinned}` and `projects` `pin {project, pinned, before?}`

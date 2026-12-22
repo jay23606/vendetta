@@ -114,6 +114,16 @@ impl Screen {
         if let Some((question, _, _)) = &self.confirm {
             dialog::confirm(frame, keys, question, "", 0);
         }
+        if let Some(allowing) = &self.allowing {
+            allowing.reading.draw(frame, |read| {
+                let next = if read {
+                    (Action::Confirm, "allow")
+                } else {
+                    (Action::Down, "more")
+                };
+                dialog::action_hints(keys, &[next, (Action::Cancel, "back")])
+            });
+        }
         if let Some((_, menu)) = &self.vault_menu {
             menu.draw(frame, keys);
         }

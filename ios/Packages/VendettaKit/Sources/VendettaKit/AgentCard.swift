@@ -1,7 +1,7 @@
 import Foundation
 
 // The app's agent card, as the plugin pages' `agent` element draws it: what
-// its line says, its team, what it answers in place, and project colours.
+// its line says, what it answers in place, and project colours.
 
 extension WireProjectColors {
     /// The colour of a project, or of another person's shared one.
@@ -32,46 +32,11 @@ extension WireOverviewAgent {
         if state == .idle || state == .teamWorking, let reply = peek?.last(where: { !$0.owner && !$0.text.isEmpty }) { return reply.text }
         return detail
     }
-
-    /// The card's line is a tool call, drawn in mono: a name and its arguments, as `Bash(cargo test)`.
-    public var cardLineIsCall: Bool {
-        guard state == .running || state == .approval else { return false }
-        return Self.isCall(detail)
-    }
-
-    static func isCall(_ text: String) -> Bool {
-        let line = text.drop { $0 == "⏺" || $0 == " " }
-        guard let open = line.firstIndex(of: "("), open > line.startIndex, line.last == ")" else { return false }
-        return line[line.startIndex..<open].allSatisfy { $0.isLetter || $0.isNumber || "_:.-".contains($0) }
-    }
 }
 
-/// A chat's team on a dashboard card: a manager's team size, or a member's first manager.
-public enum TeamBadge: Equatable, Sendable {
-    case manages(Int)
-    case member(of: String)
-
-    public var text: String {
-        switch self {
-        case .manages(let count): return "Manages \(count)"
-        case .member(let manager): return "↳ \(manager)"
-        }
-    }
-
-    /// The badge for the agent of chat `topic`; none without a chat or a team.
-    public static func of(_ topic: String?, in topics: [String: Topic]) -> TeamBadge? {
-        guard let topic, let chat = topics[topic] else { return nil }
-        if chat.manager {
-            return .manages(topics.values.filter { $0.managers.contains(topic) }.count)
-        }
-        if let first = chat.managers.first, let manager = topics[first] { return .member(of: manager.title) }
-        return nil
-    }
-}
-
-/// What a needs-you card answers in place from its chat: the open question's
-/// options when one press answers it, Allow and Deny for a permission dialog,
-/// or nothing, which the card offers as Open.
+/// What a needs-you card answers in place, from the message its chat asks with (`ChatState.asking`): its
+/// question's options when one press answers it, Allow and Deny for a permission dialog, or nothing, which
+/// the card offers as Open.
 public enum CardAnswer: Equatable, Sendable {
     /// The question's options, the recommended first, each pressing its own button.
     case options(message: Message, prompt: String, options: [QuestionCard.Option])
@@ -83,22 +48,18 @@ public enum CardAnswer: Equatable, Sendable {
         }
     }
 
-    /// The answer for a chat's messages, newest last: its newest open menu.
-    public static func of(_ messages: [Message]) -> CardAnswer? {
-        for message in messages.reversed() where message.from == .agent && !message.buttons.isEmpty {
-            if let card = QuestionCard(message: message) {
-                // One question, one choice, nothing typed: anything more opens the chat.
-                guard !card.multi, !card.freeform, (card.steps ?? 1) <= 1, !card.review, !card.options.isEmpty else { return nil }
-                let options = card.options.filter(\.recommended) + card.options.filter { !$0.recommended }
-                return .options(message: message, prompt: card.prompt, options: options)
-            }
-            let choices = message.buttons.flatMap { $0 }
-            if let allow = choices.first(where: { $0.data.hasSuffix(":allow") }),
-                let deny = choices.first(where: { $0.data.hasSuffix(":deny") })
-            {
-                return .approval(message: message, allow: allow, deny: deny)
-            }
+    public init?(_ message: Message) {
+        if let card = QuestionCard(message: message) {
+            // One question, one choice, nothing typed: anything more opens the chat.
+            guard !card.multi, !card.freeform, (card.steps ?? 1) <= 1, !card.review, !card.options.isEmpty else { return nil }
+            let options = card.options.filter(\.recommended) + card.options.filter { !$0.recommended }
+            self = .options(message: message, prompt: card.prompt, options: options)
+            return
         }
-        return nil
+        let choices = message.buttons.flatMap { $0 }
+        guard let allow = choices.first(where: { $0.data.hasSuffix(":allow") }),
+            let deny = choices.first(where: { $0.data.hasSuffix(":deny") })
+        else { return nil }
+        self = .approval(message: message, allow: allow, deny: deny)
     }
 }

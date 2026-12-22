@@ -263,11 +263,11 @@ test("lists exited agents with the live ones, read or not, and search finds them
   await mock("/exit?topic=t5");
   await waitFor(() => expect(photos()[0]?.querySelector(".badge")).not.toBeNull());
   await rightClick(user, photos()[0]);
-  await user.click(await screen.findByRole("menuitem", { name: "Mark as Read" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Mark as read" }));
   await waitFor(() => expect(photos()[0]?.querySelector(".badge")).toBeNull());
   expect(photos()).toHaveLength(1);
   // The search finds it too.
-  await user.click(screen.getByLabelText("Search chats"));
+  await user.click(screen.getByRole("button", { name: "Search chats" }));
   const search = within(await screen.findByRole("dialog", { name: "Search" }));
   await user.type(search.getByRole("combobox"), "product");
   await waitFor(() => expect(search.getAllByRole("option").filter((el) => el.textContent?.includes("Product photos"))).toHaveLength(1));
@@ -299,7 +299,7 @@ test("a project's chevron folds and unfolds it without opening; its menu opens t
   const agents = () => all(".row", page().getByRole("region", { name: "Agents" }));
   await waitFor(() => expect(agents()).toHaveLength(7));
   expect(agents().filter((el) => el.textContent?.includes("Changelog sweep"))).toHaveLength(1);
-  await waitFor(() => expect(page().getByRole("region", { name: "Resume" })).toHaveTextContent("Old pricing experiment"));
+  await waitFor(() => expect(page().getByRole("region", { name: "Ended" })).toHaveTextContent("Old pricing experiment"));
   expect(page().getByRole("link", { name: /Tasks 1/ })).toBeInTheDocument();
   await user.click(page().getByRole("button", { name: "Pin project" }));
   await page().findByRole("button", { name: "Unpin project" });
@@ -345,37 +345,17 @@ test("clicking a project header opens it and expands its rows; clicking the open
   await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
 });
 
-test("project chevron hit box is at least 32x32 on desktop and 44x44 at phone widths without shifting layout", async () => {
+test("a project header's badges and file-need label shrink before its name does", async () => {
   const { readFileSync } = await import("node:fs");
-  const css = readFileSync("src/styles/sidebar.css", "utf8");
   const style = document.createElement("style");
-  style.textContent = css;
+  style.textContent = readFileSync("src/styles/list.css", "utf8");
   document.head.appendChild(style);
   try {
-    await openApp("#/", { width: 1280, height: 800 });
-    await waitFor(() => expect(header("acme-art.shop")).toBeInTheDocument());
-    const desktop = getComputedStyle(fold("acme-art.shop"));
-    expect(parseFloat(desktop.width)).toBeGreaterThanOrEqual(32);
-    expect(parseFloat(desktop.height)).toBeGreaterThanOrEqual(32);
-    expect(parseFloat(desktop.marginTop)).toBeLessThan(0);
-    expect(parseFloat(desktop.marginBottom)).toBeLessThan(0);
-
     await openApp("#/", { width: 390, height: 844 });
-    await waitFor(() => expect(header("acme-art.shop")).toBeInTheDocument());
-    const phone = getComputedStyle(fold("acme-art.shop"));
-    expect(parseFloat(phone.width)).toBeGreaterThanOrEqual(44);
-    expect(parseFloat(phone.height)).toBeGreaterThanOrEqual(44);
-    expect(parseFloat(phone.marginTop)).toBeLessThan(0);
-    expect(parseFloat(phone.marginBottom)).toBeLessThan(0);
-
-    // Badges and file-need labels shrink before the project name does.
     await waitFor(() => expect(header("garden").querySelector(".file-need")).toBeInTheDocument());
-    const garden = header("garden");
-    const gardenName = getComputedStyle(garden.querySelector(".project__name")!);
-    const fileNeed = getComputedStyle(garden.querySelector(".file-need")!);
-    const sandbox = getComputedStyle(garden.querySelector(".project__sandbox")!);
-    expect(parseFloat(fileNeed.flexShrink)).toBeGreaterThan(parseFloat(gardenName.flexShrink));
-    expect(parseFloat(sandbox.flexShrink)).toBeGreaterThan(parseFloat(gardenName.flexShrink));
+    const shrink = (selector: string) => parseFloat(getComputedStyle(header("garden").querySelector(selector)!).flexShrink);
+    expect(shrink(".file-need")).toBeGreaterThan(shrink(".project__name"));
+    expect(shrink(".project__sandbox")).toBeGreaterThan(shrink(".project__name"));
   } finally {
     style.remove();
   }
@@ -449,7 +429,7 @@ test("sizes the chat list's rows from Settings and keeps the choice", async () =
 test("shows a task's notes and edits them", async () => {
   const { user } = await openApp("#/tasks");
   const trip = () => messages(".task", "Plan the trip")[0];
-  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/Flights for 13–17 Mar\s+- Hotel near the venue/));
+  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/^Flights for 13–17 Mar$/));
   await user.click(trip().querySelector<HTMLElement>(".task__body")!);
   const dialog = within(await screen.findByRole("dialog"));
   const notes = dialog.getByLabelText("Notes");
@@ -457,7 +437,9 @@ test("shows a task's notes and edits them", async () => {
   await user.clear(notes);
   await user.type(notes, "- Flights booked\n- Hotel near the venue\n");
   await user.click(dialog.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/Flights booked\s+- Hotel near the venue$/));
+  await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/^Flights booked$/));
+  await user.click(trip().querySelector<HTMLElement>(".task__body")!);
+  expect(within(await screen.findByRole("dialog")).getByLabelText("Notes")).toHaveValue("- Flights booked\n- Hotel near the venue");
 });
 
 test("opens a conversation link that arrives before the connection", async () => {
@@ -527,17 +509,6 @@ test("sends a refused message again with its photo", async () => {
   await waitFor(() => expect(within(again()).getByLabelText("Delivered")).toBeInTheDocument());
   // The refused one stays as it was.
   expect(within(refused()[0]).getByLabelText("Not taken")).toBeInTheDocument();
-});
-
-test("voice links start voice mode with Master or a chat", async () => {
-  const { user } = await openApp("#/tasks");
-  go("#/voice");
-  await waitFor(() => expect(document.querySelector(".voice-panel")).toHaveTextContent("Master"));
-  await waitFor(() => expect(location.hash).toBe("#/tasks"));
-  await user.keyboard("{Escape}");
-  go("#/voice/t4");
-  await waitFor(() => expect(location.hash).toBe("#/topic/t4"));
-  await waitFor(() => expect(document.querySelector(".chat .voice-panel")).not.toBeNull());
 });
 
 test("vendetta:// links in a reply open this app's screens, as on iOS", async () => {

@@ -5,6 +5,7 @@ import * as chat from "../kit/chatState";
 import { Endpoints, type WorkerAddress } from "../kit/connect";
 import { MAC, type Overrides, readOverrides } from "../kit/keymap";
 import { type LaunchOptions } from "../kit/launch";
+import type { SectionKind } from "../kit/lists";
 import { type OpenedPage, linkedPageName } from "../kit/pages";
 import { type ProjectFile } from "../kit/projectFiles";
 import { linkedReference } from "../kit/references";
@@ -36,7 +37,7 @@ import { elevenLabs } from "./voice/elevenlabs";
 import { testMs } from "./words";
 import { ConnectionSlice, newBuild } from "./store/connection";
 import { MediaAndVoiceSlice } from "./store/mediaAndVoice";
-import { NavigationSlice } from "./store/navigation";
+import { NavigationSlice, wayBack } from "./store/navigation";
 import { PreferencesSlice } from "./store/preferences";
 import { PresenceSlice } from "./store/presence";
 import { SendingSlice } from "./store/sending";
@@ -123,6 +124,8 @@ export class AppStore {
   hasCredentials = false;
   loaded = false;
   route: Route = parseRoute(location.hash);
+  /** The addresses the shown screen was opened from, nearest first (`show`'s `fromHere`). */
+  cameFrom: readonly string[] = wayBack();
   toast?: Toast;
   /** An agent's alert over a screen that hides its chat, for 8 s or until tapped or swiped away. */
   alertNotice?: AlertNotice;
@@ -207,12 +210,18 @@ export class AppStore {
   recordingShortcut = false;
   /** The inspector's view beside a chat, kept across chats and reloads. */
   inspectorView: InspectorView | undefined = INSPECTOR_VIEWS.find((v) => v === readLocal<unknown>("inspectorView", null));
+  /** The chat it was picked in: there it shows even with nothing in it. */
+  inspectorViewIn?: string;
+  /** When this device first saw each chat's turn run, for one whose start nobody else knows. */
+  readonly runningSince = new Map<string, number>();
   /** The chat whose managers are being changed: its dialog outlives the row it opened from, which moves as they change. */
   editingManagers?: string;
   voiceMode?: VoiceMode;
   /** A voice call, where the server offers them (`features.voice_conversation`): voice mode then starts one. */
   voiceCall?: VoiceCall;
   voiceConversation = false;
+  /** What waits to listen until it can start or its time is up: command mode, or a voice link's talk with a chat, the Master without one. */
+  asked?: { command?: true; topic?: string; until: number; looking: ReturnType<typeof setInterval> };
   /** `features.worker_outdated`: the worker still runs a binary an install replaced, so the chats ask for a restart. */
   workerOutdated = false;
   /** The transport kinds a call offers, most preferred first; tests replace them. */
@@ -260,8 +269,6 @@ export class AppStore {
   foldedTeams: string[] = readLocal("foldedTeams", []);
   /** When this device last showed each chat and project page, the newest few: the jump dialog's order. */
   visits: Record<string, number> = readVisits(readLocal("visits", {}));
-  /** Project files' sections the owner folded (true) or unfolded (false), by folder, on this device. */
-  foldedFiles: Record<string, boolean> = readLocal("foldedFiles", {});
   /** The agent's thinking shows in chats, styled apart; this device's choice. */
   showThinking: boolean = readLocal("showThinking", true);
   /** The tool calls agents made show in chats, between their responses; this device's choice. */
@@ -327,6 +334,8 @@ export class AppStore {
   pinsOpen = false;
   /** How this device groups the chat list: by what needs the owner, or by project. */
   listBy: "state" | "project" = readLocal<string>("listBy", "state") === "project" ? "project" : "state";
+  /** The list's sections the owner folded or opened by hand, by kind; the rest as the kit gives them. */
+  sectionFolds: Partial<Record<SectionKind, boolean>> = readLocal("sectionFolds", {});
   /** Whether the Tasks screen shows its calendar instead of its list, remembered. */
   tasksCalendar = readLocal<boolean>("tasksCalendar", false);
   /** The newest draft put into a chat from outside its composer, which then shows it. */
@@ -342,8 +351,6 @@ export class AppStore {
   shortcutHints: boolean = readLocal("shortcutHints", true);
   /** Set when a chat is opened from the Cmd+K palette so the sidebar scrolls its project header to the top. */
   jumped?: { topic: string; seq: number };
-  /** The address a page in the viewer was opened from, its narrow Back. */
-  pageViewFrom?: string;
   /** The chat a page in the viewer shows beside it, or in its open sheet. */
   pageViewChat?: string;
 
@@ -393,7 +400,6 @@ export class AppStore {
   /** Callers waiting for the full state a refresh asked for. @internal */
   refreshing: ((ok: boolean) => void)[] = [];
   /** @internal */ refreshes = 0;
-  /** @internal */ suppressed = new Set<string>();
   /** @internal */ shown?: { state: chat.ChatState; resuming: ReadonlyMap<string, Resuming>; moves: readonly ListMove[]; view: chat.ChatState };
   /** Reorders and pins waiting on their replies, shown over the server's list meanwhile. @internal */
   moves: readonly ListMove[] = [];
@@ -457,6 +463,7 @@ export class AppStore {
       this.conversationLink();
       this.pushLink();
       this.openLinkedReference();
+      if (this.route.kind === "command") this.enterCommand();
     });
     window.addEventListener("hashchange", () => {
       // A key took this address up already ([`catchUpRoute`]).
@@ -483,6 +490,7 @@ export class AppStore {
         this.session.reconnect();
       }
       else this.reconnectNow();
+      this.startAsked();
     });
     window.addEventListener("focus", updatePresence);
     window.addEventListener("blur", updatePresence);

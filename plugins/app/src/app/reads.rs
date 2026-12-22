@@ -3,7 +3,7 @@ use super::*;
 
 impl State {
     /// Marks each chat read up to its message, saving once: a project's or a
-    /// team's Mark as Read. Each chat that moved gets its own `read` event.
+    /// team's Mark as read. Each chat that moved gets its own `read` event.
     pub(crate) fn mark_reads(&mut self, reads: &[(Option<String>, u64)]) -> Result<()> {
         let mut moved = Vec::new();
         for (topic, upto) in reads {
@@ -184,9 +184,11 @@ pub(super) fn is_progress(message: &wire::Message) -> bool {
 
 /// Whether a message may push: never a turn's in-between work, its running
 /// copy or the responses it carries, only what ends or stops a turn and what an
-/// agent sends on purpose; an alert always; a worker's note never.
+/// agent sends on purpose; an alert always; a worker's note and a look at the
+/// terminal never.
 pub(super) fn pushes(message: &wire::Message) -> bool {
     !message.quiet
+        && !vendetta_kit::models::is_terminal_look(message)
         && (message.alert.is_some()
             || !(message.format == TextFormat::Progress
                 || !message.responses.is_empty()

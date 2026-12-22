@@ -1,7 +1,7 @@
 // Native cards for the router's question menus, the answers the agent took,
 // and plain button rows. Every click sends exactly the router's own button;
 // nothing is answered automatically.
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronRight, CircleHelp, CircleMinus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { answerableNote } from "../kit/approval";
 import type { Answered, Choice, Message } from "../kit/models";
@@ -9,10 +9,11 @@ import type { AnswerReceipt, MessageLook } from "../kit/chatState";
 import { type AskedPage as AskedPageData, type QuestionCard as Card, askedOf } from "../kit/question";
 import { store } from "../model/store";
 import { AnswerableNote } from "./ApprovalCard";
-import { Button, cx } from "./common";
+import { useAnswerGuard } from "./answerGuard";
+import { Button, QuietLine, StateGlyph, cx } from "./common";
 import { takeDigits } from "./questionKeys";
 import { stepWaiting } from "./shortcuts";
-import { isTextField } from "./viewport";
+import { covered, isTextField } from "./viewport";
 
 /**
  * `onReply` puts the composer in reply to the card: Other / custom and the note are typed there.
@@ -25,6 +26,8 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
     : shown;
   const [pending, setPending] = useState<string | null>(null);
   const note = buttons ? undefined : answerableNote(message.question?.answerable);
+  // Each page of it is a request of its own.
+  const [held, answers] = useAnswerGuard(buttons ? `${message.id}/${card.step}/${card.prompt}` : undefined);
   // Multi-select ticks the router acknowledges only with a toast; keep the card live.
   const [toggled, setToggled] = useState<Set<string>>(new Set());
   useEffect(() => {
@@ -57,14 +60,14 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
   // The newest waiting question takes 1–9 and Ctrl+Enter: the digit's option answers, Ctrl+Enter the focused,
   // else the recommended, else the first, and the owner goes on to the next chat that needs them.
   const keys = buttons && latest && pending === null && card.options.length > 0;
-  const live = useRef({ pick, card, tap });
-  live.current = { pick, card, tap };
+  const live = useRef({ pick, card, tap, held });
+  live.current = { pick, card, tap, held };
   useEffect(() => {
     if (!keys) return;
     return takeDigits((number) => {
       const option = live.current.card.options.find((o) => o.number === number && o.key !== undefined);
       if (!option) return false;
-      live.current.pick(option);
+      if (!live.current.held) live.current.pick(option);
       return true;
     });
   }, [keys]);
@@ -72,8 +75,9 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
     if (!keys) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing || store.recordingShortcut) return;
-      // Behind a dialog or an open menu the keyboard is theirs.
-      if (document.querySelector("dialog[open], .menu-layer")) return;
+      if (covered()) return;
+      // Held down, or pressed as the question came, it may be meant for the one before.
+      if (event.repeat || live.current.held) return event.preventDefault();
       // From the message box or no field at all: a note, a search or another field keeps its own Ctrl+Enter.
       const at = document.activeElement;
       if (isTextField(at) && !at?.closest(".composer__field")) return;
@@ -101,13 +105,12 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
     return () => window.removeEventListener("keydown", onKey);
   }, [keys]);
   return (
-    <section className="question" aria-label={card.review ? "Review answers" : "Question"}>
-      <header className="question__head">
-        <span className="question__label">
-          {card.review ? "Review answers" : "Question"}
-        </span>
+    <section ref={answers} className={cx("chat-card question", buttons && "is-asking tone-ask")} aria-label={card.review ? "Review answers" : "Question"}>
+      <header className="ask-head tone-ask">
+        <StateGlyph state="question" />
+        <span className="ask-head__words">{card.review ? "Review answers" : "Question"}</span>
         {card.step !== undefined && card.steps !== undefined && card.steps > 1 && (
-          <span className="question__step num">
+          <span className="ask-head__end question__step num">
             {card.step} of {card.steps}
           </span>
         )}
@@ -126,13 +129,11 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
                 aria-checked={ticked}
                 className={cx("option", ticked && "is-on")}
                 disabled={!buttons || pending !== null}
+                aria-disabled={held || undefined}
                 data-number={option.number}
-                onClick={() => pick(option)}
+                onClick={() => !held && pick(option)}
               >
-                <span className={cx("option__mark", card.multi ? "is-box" : "is-round")} aria-hidden />
-                <span className="option__number num" aria-hidden>
-                  {option.number}
-                </span>
+                {card.multi && <span className="option__mark" aria-hidden>{ticked && <Check size={12} strokeWidth={3} />}</span>}
                 <span className="option__text">
                   <span className="option__label">
                     {option.label}
@@ -140,6 +141,11 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
                   </span>
                   {option.detail && <span className="option__detail">{option.detail}</span>}
                 </span>
+                {keys && option.key !== undefined && (
+                  <kbd className="kbd option__number" aria-hidden>
+                    {option.number}
+                  </kbd>
+                )}
               </button>
             );
           })}
@@ -150,22 +156,22 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
           {extra}
         </p>
       ))}
-      {buttons && card.actions.length > 0 && (
+      {((buttons && card.actions.length > 0) || keys) && (
         <div className="question__actions">
-          {card.actions.map((button) => {
+          {buttons && card.actions.map((button) => {
             const primary = button.text === "Submit" || button.text === "Done";
             return (
-              <Button key={button.data} size="sm" variant={primary ? "primary" : "ghost"} className={primary ? undefined : "question__text-button"} disabled={pending !== null} busy={pending === button.data} onClick={() => tap(button)}>
+              <Button key={button.data} size="sm" variant={primary ? "primary" : "ghost"} className={primary ? undefined : "question__text-button"} disabled={pending !== null} busy={pending === button.data} held={held} onClick={() => tap(button)}>
                 {button.text}
               </Button>
             );
           })}
+          {keys && (
+            <span className="question__keys">
+              <kbd className="kbd">Ctrl+Enter</kbd> answers and opens the next
+            </span>
+          )}
         </div>
-      )}
-      {keys && card.options.length > 0 && (
-        <p className="question__keys">
-          <span className="mono">{card.options.length > 1 ? `1–${Math.min(9, card.options.length)}` : "1"}</span> answers · <span className="mono">Ctrl+Enter</span> answers and opens the next agent waiting on you
-        </p>
       )}
       {!buttons && note && <AnswerableNote note={note} />}
     </section>
@@ -176,8 +182,9 @@ export function QuestionCard({ card: shown, message, buttons = true, onReply, la
 export function ChoiceButtons({ message }: { message: Message }) {
   const [pressed, setPressed] = useState<string | null>(null);
   useEffect(() => setPressed(null), [message.buttons]);
+  const [held, answers] = useAnswerGuard(message.id);
   return (
-    <div className="choices">
+    <div ref={answers} className="choices">
       {message.buttons.map((row, r) => (
         <div className="choices__row" key={r}>
           {row.map((button) => {
@@ -187,6 +194,7 @@ export function ChoiceButtons({ message }: { message: Message }) {
                 variant={button.role === "destructive" ? "danger" : "secondary"}
                 disabled={pressed !== null}
                 busy={pressed === button.data}
+                held={held}
                 onClick={() => {
                   setPressed(button.data);
                   store.press(button, message);
@@ -216,16 +224,13 @@ export function ResolvedQuestion({ message, highlighted }: { message: Message; h
   const note = answerableNote(run.at(-1)?.question?.answerable);
   return (
     <section className={cx("asked", open && "is-open", highlighted && "is-found")} aria-label={`Question ${ended}`}>
-      <button type="button" className="asked__line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="asked__mark" aria-hidden />
-        <span className="asked__label">Question · {ended}</span>
-        <span className="asked__title">{titles.join(" · ")}</span>
+      <QuietLine className="asked__line" mark={<CircleHelp size={14} className="quiet-line__mark" aria-hidden />} lead={`Question · ${ended}`} open={open} onToggle={() => setOpen(!open)}>
+        <span className="quiet-line__what">{titles.join(" · ")}</span>
         {count > 1 && <span className="asked__count">{count} questions</span>}
-        <ChevronDown size={14} className={cx("asked__chevron", open && "is-open")} aria-hidden />
-      </button>
+      </QuietLine>
       {note && <AnswerableNote note={note} />}
       {open && (
-        <div className="asked__pages">
+        <div className="chat-card asked__pages">
           {asked.map(({ page, replies }, index) => (
             <AskedPage key={index} page={page}>
               {replies.map((reply) => (
@@ -243,7 +248,7 @@ export function ResolvedQuestion({ message, highlighted }: { message: Message; h
 
 /**
  * The answer the agent took: each question, and beneath it what was picked or
- * typed; or, cancelled, what it asked on one line. Standing for the menus it
+ * typed; or, cancelled, what it asked. Standing for the menus it
  * answered, it opens to each question as it was asked, with its options.
  */
 export function AnsweredCard({ answered, pages, highlighted, receipt }: { answered: Answered; pages?: AskedPageData[]; highlighted?: boolean; receipt?: AnswerReceipt }) {
@@ -261,24 +266,20 @@ export function AnsweredCard({ answered, pages, highlighted, receipt }: { answer
   return (
     <section className={cx("answered", cancelled && "is-cancelled", !cancelled && "is-receipt", open && "is-open", highlighted && "is-found")} aria-label={cancelled ? "Question cancelled" : "Answered"}>
       {cancelled ? (
-        <>
-          <span className="answered__label">Question cancelled</span>
-          {items.length > 0 && <p className="answered__asked">{items.map((item) => item.header ?? item.question).join(" · ")}</p>}
-        </>
+        <QuietLine mark={<CircleMinus size={14} className="quiet-line__mark" aria-hidden />} lead="Question cancelled">
+          {items.length > 0 && <span className="quiet-line__what">{items.map((item) => item.header ?? item.question).join(" · ")}</span>}
+        </QuietLine>
       ) : (
         <>
           {/* One quiet line: what was asked and what was picked; opened, every question with its answer. */}
-          <button type="button" className="answered__line" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <Check size={14} className="answered__tick" aria-hidden />
-            <span className="answered__lead">{lead}</span>
-            {asking && <span className="answered__what">{asking}</span>}
-            {asking && <span className="answered__sep">·</span>}
+          <QuietLine className="answered__line" mark={<Check size={14} className="quiet-line__mark" aria-hidden />} lead={lead} open={open} onToggle={() => setOpen(!open)}>
+            {asking && <span className="quiet-line__what">{asking}</span>}
+            {asking && <span aria-hidden>·</span>}
             <span className="answered__pick">{firstAnswer}</span>
             {count > 1 && <span className="answered__more num">+{count - 1}</span>}
-            <ChevronDown size={14} className={cx("asked__chevron", open && "is-open")} aria-hidden />
-          </button>
+          </QuietLine>
           {open && (
-            <ol className="answered__items">
+            <ol className="chat-card answered__items">
               {items.map((item, index) => (
                 <li className="answered__item" key={index}>
                   {item.header && <span className="answered__header">{item.header}</span>}
@@ -310,11 +311,11 @@ export function AnsweredCard({ answered, pages, highlighted, receipt }: { answer
       {(open || cancelled) && asked.length > 0 && (
         <>
           <button type="button" className="answered__toggle" aria-expanded={askedOpen} onClick={() => setAskedOpen(!askedOpen)}>
+            <ChevronRight size={14} className={cx("quiet-line__chevron", askedOpen && "is-open")} aria-hidden />
             {askedOpen ? "Hide what was asked" : "Show what was asked"}
-            <ChevronDown size={14} className={cx("asked__chevron", askedOpen && "is-open")} aria-hidden />
           </button>
           {askedOpen && (
-            <div className="answered__asked-pages">
+            <div className="chat-card answered__asked-pages">
               {asked.map((page, index) => (
                 <AskedPage key={index} page={page} />
               ))}

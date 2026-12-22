@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Context {
-    /// On the board: Open Chat and a voice note first.
+    /// On the board: Open chat and a voice note first.
     pub window: bool,
     /// Interrupt, which ends the turn, where the agent's terminal shows.
     pub interrupt: bool,
@@ -23,11 +23,11 @@ pub struct Context {
     pub voice_mode: bool,
     /// The chat, or a manager's team at any depth, has something unread.
     pub unread: bool,
-    /// Its worker is out of reach: the chat is read-only.
+    /// Its agent is out of reach, by its worker, its sandbox or its sharer: the chat is read-only.
     pub unreachable: bool,
     /// The owner pinned its agent.
     pub pinned: bool,
-    /// The row's manager, beneath whom it is drawn: Remove from Manager leaves that one's team.
+    /// The row's manager, beneath whom it is drawn: Remove from manager leaves that one's team.
     pub under: Option<String>,
     /// Actions on their way to the server, chosen again only once answered.
     pub pending: Vec<String>,
@@ -65,6 +65,8 @@ pub struct Chat {
     pub running: bool,
     /// Its agent is gone.
     pub exited: bool,
+    /// Its conversation can't go on (`Topic.ended`): nobody would hear what is said in it.
+    pub over: bool,
     /// Another person shares it, and whether their Vendetta answers.
     pub shared: Option<bool>,
     /// The owner's Stop reached it, while it runs on.
@@ -95,10 +97,8 @@ impl Chat {
                 .is_some_and(|s| s.phase == vendetta_app_wire::StartPhase::Failed && s.retry),
             running: topic.state == AgentState::Running,
             exited: topic.state == AgentState::Exited,
-            shared: topic
-                .shared
-                .as_ref()
-                .map(|s| s.state == vendetta_app_wire::PeerState::Linked),
+            over: topic.ended.is_some(),
+            shared: topic.linked(),
             stopping: topic.stopping_ms.is_some(),
             update: topic.stale_build.is_some(),
         }
@@ -135,7 +135,7 @@ const STARTING_HIDDEN: &[&str] = &[
     "stop",
     "pause",
 ];
-/// What a read-only chat keeps while its worker is out of reach: reading it,
+/// What a read-only chat keeps while its agent is out of reach: reading it,
 /// and the owner's own mute and read marker.
 const UNREACHABLE_KEPT: &[&str] = &[
     "open",
@@ -168,49 +168,49 @@ fn base(action: &str) -> &str {
 /// What a chat's menus call an action.
 pub fn title(action: &str) -> &'static str {
     match action {
-        "open" => "Open Chat",
+        "open" => "Open chat",
         "interrupt" => "Interrupt",
-        "voiceNote" => "Send Voice Note",
-        "read" => "Mark as Read",
+        "voiceNote" => "Send voice note",
+        "read" => "Mark as read",
         "pin" => "Pin",
         "unpin" => "Unpin",
         "mute" => "Mute",
         "unmute" => "Unmute",
-        "teamUpdatesOn" => "Notify on Team Updates",
-        "teamUpdatesOff" => "Quiet Team Updates",
+        "teamUpdatesOn" => "Notify on team updates",
+        "teamUpdatesOff" => "Quiet team updates",
         "snooze" => "Snooze…",
         "unsnooze" => "Unsnooze",
         "settle" => "Settle",
         "unsettle" => "Unsettle",
         "keep" => "Keep",
-        "unkeep" => "Don’t Keep",
-        "ephemeral" => "Make Ephemeral",
-        "notEphemeral" => "Not Ephemeral",
-        "usage" => "Usage & Context",
-        "terminal" => "View Terminal",
-        "voiceMode" => "Voice Mode",
+        "unkeep" => "Don't keep",
+        "ephemeral" => "Make ephemeral",
+        "notEphemeral" => "Not ephemeral",
+        "usage" => "Usage & context",
+        "terminal" => "View terminal",
+        "voiceMode" => "Voice mode",
         "rename" => "Rename…",
-        "picture" => "Change Picture…",
-        "removeFromManager" => "Remove from Manager",
+        "picture" => "Change picture…",
+        "removeFromManager" => "Remove from manager",
         "managers" => "Managers…",
-        "teamChoices" => "Team Model & Effort…",
-        "stopManaging" => "Stop Managing…",
-        "retry" => "Retry Start",
+        "teamChoices" => "Team model & effort…",
+        "stopManaging" => "Stop managing…",
+        "retry" => "Retry start",
         "start" => "Start",
         "restart" => "Restart",
-        "pause" => "Pause Agent",
-        "stop" => "Stop Agent",
-        "delete" => "Delete Agent…",
-        "photos" => "Photos and Videos",
+        "pause" => "Pause agent",
+        "stop" => "Stop agent",
+        "delete" => "Delete agent…",
+        "photos" => "Photos and videos",
         "refresh" => "Refresh",
-        "search" => "Search in Chat",
+        "search" => "Search in chat",
         "agents" => "Agents",
-        "newInTeam" => "New Agent in Team…",
+        "newInTeam" => "New agent in team…",
         _ => "",
     }
 }
 
-/// The manager whose team Remove from Manager leaves: the one it is drawn
+/// The manager whose team Remove from manager leaves: the one it is drawn
 /// beneath, else its only one; none for every team.
 pub fn leaving<'a>(topic: &'a Chat, under: Option<&str>) -> Option<&'a str> {
     under
@@ -219,7 +219,7 @@ pub fn leaving<'a>(topic: &'a Chat, under: Option<&str>) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-/// Notify on Team Updates, or Quiet Team Updates once they notify: a manager's
+/// Notify on team updates, or Quiet team updates once they notify: a manager's
 /// own setting, which overrides the global Manager updates one.
 fn team_updates(topic: &Chat) -> &'static str {
     if topic.team_updates {
@@ -240,19 +240,21 @@ fn lifecycle(topic: &Chat) -> Vec<&'static str> {
     ]
 }
 
-/// The actions of a chat's menu in sections: Open Chat and a voice note
+/// The actions of a chat's menu in sections: Open chat and a voice note
 /// where nothing else opens it, Interrupt where the agent's terminal shows,
 /// then the rest. The Master is never renamed, kept, or deleted, and an
 /// exited agent is not stopped. A declared agent is named and teamed by its
 /// file; its stop is Pause, and Start shows while it is paused or failed. A
 /// chat another person shares keeps reading it, its mute, and, while the
 /// sharer answers, what drives it. While its agent starts it is neither
-/// interrupted, stopped, nor talked to; while its worker is out of reach it
-/// keeps only opening it, its mute, and its read marker.
+/// interrupted, stopped, nor talked to; nor is one whose conversation can't go
+/// on. While its agent is out of reach it keeps only opening it, its mute, and
+/// its read marker.
 pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     let drives = topic.shared.unwrap_or(true);
     let manages = topic.shared.is_none();
-    let voice = c.voice && drives;
+    let hears = drives && !topic.over;
+    let voice = c.voice && hears;
     let mut rest: Vec<&'static str> = Vec::new();
     if !c.window && voice {
         rest.push("voiceNote");
@@ -264,7 +266,7 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     let declared = topic.declared;
     if !manages {
         rest.extend([mute, "usage", "terminal"]);
-        if c.voice_mode && drives {
+        if c.voice_mode && hears {
             rest.push("voiceMode");
         }
         rest.extend(lifecycle(topic));
@@ -286,7 +288,7 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
             }
         }
         rest.extend(["usage", "terminal"]);
-        if c.voice_mode {
+        if c.voice_mode && hears {
             rest.push("voiceMode");
         }
         let teamed = !topic.master && !declared;
@@ -348,7 +350,7 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
 }
 
 /// The chat's menu as it shows now; `title_of` names another chat, for
-/// Remove from Manager.
+/// Remove from manager.
 pub fn menu(
     topic: &Chat,
     c: &Context,
@@ -385,16 +387,16 @@ fn item(
     let update = action == "restart" && topic.update;
     let title = match action {
         "removeFromManager" => match leaving(topic, c.under.as_deref()) {
-            None => "Remove from Every Team".to_owned(),
+            None => "Remove from every team".to_owned(),
             Some(from) => match title_of(from) {
                 Some(name) => format!(
-                    "Remove from {}’s Team",
+                    "Remove from {}'s team",
                     team::shortened(&name, team::NAME_LIMIT)
                 ),
                 None => title(action).to_owned(),
             },
         },
-        "restart" if update => "Restart · Update Available".to_owned(),
+        "restart" if update => "Restart · update available".to_owned(),
         _ => title(action).to_owned(),
     };
     Item {
@@ -437,7 +439,7 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     if agent && drives && !away {
         reads.push("interrupt");
     }
-    if c.voice_mode && drives && !away {
+    if c.voice_mode && drives && !topic.over && !away {
         reads.push("voiceMode");
     }
     if agent && !away {
@@ -555,7 +557,7 @@ pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
     }
     // Snooze and Settle follow, so a full swipe still deletes.
     trailing.extend(lifecycle(topic));
-    if !away && drives && c.voice && !topic.starting {
+    if !away && drives && c.voice && !topic.starting && !topic.over {
         trailing.push("voiceNote");
     }
     [leading, trailing].map(|side| {
@@ -567,7 +569,7 @@ pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
                     "delete" => "Delete",
                     "stop" => "Stop",
                     "pause" => "Pause",
-                    "voiceNote" => "Voice Note",
+                    "voiceNote" => "Voice note",
                     other => title(other),
                 }
                 .to_owned();

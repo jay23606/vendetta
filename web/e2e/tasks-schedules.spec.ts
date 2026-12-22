@@ -2,14 +2,13 @@
 import { expect } from "@playwright/test";
 import { open, sentFrames, test } from "./helpers";
 
-test("manages schedules: acknowledge, run, create, and open a run's chat", async ({ page }) => {
+test("manages schedules: start a paused one again, run, create, and open a run's chat", async ({ page }) => {
   await open(page, "#/schedules");
-  await expect(page.locator(".worker")).toContainText("Scheduler running");
   await page.locator(".schedule-row", { hasText: "tesla-news" }).click();
-  await expect(page.locator(".notice--warning")).toContainText("Paused for your check");
-  await page.getByRole("button", { name: "I checked. Acknowledge" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Acknowledge and enable" }).click();
-  await expect(page.locator(".toast")).toHaveText("Acknowledged");
+  await expect(page.locator(".schedule-detail__check")).toContainText("Paused: check the last run");
+  await page.getByRole("button", { name: "I checked it" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Start again" }).click();
+  await expect(page.locator(".toast")).toHaveText("Started again");
   await page.getByRole("button", { name: "Run now" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Run now" }).click();
   await expect(page.locator(".toast")).toHaveText("Prompt sent", { timeout: 8000 });
@@ -36,10 +35,10 @@ test("a schedule goes to the same agent each time or runs only on demand, and op
   await dialog.getByRole("radio", { name: "On demand" }).click();
   await expect(dialog.getByText("Runs only when you press Run now, or a webhook calls it.")).toBeVisible();
   await expect(dialog.getByLabel("Time zone")).toHaveCount(0);
-  // Only providers whose conversations can be prompted again and resumed.
+  // Only harnesses whose conversations can be prompted again and resumed.
   await dialog.getByRole("radio", { name: "Same agent each time" }).click();
-  await expect(dialog.getByLabel("Provider").locator("option")).toHaveText(["Default provider", "Codex", "OMP", "Claude"]);
-  await dialog.getByLabel("Provider").selectOption("codex");
+  await expect(dialog.getByLabel("Harness").locator("option")).toHaveText(["Default harness", "Codex", "OMP", "Claude"]);
+  await dialog.getByLabel("Harness").selectOption("codex");
   await expect(dialog.getByText("later runs prompt that same one, resuming it if it exited")).toBeVisible();
   await dialog.getByLabel("Folder").fill("/home/me/projects/vendetta");
   await dialog.getByPlaceholder("What the agent should do").fill("Summarize what changed since your last summary.");
@@ -53,15 +52,15 @@ test("a schedule goes to the same agent each time or runs only on demand, and op
   // Its details say whom it prompts; the first run starts the agent, which then opens from here.
   await row.click();
   const detail = page.locator(".schedule-detail");
-  const agent = detail.locator(".panel", { hasText: "Conversation" });
+  const agent = detail.getByRole("region", { name: "Agent" });
   await expect(agent).toContainText("Same agent each time");
   await expect(agent).toContainText("The first run starts it");
   await detail.getByRole("button", { name: "Run now" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Run now" }).click();
   await expect(page.locator(".toast")).toHaveText("Prompt sent", { timeout: 8000 });
   // A webhook's run and one that replaced a deleted agent say so.
-  await expect(detail.locator(".runs")).toContainText("Run by webhook deploy");
-  await expect(detail.locator(".runs")).toContainText("Started a new agent: the last one was deleted");
+  await expect(detail.getByRole("region", { name: "Runs" })).toContainText("Run by webhook deploy");
+  await expect(detail.getByRole("region", { name: "Runs" })).toContainText("Started a new agent: the last one was deleted");
   await detail.getByRole("link", { name: "Product photos" }).click();
   await expect(page.getByRole("main", { name: "Product photos" })).toBeVisible();
   // The editor shows both choices again, and switching to a new agent each time sends that.
@@ -73,5 +72,5 @@ test("a schedule goes to the same agent each time or runs only on demand, and op
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(page.locator(".toast")).toHaveText("Saved");
   expect(frames.find((f) => f.action === "update")?.args).toMatchObject({ on_demand: true, new: true, provider: "codex" });
-  await expect(page.locator(".schedule-detail .panel", { hasText: "Conversation" })).toContainText("New each time");
+  await expect(page.locator(".schedule-detail").getByRole("region", { name: "Agent" })).toContainText("New each time");
 });

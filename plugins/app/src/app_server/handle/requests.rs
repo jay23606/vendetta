@@ -258,7 +258,7 @@ pub(super) fn handle_read(shared: &Shared, value: &Value) -> Result<Option<Value
             .context("Invalid read marker")?;
         anyhow::Ok((topic.clone(), upto))
     };
-    // One chat, or `reads`: many at once, as a project's Mark as Read.
+    // One chat, or `reads`: many at once, as a project's Mark as read.
     let reads = match &read.reads {
         Some(list) => {
             ensure!(

@@ -63,6 +63,13 @@ export function zonedParts(date: Date, zone: string): ZonedParts {
   };
 }
 
+/** Whether clocks in this zone read otherwise than the viewer's now. */
+export function otherClock(zone: string, now = new Date()): boolean {
+  if (!validZone(zone)) return true;
+  const there = zonedParts(now, zone);
+  return there.weekday !== now.getDay() || there.hour !== now.getHours() || there.minute !== now.getMinutes();
+}
+
 /** The instant of a wall time in `zone`; a time skipped by a daylight jump lands just after the gap. */
 export function zonedInstant(year: number, month: number, day: number, hour: number, minute: number, zone: string): Date {
   const wall = Date.UTC(year, month - 1, day, hour, minute);

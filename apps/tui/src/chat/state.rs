@@ -226,6 +226,9 @@ impl ChatView {
             self.selected = index;
         }
         self.focus = Focus::Chat;
+        // Its card came just now, even where it was seen before.
+        self.asked = None;
+        self.moved = false;
         self.flush();
     }
 

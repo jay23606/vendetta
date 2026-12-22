@@ -213,15 +213,13 @@ final class FoldedTeamTests: XCTestCase {
         XCTAssertEqual(FoldedTeams("").managers, [])
     }
 
-    /// A folded team shows no members and says what it hides; searching
-    /// shows every matching member whatever the fold.
-    func testAFoldedTeamHidesItsMembersExceptWhileSearching() {
+    /// A folded team shows no members and says what it hides.
+    func testAFoldedTeamHidesItsMembers() {
         let row = team([.running, .idle])
         var folded = FoldedTeams()
-        XCTAssertEqual(row.lines(folded: folded, searching: false).map(\.id), ["lead", "lead/m0", "lead/m1"])
+        XCTAssertEqual(row.lines(folded: folded).map(\.id), ["lead", "lead/m0", "lead/m1"])
         folded.toggle("lead")
-        XCTAssertEqual(row.lines(folded: folded, searching: false).map(\.id), ["lead"])
-        XCTAssertEqual(row.lines(folded: folded, searching: true).map(\.id), ["lead", "lead/m0", "lead/m1"])
+        XCTAssertEqual(row.lines(folded: folded).map(\.id), ["lead"])
         XCTAssertEqual(words(row, folded: false).summary, "2 members")
         XCTAssertEqual(words(row, folded: true).summary, "2 members hidden")
     }
@@ -235,16 +233,15 @@ final class FoldedTeamTests: XCTestCase {
         let solo = TreeRow(topic: Topic(id: "solo", title: "Solo", state: .running, managers: ["lead"]))
         let lead = TreeRow(topic: Topic(id: "lead", title: "Lead", state: .idle, manager: true), team: [sub, solo])
         var folded = FoldedTeams()
-        let lines = lead.lines(folded: folded, searching: false)
+        let lines = lead.lines(folded: folded)
         XCTAssertEqual(lines.map(\.id), ["lead", "lead/sub", "lead/sub/deep", "lead/solo"])
         XCTAssertEqual(lines.map(\.depth), [0, 1, 2, 1])
         folded.toggle("sub")
-        XCTAssertEqual(lead.lines(folded: folded, searching: false).map(\.id), ["lead", "lead/sub", "lead/solo"])
+        XCTAssertEqual(lead.lines(folded: folded).map(\.id), ["lead", "lead/sub", "lead/solo"])
         XCTAssertEqual(words(sub, folded: true).summary, "1 member hidden, 1 needs you")
         folded.toggle("lead")
-        XCTAssertEqual(lead.lines(folded: folded, searching: false).map(\.id), ["lead"])
+        XCTAssertEqual(lead.lines(folded: folded).map(\.id), ["lead"])
         XCTAssertEqual(words(lead, folded: true).summary, "3 members hidden, 1 needs you")
-        XCTAssertEqual(lead.lines(folded: folded, searching: true).map(\.depth), [0, 1, 2, 1])
         // A project's search keeps a deep match with the managers above it.
         let section = TreeSection(id: "p", title: "p", rows: [lead]).matching("deep")
         XCTAssertEqual(section.topics.map(\.id), ["lead", "sub", "deep"])

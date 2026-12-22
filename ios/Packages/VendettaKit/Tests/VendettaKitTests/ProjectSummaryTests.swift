@@ -52,12 +52,28 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertEqual(mux.exited, 2)
         XCTAssertEqual(mux.live, 3)
         XCTAssertEqual(mux.attention, .question)
-        XCTAssertEqual(mux.spoken, "1 question waiting, 2 running, 2 exited")
+        XCTAssertEqual(mux.spoken, "1 question waiting, 2 working, 2 ended")
         XCTAssertFalse(mux.chats.contains("m"), "the Master heads no project")
         let shop = try! XCTUnwrap(list.first { $0.name == "shop" })
         XCTAssertEqual(shop.counts, [.init(state: .approval, count: 1), .init(state: .idle, count: 1)])
         XCTAssertEqual(shop.attention, .approval)
         XCTAssertEqual(shop.exited, 0)
+    }
+
+    func testWaitingCountsWhatWaitsOnTheOwnerAndOneOutOfUsage() {
+        let summary = ProjectSummary(
+            name: "shop", counts: [.init(state: .question, count: 1), .init(state: .running, count: 2), .init(state: .limited, count: 1), .init(state: .idle, count: 3)],
+            exited: 0, chats: [])
+        XCTAssertEqual(summary.waiting.counts, [.init(state: .question, count: 1), .init(state: .limited, count: 1)])
+        XCTAssertEqual(summary.working, 2)
+    }
+
+    /// A conversation with no chat here says where it ran, and whose shared project that was.
+    @MainActor func testAnEntrysPlaceNamesWhoSharesItsProject() {
+        var own = entry("h1", project: "groceries", state: .exited)
+        XCTAssertEqual(own.place.map(\.text), ["groceries"])
+        own.shared = WireSharedFrom(by: "Ana", state: .linked)
+        XCTAssertEqual(own.place.map(\.text), ["groceries · Ana"])
     }
 
     /// Replays fixtures/kit/chat_row.json's rows through `RowLook`, as the web does.
@@ -146,7 +162,7 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertEqual(legacy.counts, [])
         XCTAssertEqual(legacy.exited, 1)
         XCTAssertNil(legacy.attention)
-        XCTAssertEqual(legacy.spoken, "1 exited")
+        XCTAssertEqual(legacy.spoken, "1 ended")
     }
 
     /// The projects are the tree's, the server's, in its order: one only

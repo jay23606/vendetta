@@ -1,7 +1,7 @@
 ---
 title: "Coordinator"
 description: "A coordinator links your workers: one per host, each running its own agents."
-lastUpdated: 2026-12-20
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -288,12 +288,12 @@ config names another:
 logins = { claude = "own", codex = "coordinator" }  # own or coordinator, by claude, codex, google
 ```
 
-A login a harness doesn't use is a config error. A new agent starts on one login: New Agent in
-the apps has a Login row ("Claude · This worker", "Codex · Coordinator", "omp's own
+A login a harness doesn't use is a config error. A new agent starts on one login: New agent in
+the apps offers them ("Claude on desk", "Codex on the coordinator", "omp's own
 login"), and `vendetta agent create --login codex=coordinator` does the same (`--login codex`
 takes Codex from its configured source). `[harnesses.ID] login = "codex"` sets the default,
 else the first the harness runs on; the harness's other logins stay routed as configured.
-Coordinator is offered only while joined to a coordinator that serves it. A resume keeps the
+The coordinator's is offered only while joined to a coordinator that serves it. A resume keeps the
 agent's logins.
 The agent's details show them (`vendetta agent info`). Sandbox projects' agents take what
 Sharing grants their sandbox.

@@ -20,6 +20,20 @@ fn counts(message: &Message, muted: bool) -> bool {
     }
 }
 
+/// What a chat waits on the owner for.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct Asking {
+    /// The message whose buttons answer it here; none while only its terminal can, or only
+    /// the person who shares it.
+    pub message: Option<String>,
+    /// What it asks, in one line.
+    pub text: Option<String>,
+    /// Whether that line is all of it (`chat_row::says_all`): an approval may be allowed beside it
+    /// alone.
+    pub whole: bool,
+}
+
 impl Chat {
     // MARK: Messages
 
@@ -75,6 +89,46 @@ impl Chat {
         self.latest(&topic.id).map_or(topic.created_ms, |m| m.ts)
     }
 
+    /// What a chat waits on the owner for while its agent is in `state`: its newest open
+    /// question or permission dialog. The words beside a chat and the buttons on its card
+    /// both come from here, so a button answers only what stands above it. None in a state
+    /// that asks nothing.
+    pub fn asking(&self, topic: Option<&str>, state: AgentState) -> Option<Asking> {
+        let newest = |open: fn(&Message) -> bool| {
+            let list = self.list(&key(topic));
+            list.iter().rev().find(|message| open(message))
+        };
+        let shared = topic.and_then(|topic| self.state.topics.get(topic)?.linked());
+        let of = |message: &Message, text| Asking {
+            message: crate::question::takes_answer(message, shared).then(|| message.id.clone()),
+            text,
+            whole: message
+                .approval
+                .as_ref()
+                .is_none_or(crate::chat_row::says_all),
+        };
+        match state {
+            AgentState::Approval => Some(match newest(Message::is_open_approval) {
+                Some(held) => of(held, held.approval.as_ref().and_then(crate::chat_row::asks)),
+                // The chat's last words don't say what the dialog in its terminal holds.
+                None => Asking {
+                    message: None,
+                    text: None,
+                    whole: false,
+                },
+            }),
+            AgentState::Question => Some(match newest(Message::is_open_question) {
+                Some(asked) => of(asked, Some(asked.row_preview(state))),
+                None => Asking {
+                    message: None,
+                    text: self.row_preview(topic, state),
+                    whole: false,
+                },
+            }),
+            _ => None,
+        }
+    }
+
     /// What a chat's row says under its title while its agent is in
     /// `state`, from its newest message outside a folded routine run (its
     /// newest at all when it holds only those); none while it has none.
@@ -98,16 +152,20 @@ impl Chat {
         })
     }
 
-    /// The cards above a chat's composer for messages sent while its agent works (`queued`).
+    /// The cards above a chat's composer for messages sent while its agent works (`queued`). While
+    /// it starts, the messages it starts with stand in the chat already: only its queue waits.
     pub fn queued(
         &self,
         topic: Option<&str>,
         running: bool,
         delivers_now: bool,
     ) -> crate::queued::Queued {
+        let starts = topic
+            .and_then(|id| self.state.topics.get(id))
+            .is_some_and(|topic| topic.start.is_some());
         crate::queued::cards(
             self.state.queues.get(&key(topic)),
-            self.list(&key(topic)),
+            if starts { &[] } else { self.list(&key(topic)) },
             running,
             delivers_now,
         )
@@ -232,7 +290,7 @@ impl Chat {
             }
             for mut message in batch {
                 // Nothing to show; an edit that empties a message removes it.
-                if message.is_blank() {
+                if message.is_hidden() {
                     if let Some(index) = position(&list, &mut positions, hashed, &message.id) {
                         list.remove(index);
                         positions = None;
@@ -413,7 +471,7 @@ impl Chat {
         failed
     }
 
-    /// Removes these messages, such as a terminal snapshot the app showed in a sheet.
+    /// Removes these messages, such as the owner's copy of a send that goes again.
     pub fn remove(&mut self, topic: Option<&str>, ids: &[String]) {
         let k = key(topic);
         let Some(list) = self.state.messages.get_mut(&k) else {
@@ -558,6 +616,7 @@ impl Chat {
     pub fn load_chat(&mut self, k: &str, json: &str) -> bool {
         match serde_json::from_str::<Vec<Message>>(json) {
             Ok(mut list) if !list.is_empty() => {
+                list.retain(|message| !message.is_hidden());
                 list.iter_mut().for_each(Message::take_marks);
                 self.state.messages.insert(k.to_owned(), list);
                 true

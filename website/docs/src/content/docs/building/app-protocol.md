@@ -491,7 +491,7 @@ Clients derive their views from the list, each keeping its order:
   and the Master's put none ahead: the Master, then the list. What is typed only filters.
 - **Resuming**: a chat this device resumes shows Starting in its row; the server's next
   `list` moves it once its agent runs.
-- **Mark as Read** covers the list's nesting, over the whole list whatever a view hides: on
+- **Mark as read** covers the list's nesting, over the whole list whatever a view hides: on
   a chat, the chat itself, though no row holds it (the Master), then each of its rows with
   every row beneath it, wherever they are; on a project, every
   row of its section; Mark all as read, the Master, then every row in list order, then any
@@ -567,8 +567,8 @@ heard from the coordinator: while its link is down, every other worker reads `un
 A `workers` event carries the whole list again whenever it changes, as a worker links or
 drops off or its icon changes.
 
-Clients show each chat's worker at a glance by its icon, at its row's right-most end and in its header, with
-the worker's name on hover (web) or long press (iOS).
+Clients name each chat's worker in words, first in the line that says where it runs, wherever the chat
+is listed and in its header; its icon goes with the name where a worker is picked.
 
 A device paired with the coordinator is paired with each worker too: while the coordinator
 does not answer, a client connects to a worker's `url` (never to one without) with the same
@@ -641,10 +641,11 @@ first pending one), `last_done` the last done one, in list order.
 - **The strip.** `snapshot.progress` and `agent_progress` carry `{topic, progress?}`,
   `progress` absent when the plan was cleared or its conversation changed. A client
   keeps the newest per chat: one whose `progress.id` is the held one's and whose
-  `rev` is not above it changes nothing. Clients show the strip above the composer
-  while the chat has a `progress`, whatever the agent's state: collapsed `done`/`total`,
-  `now` (else `next`, else `last_done`), and `blocked` when not 0; opened, every item
-  with its status, `link`, `change`, and a reply button. The strip shows no tool call.
+  `rev` is not above it changes nothing. Clients show the plan on the
+  message box's top edge while the chat has a `progress`, whatever the agent's state: its
+  `done`/`total` and `blocked` when not 0, with `now` (else `next`, else `last_done`) in
+  words unless the agent waits; opened, every item with its status, `link`, `change`, and a
+  reply button.
 - **The card.** An agent message, `kind: "text"`, `format: "progress_card"`, with
   `progress`: the plan as it was when created or replaced, never changed after. `text`
   is the plain list: `Progress 0/7`, then one `mark text` line per item. Each item has
@@ -758,7 +759,7 @@ A manager's final reply in the quiet turn a team update starts ([Manager updates
 
 A message counts as unread (`Chat.unread`, `unreadUpto`, `markable`) only when it is an agent's own, not a history copy, not `quiet`, not Progress or a card or update, and carries no `responses`. In a muted chat (`topic.muted`) a message counts only when it carries an approval, alert or timer and is not `quiet`; the kit applies this to messages the phone holds from before the chat was muted too.
 
-A row's busy facts carry `team_updating` while a team-updates change is on its way; the row shows "Changing Team Updates".
+A row's busy facts carry `team_updating` while a team-updates change is on its way; the row shows "Changing team updates".
 
 ## Requests
 
@@ -769,7 +770,7 @@ A row's busy facts carry `team_updating` while a team-updates change is on its w
 | `upload_chunk {upload, offset, data}` | `upload_status` |
 | `upload_cancel {upload}` | none |
 | `press {topic, message, data, vault?, value?, request?}` | later `toast {text, warning?}` and router output (`warning: true` when the press did nothing, or its outcome is unknown); `vault` with a [secret request](#secret-requests)'s choice, `value` with an ask's |
-| `read {topic, upto}`, or `read {reads:[{topic, upto}]}` for up to 2000 chats at once (a project's or a team's Mark as Read), saved once | a `read` event per chat that moved |
+| `read {topic, upto}`, or `read {reads:[{topic, upto}]}` for up to 2000 chats at once (a project's or a team's Mark as read), saved once | a `read` event per chat that moved |
 | `fetch {blob, request?}` | `blob {blob,mime,data,…}`; a refusal is `error` with that `request` as `id`; videos use `media` |
 | `media {request, blob}` | `media_result {request, ok, url?, expires_ms?, gone?, message?}` (see [Photos, videos, and audio](#photos-videos-and-audio)) |
 | `presence {foreground, topic?}` | none; foreground devices suppress pushes |
@@ -920,9 +921,12 @@ message is edited to say so; once a newer card or notice tells what the terminal
 A Claude Code session's permission dialog comes as a message naming the
 call in its text, `Approval needed`, with `Allow once` and `Deny` buttons bound to that
 dialog of that process, and `approval`: `tool`, and when known `title` (what the call is
-for), `code` (the command or other argument), `path`, `old` and `new` (an edit's text
-and its replacement, or a write's content as `new`), and `reason` (why the provider
-asks). A press answers it once (`answer_agent_approval`): its buttons go and its
+for), `code` (the command or other text it acts on), `path`, `old` and `new` (an edit's
+text and its replacement, or a write's content as `new`), `args` (its other arguments,
+`name: value` a line each, a text of several lines set in beneath its name), and `reason`
+(why the provider asks). `partial` says some of the call is not there, being too long or
+beyond what its harness can say: a client shows that and asks before it allows one.
+A press answers it once (`answer_agent_approval`): its buttons go and its
 `approval` gains `decision`, `allowed` or `denied`. Allowed, the call ends unrun and the
 agent makes it again, which runs once; denied, it is refused. One only the agent's
 terminal can answer has `terminal: true` and no buttons, and a subagent's has `agent`,
@@ -1650,14 +1654,14 @@ project's team settings where its workflows set others than `team`; its efforts 
 with `changes_model_live` takes `set_choice`. `logins` is every login a new agent of the
 provider can start on here (`provider` `claude`, `codex`, `google`, or `native`, the
 harness's own; `source` `own` or `coordinator`, coordinator ones only while joined and
-served; `label` the Login row's words), `default_login` the one a create naming none takes;
+served; `label` what the Login row calls a `native` one, the others worded by their computer), `default_login` the one a create naming none takes;
 a model's `login` is the login it runs on (absent: every one), `source` set when only that
 source has it, so the model list shows the picked login's. `placement`
 (`{PLACE: {PROVIDER: {reason?, logins?:[{provider, source, reason}], default_login?}}}`, only
 places and harnesses with something denied; `PLACE` as `projects` names places, `host` for
 this worker) is what [placement rules](/running/configuration/#placement) deny: `reason` the harness
 there, `logins` those logins there, `default_login` what a start there takes when it differs.
-The kit's `logins::row` and `placement::verdict` read it for every app), `history` (`list_history`,
+The kit's `logins::row` and `placement::denied` read it for every client), `history` (`list_history`,
 replied as `entries:[{id,title,provider,project,state,updated_ms,topic?,conversation_key,muted,kept,ephemeral,deletes_ms?,avatar?}]`,
 live agents first with running ones leading, then by recent activity; an entry
 with an app chat carries it as `topic`; `avatar` is the picture its chat would show,
@@ -1831,7 +1835,9 @@ from the app, `source: "vendetta"`: `/help`, `/agents`, `/status`, `/usage` (`/c
 `/read`, `/photo <path>`, `/stop`, `/delete`, `/mute`,
 `/unmute`, `/keep`, `/unkeep`, `/queue <prompt>` when the chat's harness has `queues_prompts`, and `/new`
 when it has `resets_from_chat`. Nothing is kept;
-fetch it again after reconnecting.
+fetch it again after reconnecting. A `/read` and its answer, which starts `Terminal snapshot
+(untrusted; read-only`, arrive as `message` events only: no snapshot or history holds them, and
+clients show the screen apart from the chat.
 
 `stop {topic}` ends the live agent behind a chat with the core's guarded
 shutdown (`close_agent`): one SIGTERM to its exact process, refused while a
@@ -2040,18 +2046,18 @@ for the status activity; `info` is what iOS says (`os`, `enabled`, `frequent`,
 `push_to_start`, `start_token`, `start_token_seen`, `request`, the outcome of the
 app's own start), which the server logs with the counts, never a token. The reply
 `live_registered {start, activities, status}` says what the server now holds. The status
-activity is always on for a device whose switch is on: "All quiet" when nothing
+activity is always on for a device whose switch is on: "Nothing running" when nothing
 happens. In the foreground the app starts it itself (`Activity.request`) when none runs
 and ends all but the newest; the server push-starts it otherwise. The server
 push-starts what should show and the device lacks, sends updates to each activity's token (the status one at
 most every 20 s at priority 5, at once at priority 10 when something newly needs the
 owner; an agent's at most every 5 s at priority 10) with a `stale-date` 30 minutes out
 on the status one, ends what should no longer show, and restarts one after 7 h 45 min.
-Live pushes never sound. The status activity's `summary` carries the fleet (`needs`, `approvals` among them, `working`, `ready`, `machines`) for its ring, and `asks` the longest-waiting question and approval with their `topic`, `message`, and up to two answers (`options`, each the `data` a `press` sends); with no ask waiting, `projects` (at most four, `more` for the rest) gives the plain per-project counts line; the lock screen's buttons send that `press`, an approval's behind Face ID. A push notice rings only for a question, an approval, a secret request, a mention, or an alert; a reply arrives silently. A token APNs disowns is dropped. The status
-activity's `usage` is one account's weekly and 5-hour limits, or each account's weekly, from `agent_info`, as the apps'
+Live pushes never sound. The status activity's `summary` carries the fleet (`needs`, `approvals` and `limited`, out of usage, among them, and `working`, as the Overview's lanes hold them, muted agents too, but for one out of usage and the chats the owner snoozed or settled), and `asks` the two longest waits, an approval always among them, with their `topic`, `message`, `host` (the machine's short name, where known), and up to two answers (`options`, each the `data` a `press` sends; none where this person can't answer it from here, as in a chat shared with them that asks an approval, or while its host, sandbox or share is out of reach); the lock screen's buttons send that `press`, an approval's behind Face ID. A push notice rings only for a question, an approval, a secret request, a mention, or an alert; a reply arrives silently. A token APNs disowns is dropped. The status
+activity's `usage` is the percent used of one account's weekly and 5-hour limits, or each account's weekly (at most three), from `agent_info`, as the apps'
 usage strip reads it: harnesses whose model vendor and weekly reset match are one account, named by that vendor
 (with its plan, or a number, beside another account of the vendor), its freshest reading shown; a change to it alone
-is sent only when an account crosses 20% or 10% left.
+is sent only when an account crosses 80% or 95% used.
 
 ## Web Push
 
@@ -2085,9 +2091,6 @@ One rule makes them agree:
   lands; the app removes those notices. Browsers must show every push, so they get no
   clear: an open web page closes them as the `read` and `buttons_cleared` events
   arrive, and a chat's newer notice replaces its older one.
-- The home screen counts the Overview's lanes: the `lanes {asking, approvals,
-  working}` frame comes after a connection's snapshot or welcome and on each change,
-  counted as the status Live Activity counts them.
 - After a notice, the status Live Activity's next change skips its 20 s gap, so it
   agrees with the notice as it lands.
 

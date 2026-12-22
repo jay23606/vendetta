@@ -1,7 +1,7 @@
 // Managers and their teams: what the owner can select, and who can take a selection in.
 import { type ChatState, type TreeRow, tree } from "./chatState";
 import { type AgentState, type Topic } from "./models";
-import { teamMemberNames, teamMemberSpoken, teamShortened } from "./rust";
+import { teamMemberNames, teamMemberSpoken, teamOrder as teamPlaces, teamShortened } from "./rust";
 
 /** How many chats a manager's team has, wherever they are listed. */
 export function teamSize(state: Pick<ChatState, "topics">, manager: string): number {
@@ -13,6 +13,11 @@ export function teamSize(state: Pick<ChatState, "topics">, manager: string): num
 /** Agents can be selected; the Master, the root over every team, never. */
 export function selectable(topic: Topic | undefined): topic is Topic {
   return !!topic && !topic.master;
+}
+
+/** A team as its manager's window lists it: who waits on the owner first, then who works, by name. */
+export function teamOrder(team: readonly Topic[]): Topic[] {
+  return Array.from(teamPlaces(team.map((t) => t.state), team.map((t) => t.title)), (at) => team[at]);
 }
 
 /** A chat's managers known here, without itself: its own, oldest first. */
@@ -30,6 +35,27 @@ export function above(state: Pick<ChatState, "topics">, id: string): string[] {
     level = next;
   }
   return found;
+}
+
+/** Every manager's team by state, worked out once for a set of chats: rows ask on each change of the store. */
+const teamsByState = new WeakMap<ChatState["topics"], Map<string, AgentState[]>>();
+
+/** The states of everyone in a manager's team, at any depth, but for those that have ended. */
+export function teamStates(state: Pick<ChatState, "topics">, manager: string): readonly AgentState[] {
+  let teams = teamsByState.get(state.topics);
+  if (!teams) {
+    teams = new Map();
+    for (const topic of Object.values(state.topics)) {
+      if (topic.state === "exited" || !topic.managers?.length) continue;
+      for (const id of above(state, topic.id)) {
+        const team = teams.get(id);
+        if (team) team.push(topic.state);
+        else teams.set(id, [topic.state]);
+      }
+    }
+    teamsByState.set(state.topics, teams);
+  }
+  return teams.get(manager) ?? [];
 }
 
 /**
@@ -120,11 +146,6 @@ export function toggleFold(folded: readonly string[], manager: string, known: (i
 
 /** How much of a manager's name a member's tag shows before it ends in `…`. */
 export const MEMBER_TAG_LENGTH = 24;
-
-/** An agent wears the Manager tag wherever its name shows: it manages a team, and is not the Master. */
-export function isManager(topic: Pick<Topic, "manager" | "master"> | undefined): boolean {
-  return !!topic && topic.manager && !topic.master;
-}
 
 /** A name cut to `length` characters, ending in `…` when cut, as the kit cuts team tags. */
 export function clip(name: string, length = MEMBER_TAG_LENGTH): string {

@@ -45,6 +45,14 @@ afterEach(() => cleanup());
 // happy-dom has no layout: what the app asks of it answers as an empty page would.
 const proto = globalThis.HTMLElement?.prototype as unknown as Record<string, unknown> | undefined;
 if (proto && !("scrollIntoView" in proto)) proto.scrollIntoView = () => {};
+// Nothing covers anything there: what was measured last is what stands at any point.
+let measured: Element | undefined;
+const rectOf = Element.prototype.getBoundingClientRect;
+Element.prototype.getBoundingClientRect = function () {
+  measured = this;
+  return rectOf.call(this);
+};
+document.elementsFromPoint = () => (measured ? [measured] : []);
 globalThis.matchMedia ??= ((query: string) => ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false })) as typeof matchMedia;
 
 // The rich composer edits through the editing commands happy-dom lacks: insertion at the
@@ -71,11 +79,14 @@ doc.execCommand ??= (command: string, _ui?: boolean, value = "") => {
 };
 
 // Escape cancels the top modal dialog, as a browser's does: a `cancel` event, then closing it
-// unless that was prevented.
+// unless that was prevented. Every listener has its say first: an open menu keeps its Escape.
 window.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || event.defaultPrevented) return;
-  const dialog = [...document.querySelectorAll("dialog")].filter((el) => el.open).at(-1);
-  if (dialog && dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+  if (event.key !== "Escape") return;
+  queueMicrotask(() => {
+    if (event.defaultPrevented) return;
+    const dialog = [...document.querySelectorAll("dialog")].filter((el) => el.open).at(-1);
+    if (dialog && dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+  });
 });
 
 // A selection moves by a character, as the rich composer's mention picker extends it back over what was typed.

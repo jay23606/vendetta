@@ -14,6 +14,8 @@ struct RootView: View {
     var body: some View {
         content
             .tint(Color.app)
+            // Every switch, whatever its screen's tint: green while on.
+            .toggleStyle(SwitchToggleStyle(tint: Quiet.live))
             .onChange(of: AccentStore.shared.choice, initial: true) { _, _ in AccentStore.shared.applyToWindows() }
             .onChange(of: AccentStore.shared.custom) { _, _ in AccentStore.shared.applyToWindows() }
             .onChange(of: AccentStore.shared.matchProjects) { _, _ in AccentStore.shared.applyToWindows() }
@@ -93,7 +95,7 @@ struct RootView: View {
                     model.takeShares()
                 } else if url.scheme == "vendetta", url.host() == "command" {
                     // vendetta://command opens the line to the Master, as the Live Activity does.
-                    model.enterCommand()
+                    model.openCommand()
                 } else if url.scheme == "vendetta", url.host() == "search" {
                     // vendetta://search[/QUERY] opens the search, with QUERY typed.
                     model.openSearch(url.pathComponents.dropFirst().joined(separator: " "))
@@ -101,12 +103,7 @@ struct RootView: View {
                 } else if url.scheme == "vendetta", url.host() == "voice" {
                     // vendetta://voice talks to Master from wherever you are;
                     // vendetta://voice/<topic> opens that agent's chat to talk there.
-                    if let id = url.pathComponents.dropFirst().first {
-                        model.show(.topic(id))
-                        model.startVoiceMode(topic: id)
-                    } else {
-                        model.startVoiceMode(topic: model.listing.tree().master?.id)
-                    }
+                    model.openVoice(topic: url.pathComponents.dropFirst().first)
                 } else if url.scheme == "vendetta", ["view", "preview"].contains(url.host() ?? ""),
                           let page = url.pathComponents.dropFirst().first {
                     // vendetta://view/PAGE[/TOPIC] opens a pages-folder page with its chat, as a
@@ -119,7 +116,7 @@ struct RootView: View {
                     // its conversation's hash, as notification taps do.
                     Task { await model.openReference(reference) }
                 } else if let route = Route(url: url) {
-                    model.show(route)
+                    model.openLink(route)
                 }
             }
     }
@@ -216,9 +213,7 @@ struct SplitLayout: View {
                     PluginPageScreen(plugin: home.plugin, page: page, home: true).id(home.id)
                         .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
                 } else {
-                    ContentUnavailableView(
-                        "Choose a Conversation", systemImage: "bubble.left.and.bubble.right",
-                        description: Text("Master, Vendetta, and every agent are in the list."))
+                    EmptyState("Choose a conversation", "Master, Vendetta, and every agent are in the list.")
                 }
             }
         }
@@ -229,8 +224,16 @@ struct RouteDestination: View {
     let route: Route
 
     var body: some View {
+        if case .topic(let topic) = route {
+            ChatView(topic: topic).id(topic).toolbar(.hidden, for: .tabBar)
+        } else {
+            screen.tabBarGround()
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
         switch route {
-        case .topic(let topic): ChatView(topic: topic).id(topic).toolbar(.hidden, for: .tabBar)
+        case .topic: EmptyView()
         case .project(let project): ProjectView(project: project)
         case .tasks: TasksView()
         case .task(let id): TasksView(open: id)
@@ -250,7 +253,8 @@ extension RootView {
     private func restore() {
         guard !restored else { return }
         restored = true
-        if model.hasCredentials, let route = Route(path: savedRoute) {
+        // A link or a push that came first has the screen.
+        if model.hasCredentials, model.current == nil, model.pendingPush == nil, let route = Route(path: savedRoute) {
             model.show(route)
         }
     }
@@ -316,16 +320,14 @@ struct InspectionSheet: View {
         if let reply = current.reply {
             TerminalView(text: reply.text)
         } else if let failed = current.failed {
-            ContentUnavailableView {
-                Label(failed, systemImage: "exclamationmark.triangle")
-            } actions: {
-                Button("Try Again") { model.inspect(topic: current.topic) }
-                    .buttonStyle(.bordered)
+            EmptyState(failed) {
+                Button("Try again") { model.inspect(topic: current.topic) }
+                    .buttonStyle(QuietButtonStyle())
             }
         } else {
             VStack(spacing: 12) {
                 ProgressView()
-                Text("Asking Vendetta…").font(.subheadline).foregroundStyle(.secondary)
+                Text("Asking Vendetta…").secondFont().foregroundStyle(Quiet.ink2)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -345,8 +347,8 @@ struct TerminalView: View {
     var body: some View {
         VStack(spacing: 0) {
             Label("Read-only snapshot of the agent's screen", systemImage: "eye")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(Quiet.Fonts.meta)
+                .foregroundStyle(Quiet.ink2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal)
                 .padding(.vertical, 8)
@@ -384,14 +386,14 @@ struct ToastView: View {
         if let toast = model.toast {
             let warns = toast.isError || toast.isWarning
             Label(toast.text, systemImage: warns ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .font(.subheadline.weight(.medium))
+                .secondFont(.medium)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
                         .strokeBorder(Quiet.rule2, lineWidth: 1))
-                .foregroundStyle(toast.isError ? Quiet.alarm : toast.isWarning ? Quiet.ask : Quiet.ink)
+                .foregroundStyle(toast.isError ? Quiet.alarmInk : toast.isWarning ? Quiet.askInk : Quiet.ink)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -447,7 +449,7 @@ struct ConnectionBanner: View {
                                 + "on a Mac with launchctl kickstart -k gui/$(id -u)/dev.vendetta.notify", isWarning: true)
                     } label: {
                         banner("Restart the worker: it runs the old build", icon: "arrow.clockwise",
-                               tint: Quiet.alarm, id: "worker-outdated-banner")
+                               tint: Quiet.alarmInk, id: "worker-outdated-banner")
                     }
                     .buttonStyle(.plain)
                 }
@@ -456,13 +458,14 @@ struct ConnectionBanner: View {
             EmptyView()
         case .connecting:
             if slow { banner("Connecting…", icon: nil) }
-        case .waiting(let seconds):
+        case .waiting:
             Button {
                 model.reconnectNow()
             } label: {
-                banner(seconds < 2 ? "Reconnecting…" : "Offline · tap to retry", icon: "wifi.slash")
+                banner(AppModel.offline, icon: "wifi.slash")
             }
             .buttonStyle(.plain)
+            .accessibilityHint("Tries again now")
         case .refused(_, let message):
             banner(message, icon: "lock.slash")
         }
@@ -473,13 +476,20 @@ struct ConnectionBanner: View {
             if let icon { Image(systemName: icon) } else { ProgressView().controlSize(.small) }
             Text(text)
         }
-        .font(.footnote.weight(.medium))
-        .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
-        .frame(maxWidth: .infinity)
+        .font(Quiet.Fonts.meta)
+        .foregroundStyle(tint ?? Quiet.ink2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Quiet.Metrics.side)
         .padding(.vertical, 6)
-        .background(.bar)
+        .background(Quiet.paper)
+        .tapArea(above: 8, below: 8)
         .accessibilityIdentifier(id)
     }
+}
+
+extension AppModel {
+    /// No connection, wherever it is said.
+    static let offline = "Offline · reconnecting"
 }
 
 /// Voice mode while you are elsewhere in the app: its state, a tap to pause or
@@ -506,8 +516,8 @@ struct VoicePill: View {
                 model.show(.topic(voice.topic))
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(model.listing.displayName(voice.topic)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(model.listing.displayName(voice.topic)).secondFont(.semibold).lineLimit(1)
+                    Text(title).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1)
                 }
             }
             .buttonStyle(.plain)
@@ -521,14 +531,7 @@ struct VoicePill: View {
         .accessibilityIdentifier("voice-pill")
     }
 
-    private var color: Color {
-        switch voice.phase {
-        case .listening: return voice.heard ? .red : .app
-        case .speaking: return .green
-        case .needsScreen: return .orange
-        default: return .gray
-        }
-    }
+    private var color: Color { VoiceSound(voice.phase, heard: voice.heard).tone }
 
     private var symbol: String {
         switch voice.phase {

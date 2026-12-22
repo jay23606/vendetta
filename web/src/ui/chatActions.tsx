@@ -8,7 +8,8 @@ import { deletionWords, resumeNote } from "../kit/launch";
 import { type StopControl, stopControl } from "../kit/stop";
 import { forceRestartPrompt, restartOffersForce, updateLabel } from "../kit/restart";
 import { providerName } from "../kit/usage";
-import { type Topic, unreachableWorker } from "../kit/models";
+import { type Topic } from "../kit/models";
+import { outOfReach } from "../kit/rowLook";
 import { type HistoryEntry } from "../kit/support";
 import { type DeleteTarget } from "../model/slices/agents";
 import { count, inTeams, managersOf, memberTags, teamSize } from "../kit/teams";
@@ -48,7 +49,7 @@ function ChatPreview({ topic }: { topic: string }) {
         {shown.length ? (
           shown.map((m) => {
             const look = drawn.looks.get(m.id);
-            return look && <MessageRow key={m.id} message={m} look={look} latest={false} running={false} gallery={[]} preview />;
+            return look && <MessageRow key={m.id} message={m} look={look} gallery={[]} preview />;
           })
         ) : (
           <p className="muted">No messages yet.</p>
@@ -63,7 +64,7 @@ export const stopConfirmation = (topic: Topic): Confirmation =>
     ? {
         // Its file keeps it running: the owner's stop pauses it until Start.
         title: `Pause ${chat.displayName(store.state, topic.id)}?`,
-        message: "Its project’s vendetta.toml keeps it running, so stopping it pauses it: the process exits, its conversation is kept, and it stays stopped until you start it again.",
+        message: "Its project's vendetta.toml keeps it running, so stopping it pauses it: the process exits, its conversation is kept, and it stays stopped until you start it again.",
         confirm: "Pause agent",
         danger: true,
         onConfirm: () => void store.stopAgent(topic.id),
@@ -158,7 +159,7 @@ export const stopManagingConfirmation = (topic: Topic): Confirmation => {
   return {
     title: `Stop managing ${name}'s team?`,
     message: `${size ? `${count(size, "agent")} leave the team and keep running on their own.` : "Its team is empty."} ${name} is told.`,
-    confirm: "Stop Managing",
+    confirm: "Stop managing",
     onConfirm: () => void store.releaseAgents([topic.id]),
   };
 };
@@ -184,7 +185,7 @@ export function removeFromManager(chosen: string[], onConfirm: (c: Confirmation)
       managers.length === 1 ? `Its members keep running, each on its own. Vendetta tells ${name(managers[0].id)}.` : "Their members keep running, each on its own. Vendetta tells the managers.",
       ...(members.length === 1 ? ["The chosen member leaves every team it is in, keeping any of its own."] : members.length > 1 ? ["The chosen members leave every team they are in, keeping any of their own."] : []),
     ].join(" "),
-    confirm: "Stop Managing",
+    confirm: "Stop managing",
     onConfirm: () => void release(),
   });
 }
@@ -359,7 +360,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     if (action === "stop" || action === "pause") return stopItem(topic.id, control, shown, forcing, onConfirm);
     return shown;
   };
-  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
+  const away = useApp((s) => outOfReach(topic, s.endpoints));
   const pluginItems = useChatMenuItems(topic.id, topic.state !== "exited");
   const leads = useApp((s) => memberTags(s.state, topic.id, under).map((t) => `${t.id}\t${t.name}`).join("\n"));
   const pending: ChatAction[] = [
@@ -382,14 +383,14 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     const unread = unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] }));
     const sections = chatMenu(topic, { ...context, unread }, leaving && leavingName ? { [leaving]: leavingName } : {});
     const actions = sections.flatMap((section, i) => [...(i ? [separator] : []), ...section.map(item)]);
-    // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
+    // Read-only, its agent out of reach: the kit's menu alone, nothing a plugin or a team adds.
     return away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
   };
   // Called when a swipe action is chosen, as the row is now: kept apart from what the swipes show.
   const now = useRef({ run, onConfirm, openAt: menu.openAt });
   now.current = { run, onConfirm, openAt: menu.openAt };
   const pendingKey = pending.join(" ");
-  // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice Note to the left.
+  // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice note to the left.
   // A new builder only when what the swipes show changes: an open row builds them again only then.
   const swipes = useCallback((): SwipeSet => {
     const confirm = (c: Confirmation) => now.current.onConfirm(c);
@@ -435,7 +436,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     /** Opens the menu at a point on screen. */
     openAt: menu.openAt,
     voice: (className: string) =>
-      voiceOn && !topic.start && !away && (
+      voiceOn && !topic.start && !topic.ended && !away && (
       <button type="button" className={cx(className, "icon-button")} onClick={() => setRecording(true)} aria-label={`Voice note to ${title}`} title="Send a voice note">
         <Mic size={16} />
       </button>
@@ -459,7 +460,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
 }
 
 /**
- * A member's Open Manager items, at the end of the menu's first group or after item
+ * A member's Open manager items, at the end of the menu's first group or after item
  * `at`: one manager's, or each of several by name. `leads` is the managers its tag
  * names, a line each, id and name.
  */

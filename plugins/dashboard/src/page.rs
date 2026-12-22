@@ -5,6 +5,7 @@
 
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use vendetta_protocol::overview;
 
 /// The page's id, and the nav contribution's.
 pub const PAGE: &str = "overview";
@@ -59,7 +60,7 @@ fn list<'a>(overview: &'a Value, name: &str) -> &'a [Value] {
 /// A card's key: its conversation, live or ended, so it keeps its place as
 /// it changes lanes.
 fn key(agent: &Value) -> String {
-    vendetta_protocol::overview::lane_key(agent).to_owned()
+    overview::lane_key(agent).to_owned()
 }
 
 /// The title the apps show: clean, else the provider's name.
@@ -92,37 +93,38 @@ fn team(key: &str, managers: &HashMap<String, Vec<String>>) -> Vec<String> {
     seen
 }
 
-/// The top bar's verdict: how many need the owner and how many work.
+/// The top bar's verdict: how many need the owner and how many work, in the
+/// words the apps' own screens use.
 pub fn verdict(needs: usize, working: usize) -> String {
     let parts: Vec<String> = [
-        (needs > 0).then(|| {
-            format!(
-                "{needs} {} you",
-                if needs == 1 {
-                    "agent needs"
-                } else {
-                    "agents need"
-                }
-            )
-        }),
+        (needs > 0).then(|| format!("{needs} {} you", if needs == 1 { "needs" } else { "need" })),
         (working > 0).then(|| format!("{working} working")),
     ]
     .into_iter()
     .flatten()
     .collect();
     if parts.is_empty() {
-        "all quiet".into()
+        "All quiet".into()
     } else {
         parts.join(" · ")
     }
 }
 
-fn problem(status: &str) -> Option<&'static str> {
-    match status {
-        "failed" => Some("Last run failed"),
-        "uncertain" => Some("Last run uncertain"),
-        "recovery" => Some("Needs recovery"),
-        _ => None,
+/// What a schedule is called: a project file's by its id there, any other by its own.
+fn schedule_name(schedule: &Value) -> &str {
+    schedule["name"]
+        .as_str()
+        .unwrap_or_else(|| text(&schedule["id"]))
+}
+
+/// A schedule's notice: what it says ahead of the name, the name with what to do, and its tone.
+/// `recovery`: it does not run until the owner has checked its last run.
+fn problem(schedule: &Value) -> (&'static str, String, &'static str) {
+    let name = schedule_name(schedule).to_owned();
+    match text(&schedule["status"]) {
+        "recovery" => ("Paused", format!("{name}: check the last run"), "ask"),
+        "uncertain" => ("Last run: outcome unknown", name, "ask"),
+        _ => ("Last run failed", name, "alarm"),
     }
 }
 
@@ -286,12 +288,13 @@ pub fn build_with(
     }
     let leading: HashSet<&String> = managers.values().flatten().collect();
 
-    // The lanes: each conversation once, in its first (live) lane, as the
-    // status Live Activity counts them.
-    let shown = vendetta_protocol::overview::lanes(overview);
+    let shown = overview::lanes(overview);
+    // What shows before the owner asks for the muted ones too.
+    let seen = |lane: &[&Value]| lane.iter().filter(|agent| !overview::quiet(agent)).count();
+    let (asking, busy) = (seen(&shown.needs), seen(&shown.working));
     let mut lanes = Vec::new();
-    let mut counts = HashMap::new();
     let mut projects: Vec<(bool, String)> = Vec::new();
+    let mut live_projects = BTreeSet::new();
     let mut providers = BTreeSet::new();
     let mut leaders: Vec<(String, String)> = Vec::new();
     // Every card in lane order: its key, and whether it needs the owner.
@@ -304,15 +307,15 @@ pub fn build_with(
             "ready" => shown.ready.clone(),
             _ => shown.ended.clone(),
         };
-        lane.sort_by(|a, b| {
-            vendetta_protocol::overview::json_order_key(a)
-                .cmp(&vendetta_protocol::overview::json_order_key(b))
-        });
+        lane.sort_by(|a, b| overview::json_order_key(a).cmp(&overview::json_order_key(b)));
         for agent in lane {
             let card = key(agent);
             let needs = id == "needs";
             let agent_project = text(&agent["project"]).to_owned();
             let provider = text(&agent["provider"]).to_owned();
+            if name != "ended" && !agent_project.is_empty() && !overview::quiet(agent) {
+                live_projects.insert(agent_project.clone());
+            }
             match projects.iter_mut().find(|(_, p)| *p == agent_project) {
                 Some(entry) => entry.0 |= needs,
                 None => projects.push((needs, agent_project.clone())),
@@ -337,10 +340,11 @@ pub fn build_with(
                 },
                 "search": [name, text(&agent["detail"]), text(&agent["project"]), text(&agent["provider"])],
             });
-            if needs {
+            // One out of usage waits with nothing to answer.
+            if needs && agent["state"] != "limited" {
                 node["answers"] = json!(true);
             }
-            if agent["muted"] == true {
+            if overview::quiet(agent) {
                 node["only"] = json!({"muted": ["show"]});
             }
             carded.push((card.clone(), needs));
@@ -351,7 +355,6 @@ pub fn build_with(
             nodes.insert(card_key.clone(), node);
             cards.push(card_key);
         }
-        counts.insert(id, cards.len());
         let mut lane = json!({
             "kind": "lane", "id": id, "title": lane_title, "state": state,
             "count": "visible", "empty": empty, "children": cards,
@@ -371,8 +374,7 @@ pub fn build_with(
         lanes.push(lane_key);
     }
     trees(&mut nodes, &carded, &managers);
-    let needs = counts["needs"];
-    let open = if needs > 0 {
+    let open = if asking > 0 {
         "lane:needs"
     } else {
         "lane:working"
@@ -404,8 +406,8 @@ pub fn build_with(
         json!({"kind": "filter_bar", "facets": [
             {"id": "muted", "label": "Hide muted", "style": "toggle",
                 "options": [{"value": "show", "label": "Show muted"}]},
-            {"id": "project", "label": "Project", "style": "chips", "options": project_options},
-            {"id": "provider", "label": "Provider", "style": "menu", "options": provider_options},
+            {"id": "project", "label": "Project", "style": "menu", "options": project_options},
+            {"id": "provider", "label": "Harness", "style": "menu", "options": provider_options},
             {"id": "team", "label": "Team", "style": "menu", "icon": {"symbol": "team"}, "options": team_options},
         ]}),
     );
@@ -414,7 +416,7 @@ pub fn build_with(
     nodes.insert(
         "head".into(),
         json!({"kind": "header", "title": "Overview",
-            "subtitle": verdict(shown.needs.len(), shown.working.len()),
+            "subtitle": verdict(asking, busy),
             "search": true, "search_label": "Search agents", "trailing": ["projects_btn", "new"]}),
     );
     nodes.insert(
@@ -444,10 +446,8 @@ pub fn build_with(
     }
     for schedule in list(&overview["schedules"], "problems") {
         let id = text(&schedule["id"]);
-        let kicker = problem(text(&schedule["status"])).unwrap_or("Last run failed");
-        let prompt = text(&schedule["prompt"]);
-        let mut notice = json!({"kind": "notice", "kicker": kicker, "tone": "alarm",
-            "text": if prompt.is_empty() { id } else { prompt },
+        let (kicker, says, tone) = problem(schedule);
+        let mut notice = json!({"kind": "notice", "kicker": kicker, "tone": tone, "text": says,
             "on": {"navigate": {"schedule": {"id": id}}}});
         let name = text(&schedule["project"]);
         if !name.is_empty() {
@@ -468,23 +468,20 @@ pub fn build_with(
     let tasks = &overview["tasks"];
     let zone = text(&tasks["timezone"]);
     let zone = (!zone.is_empty()).then_some(zone);
-    let next: Vec<&Value> = if schedules["available"] == true {
-        list(schedules, "next").iter().take(3).collect()
+    let next: &[Value] = if schedules["available"] == true {
+        list(schedules, "next")
     } else {
-        Vec::new()
+        &[]
     };
     let today: Vec<&Value> = if tasks["available"] == true {
         list(tasks, "items").iter().collect()
     } else {
         Vec::new()
     };
+    // A run's time is on the viewer's clock, a task's in the task list's zone.
     let run_time = |schedule: &Value| -> Option<Value> {
         let at = schedule["next_ms"].as_i64()?;
-        let mut span = json!({"time": at, "style": "run"});
-        if let Some(zone) = zone {
-            span["zone"] = json!(zone);
-        }
-        Some(span)
+        Some(json!({"time": at, "style": "run"}))
     };
     let due_time = |task: &Value| -> Option<Value> {
         let at = task["due_ms"].as_i64()?;
@@ -498,9 +495,9 @@ pub fn build_with(
         Some(span)
     };
     let mut coming = Vec::new();
-    for schedule in &next {
+    for schedule in next.iter().take(3) {
         let id = text(&schedule["id"]);
-        let mut row = json!({"kind": "row", "title": id,
+        let mut row = json!({"kind": "row", "title": schedule_name(schedule),
             "spans": run_time(schedule).into_iter().collect::<Vec<_>>(),
             "on": {"navigate": {"schedule": {"id": id}}}});
         let name = text(&schedule["project"]);
@@ -537,27 +534,13 @@ pub fn build_with(
         }
         seen.len()
     };
-    let active_projects = projects.iter().filter(|(_, p)| !p.is_empty()).count();
+    let active_projects = live_projects.len();
     let projects_text = if total_projects == 0 {
-        "No projects".to_owned()
+        "None yet".to_owned()
     } else if active_projects > 0 {
-        format!(
-            "{total_projects} {} · {active_projects} active",
-            if total_projects == 1 {
-                "project"
-            } else {
-                "projects"
-            }
-        )
+        format!("{total_projects} · {active_projects} active")
     } else {
-        format!(
-            "{total_projects} {}",
-            if total_projects == 1 {
-                "project"
-            } else {
-                "projects"
-            }
-        )
+        total_projects.to_string()
     };
     nodes.insert(
         "coming:projects".into(),
@@ -574,20 +557,24 @@ pub fn build_with(
     nodes.insert(
         "strip:projects".into(),
         json!({"kind": "row", "kicker": "Projects", "label": "Projects",
-            "spans": [{"text": projects_text, "faint": total_projects == 0}],
+            "spans": [{"text": projects_text, "faint": total_projects == 0, "mono": true}],
             "on": {"page": "projects"}}),
     );
 
+    // One thing a part and how many more there are: a name may be cut short, a time or a count not.
+    let more = |count: usize| {
+        (count > 1).then(|| json!({"text": format!("+{}", count - 1), "faint": true, "mono": true}))
+    };
     let mut next_spans = Vec::new();
-    for schedule in &next {
+    if let Some(schedule) = next.first() {
         next_spans.extend(run_time(schedule));
-        next_spans.push(json!({"text": text(&schedule["id"])}));
+        next_spans.push(json!({"text": schedule_name(schedule)}));
         let name = text(&schedule["project"]);
         if !name.is_empty() {
-            next_spans.push(json!({"text": format!(" · {name}"), "faint": true}));
+            next_spans.push(json!({"text": name, "faint": true}));
         }
-    }
-    if next.is_empty() {
+        next_spans.extend(more(next.len()));
+    } else {
         next_spans.push(json!({"text": "Nothing scheduled", "faint": true}));
     }
     nodes.insert(
@@ -596,21 +583,19 @@ pub fn build_with(
             "on": {"navigate": {"schedules": {}}}}),
     );
     let mut today_spans = Vec::new();
-    if today.is_empty() {
-        today_spans.push(json!({"text": if tasks["available"] == true { "Nothing due" } else { "Tasks are off" }, "faint": true}));
+    let overdue = today.iter().filter(|t| t["overdue"] == true).count();
+    if overdue > 0 {
+        today_spans.push(json!({"text": format!("{overdue} overdue"), "tone": "alarm"}));
+    }
+    let first = today
+        .iter()
+        .find(|t| t["overdue"] == true)
+        .or(today.first());
+    if let Some(task) = first {
+        today_spans.push(json!({"text": text(&task["title"])}));
+        today_spans.extend(more(today.len()));
     } else {
-        today_spans.push(json!({"text": today.len().to_string(), "mono": true}));
-        let overdue = today.iter().filter(|t| t["overdue"] == true).count();
-        if overdue > 0 {
-            today_spans.push(json!({"text": format!("{overdue} overdue"), "tone": "alarm"}));
-        }
-        for task in today.iter().take(2) {
-            let mut span = json!({"text": text(&task["title"])});
-            if task["overdue"] == true {
-                span["tone"] = json!("alarm");
-            }
-            today_spans.push(span);
-        }
+        today_spans.push(json!({"text": if tasks["available"] == true { "Nothing due" } else { "Tasks are off" }, "faint": true}));
     }
     nodes.insert(
         "strip:today".into(),
@@ -629,16 +614,16 @@ pub fn build_with(
     );
     Built {
         page: json!({"page": PAGE, "title": "Overview", "root": "top", "nodes": nodes}),
-        needs: counts["needs"],
+        needs: asking,
     }
 }
 
 /// The Projects management page (`projects`): every known project with its
-/// live agent counts, pin state, and quick actions (Open project, New agent
-/// here, Pin/Unpin project).
+/// live agent counts as the Overview counts them, pin state, and quick actions
+/// (Open project, New agent here, Pin/Unpin project).
 pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> Value {
     let mut nodes = serde_json::Map::new();
-    let shown = vendetta_protocol::overview::lanes(overview);
+    let shown = overview::lanes(overview);
 
     #[derive(Default)]
     struct Counts {
@@ -669,7 +654,7 @@ pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> 
     ] {
         for agent in list {
             let name = text(&agent["project"]);
-            if name.is_empty() {
+            if name.is_empty() || overview::quiet(agent) {
                 continue;
             }
             let entry = by_name.entry(name.to_owned()).or_default();
@@ -821,10 +806,7 @@ pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> 
                 "text": "Start an agent in a folder to track its project here."}),
         );
     } else {
-        nodes.insert(
-            "list".into(),
-            json!({"kind": "grid", "min_width": 36, "children": children}),
-        );
+        nodes.insert("list".into(), json!({"kind": "list", "children": children}));
     }
     nodes.insert(
         "top".into(),
@@ -918,7 +900,7 @@ mod tests {
             json!({"filter": {"team": ["sub"]}})
         );
         assert!(nodes["agent:member"]["actions"].is_null());
-        assert_eq!(nodes["head"]["subtitle"], "1 agent needs you · 1 working");
+        assert_eq!(nodes["head"]["subtitle"], "1 needs you · 1 working");
         let facets = nodes["filters"]["facets"].as_array().unwrap();
         let values = |i: usize| -> Vec<&str> {
             facets[i]["options"]
@@ -971,6 +953,60 @@ mod tests {
         assert!(
             entry["home"] == true && entry["slot"] == "nav" && entry["badge"] == 1,
             "{entry}"
+        );
+    }
+
+    /// Needs you is the apps' own: an agent out of usage among those that ask,
+    /// and a muted one only while it waits for an approval.
+    #[test]
+    fn the_page_counts_who_needs_the_owner_as_the_chat_list_does() {
+        let muted = |conversation: &str, state: &str| {
+            let mut agent = agent(conversation, "web", "claude", state);
+            agent["muted"] = json!(true);
+            agent
+        };
+        let built = build(
+            &json!({
+                "attention": [agent("asks", "web", "claude", "question"), muted("quiet", "question"),
+                    muted("approves", "approval")],
+                "running": [agent("works", "web", "claude", "running"), muted("member", "running")],
+                "ready": [agent("spent", "web", "claude", "limited"), agent("done", "web", "claude", "idle")],
+            }),
+            &HashMap::new(),
+        );
+        let nodes = nodes(&built);
+        assert_eq!(built.needs, 3);
+        assert_eq!(nodes["head"]["subtitle"], "3 need you · 1 working");
+        let lane = |id: &str| -> BTreeSet<String> {
+            list(&nodes[&format!("lane:{id}")], "children")
+                .iter()
+                .map(|key| text(key).to_owned())
+                .collect()
+        };
+        assert_eq!(
+            lane("needs"),
+            ["agent:asks", "agent:quiet", "agent:approves", "agent:spent"]
+                .map(str::to_owned)
+                .into()
+        );
+        assert_eq!(lane("ready"), ["agent:done".to_owned()].into());
+        // Those wait for Show muted; the approval does not.
+        let hidden = |id: &str| nodes[&format!("agent:{id}")]["only"].is_object();
+        assert!(hidden("quiet") && hidden("member"));
+        assert!(!hidden("approves") && !hidden("spent"));
+    }
+
+    #[test]
+    fn a_file_schedule_goes_by_its_name_in_the_file() {
+        let mut overview = overview();
+        overview["schedules"]["next"][0]["name"] = json!("nightly-review");
+        let built = build(&overview, &HashMap::new());
+        let nodes = nodes(&built);
+        assert_eq!(nodes["run:nightly"]["title"], "nightly-review");
+        assert_eq!(nodes["strip:next"]["spans"][1]["text"], "nightly-review");
+        assert_eq!(
+            nodes["run:nightly"]["on"],
+            json!({"navigate": {"schedule": {"id": "nightly"}}})
         );
     }
 
@@ -1160,6 +1196,34 @@ mod tests {
     }
 
     #[test]
+    fn a_muted_agent_counts_for_its_project_only_while_it_waits_for_approval() {
+        let muted = |id: &str, state: &str| {
+            let mut agent = agent(id, "web", "claude", state);
+            agent["muted"] = json!(true);
+            agent
+        };
+        let counts = |overview: &Value| {
+            build_projects(overview, &json!({}), &json!({}))["nodes"]["project:web"]["spans"][0]
+                ["text"]
+                .clone()
+        };
+        // The Overview calls the same projects active.
+        let active = |overview: &Value| {
+            build(overview, &HashMap::new()).page["nodes"]["strip:projects"]["spans"][0]["text"]
+                .clone()
+        };
+        let working = json!({"running": [muted("a", "running")]});
+        assert_eq!(counts(&working), json!(null));
+        assert_eq!(active(&working), "1");
+        let mine = json!({"running": [muted("a", "running"), agent("b", "web", "claude", "idle")]});
+        assert_eq!(counts(&mine), "1 working");
+        assert_eq!(active(&mine), "1 · 1 active");
+        let asking = json!({"attention": [muted("a", "approval")]});
+        assert_eq!(counts(&asking), "1 needs you");
+        assert_eq!(active(&asking), "1 · 1 active");
+    }
+
+    #[test]
     fn a_manager_whose_team_works_sits_in_working() {
         let mut lead = agent("lead", "web", "claude", "team_working");
         lead["manager"] = json!(true);
@@ -1199,7 +1263,7 @@ mod tests {
         );
         assert_eq!(
             nodes["notice:schedule:weekly"]["kicker"],
-            "Last run uncertain"
+            "Last run: outcome unknown"
         );
         assert_eq!(nodes["notice:schedule:weekly"]["text"], "weekly");
         assert_eq!(
@@ -1212,7 +1276,45 @@ mod tests {
         );
         assert_eq!(nodes["coming:projects"]["on"], json!({"page": "projects"}));
         assert_eq!(nodes["task:t1"]["spans"][0]["zone"], "Europe/Athens");
-        assert_eq!(nodes["strip:today"]["spans"][1]["text"], "1 overdue");
+        assert!(nodes["run:nightly"]["spans"][0]["zone"].is_null());
+        assert_eq!(
+            nodes["strip:today"]["spans"],
+            json!([{"text": "1 overdue", "tone": "alarm"}, {"text": "Pay"}])
+        );
+    }
+
+    #[test]
+    fn the_last_line_names_one_thing_a_part_and_counts_the_rest() {
+        let mut overview = overview();
+        overview["schedules"]["next"] = json!([
+            {"id": "nightly", "next_ms": 5, "project": "api"}, {"id": "weekly", "next_ms": 9}]);
+        overview["tasks"]["items"] = json!([{"id": "a", "title": "Write"},
+            {"id": "b", "title": "Pay", "overdue": true}, {"id": "c", "title": "Read"}]);
+        let built = build(&overview, &HashMap::new());
+        let nodes = nodes(&built);
+        assert_eq!(
+            nodes["strip:next"]["spans"],
+            json!([{"time": 5, "style": "run"}, {"text": "nightly"},
+                {"text": "api", "faint": true}, {"text": "+1", "faint": true, "mono": true}])
+        );
+        assert_eq!(
+            nodes["strip:today"]["spans"],
+            json!([{"text": "1 overdue", "tone": "alarm"}, {"text": "Pay"},
+                {"text": "+2", "faint": true, "mono": true}])
+        );
+    }
+
+    #[test]
+    fn a_schedule_waiting_for_a_check_is_paused() {
+        let mut overview = overview();
+        overview["schedules"]["problems"] =
+            json!([{"id": "weekly", "prompt": "Sum up", "status": "recovery", "project": "api"}]);
+        let built = build(&overview, &HashMap::new());
+        let notice = &nodes(&built)["notice:schedule:weekly"];
+        assert_eq!(notice["kicker"], "Paused");
+        assert_eq!(notice["text"], "weekly: check the last run");
+        assert_eq!(notice["tone"], "ask");
+        assert_eq!(notice["project"]["name"], "api");
     }
 
     #[test]
@@ -1220,7 +1322,7 @@ mod tests {
         let built = build(&json!({}), &HashMap::new());
         let nodes = nodes(&built);
         assert_eq!(nodes["lanes"]["open"], "lane:working");
-        assert_eq!(nodes["head"]["subtitle"], "all quiet");
+        assert_eq!(nodes["head"]["subtitle"], "All quiet");
         assert_eq!(nodes["strip:today"]["spans"][0]["text"], "Tasks are off");
         assert_eq!(contributions(0)[0]["badge"], 0);
     }

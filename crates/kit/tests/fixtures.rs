@@ -324,24 +324,23 @@ fn the_login_row_and_placement_read_as_every_app_shows_them() {
         serde_json::from_value(cases["options"].clone()).unwrap();
     for case in cases["rows"].as_array().unwrap() {
         let (place, provider) = (str_of(&case["place"]), str_of(&case["provider"]));
-        let verdict = placement::verdict(&options, place, provider);
-        assert_eq!(verdict.denied, case["denied"] == true, "{case}");
-        assert_eq!(verdict.reason.as_deref(), case["reason"].as_str(), "{case}");
-        assert_eq!(verdict.logins, logins::row(&options, place, provider));
+        let denied = placement::denied(&options, place, provider);
+        assert_eq!(denied.is_some(), case["denied"] == true, "{case}");
+        assert_eq!(denied.as_deref(), case["reason"].as_str(), "{case}");
+        let row = logins::row(&options, place, provider, case["host"].as_str());
+        if let Some(labels) = case["labels"].as_array() {
+            let named: Vec<_> = row.iter().map(|entry| entry.label.as_str()).collect();
+            assert_eq!(named, labels.iter().map(str_of).collect::<Vec<_>>());
+        }
         let key = |entry: &logins::KitLoginEntry| format!("{}/{}", entry.provider, entry.source);
-        let selected: Vec<_> = verdict
-            .logins
-            .iter()
-            .filter(|e| e.selected)
-            .map(key)
-            .collect();
+        let selected: Vec<_> = row.iter().filter(|e| e.selected).map(key).collect();
         assert_eq!(
             selected.first().map(String::as_str),
             case["selected"].as_str(),
             "{case}"
         );
         assert!(selected.len() <= 1);
-        for entry in &verdict.logins {
+        for entry in &row {
             let denied = case["denials"][key(entry)].as_str();
             assert_eq!(entry.reason.as_deref(), denied, "{case} {}", key(entry));
             assert_eq!(entry.allowed, denied.is_none());
@@ -357,5 +356,21 @@ fn the_login_row_and_placement_read_as_every_app_shows_them() {
         );
         let expected: Vec<u32> = serde_json::from_value(case["models"].clone()).unwrap();
         assert_eq!(shown, expected, "{case}");
+    }
+}
+
+#[test]
+fn a_chat_runs_on_the_place_its_worker_and_sandbox_name() {
+    use vendetta_kit::placement;
+    for case in fixture("placement")["chats"].as_array().unwrap() {
+        let places: Vec<vendetta_app_wire::ProjectPlace> =
+            serde_json::from_value(case["places"].clone()).unwrap();
+        let chat = serde_json::from_value(case["chat"].clone()).unwrap();
+        assert_eq!(
+            placement::place_of_chat(&places, &chat).as_deref(),
+            case["place"].as_str(),
+            "{}",
+            case["name"]
+        );
     }
 }

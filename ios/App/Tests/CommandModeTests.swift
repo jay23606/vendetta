@@ -79,16 +79,22 @@ final class FakeWordInput: VoiceInput {
         }
     }
 
-    /// The owner says `text`; over a reading, only where the line listens over it.
-    func say(_ text: String) {
+    /// The owner begins to speak; over a reading, only where the line listens over it.
+    func begin() {
         guard listening else { return }
-        words = text
         if monitoring {
             monitoring = false
             onBargeIn?()
         } else {
             onHeard?()
         }
+    }
+
+    /// The owner says `text`.
+    func say(_ text: String) {
+        guard listening else { return }
+        words = text
+        begin()
         onEnded?()
     }
 }
@@ -97,9 +103,11 @@ final class FakeWordInput: VoiceInput {
 /// reply as rows, and approvals answered by voice.
 extension AppModelTests {
     /// `reply`: the Master answers the line's opening, as the mock does, with four agents' links.
-    private func commandLine(reply: Bool = false) async throws -> (AppModel, CommandMode, FakeWordInput) {
+    /// `lag`: how long after its first word speech is noticed; as it begins unless given.
+    private func commandLine(reply: Bool = false, lag: TimeInterval = 0) async throws -> (AppModel, CommandMode, FakeWordInput) {
         MockSocket.commandFrames = []
         MockSocket.commandReplied = !reply
+        CommandMode.speechLag = lag
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
@@ -108,12 +116,15 @@ extension AppModelTests {
         let command = try XCTUnwrap(model.command)
         let listening = await wait { input.listening }
         XCTAssertTrue(listening)
+        let seen = await wait { command.shownCard == nil || !command.inSight.isEmpty }
+        XCTAssertTrue(seen)
         return (model, command, input)
     }
 
     private func endCommand(_ model: AppModel) {
         model.leaveCommand()
         CommandMode.cancelSeconds = 3
+        CommandMode.speechLag = WordTurn.lead
         MockSocket.approvalDecisions["deploy"] = nil
         MockSocket.commandReplied = false
     }
@@ -185,6 +196,151 @@ extension AppModelTests {
         XCTAssertTrue(allowed)
         let gone = await wait { !command.cards.contains { $0.kind == .approval } }
         XCTAssertTrue(gone)
+        endCommand(model)
+    }
+
+    /// One that can't be seen, under an agent's chat or with the phone locked, comes to the screen to be read first.
+    func testAllowByVoiceAnswersOnlyWhatStoodOnScreen() async throws {
+        let (model, command, input) = try await commandLine()
+        for away in [{ command.look(at: .init(topic: "t-running")) }, { command.setCardsAside() }, { model.foreground = false }] {
+            away()
+            input.say("allow")
+            XCTAssertNil(command.pending)
+            XCTAssertNil(command.lookingAt)
+            XCTAssertEqual(command.shownCard?.topic, "t-approval")
+            XCTAssertTrue(command.voice.read.last?.hasPrefix("unread-") == true)
+            model.foreground = true
+            await readThrough(model, command, input)
+            let seen = await wait { !command.inSight.isEmpty }
+            XCTAssertTrue(seen)
+            input.say("allow")
+            XCTAssertNotNil(command.pending)
+            command.cancel()
+            await readThrough(model, command, input)
+        }
+        XCTAssertNil(MockSocket.approvalDecisions["deploy"])
+        endCommand(model)
+    }
+
+    /// Words begun before it came to the screen are not for it.
+    func testAllowByVoiceAnswersOnlyWhatStoodOnScreenAsItWasSaid() async throws {
+        let (model, command, input) = try await commandLine()
+        command.look(at: .init(topic: "t-running"))
+        input.begin()
+        command.look(at: nil)
+        let seen = await wait { !command.inSight.isEmpty }
+        XCTAssertTrue(seen)
+        input.words = "allow"
+        input.onEnded?()
+        XCTAssertNil(command.pending)
+        XCTAssertTrue(command.voice.read.last?.hasPrefix("unread-") == true)
+        await readThrough(model, command, input)
+        input.say("allow")
+        XCTAssertNotNil(command.pending)
+        endCommand(model)
+    }
+
+    /// Nor are words the phone noticed only once it stood there: they began before.
+    func testAllowByVoiceBeganBeforeThePhoneNoticedIt() async throws {
+        let (model, command, input) = try await commandLine(lag: 0.6)
+        command.look(at: .init(topic: "t-running"))
+        try await Task.sleep(nanoseconds: 500_000_000)
+        command.look(at: nil)
+        let seen = await wait { !command.inSight.isEmpty }
+        XCTAssertTrue(seen)
+        input.say("allow")
+        XCTAssertNil(command.pending)
+        XCTAssertTrue(command.voice.read.last?.hasPrefix("unread-") == true)
+        await readThrough(model, command, input)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        input.say("allow")
+        XCTAssertNotNil(command.pending)
+        endCommand(model)
+    }
+
+    /// Words Vendetta makes out after the owner spoke again are for what stood there as they were said.
+    func testWordsMadeOutLateAreForWhatStoodThereAsTheyWereSaid() async throws {
+        let (model, command, input) = try await commandLine()
+        input.recognizes = false
+        MockSocket.heldTranscripts = []
+        defer { MockSocket.heldTranscripts = nil }
+        command.look(at: .init(topic: "t-running"))
+        input.say("allow")
+        let asked = await wait { MockSocket.heldTranscripts?.count == 1 }
+        XCTAssertTrue(asked)
+        command.look(at: nil)
+        let seen = await wait { !command.inSight.isEmpty }
+        XCTAssertTrue(seen)
+        command.voice.say(id: "note", text: "Deploy needs you.")
+        input.begin()
+        XCTAssertTrue(command.voice.heard)
+        MockSocket.heldTranscripts?.first?()
+        let unread = await wait { command.voice.read.last?.hasPrefix("unread-") == true }
+        XCTAssertTrue(unread)
+        XCTAssertNil(command.pending)
+        endCommand(model)
+    }
+
+    /// In its own chat, one that has just come to stand, or is under a sheet, comes to the screen to be read first.
+    func testAllowByVoiceInAChatWaitsForItsAnswers() async throws {
+        let (model, command, input) = try await commandLine()
+        let approval = try XCTUnwrap(command.cards.first { $0.topic == "t-approval" })
+        for covered in [false, true] {
+            command.look(at: .init(topic: "t-approval"))
+            let chat = ChatScrollTests.Chat(rows: 3)
+            chat.asks = [approval.message]
+            chat.append(approval.message, height: 200)
+            command.opened("t-approval", chat.scroll)
+            if covered {
+                let seen = await wait {
+                    chat.view.layoutIfNeeded()
+                    return command.inSight == [approval.message]
+                }
+                XCTAssertTrue(seen)
+                chat.window.rootViewController?.present(UIViewController(), animated: false, completion: nil)
+                chat.settle()
+            }
+            input.say("allow")
+            XCTAssertNil(command.pending)
+            XCTAssertNil(command.lookingAt)
+            XCTAssertTrue(command.voice.read.last?.hasPrefix("unread-") == true)
+            await readThrough(model, command, input)
+        }
+        XCTAssertNil(MockSocket.approvalDecisions["deploy"])
+        endCommand(model)
+    }
+
+    /// An approval's card shows its call; one that is not whole has no Allow, on the screen or by voice.
+    func testAnApprovalNotShownWholeIsOnlyDeniedOrOpened() async throws {
+        MockSocket.openApproval = "partial"
+        defer { MockSocket.openApproval = nil }
+        let (model, command, input) = try await commandLine()
+        let card = try XCTUnwrap(command.cards.first { $0.kind == .approval })
+        XCTAssertNotNil(card.call?.partial)
+        XCTAssertNil(card.allow)
+        XCTAssertNotNil(card.deny)
+        XCTAssertEqual(card.sayHint(alone: true), "Say deny, or open its chat.")
+        input.say("allow")
+        XCTAssertNil(command.pending)
+        XCTAssertFalse(command.answer(card, allow: true))
+        await readThrough(model, command, input)
+        input.say("deny")
+        XCTAssertEqual(command.pending?.allow, false)
+        XCTAssertNil(MockSocket.approvalDecisions["deploy"])
+        endCommand(model)
+    }
+
+    /// An edit's lines are on its card, so it is allowed there.
+    func testAnEditIsAllowedUnderItsLines() async throws {
+        MockSocket.openApproval = "edit"
+        defer { MockSocket.openApproval = nil }
+        let (model, command, _) = try await commandLine()
+        let card = try XCTUnwrap(command.cards.first { $0.kind == .approval })
+        XCTAssertEqual(card.call?.diff.count, 40)
+        XCTAssertEqual(card.call?.args, "replace_all: true")
+        XCTAssertNotNil(card.allow)
+        XCTAssertEqual(card.sayHint(alone: true), "Say allow or deny.")
+        XCTAssertEqual(card.sayHint(alone: false), "Say allow or deny with its name.")
         endCommand(model)
     }
 

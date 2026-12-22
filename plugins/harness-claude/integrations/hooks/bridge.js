@@ -47,9 +47,15 @@ const ANSWERED = new Set(['tool_use', 'end_turn', 'stop_sequence']);
 // Tools whose dialog only a person in the terminal settles: a hook's allow
 // does not dismiss it.
 const PERSON_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'EnterPlanMode']);
-// The fields a permission dialog shows whole, and how many characters of each.
-const FULL_KEYS = ['command', 'old_string', 'new_string', 'content'];
-const MAX_FULL = 2000;
+// The most arguments of a call its permission dialog says elsewhere, the bytes
+// their names and texts take together, and the characters of a name.
+const MAX_ARGUMENTS = 32;
+const MAX_ARGUMENT_BYTES = 16384;
+const MAX_ARGUMENT_NAME = 64;
+// What changes nothing of what Claude's own tools do, and its dialog leaves
+// out as well: how long a command may take, and a flag that is off.
+const unsaid = (tool, name, value) => (tool === 'Bash' && name === 'timeout') ||
+  ((tool === 'Bash' || tool === 'Edit') && value === false);
 const steering = text => `The user sent a new message while you were working:\n${text}`;
 const MAX_COMMANDS = 512;
 const MAX_COMMAND_BYTES = 200000;
@@ -176,19 +182,53 @@ export function listedAgent(agent) {
   };
 }
 
-/** What a permission dialog shows of its call in full, for the owner
- * deciding from Vendetta: the command, or an edit's text and its
- * replacement, a write's content, with their lines, each clipped. */
-export function approvalText(e) {
-  const full = {};
-  for (const key of FULL_KEYS) {
-    if (typeof e?.[key] !== 'string') continue;
-    const text = e[key].replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, ' ').replace(/\s+$/, '');
-    if (!text.trim()) continue;
-    const chars = [...text];
-    full[key] = chars.length <= MAX_FULL ? text : chars.slice(0, MAX_FULL - 1).join('') + '\u2026';
+/** An argument as the owner reads it: a text with its lines, anything else as
+ * JSON, a control character by its code. Null for what neither can say. */
+function argumentText(value) {
+  let text = value;
+  if (typeof value !== 'string') {
+    try {
+      text = JSON.stringify(value);
+      if (text?.length > 80) text = JSON.stringify(value, null, 2);
+    } catch { return null; }
   }
-  return full;
+  return text?.toWellFormed().replace(/\r\n/g, '\n')
+    .replace(/[^\P{Cc}\n\t]/gu, c => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`) ?? null;
+}
+
+/** What a call does, for the owner deciding from Vendetta: `full` holds its
+ * arguments, all but what `unsaid` leaves out, and `whole` says none of them
+ * is missing or cut. What doesn't fit is cut from the longest. */
+export function approvalText(tool, input) {
+  const said = [];
+  let whole = true;
+  for (const [name, value] of Object.entries(input ?? {})) {
+    if (unsaid(tool, name, value)) continue;
+    const text = argumentText(value);
+    if (text !== null && name && name.length <= MAX_ARGUMENT_NAME && name.isWellFormed() && !/\p{Cc}/u.test(name)) said.push([name, text]);
+    else whole = false;
+  }
+  said.sort(([, a], [, b]) => a.length - b.length);
+  const full = [];
+  const encoder = new TextEncoder();
+  let left = MAX_ARGUMENT_BYTES;
+  for (const [name, text] of said) {
+    left -= encoder.encode(name).length;
+    const size = encoder.encode(text).length;
+    if (size <= left && full.length < MAX_ARGUMENTS) {
+      full.push([name, text]);
+      left -= size;
+      continue;
+    }
+    whole = false;
+    if (left <= 3 || full.length >= MAX_ARGUMENTS) break;
+    // Room for the mark of the cut, three bytes.
+    const { read } = encoder.encodeInto(text, new Uint8Array(left - 3));
+    full.push([name, `${text.slice(0, read)}\u2026`]);
+    break;
+  }
+  // Not by assigning: an argument may be named `__proto__`.
+  return { full: Object.fromEntries(full), whole };
 }
 
 /** What a call shows of its input: each string field's first line, which
@@ -196,12 +236,12 @@ export function approvalText(e) {
 export function shownInput(e) {
   const input = {};
   for (const [key, value] of Object.entries(e)) {
-    if (!key || RESERVED.has(key) || key.length > 64 || /\p{Cc}/u.test(key) || Object.keys(input).length >= 16) continue;
+    if (RESERVED.has(key) || !key || key.length > 64 || !key.isWellFormed() || /\p{Cc}/u.test(key) || Object.keys(input).length >= 16) continue;
     const text = typeof value === 'string' ? value
       : Array.isArray(value) && value.length && value.every(item => typeof item === 'string') ? value.join(' ') : null;
     if (text === null) continue;
     const line = text.split('\n').map(part => part.trim()).find(Boolean) ?? '';
-    input[key] = [...line.replace(/\p{Cc}/gu, ' ')].slice(0, 200).join('');
+    input[key] = [...line.toWellFormed()].slice(0, 200).join('').replace(/\p{Cc}/gu, ' ');
   }
   return input;
 }
@@ -654,7 +694,8 @@ export class NativeBridge {
     const remote = e.agentId === undefined && !PERSON_TOOLS.has(e.tool) && e.ceiling === undefined && named;
     this.asks.set(e.tool_use_id, {
       agent: e.agentId ?? null, tool: e.tool, input: JSON.stringify(e.input ?? null), shown: false,
-      remote, id: dialogId(), shownInput: named ? shownInput(e.input) : {}, full: named ? approvalText(e.input) : {},
+      remote, id: dialogId(), shownInput: named ? shownInput(e.input) : {},
+      ...(named ? approvalText(e.tool, e.input) : { full: {}, whole: false }),
       reason: clip(plain(result.reason), 300) || null,
     });
   }
@@ -666,7 +707,7 @@ export class NativeBridge {
     if (!open.length) return null;
     const [toolUseId, ask] = open[0];
     const here = open.length === 1 && ask.remote && !!this.tools.get(toolUseId)?.interrupt;
-    return { id: ask.id, tool: ask.tool, input: ask.shownInput, full: ask.full, reason: ask.reason,
+    return { id: ask.id, tool: ask.tool, input: ask.shownInput, full: ask.full, whole: ask.whole, reason: ask.reason,
       ...(ask.agent === null ? {} : { agent: clip(plain(this.agents.get(ask.agent)?.description), 300) || 'Subagent' }),
       ...(here ? {} : { terminal: true }) };
   }

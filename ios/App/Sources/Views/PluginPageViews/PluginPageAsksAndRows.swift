@@ -11,10 +11,8 @@ struct UiAsking: Identifiable {
 }
 
 extension View {
-    /// Shows an `ask` as a dialog: its text and note, each choice, and Cancel;
-    /// `choose` runs a choice that has an `on`, with what was typed in its
-    /// fields as the call's `context`. An ask with fields is an alert with a
-    /// text field each; one without, a confirmation dialog.
+    /// Shows an `ask`: its text and note, each choice, and Cancel. One with fields is a sheet, one without a
+    /// confirmation dialog. `choose` runs a choice that has an `on`, with its fields as the call's `context`.
     func uiAsk(_ asking: Binding<UiAsking?>, choose: @escaping (UiAsk.Choice, Int?, [String: JSON]?) -> Void) -> some View {
         modifier(UiAskDialog(asking: asking, choose: choose))
     }
@@ -70,22 +68,21 @@ struct UiAskSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if !ask.message.isEmpty {
-                        Text(ask.message).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink2)
+                        Text(ask.message).secondFont().foregroundStyle(Quiet.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(ask.fields) { field in
                         if field.toggle {
                             Toggle(isOn: Binding(get: { switches[field.id] ?? field.value }, set: { switches[field.id] = $0 })) {
-                                Text(field.label).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink)
+                                Text(field.label).secondFont().foregroundStyle(Quiet.ink)
                             }
-                            .tint(Color.app)
                             .accessibilityIdentifier("ui-ask-field-\(field.id)")
                         } else if field.multiline {
                             // Text over lines: Return adds one; it scrolls within its box, so the choices stay below.
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(field.label).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                                 TextEditor(text: Binding(get: { typed[field.id] ?? field.text }, set: { typed[field.id] = String(String.UnicodeScalarView($0.unicodeScalars.prefix(field.max))) }))
-                                    .font(Quiet.Fonts.rowSecondary)
+                                    .secondFont()
                                     .foregroundStyle(Quiet.ink)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
@@ -97,7 +94,7 @@ struct UiAskSheet: View {
                                     .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
                                     .overlay(alignment: .topLeading) {
                                         if (typed[field.id] ?? field.text).isEmpty, let placeholder = field.placeholder {
-                                            Text(placeholder).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.muted)
+                                            Text(placeholder).secondFont().foregroundStyle(Quiet.muted)
                                                 .padding(.horizontal, 13).padding(.vertical, 12).allowsHitTesting(false)
                                         }
                                     }
@@ -113,6 +110,9 @@ struct UiAskSheet: View {
                                     .focused($focused, equals: field.id)
                                     .padding(.horizontal, 12)
                                     .frame(minHeight: 44)
+                                    // The room around the text writes too.
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { focused = field.id }
                                     .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
                                     .accessibilityLabel(field.label)
                                     .accessibilityIdentifier("ui-ask-field-\(field.id)")
@@ -129,7 +129,7 @@ struct UiAskSheet: View {
                             } label: {
                                 Text(choice.label)
                                     .font(Quiet.Fonts.rowTitle)
-                                    .foregroundStyle(choice.destructive ? Quiet.alarm : choice.style == "primary" ? Quiet.paper : Quiet.ink)
+                                    .foregroundStyle(choice.destructive ? Quiet.alarmInk : choice.style == "primary" ? Quiet.paper : Quiet.ink)
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .background(choice.style == "primary" ? Quiet.ink : Quiet.paper2,
                                                 in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
@@ -140,7 +140,7 @@ struct UiAskSheet: View {
                     }
                     .padding(.top, 8)
                 }
-                .padding(Quiet.Metrics.gutter)
+                .padding(Quiet.Metrics.side)
             }
             .background(Quiet.paper)
             .navigationTitle(ask.title)
@@ -225,24 +225,30 @@ struct UiToggleRowView: View {
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(row.actions) { action in
-                    Button {
-                        if let ask = action.ask { asking = UiAsking(ask: ask, item: action.item) } else { run(action) }
-                    } label: {
-                        // Pressed, it reads as on: a filled chip with a check.
-                        Label(action.label, systemImage: action.pressed ? "checkmark" : action.symbol.map(UiSymbol.system) ?? "circle")
-                            .font(Quiet.Fonts.chip)
-                            .foregroundStyle(action.pressed ? Quiet.ink : Quiet.muted)
-                            .padding(.horizontal, 8)
-                            .frame(minHeight: 24)
-                            .background(action.pressed ? Quiet.paper3 : Color.clear, in: Capsule())
-                            .overlay(Capsule().strokeBorder(action.pressed ? Color.clear : Quiet.rule2))
+                // 20 pt apart, so no chip's tap area lies on the next one's.
+                if !row.actions.isEmpty {
+                    FlowLayout(spacing: 8, lineSpacing: 20) {
+                        ForEach(row.actions) { action in
+                            Button {
+                                if let ask = action.ask { asking = UiAsking(ask: ask, item: action.item) } else { run(action) }
+                            } label: {
+                                // Pressed, it reads as on: a filled chip with a check.
+                                Label(action.label, systemImage: action.pressed ? "checkmark" : action.symbol.map(UiSymbol.system) ?? "circle")
+                                    .font(Quiet.Fonts.chip)
+                                    .foregroundStyle(action.pressed ? Quiet.ink : Quiet.muted)
+                                    .padding(.horizontal, 8)
+                                    .frame(minHeight: 24)
+                                    .background(action.pressed ? Quiet.paper3 : Color.clear, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(action.pressed ? Color.clear : Quiet.rule2))
+                                    .tapArea(above: 10, below: 10, sides: 4)
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(busy)
+                            .accessibilityLabel(action.aria ?? action.label)
+                            .accessibilityAddTraits(action.pressed ? .isSelected : [])
+                            .accessibilityIdentifier("\(id)-action-\(action.item)")
+                        }
                     }
-                    .buttonStyle(.borderless)
-                    .disabled(busy)
-                    .accessibilityLabel(action.aria ?? action.label)
-                    .accessibilityAddTraits(action.pressed ? .isSelected : [])
-                    .accessibilityIdentifier("\(id)-action-\(action.item)")
                     .padding(.top, 2)
                 }
             }
@@ -274,14 +280,14 @@ struct UiToggleRowView: View {
             if let status = row.status {
                 Text(status)
                     .font(Quiet.Fonts.meta)
-                    .foregroundStyle(UiTone.color(row.tone) ?? Quiet.faint)
+                    .foregroundStyle(UiTone.color(row.tone) ?? Quiet.ink2)
                     .lineLimit(1)
                     .accessibilityIdentifier("\(id)-status")
             }
             if let source = row.sourceLabel {
                 Text(source)
                     .font(Quiet.Fonts.meta)
-                    .foregroundStyle(Quiet.faint)
+                    .foregroundStyle(Quiet.muted)
                     .lineLimit(1)
                     .accessibilityIdentifier("\(id)-source")
             }
@@ -291,7 +297,7 @@ struct UiToggleRowView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("\(id)-spans")
             }
-            if busy { ProgressView().controlSize(.mini) }
+            if busy { ProgressView().controlSize(.mini).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 } }
         }
         .fixedSize()
     }
@@ -346,26 +352,29 @@ struct ForwardSheet: View {
         let live = model.listing.tree(filter: query, exited: false).sections.flatMap(\.topics).filter { $0.state != .exited }
         NavigationStack {
             List {
-                Section {
-                    Text(draft.trimmingCharacters(in: .whitespacesAndNewlines))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                } header: {
-                    Text("Draft")
-                } footer: {
-                    Text("It goes in the chat's message box, after anything already there. Nothing is sent until you send it.")
+                Group {
+                    Section {
+                        Text(draft.trimmingCharacters(in: .whitespacesAndNewlines))
+                            .secondLine()
+                            .lineLimit(3)
+                    } header: {
+                        ListLabel("Draft")
+                    } footer: {
+                        Text("It goes in the chat's message box, after anything already there. Nothing is sent until you send it.")
+                    }
+                    if !live.isEmpty {
+                        Section(label: "Agents") { ForEach(live) { row($0) } }
+                    } else {
+                        EmptyState(
+                            query.isEmpty ? "No live agents" : "No matches",
+                            query.isEmpty ? "Start an agent, or use New agent on the page." : "No live agent matches “\(query)”.", among: true)
+                    }
                 }
-                if !live.isEmpty {
-                    Section("Agents") { ForEach(live) { row($0) } }
-                } else {
-                    ContentUnavailableView(
-                        query.isEmpty ? "No Live Agents" : "No Matches", systemImage: "bubble.left.and.bubble.right",
-                        description: Text(query.isEmpty ? "Start an agent, or use New agent on the page." : "No live agent matches “\(query)”."))
-                }
+                .quietFormRows()
             }
+            .quietForm()
             .searchable(text: $query, prompt: "Agents")
-            .navigationTitle("Send to Agent")
+            .navigationTitle("Send to agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -374,23 +383,12 @@ struct ForwardSheet: View {
     }
 
     private func row(_ topic: Topic) -> some View {
-        let state = model.listing
-        return Button {
+        Button {
             Haptics.select()
             dismiss()
             model.forward(draft, to: topic.id)
         } label: {
-            HStack(spacing: 12) {
-                AgentMark(topic: topic, state: topic.state, size: 40, bare: false)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(topic.title).font(.body.weight(.medium)).lineLimit(1).foregroundStyle(Quiet.ink)
-                    HStack(spacing: 6) {
-                        TeamTagMark(topic: topic, followed: true, opens: false)
-                        Text(state.projectName(topic)).lineLimit(1)
-                    }
-                    .font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 4)
+            AgentRow(topic: topic) {
                 if !model.draft(topic.id).isEmpty {
                     Text("Draft").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                 }
@@ -399,7 +397,7 @@ struct ForwardSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(topic.state.label)
+        .accessibilityValue(model.headState(topic).label)
         .accessibilityIdentifier("forward-\(topic.id)")
     }
 }

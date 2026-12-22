@@ -31,11 +31,12 @@ struct ChatView: View {
 
     /// How many rows the chat holds: those set, or a page.
     private var window: Int { shown > 0 ? shown : Self.page }
-    /// Whether a new newest message takes the chat to its end: while it follows, or one
-    /// this device just sent. Owner messages from elsewhere (another device, a relay,
-    /// an agent's send to the Master) leave a scrolled-up reader where they are.
-    static func follows(_ newest: Message?, following: Bool) -> Bool {
-        following || newest?.id.hasPrefix("local-") == true
+    /// Whether a new newest message takes the chat to its end wherever it is: one this
+    /// device just sent. A chat that follows goes with its rows (`ChatScroll`). Owner
+    /// messages from elsewhere (another device, a relay, an agent's send to the Master)
+    /// leave a scrolled-up reader where they are.
+    static func endsAt(_ newest: Message?) -> Bool {
+        newest?.id.hasPrefix("local-") == true
     }
 
 
@@ -49,9 +50,12 @@ struct ChatView: View {
     @State private var confirmDelete = false
     @State private var renaming = false
     @State private var picturing = false
-    @State private var inspecting = false
+    /// What of the agent's info sheet is open.
+    @State private var inspecting: AgentInfoPage?
     /// The chat's Changes screen, open.
     @State private var viewingChanges = false
+    /// The edited file Changes opens at.
+    @State private var changedFile: String?
     /// The agent's model, effort and context use, read as the chat opens and its turns end.
     @State private var facts = ChatFacts()
     /// A manager's team model and effort, open.
@@ -67,7 +71,6 @@ struct ChatView: View {
     /// Searching inside this chat: the query and which match is shown.
     @State private var finding: String?
     @State private var match = 0
-    /// What agents write between a prompt and the final reply folds into one row, in every chat.
     /// The agents' thinking in chats, on this device.
     @AppStorage(ChatView.thinkingKey) private var thinkingSetting = true
     /// The tool calls agents made, between their responses, on this device.
@@ -121,15 +124,11 @@ struct ChatView: View {
         let _ = messages
         // A tool call opening or answering changes its row's height.
         let _ = model.toolDetails.version
-        // Out of reach: neither working nor taking input until the coordinator is back.
-        let away: WireTopicWorker? = model.unreachableWorker(info)
-        let running: Bool = info?.state == .running && away == nil
+        // Out of reach: neither working nor taking input until it is back.
+        let gone = model.outOfReach(info)
+        let running: Bool = info?.state == .running && gone == nil
         // A new agent's start shows in its own bar until it is ready, and the composer queues meanwhile.
         let starting = info?.starting == true
-        // At its provider's usage limit: its own bar says until when.
-        let limited: Bool = info?.state == .limited && away == nil && !starting
-        // The message box draws its own rule only with no bar above it.
-        let ruled: Bool = !(running || starting || limited || feed.progress != nil)
         let title = feed.title
         // The window, each response on its own, albums, a question's resolved
         // pages as one card, and the running turn's status, which
@@ -139,10 +138,7 @@ struct ChatView: View {
         let threads = drawn.threads
         let found = matches(in: messages, runs: drawn.routine)
         let rows = drawn.rows
-        // Where an app interrupted a turn: under the last shown message at or before it.
-        let interruptMarks = drawn.interrupted
-        let lastMarked = messages.last.map { interruptMarks.contains($0.id) } ?? false
-        let items = chatItems(drawn, away: away, starting: starting, found: found)
+        let items = chatItems(drawn, gone: gone, starting: starting, found: found)
         let _ = prerender(rows)
         decorated(
             messagesList(items, rows: rows, messages: messages, found: found)
@@ -162,6 +158,8 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
+                // The bar above stands on the screen's own ground: messages stop under its edge.
+                Hairline()
                 if finding != nil {
                     FindBar(
                         query: Binding(get: { finding ?? "" }, set: { finding = $0 }),
@@ -174,11 +172,11 @@ struct ChatView: View {
                         done: { finding = nil })
                 }
                 ConnectionBanner()
-                if let info, info.state == .approval {
-                    ChatApprovalBanner(
-                        info: info,
-                        answerable: model.unreachableWorker(info) == nil
-                            && messages.contains { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true })
+                // Its card in the chat says it, and answers it, where there is one. Out of reach, nobody knows
+                // what it waits on.
+                if let info, info.state == .approval, gone == nil,
+                    !messages.contains(where: { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true }) {
+                    ChatApprovalBanner(info: info)
                 }
                 if let topic, let pins = info?.pins, !pins.isEmpty {
                     PinnedPagesBar(
@@ -195,8 +193,10 @@ struct ChatView: View {
             }
             .modifier(GivesWay(part: .titled, space: pickerSpace))
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { pickerSpace.title = $0 }
+            .background { Quiet.paper.ignoresSafeArea(edges: .top) }
         }
-        // The chat's width, which the bars below never change: the Progress line fits itself to it.
+        .toolbarBackground(.hidden, for: .navigationBar)
+        // The chat's width, which the bars below never change: its title fits itself to it.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chatWidth = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
@@ -211,69 +211,39 @@ struct ChatView: View {
                         ListenBar(text: current.text)
                             .transition(.opacity)
                     }
-                    if let plan = feed.plan { PlanBarLine(bar: plan, progress: feed.progress) }
-                    if let topic, let cards = feed.cards { QueuedCardsView(topic: topic, queued: cards) }
-                    // The cards are the queue; this line stays for a queue with none, such as one a restart dropped.
-                    if let topic, feed.queued, feed.cards == nil, !running {
-                        QueueBar(topic: topic)
-                            .transition(.opacity)
-                    }
-                    if let info, starting {
-                        StartBar(topic: info)
-                            .transition(.opacity)
-                    }
-                    // At its usage limit: when it can work again; messages still send.
-                    if limited {
-                        UsageLimitBar(resetsMs: info?.limitResetsMs)
-                            .transition(.opacity)
-                    }
-                    // Its subagents, whatever its state: background ones outlive a turn.
-                    SubagentsBar(feed: feed)
-                    // Working, and the agent's Progress while it has one, all done included.
-                    if running {
-                        WorkingBar(
-                            working: running, progress: nil, width: chatWidth,
-                            queued: feed.queued && feed.cards == nil ? topic : nil,
-                            turn: { [feed] in TurnMark(feed.messages) },
-                            turnStart: { [model] in model.state.turnStart(topic, seen: $0, started: $1) },
-                            label: running ? "Working" : AgentState.starting.label,
-                            background: running ? info?.background : nil,
-                            started: running ? info?.turnStartedMs : nil
-                        ) {
-                            if (running) && model.voiceMode?.topic != topic && !model.callTalks(to: topic) {
-                                ComposerModes(topic: topic, compact: true)
-                            }
-                        }
-                            .transition(.opacity)
-                    }
+                    if let topic { NewlyQueued(topic: topic) }
                 }
+                .padding(.bottom, MessageBox<EmptyView>.above)
                 .modifier(GivesWay(part: .bars, space: pickerSpace))
                 if let call = model.voiceCall, model.callTalks(to: topic) {
+                    WorkEdge(topic: topic, alone: true)
                     VoiceCallBar(call: call)
                         .transition(.opacity)
                 } else if let voice = model.voiceMode, voice.topic == topic {
+                    WorkEdge(topic: topic, alone: true)
                     VoiceModeBar(voice: voice)
                         .transition(.opacity)
-                } else if let ended = info?.ended {
-                    // Its conversation can't continue: said before anything is written.
-                    EndedComposerNote(note: ended) { confirmDelete = true }
-                } else if let away {
-                    UnreachableComposerNote(note: model.unreachableNote(away.name))
-                } else if let note = info?.access.composerNote {
-                    // A Viewer, or a sharer who cannot be reached: nothing to send.
-                    SharedComposerNote(note: note)
                 } else {
-                    Composer(
-                        topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts, running: running,
-                        queues: feed.start?.view().queues == true, showsModes: !starting,
-                        ruled: ruled)
-                        .environment(\.pickerSpace, pickerSpace)
+                    MessageBox(topic: topic) {
+                        if let ended = info?.ended {
+                            // Its conversation can't continue: said before anything is written.
+                            EndedComposerNote(note: ended) { confirmDelete = true }
+                        } else if let gone {
+                            UnreachableComposerNote(note: model.note(gone))
+                        } else {
+                            Composer(
+                                topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts,
+                                inspect: { inspecting = .agent }, running: running,
+                                queues: feed.start?.view().queues == true)
+                        }
+                    }
                 }
             }
+            .environment(\.pickerSpace, pickerSpace)
+            .background { Quiet.paper.ignoresSafeArea(edges: .bottom) }
             .animation(.quietMotion, value: running)
             .animation(.quietMotion, value: starting)
-            .animation(.quietMotion, value: limited)
-            .animation(.quietMotion, value: feed.progress == nil)
+            .animation(.quietMotion, value: feed.strip == nil)
             .animation(.quietMotion, value: model.speaker.current?.id)
             .animation(.quietMotion, value: model.voiceMode?.topic)
             .animation(.quietMotion, value: model.voiceCall == nil)
@@ -305,18 +275,26 @@ struct ChatView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { chatToolbar(title: title, running: running) }
+        .modifier(LimitClock(topic: topic))
         .modifier(ChatAlerts(
             topic: topic ?? "", title: title, stoppingMs: info?.stoppingMs, renaming: $renaming, stopNow: $stopNow,
             restartAsking: $restartAsking))
         .modifier(ChatDialogs(
             topic: topic, title: title, info: info,
-            picturing: $picturing, inspecting: $inspecting, viewingChanges: $viewingChanges, facts: facts, running: running, choosingTeam: $choosingTeam,
+            picturing: $picturing, inspecting: $inspecting, viewingChanges: $viewingChanges, changedFile: $changedFile, facts: facts, running: running, choosingTeam: $choosingTeam,
             choosingManagers: $choosingManagers, addingToTeam: $addingToTeam,
             confirmStop: $confirmStop, confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete))
         .onAppear {
             #if DEBUG
-            if let shown = ProcessInfo.processInfo.environment["MUX_OPEN_CHANGES"], shown == topic { viewingChanges = true }
-            if let mode = ProcessInfo.processInfo.environment["MUX_CHAT_MODE"] { modeSetting = mode }
+            let environment = ProcessInfo.processInfo.environment
+            // `MUX_CHANGED_FILE=path` opens them at that file, as a tap on it does.
+            if let shown = environment["MUX_OPEN_CHANGES"], shown == topic {
+                changedFile = environment["MUX_CHANGED_FILE"]
+                viewingChanges = true
+            }
+            // `MUX_OPEN_INFO=agent|usage` opens the info sheet with the chat.
+            if let page = environment["MUX_OPEN_INFO"] { inspecting = AgentInfoPage(rawValue: page) }
+            if let mode = environment["MUX_CHAT_MODE"] { modeSetting = mode }
             #endif
             model.pruneMarkDrafts()
             model.markRead(topic)
@@ -333,25 +311,17 @@ struct ChatView: View {
             ToolbarItem(placement: .principal) {
                 // The system bar keeps a title item it already shows, at the size it
                 // first had: a new name, as after a rename, or a new width builds a new one.
-                titleMenu(title)
+                ChatTitle(topic: topic, title: title, width: ChatTitle.width(in: chatWidth)) { inspecting = .agent }
+                    .id("\(title) \(Int(chatWidth))")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 ChatMenu(
                     topic: topic, running: running, stopNow: stopNow, photos: $photos, refreshes: $refreshes,
-                    finding: $finding, inspecting: $inspecting, renaming: $renaming, choosingManagers: $choosingManagers,
+                    finding: $finding, inspecting: $inspecting, mode: $modeSetting, changes: $viewingChanges, renaming: $renaming, choosingManagers: $choosingManagers,
                     choosingTeam: $choosingTeam, addingToTeam: $addingToTeam, picturing: $picturing, confirmStop: $confirmStop,
                     confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete, restartAsking: $restartAsking)
             }
             }
-
-    private func titleMenu(_ title: String) -> some View {
-        ChatTitleMenu(
-            topic: topic, mode: $modeSetting, changes: $viewingChanges, inspecting: $inspecting, choosingTeam: $choosingTeam
-        ) {
-            ChatTitle(topic: topic, title: title, width: ChatTitle.width(in: chatWidth), facts: facts)
-        }
-        .id("\(title) \(Int(chatWidth))")
-    }
 
     /// The chat left the screen: its presence goes, and the tool calls opened in it are forgotten.
     private func closed() {
@@ -374,7 +344,8 @@ struct ChatView: View {
                     scroll: puller, items: items, insets: clearing(geometry.safeAreaInsets), render: { item in AnyView(cell(item)) },
                     native: native, actions: bubbleActions
                 )
-                .ignoresSafeArea()
+                // Under the bars above and below, never under an iPad's sidebar or a turned phone's notch.
+                .ignoresSafeArea(edges: .vertical)
             }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listBottom = $0 }
             #if DEBUG
@@ -393,6 +364,7 @@ struct ChatView: View {
             .environment(\.chatScroll, puller)
             .onAppear {
                 puller.follow()
+                model.command?.opened(topic, puller)
                 // Back at the end, the chat holds a page again: rows leave above what shows.
                 puller.restedAtEnd = { [model] in
                     guard shown > Self.page, finding == nil, model.referenceTarget == nil else { return }
@@ -401,9 +373,14 @@ struct ChatView: View {
                     withTransaction(transaction) { shown = 0 }
                 }
                 puller.prefetch = { ids in prefetch(ids) }
+                puller.openFile = { path in
+                    changedFile = path
+                    viewingChanges = true
+                }
             }
             .onChange(of: model.referenceTarget?.id, initial: true) { _, _ in reveal() }
             .onChange(of: rows.isEmpty, initial: true) { _, empty in puller.holdsRows = !empty }
+            .onChange(of: pinsOpen, initial: true) { _, open in puller.covered = open }
             // Read in a view of its own: the chat's body never redraws as the reader scrolls.
             .background { NearTop(scroll: puller) { loadOlder() } }
             .onChange(of: model.loadingOlder(topic)) { was, loading in
@@ -421,17 +398,15 @@ struct ChatView: View {
                 if let newest = found.last { showMatch(newest) }
             }
             .onChange(of: messages.last?.id) { previous, _ in
-                // History fills in at the end already; a new newest message is followed while
-                // the reader follows, or when this device sent it.
-                if previous != nil, messages.last?.isHistory != true, Self.follows(messages.last, following: puller.following) {
+                if previous != nil, messages.last?.isHistory != true, Self.endsAt(messages.last) {
                     puller.follow()
                 }
                 if model.isViewing(topic) { model.markRead(topic) }
             }
             .onChange(of: rows.last?.id) { previous, _ in
-                // Scrolled up, the window keeps its top row as rows arrive below:
+                // Scrolled up, or held by a request, the window keeps its top row as rows arrive below:
                 // a new message, or a response of the running turn.
-                guard previous != nil, !puller.following else { return }
+                guard previous != nil, !puller.following || puller.kept != nil else { return }
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { shown = window + 1 }
@@ -440,7 +415,7 @@ struct ChatView: View {
     }
 
     /// The chat's entries: what shows above its rows, the rows, and what shows below them.
-    func chatItems(_ drawn: ChatRows, away: WireTopicWorker?, starting: Bool, found: [String]) -> [ChatItem] {
+    func chatItems(_ drawn: ChatRows, gone: OutOfReach?, starting: Bool, found: [String]) -> [ChatItem] {
         #if DEBUG
             PerfProbe.counts.bodies += 1
         #endif
@@ -456,20 +431,17 @@ struct ChatView: View {
             // Earlier ones load as the reader reaches the top.
             items.append(ChatItem(id: "~older", look: .line("older \(model.loadingOlder(topic) || drawn.earlier)")))
         }
-        if messages.isEmpty, let empty = emptyKind(away: away, starting: starting) {
+        if messages.isEmpty, let empty = emptyKind(away: gone?.host, starting: starting) {
             items.append(ChatItem(id: "~empty", look: .line(empty)))
         }
-        // Approvals in a row share one panel.
-        let places = Approvals.places(rows.map { row in
-            if case .message(let message) = row { message.approval != nil } else { false }
-        })
         let newest = messages.last?.id
         let running = info?.state == .running
         let collapsed = Set(model.collapsed)
         let current = found.indices.contains(match) ? found[match] : nil
         let speaking = model.speaker.current?.id
         let plan = feed.progress
-        let readOnly = model.unreachableWorker(info) != nil
+        // An ended agent hears no answer either while its sandbox is down.
+        let readOnly = gone != nil || info?.sandbox?.stateLabel != nil
         for (index, row) in rows.enumerated() {
             let start = row.messages[0]
             var look = RowLook(row: Self.steady(row))
@@ -480,7 +452,6 @@ struct ChatView: View {
             look.thread = drawn.threads[start.id]
             look.routine = drawn.routine[start.id]
             look.routineOpen = openRuns.contains(start.id)
-            look.place = places[index]
             if let newest, ids.contains(newest) {
                 look.latest = newest
                 look.running = running
@@ -501,7 +472,10 @@ struct ChatView: View {
             look.readOnly = readOnly
             look.marked = Self.marked(row, drawn.interrupted)
             look.tools = Self.toolState(row, topic: topic, details: model.toolDetails)
-            items.append(ChatItem(id: row.id, revision: Self.revision(row, look), look: .row(look)))
+            let asks = row.messages.contains { message in
+                look.looks[message.id].map { message.takesAnswer($0, shared: look.shared, readOnly: look.readOnly) } ?? false
+            }
+            items.append(ChatItem(id: row.id, revision: Self.revision(row, look), look: .row(look), asks: asks))
         }
         // This device ended the turn: said under its last message, until a newer one
         // or until the server marks that message itself.
@@ -531,11 +505,14 @@ struct ChatView: View {
     @ViewBuilder func cell(_ item: ChatItem) -> some View {
         Group {
             switch item.look {
-            case .row(let look): rowView(look).environment(\.chatRowID, look.row.id)
+            case .row(let look): rowView(look).coordinateSpace(.named(CardSpace.name)).environment(\.chatRowID, look.row.id)
             case .line(let line): lineView(item.id, line)
             }
         }
-        .padding(.horizontal, 12)
+        // At its own height, as a message (`MessageRow`) and each of its parts (`MessageParts`) are: given one,
+        // isim measures a stack three times over for every stack around it.
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, Quiet.Metrics.chatEdge)
         .frame(maxWidth: .infinity)
     }
 
@@ -562,6 +539,7 @@ struct ChatView: View {
             ProgressView("Loading history")
                 .padding(.top, 120)
         } else if kind == "starting" {
+            // Its start's card says so, over the message box.
             Color.clear.frame(height: 120)
         } else if kind == "starting state" {
             ProgressView(AgentState.starting.label)
@@ -570,15 +548,13 @@ struct ChatView: View {
             ProgressView("Loading messages")
                 .padding(.top, 120)
         } else if kind.hasPrefix("away"), let away = model.unreachableWorker(info) {
-            ContentUnavailableView(
-                "\(away.name) can't be reached", systemImage: "server.rack",
-                description: model.pairedWorker != nil ? nil
-                    : Text(model.unreachableDirect ? "Its messages show once the coordinator is back." : "Its messages show once it links again."))
+            EmptyState(
+                "\(away.name) can't be reached",
+                model.pairedWorker != nil ? nil
+                    : model.unreachableDirect ? "Its messages show once the coordinator is back." : "Its messages show once it links again.")
                 .padding(.top, 80)
         } else {
-            ContentUnavailableView(
-                "No messages yet", systemImage: "bubble.left.and.bubble.right",
-                description: info?.ended == nil ? Text("Send a prompt to start.") : nil)
+            EmptyState("No messages yet", info?.ended == nil ? "Send a prompt to start." : nil)
                 .padding(.top, 80)
         }
     }
@@ -607,30 +583,31 @@ struct ChatView: View {
     }
 
     private func messageRow(_ message: Message, _ drawn: MessageLook, _ look: RowLook, first: Bool) -> some View {
-        MessageRow(
+        let above = ChatBubble.above(first: first)
+        return MessageRow(
             message: message, look: drawn,
             latest: message.id == look.latest, running: message.id == look.latest && look.running,
             reply: { replyTo = $0 }, open: { reading = $0 },
-            toggle: { toggleCollapsed(message.id) }, thread: look.thread, place: look.place,
+            toggle: { toggleCollapsed(message.id) }, thread: look.thread,
             collapsed: look.collapsed.contains(message.id), shared: look.shared,
             readOnly: look.readOnly, speaking: look.speaking == message.id
         )
         .equatable()
-        .padding(.top, first ? 8 : 0)
+        .padding(.top, above)
         .overlay {
             if look.match == message.id {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: Quiet.Metrics.cardRadius, style: .continuous)
                     .strokeBorder(Color.app, lineWidth: 2)
-                    .padding(.top, first ? 8 : 0)
+                    .padding(.top, above)
                     .allowsHitTesting(false)
             }
         }
         .background {
             // The reply a reference opened, lit up for a moment.
             if look.highlighted == message.id {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: Quiet.Metrics.cardRadius, style: .continuous)
                     .fill(Color.app.opacity(0.16))
-                    .padding(.top, first ? 8 : 0)
+                    .padding(.top, above)
                     .padding(-6)
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -654,7 +631,6 @@ struct ChatView: View {
             hidesToolCalls: !showToolCalls, dark: colorScheme == .dark, sender: sender, replies: look.replies, names: names(message))
     }
 
-    /// What the rows UIKit draws do, as `MessageRow` does.
     /// The chats a plan's items link to, by their names here.
     private func names(_ message: Message) -> [String: String] {
         guard let progress = message.progress else { return [:] }
@@ -667,13 +643,15 @@ struct ChatView: View {
         return names
     }
 
+    /// What the rows UIKit draws do, as `MessageRow` does.
     var bubbleActions: ChatBubble.Actions {
         ChatBubble.Actions(
             reply: { replyTo = $0 },
             read: { reading = $0 },
             toggle: { toggleCollapsed($0) },
             think: { [model, puller] id in
-                puller.holdPlace()
+                // The list holds the thoughts opened.
+                puller.holdPlace(in: model.isCollapsed(id) ? nil : rowId(for: id))
                 model.toggleCollapsed(id)
             },
             listen: { [model, showToolCalls] message in
@@ -701,7 +679,6 @@ struct ChatView: View {
             })
     }
 
-    /// The entry a message shows in: its own row, or its folded run's.
     /// Scrolls to a search match; one inside a folded run opens the run first.
     func showMatch(_ id: String) {
         let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
@@ -713,6 +690,12 @@ struct ChatView: View {
         puller.scroll(to: rowId(for: id), center: true, animated: true)
     }
 
+    /// A message drawn here.
+    private func message(_ id: String) -> Message? {
+        feed.rows(options(rows: window)) { model.rows(topic, $0) }.rows.lazy.flatMap(\.messages).first { $0.id == id }
+    }
+
+    /// The entry a message shows in: its own row, or its folded run's.
     func rowId(for message: String) -> String {
         let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
         if let run = drawn.run(holding: message) { return run }
@@ -790,7 +773,6 @@ extension ChatView {
         }
     }
 
-    /// Collapsing shrinks the content under the reader; keep the message in view.
     /// Opens or folds a routine run; where the reader is stays.
     func toggleRun(_ id: String) {
         Haptics.select()
@@ -800,14 +782,16 @@ extension ChatView {
         }
     }
 
+    /// Opens a message's text where it stands, or folds it, which shrinks the content under the reader: the message stays in view.
     func toggleCollapsed(_ id: String) {
-        let collapsing = !model.isCollapsed(id)
-        puller.holdPlace()
+        // One sent in the owner's place starts folded: for it the list holds those opened.
+        let folds = model.isCollapsed(id) == (message(id)?.origin != nil)
+        puller.holdPlace(in: folds ? nil : rowId(for: id))
         model.toggleCollapsed(id)
-        guard collapsing else { return }
+        guard folds else { return }
         Task { @MainActor in
             await Task.yield()
-            puller.scroll(to: rowId(for: id), center: true, animated: true)
+            puller.scroll(to: rowId(for: id), center: true, animated: true, keeps: true)
         }
     }
 

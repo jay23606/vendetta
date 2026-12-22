@@ -38,16 +38,16 @@ final class ChatFacts {
     }
 }
 
-/// The composer's settings as one line of plain text: model, effort, permission mode, context use. A tap opens the
-/// agent's usage, where model and effort change.
+/// What the agent runs with, in the message box: "Opus 5.5 · xhigh · bypass". How full its context is
+/// takes the permission mode's place once that is much. A tap opens its info sheet, where they change.
 struct ComposerSettings: View {
     let facts: ChatFacts
-    /// The harness's permission mode, as the topic reports it; none where it reports none.
-    var permission: String? = nil
+    /// The agent's permission mode as its harness names it.
+    var mode: String?
     var open: () -> Void
 
-    /// The mode in words, from the kit: the default one reads as nothing. Each name crosses once,
-    /// so drawing the line never calls the kit.
+    /// The permission mode in words, from the kit: the default one reads as nothing. Each name crosses
+    /// once, so drawing never calls the kit.
     @MainActor private static var worded: [String: String?] = [:]
 
     @MainActor static func words(_ mode: String?) -> String? {
@@ -58,26 +58,46 @@ struct ComposerSettings: View {
         return label
     }
 
-    private var line: String? {
-        guard let name = facts.modelName else { return nil }
-        var parts = [name]
-        if let effort = facts.effort { parts.append(effort) }
-        if let mode = Self.words(permission) { parts.append(mode) }
-        if let context = facts.context { parts.append("\(Int((context * 100).rounded()))% context") }
-        return parts.joined(separator: " · ")
+    /// The kit's words for how full a context is, asked once a percent: none until it is much.
+    @MainActor private static var contexts: [Int: String?] = [:]
+
+    @MainActor static func words(context: Double?) -> String? {
+        guard let context else { return nil }
+        let percent = UsageBand.percent(context)
+        if let known = contexts[percent] { return known }
+        let words = contextWords(percent: UInt32(max(0, percent)))
+        contexts[percent] = .some(words)
+        return words
     }
 
     var body: some View {
-        if let line {
+        if let name = facts.modelName {
+            let context = Self.words(context: facts.context)
+            let settings = [name, facts.effort, context == nil ? Self.words(mode) : nil].compactMap { $0 }
             Button {
                 Haptics.select()
                 open()
             } label: {
-                Text(line).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
-                    .frame(minHeight: 32).contentShape(Rectangle())
+                HStack(spacing: 0) {
+                    Text(settings.joined(separator: " · "))
+                        .foregroundStyle(Quiet.ink2)
+                        .lineLimit(1)
+                    if let context, let used = facts.context {
+                        // Whole: the names before it give way.
+                        (Text(" · ").foregroundColor(Quiet.ink2)
+                            + Text(context).foregroundColor(UsageBand(used) == .red ? Quiet.alarmInk : Quiet.askInk))
+                            .monospacedDigit().fixedSize()
+                    }
+                }
+                .font(.footnote)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Opens the agent's usage and model")
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Opens the agent's info, where they change")
             .accessibilityIdentifier("composer-settings")
         }
     }

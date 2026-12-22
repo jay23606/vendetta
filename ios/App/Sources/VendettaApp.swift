@@ -70,6 +70,8 @@ struct VendettaApp: App {
                     let named = ProcessInfo.processInfo.environment["MUX_TYPE_SIZE"]
                     if let match = DynamicTypeSize.allCases.first(where: { "\($0)" == named }) { size = match }
                 }
+                // MUX_WIDTH=320 draws as wide as a small phone.
+                .frame(maxWidth: ProcessInfo.processInfo.environment["MUX_WIDTH"].flatMap(Double.init).map { CGFloat($0) })
             }
         #else
             RootView()

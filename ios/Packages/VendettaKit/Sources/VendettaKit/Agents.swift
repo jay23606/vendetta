@@ -27,6 +27,8 @@ public struct HistoryEntry: Equatable, Sendable, Identifiable {
     public var deletesMs: Int64?
     /// The sandbox the agent runs in; nil for the host's own.
     public var sandbox: WireAgentSandbox?
+    /// Whose shared project it is in; nil for one of this person's.
+    public var shared: WireSharedFrom?
     /// The project file that declares the agent.
     public var declared: WireDeclared?
     /// Its picture: its chat's, else the one Vendetta drew for the conversation.
@@ -47,6 +49,7 @@ public struct HistoryEntry: Equatable, Sendable, Identifiable {
         ephemeral = wire.ephemeral && !wire.kept
         deletesMs = (exited || ephemeral) && !wire.kept ? wire.deletes_ms : nil
         sandbox = wire.sandbox
+        shared = wire.shared
         declared = wire.declared
         picture = ChatPicture(wire: wire.avatar)
     }
@@ -76,9 +79,17 @@ public struct HistoryEntry: Equatable, Sendable, Identifiable {
     }
 
     /// History's sections: the unmuted on top, live then exited, and the
-    /// muted below them (owner, 2026-12-08), each in the order given.
-    public static func sections(_ entries: [HistoryEntry]) -> (live: [HistoryEntry], exited: [HistoryEntry], muted: [HistoryEntry]) {
-        (entries.filter { !$0.muted && !$0.exited }, entries.filter { !$0.muted && $0.exited }, entries.filter(\.muted))
+    /// muted below them (owner, 2026-12-08), each newest first by the time its rows show, `active`;
+    /// those of one time keep the order given. One without a time is only starting, and comes first.
+    public static func sections(
+        _ entries: [HistoryEntry], active: (HistoryEntry) -> Date
+    ) -> (live: [HistoryEntry], exited: [HistoryEntry], muted: [HistoryEntry]) {
+        let times = entries.map { entry -> Date in
+            let time = active(entry)
+            return time.timeIntervalSince1970 == 0 ? .distantFuture : time
+        }
+        let entries = entries.indices.sorted { times[$0] != times[$1] ? times[$0] > times[$1] : $0 < $1 }.map { entries[$0] }
+        return (entries.filter { !$0.muted && !$0.exited }, entries.filter { !$0.muted && $0.exited }, entries.filter(\.muted))
     }
 
     public func matches(_ query: String) -> Bool {
@@ -208,26 +219,23 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
         picksPlace = view.picksPlace
     }
 
-    /// The project as the kit's launch reads it (`launch::LaunchProject`).
+    /// The project as the kit's launch reads it; `sandbox`: its chats run in one, and `gone`: picked, no longer listed.
+    func launch(sandbox: Bool = false, gone: Bool = false) -> LaunchProjectJSON {
+        LaunchProjectJSON(
+            name: name, cwd: cwd, record: record, group: group, by: sharedBy, default_place: defaultPlace, places: places, chats: isChats,
+            sandbox: sandbox, gone: gone)
+    }
+
     private var kitJSON: String {
-        struct Project: Encodable {
-            var name, cwd: String
-            var record, group: String?
-            var default_place: String
-            var places: [WireProjectPlace]
-            var chats: Bool
-        }
-        let project = Project(
-            name: name, cwd: cwd, record: record, group: group, default_place: defaultPlace, places: places, chats: isChats)
-        return (try? JSONEncoder().encode(project)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        (try? JSONEncoder().encode(launch())).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
     }
 
     /// `place` as views show it, one of `places`.
     public func view(_ place: WireProjectPlace) -> PlaceView {
         placeViews.first { $0.place == place.place }
             ?? PlaceView(
-                place: place.place, title: place.place, name: place.place, chip: place.place, detail: "", note: "",
-                status: "", starts: false, sandbox: place.kind == .sandbox, newSandbox: false, glyph: "desktop")
+                place: place.place, title: place.place, name: place.place, host: nil, sandboxName: nil,
+                detail: "", note: "", status: "", starts: false, sandbox: place.kind == .sandbox, newSandbox: false, glyph: "desktop")
     }
 
     public init(choice: WireProjectChoice) {
@@ -261,14 +269,13 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
             ?? places.first { $0.place == defaultPlace } ?? places.first
     }
 
-    /// What `create` names for an agent on `place`: its record and, away from
-    /// the default, the place; Chats names nothing but another worker's place,
-    /// and a project with no record its folder.
-    public func createArgs(place chosen: String?) -> [String: JSON] {
-        let json = kitJSON
-        let args = launchCreateArgs(project: json, chosen: chosen)
-        if case .object(let fields) = try? JSON.parse(args) { return fields }
-        return [:]
+    /// The place a chat runs on, by its worker (`own`: the one the app talks
+    /// to) and sandbox; nil when the project has none there.
+    public func place(ofChat worker: WireTopicWorker?, own: Bool, sandbox: String?) -> WireProjectPlace? {
+        guard let json = try? JSONEncoder().encode(places) else { return nil }
+        let chat = KitChatPlace(worker: worker?.id, name: worker?.name, own: own, sandbox: sandbox)
+        let place = placementOfChat(places: String(decoding: json, as: UTF8.self), chat: chat)
+        return places.first { $0.place == place }
     }
 
     /// The projects a new agent can start in: Chats first, then the server's,
@@ -284,6 +291,15 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     public static func search(_ projects: [ProjectSession], _ query: String) -> [ProjectSession] {
         launchSearch(names: projects.map(\.name), cwds: projects.map(\.cwd), query: query).map { projects[Int($0)] }
     }
+}
+
+/// `launch::LaunchProject`.
+struct LaunchProjectJSON: Encodable {
+    var name, cwd: String
+    var record, group, by: String?
+    var default_place: String
+    var places: [WireProjectPlace]
+    var chats, sandbox, gone: Bool
 }
 
 /// A project search: the kit finds the projects as the query or the
@@ -395,19 +411,6 @@ extension Array where Element == WireHarness {
 
     /// The ones a new agent can run, in the server's order.
     public var launchable: [WireHarness] { filter(\.launchable) }
-
-    /// The launchable ones a sandbox runs.
-    public var inSandboxes: [WireHarness] { filter { $0.launchable && $0.capabilities.contains("sandboxes") } }
-
-    /// The harness a launch in a sandbox names, as the worker picks one: the
-    /// chosen one when sandboxes run it, else the default when they do, else
-    /// Claude, else the first they run; nil when they run none.
-    public func sandboxProvider(_ chosen: String, default fallback: String?) -> String? {
-        let ids = inSandboxes.map(\.id)
-        if ids.contains(chosen) { return chosen }
-        if let fallback, ids.contains(fallback) { return fallback }
-        return ids.contains("claude") ? "claude" : ids.first
-    }
 }
 
 /// What a new agent can run with, as `agents options` lists it.
@@ -422,7 +425,7 @@ public struct LaunchOptions: Equatable, Sendable {
     /// where they differ from each provider's `team`.
     public var projectTeams: [String: [String: WireLaunchChoice]]
 
-    /// The options as received, which the kit's Login row and placement read.
+    /// The options as received, which the kit's form reads.
     public var json: String
 
     public init(
@@ -477,24 +480,13 @@ public struct LaunchOptions: Equatable, Sendable {
 }
 
 /// The model and effort chosen for a new agent; nil leaves the provider's own.
-public struct LaunchPick: Equatable, Sendable {
+public struct LaunchPick: Equatable, Sendable, Encodable {
     public var model: String?
     public var effort: String?
 
     public init(model: String? = nil, effort: String? = nil) {
         self.model = model
         self.effort = effort
-    }
-
-    /// What still applies after the provider changes from `old` to `new`:
-    /// everything for the same provider, else a model the new one suggests
-    /// and an effort it takes.
-    public func kept(from old: LaunchChoices?, to new: LaunchChoices?) -> LaunchPick {
-        let same = old != nil && new != nil && old?.provider == new?.provider
-        let kept = launchKeptPick(
-            pick: KitLaunchPick(model: model, effort: effort), same: same, models: new?.models.map(\.id) ?? [],
-            efforts: new?.efforts ?? [])
-        return LaunchPick(model: kept.model, effort: kept.effort)
     }
 
     /// A typed model as the worker takes it; nil if it is not one.
@@ -507,8 +499,7 @@ public struct LaunchPick: Equatable, Sendable {
         self.init(model: wire?.model, effort: wire?.effort)
     }
 
-    /// Neither chosen: both are the fallback's.
-    public var isEmpty: Bool { model == nil && effort == nil }
+    init(_ kit: KitLaunchPick) { self.init(model: kit.model, effort: kit.effort) }
 
     /// The parts chosen, as the wire takes them; a part left out is the fallback's.
     public var fields: [String: JSON] {
@@ -530,12 +521,16 @@ public struct LaunchPick: Equatable, Sendable {
 
 /// A running agent moved to another model, effort, or both: `agents set_choice`.
 public enum AgentChoice {
-    /// Whether the chat's agent takes a change: it runs here, not on a
-    /// sandbox or another person's share, and its provider changes model and
-    /// effort live.
+    /// Whether the chat's agent could take a change: it runs here, not on a
+    /// sandbox or another person's share.
+    public static func possible(_ topic: Topic?) -> Bool {
+        guard let topic else { return false }
+        return topic.state != .exited && topic.shared == nil && topic.sandbox == nil
+    }
+
+    /// Whether it takes one now: its provider changes model and effort live too.
     public static func offered(_ topic: Topic?, _ choices: LaunchChoices?) -> Bool {
-        guard let topic, topic.state != .exited, topic.shared == nil, topic.sandbox == nil else { return false }
-        return choices?.live == true
+        possible(topic) && choices?.live == true
     }
 
     /// `set_choice`'s arguments: only the part changed.
@@ -569,12 +564,6 @@ public struct TeamChoices: Equatable, Sendable {
     /// One provider's choice; empty when it has none.
     public subscript(provider: String) -> LaunchPick {
         choices[provider] ?? LaunchPick()
-    }
-
-    /// A new manager's `team` for `create`: the provider's chosen parts, or nil
-    /// when both are the fallback's, so the create leaves `team` out.
-    public static func create(provider: String, _ pick: LaunchPick) -> JSON? {
-        pick.isEmpty ? nil : .object([provider: .object(pick.fields)])
     }
 
     /// `set_team_choice`'s arguments: the provider's whole pair, a part left
@@ -766,11 +755,11 @@ public struct AgentInfo: Decodable, Equatable, Sendable {
         case asOfMs = "as_of_ms"
     }
 
-    /// Its logins as details show them: "Claude: Coordinator · Codex: This
-    /// worker"; nil when it reports none.
-    public var loginsLine: String? {
+    /// Its logins as details show them, `host` its computer by name: "Claude on
+    /// the coordinator · Codex on desk"; nil when it reports none.
+    public func loginsLine(on host: String?) -> String? {
         guard let logins, !logins.isEmpty else { return nil }
-        return logins.map { "\(wordsLoginName(provider: $0.provider.rawValue)): \(wordsLoginSource(source: $0.source.rawValue))" }.joined(separator: " · ")
+        return logins.map { wordsLogin(provider: $0.provider.rawValue, source: $0.source.rawValue, host: host) }.joined(separator: " · ")
     }
 
     /// The declared name of the harness whose usage it is.
@@ -809,18 +798,6 @@ public func staleFor(_ staleMs: Int64?, now: Date = Date()) -> String? {
 public func limitResets(_ resetsMs: Int64?, now: Date = Date()) -> String? {
     let words = wordsLimitResets(resetsMs: resetsMs, nowMs: Int64(now.timeIntervalSince1970 * 1000))
     return words.isEmpty ? nil : words
-}
-
-/// Background work keeping an ended turn running, as its chat says it in
-/// place of a turn's timer: "Background · 2 jobs · 12m", since the turn ended.
-public func backgroundLine(_ work: WireTopicBackground, now: Date = Date()) -> String {
-    Spans.background(work, now: now)
-}
-
-/// A limited agent's state as its row says it: "Usage limit · Resets in 2h
-/// 10m", or "Usage limit" alone when the reset time is unknown.
-public func limitedLine(_ resetsMs: Int64?, now: Date = Date()) -> String {
-    [AgentState.limited.label, limitResets(resetsMs, now: now)].compactMap { $0 }.joined(separator: " · ")
 }
 
 /// When auto-delete removes a stopped conversation, as its row says it: in

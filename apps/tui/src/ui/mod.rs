@@ -189,7 +189,7 @@ enum Mode {
     /// An agent's open question or approval, answered in place.
     Peek(Box<states::Peek>),
     /// Confirming that the tagged agents' open approvals are allowed once.
-    Approve(Vec<states::Pending>),
+    Approve(Box<states::Approving>),
 }
 
 struct App {

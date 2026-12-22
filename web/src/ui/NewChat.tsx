@@ -1,40 +1,43 @@
-// The new chat screen: one big composer, the project and ephemeral at its top, under them
-// the project's place, and what the agent runs on as chips. Send starts an agent with the text as its first
-// message; To Master sends it to the Master's chat instead.
-import { ArrowUp, Camera, Check, ChevronDown, Crown, Folder, ImagePlus, Paperclip, Plus, Search, Flame } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// New agent: the message box with, under its text, where the agent starts and what it runs on as one row of
+// quiet choices. Start starts an agent with the text as its first message; To Master sends it to the Master's
+// chat instead.
+import { Camera, ChevronDown, Crown, ImagePlus, Mic, Paperclip, Plus, Search, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { readPaste } from "../kit/clipboard";
-import { type Choice, type LaunchProject, choiceArgs, launchableProviders, sandboxOnlyWords, sandboxProvider, sandboxProviders, launchNote, launchPlace, defaultLabel, defaultProject, idleWords, keepChoice, launchKey, launchProjects, launchWhere, sharedProjects, CHATS_NOTE, modelName, modelProblem, providerChoices, rankProjects, shortPath, teamArg } from "../kit/launch";
+import { type LaunchProject, defaultProject, idleWords, launchKey, launchProjects, rankProjects, sharedProjects } from "../kit/launch";
+import { NEW_AGENT_WORDS, type ProjectRow } from "../kit/newAgent";
 import { withDraft } from "../kit/forward";
+import { duration } from "../kit/media";
 import { Recorder, type VoiceNote } from "../model/recorder";
 import { readLocal, writeLocal } from "../model/storage";
 import { type Outgoing, store, useApp } from "../model/store";
-import { Button, Dialog, Menu, type MenuItem, ProviderIcon, Spinner, cx, providerName, useMenu } from "./common";
+import { Button, Menu, Spinner, Switch, useMenu } from "./common";
 import { AttachmentTray, RecordingBar, VoiceButton, attachAll, prepareFiles } from "./Composer";
 import { PhotoEditor } from "./PhotoEditor";
 import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
-import { PlaceLine, PlacePicker } from "./Places";
-import { HOST, shownPlace, startsThere } from "../kit/places";
-import { harnessVerdict, loginValue, useAllowedPick, useLoginPick } from "./loginPick";
-import { placementNotes } from "../kit/placement";
+import { PlacePicker } from "./Places";
+import { CHATS } from "../kit/constants";
+import { heldProject, useNewAgent, useProjectRows } from "./newAgentForm";
 import { ChoicePicker, teamDefaults } from "./TeamChoices";
-import { highlight } from "./TopicRow";
+import { HostPick, LoginMenu, MenuButton, ProjectOption, ProjectSquare, ProviderMenu } from "./picks";
 import { finePointer } from "./viewport";
 
 const DRAFT = "newChatDraft";
+/** The project list's tallest, and its distance from its button and the window's edge. */
+const PANEL = 420;
+const GAP = 8;
 
 /**
  * `draft`, from a page's New agent, leads the first message, before what was
  * left typed here; `project` is picked when it is one of the list's.
  */
-export function NewChat({ project: from, draft, inTeam, onClose }: { project?: string; draft?: string; inTeam?: string; onClose: () => void }) {
+export function NewChat({ project: from, place: startOn, draft, inTeam, onClose }: { project?: string; /** The place picked to begin with, where the project has it. */ place?: string; draft?: string; inTeam?: string; onClose: () => void }) {
   const listed = useApp((s) => s.projects);
   const groups = useApp((s) => s.state.groups);
   const shared = useMemo(() => sharedProjects(groups), [groups]);
   const projects = useMemo(() => (listed || shared.length ? launchProjects(listed ?? [], shared) : undefined), [listed, shared]);
   const options = useApp((s) => s.launchOptions);
   const online = useApp((s) => s.link.kind === "online");
-  const harnesses = useApp((s) => s.harnesses);
   const voiceOn = useApp((s) => s.state.transcription);
   // The Master's chat as the list shows it: the most recently active of them, as an
   // owner with older, exited Master chats has several.
@@ -46,15 +49,11 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
   const [attachments, setAttachments] = useState<Outgoing[]>([]);
   /** The attached photo open in the editor, by its place. */
   const [editing, setEditing] = useState<number>();
-  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const [picked, setPicked] = useState<LaunchProject>();
+  /** A voice note whose start was refused, kept to be sent once one can. */
+  const [note, setNote] = useState<VoiceNote>();
   const [ephemeral, setEphemeral] = useState(false);
   const [kind, setKind] = useState<"agent" | "manager">("agent");
-  const [provider, setProvider] = useState<string>(() => readLocal("newAgentProvider", ""));
-  const [choice, setChoice] = useState<Choice>({ model: "", effort: "" });
-  const [teamPick, setTeamPick] = useState<Choice>({ model: "", effort: "" });
-  const [choosing, setChoosing] = useState(false);
-  /** The place picked for the project; none is its default. */
-  const [placePick, setPlacePick] = useState<string>();
   const [pickingPlace, setPickingPlace] = useState(false);
   const [busy, setBusy] = useState<"start" | "master" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,9 +64,6 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
   const camera = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const attachMenu = useMenu();
-  const providerMenu = useMenu();
-  const loginMenu = useMenu();
-  const kindMenu = useMenu();
   const recorderRef = useRef<Recorder>(null);
   if (!recorderRef.current) {
     recorderRef.current = new Recorder();
@@ -89,70 +85,46 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
   }, [online]);
   useEffect(() => writeLocal(DRAFT, text), [text]);
 
-  const project = (picked !== undefined ? projects?.find((p) => launchKey(p) === picked) : undefined) ?? (projects ? defaultProject(projects, from) : undefined);
-  // Another project starts on its own default.
-  const projectKey = project && launchKey(project);
-  useEffect(() => setPlacePick(undefined), [projectKey]);
-  // Where it starts: a shared project, one with no record, and Chats with only this host list no places.
-  const place = shownPlace(project, placePick);
-  const placeRefuses = !!place && !startsThere(place, !!project?.chats);
-  const sandboxOnly = (p: LaunchProject) => !!p.group || store.launchPlace(p.name) === "sandbox";
-  const inSandbox = !!project && sandboxOnly(project);
-  // In a sandbox, the chosen harness when sandboxes run it, else one they do.
-  const chosenProvider = inSandbox ? (sandboxProvider(harnesses, provider, options?.default_provider) ?? "") : provider;
-  const offered = providerChoices(options, chosenProvider);
-  // What the place denies, by its name; this worker's own is `host`. The login it starts on, and the models offered: that login's.
-  const placeKey = place?.place ?? HOST;
-  const { row, login, choices, pick: pickLogin, arg: loginArg, reset: resetLogin } = useLoginPick(options, placeKey, offered);
+  const project = heldProject(projects, picked) ?? (projects ? defaultProject(projects, from) : undefined);
   const managing = kind === "manager";
-  const problem = modelProblem(choice.model) ?? (managing ? modelProblem(teamPick.model) : undefined);
+  const [startsAt] = useState(() => (startOn ? { project: from ?? CHATS, place: startOn } : undefined));
+  const { form, provider, choices, choice, team, lostPlace, pickPlace, pickProvider, pickLogin, setChoice, setTeam } = useNewAgent({ project, manager: managing, place: startsAt });
+  const rowOf = useProjectRows(projects, provider, form.provider);
   const after = idleWords(options?.ephemeral_after_ms ?? 30 * 60_000);
   const filled = !!text.trim() || attachments.length > 0;
   // Photos and files go with a new agent's first message, never a manager's request; voice goes with both.
-  const admin = useApp((s) => s.state.admin);
-  const startsAt = inSandbox ? "sandbox" : project ? store.launchPlace(project.name) : launchPlace(admin, false);
   const uploading = useApp((s) => s.creatingUpload);
   const takesFiles = !managing;
   const filesRefused = attachments.length > 0 && !takesFiles;
 
-  /** Picks harness `value`; one the place moved to is not remembered as the owner's. */
-  const changeProvider = (value: string, remember = true) => {
-    // A harness the place refuses takes no pick, wherever a control lets it through.
-    if (!inSandbox && harnessVerdict(options, placeKey, value).denied && !harnessVerdict(options, placeKey, provider).denied) return;
-    const next = providerChoices(options, value);
-    setChoice(keepChoice(choice, choices, next));
-    setTeamPick(keepChoice(teamPick, choices, next));
-    setProvider(value);
-    // Another harness starts on its own default login.
-    resetLogin();
-    if (remember) writeLocal("newAgentProvider", value);
-  };
-  // A place that denies the chosen harness moves the pick to one it allows; a model of another login is dropped.
-  const harnessDenied = useAllowedPick({ options, harnesses, place: placeKey, provider, active: !inSandbox, changeProvider: (p) => changeProvider(p, false), offered, choices, login, model: choice.model, clearModel: () => setChoice({ ...choice, model: "" }) });
-  // What the place refuses, harnesses first, then the chosen harness's logins; none in a sandbox project.
-  const loginLabel = row?.find((l) => loginValue(l) === loginValue(login))?.label ?? "None allowed here";
-  const notes = inSandbox ? [] : placementNotes(options, placeKey, provider, providerName);
-  const canStart = filled && !!project && !problem && busy === null && !filesRefused && !placeRefuses && !harnessDenied;
+  /** Why nothing starts there as picked, typed or spoken. */
+  const refused = form.refused ?? undefined;
+  /** The place or project itself is why, said under the choices. */
+  const blocked = !!refused && refused === form.note;
+  const both = !!note && filled;
+  const canStart = (filled || !!note) && !both && !refused && busy === null && !filesRefused;
+  // What a start was refused for may be past once it starts elsewhere, or what refuses it changes.
+  const where = JSON.stringify(form.create);
+  useEffect(() => setError(null), [where, form.refused]);
 
   const finish = () => {
     writeLocal(DRAFT, "");
     onClose();
   };
 
-  const start = async (voice?: VoiceNote) => {
-    if (!project || busy !== null || problem || placeRefuses) return;
-    if (!voice && !filled) return;
+  const start = async (voice = note) => {
+    if (!project || busy !== null || (!voice && !filled)) return;
+    if (refused) return setError(refused);
+    if (voice && filled) return;
     setBusy("start");
     setError(null);
     const typed = text.trim();
     // Sent: the draft goes, and comes back only if the start is refused.
     writeLocal(DRAFT, "");
-    const where = { ...launchWhere(project, placePick), ...(ephemeral ? { ephemeral: true } : {}), ...(inTeam ? { inTeam } : {}) };
-    const runs = { provider: chosenProvider || undefined, ...choiceArgs(choice), ...(inSandbox ? {} : loginArg) };
-    const outcome =
-      managing
-        ? await store.createAgent({ ...where, ...runs, manager: true, members: [], task: voice ? undefined : typed, team: teamArg(choices?.provider, teamPick), voice })
-        : await store.createAgent({ ...where, ...runs, prompt: typed || undefined, attachments: attachments.length ? attachments : undefined, voice });
+    const launch = { ...form.create, ...(ephemeral ? { ephemeral: true } : {}), ...(inTeam ? { inTeam } : {}), voice };
+    const outcome = managing
+      ? await store.createAgent({ ...launch, manager: true, members: [], task: typed })
+      : await store.createAgent({ ...launch, prompt: typed || undefined, attachments: attachments.length ? attachments : undefined });
     setBusy(null);
     if (outcome.kind === "failed") {
       writeLocal(DRAFT, text);
@@ -161,9 +133,9 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
     finish();
   };
 
-  const toMaster = (voice?: VoiceNote) => {
-    if (!master || busy !== null) return;
-    if (voice) store.sendVoice(master, voice);
+  const toMaster = () => {
+    if (!master || busy !== null || both) return;
+    if (note) store.sendVoice(master, note);
     else {
       if (!filled) return;
       store.send(text, master, undefined, attachments);
@@ -172,33 +144,30 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
     finish();
   };
 
-  const onNote = useCallback((note: VoiceNote) => void start(note), [start]);
+  // Kept until its start is taken, so a refusal loses nothing.
+  const onNote = useCallback(
+    (spoken: VoiceNote) => {
+      setNote(spoken);
+      void start(spoken);
+    },
+    [start],
+  );
 
   const attach = async (list: File[]) => {
     const prepared = await prepareFiles(list, attachments.length);
     setAttachments((a) => attachAll(a, prepared));
   };
 
-  const providerItems: MenuItem[] = (inSandbox ? sandboxProviders(harnesses) : ["", ...launchableProviders(options, harnesses)]).map((p) => ({
-    label: p ? providerName(p) : defaultLabel(options?.default_provider ? providerName(options.default_provider) : undefined),
-    icon: p ? <ProviderIcon provider={p} size={14} decorative /> : undefined,
-    selected: chosenProvider === p,
-    ...(() => {
-      const v = inSandbox ? undefined : harnessVerdict(options, placeKey, p);
-      return v?.denied ? { disabled: true, detail: v.reason } : {};
-    })(),
-    onSelect: () => changeProvider(p),
-  }));
-  const providerLabel = chosenProvider ? providerName(chosenProvider) : options?.default_provider ? providerName(options.default_provider) : "Default";
-  const modelLabel = choice.model ? modelName(choices, choice.model) : "Default model";
-  const effortLabel = choice.effort || "default effort";
+  const toMessage = () => field.current?.focus();
 
   return (
     <dialog
       ref={dialog}
       className="new-chat"
-      aria-label="New chat"
+      aria-label={managing ? "New manager" : "New agent"}
       onCancel={(event) => {
+        // React passes on the places' own Escape, which closes them alone.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         // Escape closes an open menu first, never the screen behind it.
         if (recording || dialog.current?.querySelector("[role=menu], .project-menu__panel")) return;
@@ -213,43 +182,39 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
       }}
     >
       <div className="new-chat__panel">
-        <header className="new-chat__bar">
+        <header className="new-chat__head">
+          <h2>
+            <MenuButton
+              label="Type"
+              value={managing ? "Manager" : "Agent"}
+              shown={managing ? "New manager" : "New agent"}
+              className="new-chat__type"
+              items={[
+                { label: "Agent", detail: "Does what you ask itself", selected: !managing, onSelect: () => setKind("agent") },
+                { label: "Manager", detail: "Runs a team of agents in the project", selected: managing, onSelect: () => setKind("manager") },
+              ]}
+            />
+          </h2>
+          {inTeam && (
+            <p className="new-chat__team" data-testid="new-chat-in-team">
+              Joins {lead ?? "the manager"}'s team
+            </p>
+          )}
+          <span className="new-chat__spacer" />
+          {ephemeral && (
+            <span className="new-chat__deletes" role="status">
+              Deletes after {after} idle
+            </span>
+          )}
+          <span className="new-chat__ephemeral">
+            {!ephemeral && <span aria-hidden>Ephemeral</span>}
+            <Switch checked={ephemeral} label="Ephemeral" onChange={setEphemeral} />
+          </span>
           {/* While it starts, the screen may close: the agent still gets its message once ready. */}
-          <Button variant="ghost" onClick={onClose} disabled={recording}>
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={recording}>
             {busy === "start" ? "Close" : "Cancel"}
           </Button>
-          <span className="new-chat__spacer" />
-          <button
-            type="button"
-            className={cx("new-chat__ephemeral", ephemeral && "is-on")}
-            aria-label="Ephemeral"
-            aria-pressed={ephemeral}
-            title={ephemeral ? `Ephemeral: deletes after ${after} idle` : "Ephemeral: delete this chat once idle"}
-            onClick={() => setEphemeral(!ephemeral)}
-          >
-            <Flame size={18} aria-hidden />
-          </button>
-          <ProjectPicker projects={projects} chosen={project} runs={(p) => !sandboxOnly(p) || !provider || sandboxProviders(harnesses).includes(provider)} onPick={(p) => setPicked(launchKey(p))} />
         </header>
-        {inTeam && (
-          <p className="new-chat__note" data-testid="new-chat-in-team">
-            Joins {lead ?? "the manager"}’s team
-          </p>
-        )}
-        {project && place && <PlaceLine project={project} place={place} onOpen={() => setPickingPlace(true)} />}
-        {notes.length > 0 && (
-          <div className="new-chat__placement muted small" data-testid="new-chat-placement">
-            {notes.map((note) => (
-              <p key={note}>{note}</p>
-            ))}
-          </div>
-        )}
-        {ephemeral && (
-          <p className="new-chat__note" role="status">
-            <Flame size={13} aria-hidden /> Deletes after {after} idle
-          </p>
-        )}
-        <FormatBar field={field} className="new-chat__format" />
         {attachments.length > 0 && (
           <AttachmentTray
             attachments={attachments}
@@ -282,7 +247,7 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
               value={text}
               onChange={setText}
               label={managing ? "Request" : "First message"}
-              placeholder={managing ? "What should it get done?" : "What should it do?"}
+              placeholder={managing ? "What should the team get done?" : "What should it do?"}
               onKeyDown={(event) => {
                 // Enter starts it, as Enter sends in a chat; Shift+Enter is a new line.
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -293,59 +258,76 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
             />
           )}
         </div>
-        {busy === "start" && uploading !== undefined && <p className="muted small new-chat__starting" role="status">Uploading {Math.floor(uploading * 100)}%</p>}
-        {busy === "start" && uploading === undefined && text.trim() && !managing && <p className="muted small new-chat__starting">It gets your message once it is ready.</p>}
-        {/* Where it starts, as New agent always said. */}
-        <p className="muted small new-chat__place">{launchNote(startsAt, managing)}</p>
-        {filesRefused && <p className="muted small new-chat__refused">A manager’s request is text or a voice note: remove the attachments, or start an Agent.</p>}
-        {error && (
-          <p className="new-chat__error" role="alert">
-            {error}
-          </p>
-        )}
-        <footer className="new-chat__foot">
-          {/* A manager's request is text or a voice note, as on iOS. */}
-          {takesFiles && <Button variant="ghost" label="Attach" icon={<Plus size={20} />} onClick={attachMenu.fromButton} disabled={recording} />}
-          <div className="new-chat__chips" role="group" aria-label="Agent">
-            <button type="button" className="q-chip new-chat__chip" onClick={providerMenu.fromButton} aria-label={`Provider: ${providerLabel}`} aria-haspopup="menu">
-              {(chosenProvider || options?.default_provider) && <ProviderIcon provider={chosenProvider || options?.default_provider || ""} decorative />}
-              {providerLabel} <ChevronDown size={12} aria-hidden />
-            </button>
-            {!inSandbox && row && row.length > 0 && (
-              <button type="button" className="q-chip new-chat__chip" onClick={loginMenu.fromButton} aria-label={`Login: ${loginLabel}`} aria-haspopup="menu">
-                <span className="muted">Login</span> {loginLabel} <ChevronDown size={12} aria-hidden />
-              </button>
-            )}
-            {choices && (
-              <button type="button" className={cx("q-chip new-chat__chip", !!problem && "is-wrong")} onClick={() => setChoosing(true)} aria-label={`Model and effort: ${modelLabel}, ${effortLabel}`}>
-                <span className={cx(modelLabel === choice.model && "mono")}>{modelLabel}</span> · {effortLabel} <ChevronDown size={12} aria-hidden />
-              </button>
-            )}
-            <button type="button" className="q-chip new-chat__chip" onClick={kindMenu.fromButton} aria-label={`Type: ${managing ? "Manager" : "Agent"}`} aria-haspopup="menu">
-              {managing ? "Manager" : "Agent"} <ChevronDown size={12} aria-hidden />
+        {note && busy !== "start" && (
+          <div className="tray new-chat__note" aria-label="Voice note">
+            <span className="new-chat__spoken">
+              <Mic size={14} aria-hidden /> Voice note, {duration(note.duration * 1000)}
+            </span>
+            <button type="button" className="new-chat__unsay" onClick={() => setNote(undefined)} aria-label="Remove the voice note">
+              <X size={14} />
             </button>
           </div>
+        )}
+        <div className="new-chat__choices">
+          <ProjectPicker projects={projects} chosen={project} rowOf={rowOf} onPick={setPicked} />
+          {project && <HostPick project={project} form={form} onOpen={() => setPickingPlace(true)} />}
+          <div className="new-chat__agent" role="group" aria-label="Agent">
+            <ProviderMenu form={form} onChange={pickProvider} />
+            {form.logins.length > 1 && <LoginMenu form={form} onPick={pickLogin} />}
+            {choices && <ChoicePicker key={choices.provider} quiet provider={choices} choice={choice} onChange={setChoice} onModelEnter={toMessage} />}
+          </div>
+          {managing && choices && (
+            <div className="new-chat__team-row" role="group" aria-label="Its team">
+              <span className="new-chat__whose" aria-hidden>
+                Its team runs on
+              </span>
+              <ChoicePicker key={`team-${choices.provider}`} quiet provider={choices} choice={team} onChange={setTeam} onModelEnter={toMessage} names={{ model: "Team model", effort: "Team effort" }} defaults={teamDefaults(choices, options, project?.name)} />
+            </div>
+          )}
+        </div>
+        <div className="new-chat__notes">
+          {form.note && (
+            <p className={blocked ? "new-chat__where is-refused" : "new-chat__where"} role={blocked ? "alert" : undefined}>
+              {form.note}
+            </p>
+          )}
+          {form.notes.length > 0 && (
+            <div className="placement" data-testid="new-chat-placement">
+              {form.notes.map((note) => (
+                <p key={note}>{note}</p>
+              ))}
+            </div>
+          )}
+          {busy === "start" && uploading !== undefined && <p role="status">Uploading {Math.floor(uploading * 100)}%</p>}
+          {busy === "start" && uploading === undefined && text.trim() && !managing && <p>It gets your message once it is ready.</p>}
+          {both && <p className="new-chat__refused">A voice note goes alone: clear the message, or remove the note.</p>}
+          {filesRefused && <p className="new-chat__refused">A manager's request is text or a voice note: remove the attachments, or start an Agent.</p>}
+          {error && error !== form.note && (
+            <p className="new-chat__error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <footer className="new-chat__foot">
+          {/* A manager's request is text or a voice note, as on iOS. */}
+          {takesFiles && <Button variant="ghost" label="Attach" icon={<Plus size={18} />} onClick={attachMenu.fromButton} disabled={recording} />}
+          <FormatBar field={field} className="new-chat__format" />
           <span className="new-chat__spacer" />
-          {/* Always there for an agent, beside the mic while empty, waiting for something to send. */}
+          {/* Always there for an agent, waiting for something to send. */}
           {master && !managing && !inTeam && (
-            <Button variant="secondary" icon={<Crown size={15} />} onClick={() => toMaster()} disabled={!filled || busy !== null || recording} title="Send this to the Master’s chat instead">
-              To Master
+            <Button variant="ghost" className="new-chat__master" icon={<Crown size={15} />} onClick={toMaster} disabled={!(filled || note) || both || busy !== null || recording} label={NEW_AGENT_WORDS.to_master_said} title="Send this to the Master's chat instead">
+              {NEW_AGENT_WORDS.to_master}
             </Button>
           )}
-          {!filled && (voiceOn || recording) ? (
-            <VoiceButton recorder={recorder} onNote={onNote} cancelling={cancelling} setCancelling={setCancelling} />
-          ) : (
-            <button
-              type="button"
-              className="send-button"
-              onClick={() => void start()}
-              disabled={!canStart}
-              aria-label={project ? `Start in ${project.name}` : "Send"}
-              title={`Start the ${managing ? "manager" : "agent"} (Enter)`}
-            >
-              {busy === "start" ? <Spinner size={16} label="Starting" /> : <ArrowUp size={18} />}
-            </button>
+          {/* A voice note goes alone: with something typed or attached the mic waits. */}
+          {(voiceOn || recording) && (
+            <span className="new-chat__mic">
+              <VoiceButton waits={recording ? undefined : busy !== null ? "It is starting" : note ? "Send or remove the voice note first" : filled ? "A voice note goes alone: clear the message to record one" : refused} recorder={recorder} onNote={onNote} cancelling={cancelling} setCancelling={setCancelling} />
+            </span>
           )}
+          <Button variant="primary" className="new-chat__start" busy={busy === "start"} disabled={!canStart || recording} onClick={() => void start()} label={busy === "start" ? "Starting" : project ? `Start the ${managing ? "manager" : "agent"} in ${project.name}` : "Start"} title={`Start the ${managing ? "manager" : "agent"} (Enter)`}>
+            Start
+          </Button>
         </footer>
       </div>
       <input ref={photos} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => void attach([...(e.target.files ?? [])]).then(() => (e.target.value = ""))} />
@@ -363,51 +345,13 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
           ]}
         />
       )}
-      {providerMenu.at && <Menu at={providerMenu.at} within={dialog.current} onClose={providerMenu.close} items={providerItems} />}
-      {loginMenu.at && row && (
-        <Menu
-          at={loginMenu.at}
-          within={dialog.current}
-          onClose={loginMenu.close}
-          title="Login"
-          items={row.map((l) => ({
-            label: l.label,
-            selected: loginValue(l) === loginValue(login),
-            ...(!l.allowed ? { disabled: true, detail: l.reason } : {}),
-            onSelect: () => pickLogin(loginValue(l)),
-          }))}
-        />
-      )}
-      {kindMenu.at && (
-        <Menu
-          at={kindMenu.at}
-          within={dialog.current}
-          onClose={kindMenu.close}
-          items={[
-            { label: "Agent", selected: !managing, onSelect: () => setKind("agent") },
-            { label: "Manager", hint: "Runs a team of agents in the project", selected: managing, onSelect: () => setKind("manager") },
-          ]}
-        />
-      )}
-      {choosing && choices && (
-        <Dialog title="Model and effort" onClose={() => setChoosing(false)} footer={<Button variant="primary" onClick={() => setChoosing(false)} disabled={!!problem}>Done</Button>}>
-          <div className="launch-choices">
-            <ChoicePicker key={choices.provider} provider={choices} choice={choice} onChange={setChoice} onModelEnter={() => !problem && setChoosing(false)} />
-            {managing && (
-              <ChoicePicker key={`team-${choices.provider}`} provider={choices} choice={teamPick} onChange={setTeamPick} names={{ model: "Team model", effort: "Team effort" }} defaults={teamDefaults(choices, options, project?.name)} />
-            )}
-          </div>
-        </Dialog>
-      )}
-      {pickingPlace && project && place && (
-        <PlacePicker project={project} chosen={place.place} onPick={(picked) => setPlacePick(picked === project.defaultPlace ? undefined : picked)} onClose={() => setPickingPlace(false)} />
-      )}
+      {pickingPlace && project && form.place && <PlacePicker project={project} lost={lostPlace} chosen={form.place.place} onPick={pickPlace} onClose={() => setPickingPlace(false)} />}
     </dialog>
   );
 }
 
-/** The project dropdown: a compact button with the project's name, its menu searchable when long. */
-function ProjectPicker({ projects, chosen, runs, onPick }: { projects?: LaunchProject[]; chosen?: LaunchProject; runs: (p: LaunchProject) => boolean; onPick: (p: LaunchProject) => void }) {
+/** The project's choice: its name in the row, its list searchable when long, opening where there is room. */
+function ProjectPicker({ projects, chosen, rowOf, onPick }: { projects?: LaunchProject[]; chosen?: LaunchProject; rowOf: (p: LaunchProject) => ProjectRow; onPick: (p: LaunchProject) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -424,6 +368,20 @@ function ProjectPicker({ projects, chosen, runs, onPick }: { projects?: LaunchPr
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
+  // Below its button, or above where more of the window is free.
+  useLayoutEffect(() => {
+    if (!open || !panel.current || !button.current) return;
+    const at = button.current.getBoundingClientRect();
+    const height = window.visualViewport?.height ?? window.innerHeight;
+    const below = height - at.bottom - GAP * 2;
+    const above = at.top - GAP * 2;
+    const up = below < PANEL && above > below;
+    panel.current.classList.toggle("is-up", up);
+    panel.current.style.maxHeight = `${Math.min(PANEL, up ? above : below)}px`;
+  }, [open]);
+  useEffect(() => {
+    panel.current?.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+  }, [active]);
   const pick = (p: LaunchProject) => {
     onPick(p);
     setOpen(false);
@@ -431,10 +389,10 @@ function ProjectPicker({ projects, chosen, runs, onPick }: { projects?: LaunchPr
   };
   return (
     <div className="project-menu">
-      <button ref={button} type="button" className="project-menu__button" aria-haspopup="listbox" aria-expanded={open} aria-label={`Project: ${chosen?.name ?? "none"}`} onClick={() => setOpen(!open)}>
-        <Folder size={15} aria-hidden />
-        <span className="project-menu__name">{chosen?.name ?? (!projects ? "Projects…" : projects.length ? "Choose a project" : "No projects yet")}</span>
-        <ChevronDown size={14} aria-hidden />
+      <button ref={button} type="button" className="pick pick--project" aria-haspopup="listbox" aria-expanded={open} aria-label={`Project: ${chosen?.name ?? "none"}`} onClick={() => setOpen(!open)}>
+        {chosen && <ProjectSquare project={chosen.name} />}
+        <span className="pick__value">{chosen?.name ?? (!projects ? "Projects…" : projects.length ? "Choose a project" : "No projects yet")}</span>
+        <ChevronDown size={12} className="pick__chevron" aria-hidden />
       </button>
       {open && (
         <div
@@ -465,7 +423,7 @@ function ProjectPicker({ projects, chosen, runs, onPick }: { projects?: LaunchPr
                   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                     e.preventDefault();
                     setActive((i) => Math.max(0, Math.min(found.length - 1, i + (e.key === "ArrowDown" ? 1 : -1))));
-                  } else if (e.key === "Enter" && found[active] && runs(found[active])) {
+                  } else if (e.key === "Enter" && found[active] && !rowOf(found[active]).no_pick) {
                     e.preventDefault();
                     pick(found[active]);
                   }
@@ -474,27 +432,11 @@ function ProjectPicker({ projects, chosen, runs, onPick }: { projects?: LaunchPr
             </span>
           )}
           <div className="project-menu__list" role="listbox" aria-label="Projects">
-            {!projects && (projectsError ? <p className="muted small">{projectsError}</p> : <Spinner label="Loading projects" />)}
-            {projects && !projects.length && <p className="muted small project-menu__none">No projects yet.</p>}
-            {projects && projects.length > 0 && !found.length && <p className="muted small project-menu__none">No project matches “{query.trim()}”.</p>}
+            {!projects && (projectsError ? <p className="project-picker__none">{projectsError}</p> : <Spinner label="Loading projects" />)}
+            {projects && !projects.length && <p className="project-picker__none">No projects yet.</p>}
+            {projects && projects.length > 0 && !found.length && <p className="project-picker__none">No project matches “{query.trim()}”.</p>}
             {found.map((p, i) => (
-              <button
-                type="button"
-                role="option"
-                key={launchKey(p)}
-                aria-selected={chosen === p}
-                className={cx("project-option", i === active && long && "is-active", chosen === p && "is-chosen")}
-                disabled={!runs(p)}
-                title={runs(p) ? undefined : `Its sandbox runs ${sandboxOnlyWords(store.harnesses)}`}
-                onClick={() => pick(p)}
-              >
-                <Folder size={16} aria-hidden />
-                <span className="project-option__text">
-                  <span className="project-option__name">{highlight(p.name, query)}</span>
-                  {p.chats ? <span className="muted small">{CHATS_NOTE}</span> : p.by ? <span className="muted small">Shared by {p.by}</span> : <span className="mono muted">{highlight(shortPath(p.cwd), query)}</span>}
-                </span>
-                {chosen === p && <Check size={16} className="project-option__check" aria-hidden />}
-              </button>
+              <ProjectOption key={launchKey(p)} project={p} row={rowOf(p)} refused={rowOf(p).no_pick} query={query} active={i === active && long} chosen={chosen === p} onPick={() => pick(p)} />
             ))}
           </div>
         </div>

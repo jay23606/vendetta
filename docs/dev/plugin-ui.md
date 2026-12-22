@@ -18,7 +18,7 @@ An app skips a contribution for a slot it doesn't know.
 
 | Slot | Where | Click context |
 |---|---|---|
-| `nav` | Web sidebar, iOS tab bar or sidebar, chooser tabs | none |
+| `nav` | Web rail, iOS More or sidebar, chooser tabs | none |
 | `chat_menu` | A chat's actions menu | `{topic}`; messaging adds `conversation_key` |
 | `connections`, `new_project`, `people` | [providers](plugin-ui-providers.md) (CLI only) | as there |
 
@@ -26,10 +26,10 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
 
 - `icon {symbol}`: a provider symbol or `grid`, `plus`, `team`, `list`, `bell`, `check`,
   `image`, `table`, `form`, `chart`, `cards`, `calendar`, `columns`, `utensils`,
-  `calculator`, `pin`, `undo`; anything else draws as `box`.
+  `calculator`, `pin`, `undo`, `refresh`; anything else draws as `box`.
 - `home: true` (`nav`): the desktop's main area when no chat is open; first wins; none
   means the chat list.
-- `status` (`nav`): `{text, tone?}`, ≤ 12 chars, mono, in the badge's place; `ask`/`alarm`
+- `status` (`nav`): `{text, tone?}`, ≤ 12 chars, in the badge's place; `ask`/`alarm`
   add a dot. With `status`, `badge` is left out of the total.
 - `key` (`nav`): the wanted letter. The worker assigns `letter` (`src/plugins/page_letters.rs`),
   never one the web binds (`ui_page_keys`).
@@ -47,7 +47,7 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
 |---|---|---|
 | `stack` | `axis` (`column`, `row`), `style` (`strip` footer bar; `media`: first child a `page_preview` beside the rest, above it when narrow) | children in order |
 | `lanes` | `open`, `animate: "move"` | lanes side by side; narrow, one at a time under tabs |
-| `lane` | `id`, `title`, `tab_title?`, `tab_count?`, `state` (`question`, `running`, `idle`, `exited`), `tone?`, `count` (`visible`, `none`), `empty`, `footer?` (keys, not counted) | titled column |
+| `lane` | `id`, `title`, `tab_title?`, `tab_count?` (`false`: none while empty), `state` (`question`, `running`, `idle`, `exited`), `tone?`, `count` (`visible`, `none`), `empty`, `footer?` (keys, not counted) | titled column |
 | `list` | `title?`, `empty?`, `style?` (`notices`) | rows; nothing when empty without `empty` |
 | `grid` | `min_width` (chars) | cells; `row` cells are tiles (one column: a ruled list); nothing when no cell passes |
 | `sections` / `section` | `title`, `style?` (`card`), `provider?` (harness icon), `collapsed?`, `subtitle?`, `tone?`, `trailing?` (compact `meter` keys) | nothing when no child draws, unless it has a `subtitle`; `collapsed` opens per device |
@@ -57,10 +57,10 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, wh
 
 | Kind | Fields |
 |---|---|
-| `header` | `title`, `subtitle` (wide only), `search: true`, `search_label?`, `trailing` (keys); narrow with a `filter_bar`, a Filter button opens the bar in a sheet |
+| `header` | `title`, `subtitle` (narrow: not over `lanes`), `search: true`, `search_label?`, `trailing` (keys); narrow, a Filter button opens a `filter_bar` of menus alone in a sheet |
 | `text` | `text`, `style` (`title`, `body`, `caption`, `mono`, `kicker`), `tone` |
 | `badge` | `text` or `count`, `tone` |
-| `button` | `label`, `icon`, `style` (`primary`, `secondary`, `ghost`), `on`, `confirm?`, `ask?` |
+| `button` | `label`, `icon`, `style` (`primary`, `secondary`, or `ghost`: its `icon` alone), `on`, `confirm?`, `ask?` |
 | `row` | `kicker?`, `icon?`, `title?`, `spans?`, `text?` (≤ 2 lines), `project?`, `tone?`, `on?`, `actions?: [{label, icon?, on, aria?}]`, `media?` (a `page_preview` key, drawn on the tile; not a child) |
 | `page_preview` | `page` (pages-folder name), `aspect?` (0.25–4; default 390/844), `label` |
 | `notice` | `kicker`, `text`, `tone`, `project?`, `on` |

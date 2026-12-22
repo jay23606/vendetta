@@ -21,7 +21,7 @@ final class ChatFeed {
     /// The newest message, as the chat's row previews it.
     private(set) var latest: Message?
     private(set) var unread: Int
-    /// An agent's message is newer than what was read, as Mark as Read offers.
+    /// An agent's message is newer than what was read, as Mark as read offers.
     private(set) var markable: Bool
     /// Its unread count and whether it can be marked read, as the home list shows them:
     /// while a chat covers the list (`AppModel.homeCovered`), as they were when it last
@@ -46,6 +46,59 @@ final class ChatFeed {
         if right != next { right = next }
     }
     @ObservationIgnored private var linesFrom: (Message?, AgentState, CurrentTool?)?
+    /// Where its agent runs and on what, in words, as its row, its title and its info sheet say it.
+    private(set) var place: [PlacePart] = []
+    /// What its row says beneath the title: what waits on the owner, its team, its subagents.
+    private(set) var words = RowWords()
+    /// The message that asks what `words` says it waits for, whose buttons its card shows; nil while it asks
+    /// nothing that is answered here (`ChatState.asking`).
+    private(set) var asking: String?
+    /// Whether `words` say all of it, so it may be allowed beside them alone.
+    private(set) var asksWhole = false
+
+    func asks(_ request: Asking?) {
+        if asking != request?.message { asking = request?.message }
+        if asksWhole != (request?.whole ?? false) { asksWhole.toggle() }
+    }
+
+    /// The line on its message box's top edge; nil while its agent is simply ready.
+    private(set) var strip: StripLine?
+    /// The same as its info sheet leads: without the step in hand, and with what a card in the chat asks.
+    private(set) var headline: StripLine?
+    /// What those are worded from (`AppModel.refreshWords`).
+    struct Said: Equatable {
+        var place: PlacePart.Facts
+        var words: RowWords.Facts
+        var strip: StripLine.Facts
+    }
+    @ObservationIgnored private var said: Said?
+
+    /// Words them again where their facts changed.
+    func say(_ next: Said) {
+        guard said != next else { return }
+        let old = said
+        said = next
+        if old?.place != next.place {
+            let place = PlacePart.line(next.place)
+            if self.place != place { self.place = place }
+        }
+        if old?.words != next.words {
+            let words = RowWords.of(next.words)
+            if self.words != words { self.words = words }
+        }
+        if old?.strip != next.strip {
+            let strip = StripLine.of(next.strip)
+            if self.strip != strip { self.strip = strip }
+            let facts = next.strip.asHeadline
+            if old?.strip.asHeadline != facts {
+                let headline = facts == next.strip ? strip : StripLine.of(facts)
+                if self.headline != headline { self.headline = headline }
+            }
+        }
+    }
+
+    /// The running turn's newest call, as `Topic.currentTool`.
+    @ObservationIgnored var tool: CurrentTool? { linesFrom?.2 }
     private(set) var queue: MessageQueue?
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.
@@ -54,6 +107,14 @@ final class ChatFeed {
     private(set) var plan: PlanBar?
     /// Its waiting messages as cards above the composer, as the kit words them; read as the chat changes.
     private(set) var cards: Queued?
+    /// What waits to be sent, in the kit's words: "2 queued".
+    private(set) var queueWords: String?
+    /// The queue waits on the owner: a message was refused, or a restart lost some.
+    var queueStopped: Bool { cards?.paused == true || dropped != nil }
+    /// When the running turn began: its harness's word, else what its messages tell, else when it was
+    /// first seen here. Every time shown for it counts from this one.
+    @ObservationIgnored private(set) var turnSinceMs: Int64?
+    @ObservationIgnored private var turnSeen: Date?
     /// Its new agent's start, as the kit words it at each time, while it starts:
     /// worked out as the start changes, so a tick picks a view without asking the kit.
     private(set) var start: StartTimeline?
@@ -128,7 +189,8 @@ final class ChatFeed {
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
         plan = state.planBar(id)
-        cards = Self.waiting(state.queued(id, running: topic?.state == .running, deliversNow: false))
+        refreshCards(state, deliversNow: false)
+        countTurn(state, messages: true)
         keepStart(topic?.start)
     }
 
@@ -149,6 +211,7 @@ final class ChatFeed {
         let (chat, calls, working) = Self.split(summary.topic)
         if topic != chat { topic = chat }
         keepStart(chat?.start)
+        countTurn(state, messages: changed)
         if tools != calls { tools = calls }
         if subagents != working { subagents = working }
         if latest != summary.latest { latest = summary.latest }
@@ -176,6 +239,24 @@ final class ChatFeed {
     func refreshCards(_ state: ChatState, deliversNow: Bool) {
         let waiting = Self.waiting(state.queued(id, running: topic?.state == .running, deliversNow: deliversNow))
         if cards != waiting { cards = waiting }
+        let words = waitingWords()
+        if queueWords != words { queueWords = words }
+    }
+
+    private func waitingWords() -> String? {
+        let items = UInt32(queue?.items.count ?? 0)
+        if queueStopped { return queueSummary(items: items, paused: queue?.paused == true, dropped: UInt32(dropped?.count ?? 0)) }
+        if let waiting = cards?.cards, !waiting.isEmpty { return queueSummary(items: UInt32(waiting.count), paused: false, dropped: 0) }
+        return queue != nil && topic?.state != .running ? queueSummary(items: items, paused: false, dropped: 0) : nil
+    }
+
+    private func countTurn(_ state: ChatState, messages changed: Bool) {
+        guard let topic, topic.state == .running else { return (turnSinceMs, turnSeen) = (nil, nil) }
+        if let started = topic.turnStartedMs { return turnSinceMs = started }
+        let seen = turnSeen ?? Date()
+        guard changed || turnSeen == nil else { return }
+        turnSeen = seen
+        turnSinceMs = Int64((state.turnStart(id, seen: seen).timeIntervalSince1970 * 1000).rounded())
     }
 
     /// The kit's cards, or nothing when none wait and the queue runs.
@@ -267,7 +348,7 @@ struct RowMenu: Equatable {
         var topic: Topic
         /// The home list counts it unread: the Read swipe.
         var unread: Bool
-        /// Mark as Read has something to mark, its team's chats included.
+        /// Mark as read has something to mark, its team's chats included.
         var marked: Bool
         var away: Bool
         var pinned: Bool
@@ -320,5 +401,16 @@ struct StopShown: Equatable {
         acts = control.action != nil
         destructive = control.destructive
         symbol = StopControlSymbol.of(control)
+    }
+}
+
+private extension StripLine.Facts {
+    /// What holds whichever step or call it is at, away from the chat and its cards.
+    var asHeadline: Self {
+        var facts = self
+        facts.step = nil
+        facts.call = nil
+        facts.asked = false
+        return facts
     }
 }

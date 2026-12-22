@@ -34,7 +34,7 @@ iPhone, install the app from the TestFlight link on
 [vendetta.sh/install](https://vendetta.sh/install) and scan the code. On any other
 phone, open the web address and type the code.
 
-Her app starts in Simple: her chats by project, a **New Agent** button, and nothing
+Her app starts in Simple: her chats by project, a **New agent** button, and nothing
 about models, managers, or schedules. She can leave it that way.
 
 ### Create the project
@@ -70,7 +70,7 @@ writing :term[pages]{id=page} is yours to give them:
 vendetta share groceries --skill vendetta-pages
 ```
 
-Then start an agent in `groceries` with **New Agent** and tell it what it is for:
+Then start an agent in `groceries` with **New agent** and tell it what it is for:
 
 ```text
 Keep our grocery list in list.md. When either of us says what we need, update the

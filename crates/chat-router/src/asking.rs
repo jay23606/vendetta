@@ -655,9 +655,11 @@ impl Router {
         let open = if agent.state == AgentState::Approval {
             let read = self.call("read_agent_approval", json!({"id": agent.id}))?;
             ensure!(read["id"] == agent.id, "Approval target changed");
-            serde_json::from_value::<Option<OpenApproval>>(read["approval"].clone())
-                .ok()
-                .flatten()
+            serde_json::from_value::<Option<vendetta_protocol::relayed::Approval>>(
+                read["approval"].clone(),
+            )
+            .ok()
+            .flatten()
         } else {
             None
         };
@@ -743,13 +745,13 @@ impl Router {
     /// bound to a new token.
     fn approval_parts(
         &self,
-        open: &OpenApproval,
+        open: &vendetta_protocol::relayed::Approval,
     ) -> Result<(String, Vec<crate::transport::Rendered>)> {
         let token: String = crate::random_bytes::<16>()?
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        let mut parts = self.transport.render(&open.text(), Format::Plain)?;
+        let mut parts = self.transport.render(&approval_text(open), Format::Plain)?;
         let last = parts.last_mut().context("Approval has no visible text")?;
         last.payload["approval"] = serde_json::to_value(open.card())?;
         if !open.terminal {
@@ -766,7 +768,7 @@ impl Router {
         &mut self,
         index: usize,
         menu: &ApprovalMenu,
-        open: &OpenApproval,
+        open: &vendetta_protocol::relayed::Approval,
     ) -> Result<()> {
         let destination = self.state.topics[index]
             .destination

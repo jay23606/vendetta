@@ -542,6 +542,38 @@ describe("command mode's line", () => {
 });
 
 describe("command mode's line without on-device words", () => {
+  it("judges words by the turn they were said in, made out after the owner spoke again", async () => {
+    const spoken: number[] = [];
+    const judged: { text: string; turn: number }[] = [];
+    const made: ((text: string) => void)[] = [];
+    const c = conversation({
+      continuous: true,
+      bargeIn: true,
+      onSpeech: (turn) => {
+        if (spoken.at(-1) !== turn) spoken.push(turn);
+      },
+      transcribe: () => new Promise((resolve) => made.push(resolve)),
+      intercept: (text, turn) => !!judged.push({ text, turn }),
+    });
+    c.voice.start();
+    await tick();
+    c.input.say();
+    await tick();
+    c.voice.say("note", "Deploy needs you.");
+    c.input.speakOver();
+    expect(spoken).toHaveLength(2);
+    made[0]("allow");
+    await tick();
+    c.input.onEnded?.();
+    await tick();
+    made[1]("deny");
+    await tick();
+    expect(judged).toEqual([
+      { text: "allow", turn: spoken[0] },
+      { text: "deny", turn: spoken[1] },
+    ]);
+  });
+
   it("has the server transcribe a short note and handles a word without sending it", async () => {
     const intercepted: string[] = [];
     const transcribed: string[] = [];

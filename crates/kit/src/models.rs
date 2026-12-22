@@ -61,7 +61,7 @@ impl AgentState {
 
     pub fn label(self) -> &'static str {
         match self {
-            AgentState::Running => "Running",
+            AgentState::Running => "Working",
             AgentState::Idle => "Ready",
             AgentState::Question => "Question waiting",
             AgentState::Approval => "Approval required",
@@ -69,13 +69,19 @@ impl AgentState {
             AgentState::TeamWorking => "Team working",
             AgentState::Limited => "Usage limit",
             AgentState::Unknown => "Unknown",
-            AgentState::Exited => "Exited",
+            AgentState::Exited => "Ended",
         }
     }
 
     /// Approval and questions need the owner; they sort and badge first.
     pub fn needs_attention(self) -> bool {
         matches!(self, AgentState::Approval | AgentState::Question)
+    }
+
+    /// It waits on the owner, who may only have to wait for a limit's reset: what the
+    /// list's Needs you holds, and what "2 need you" counts.
+    pub fn waits_on_owner(self) -> bool {
+        self.needs_attention() || self == AgentState::Limited
     }
 
     /// Its own turn has ended, so what waits for one may go: idle, or idle
@@ -343,6 +349,24 @@ impl Topic {
     pub fn current_tool(&self) -> Option<CurrentTool> {
         topic_tool(self.state, &self.tools)
     }
+
+    /// Another person's chat, by whether they answer now; none in one's own
+    /// (`sharing::allows`).
+    pub fn linked(&self) -> Option<bool> {
+        self.shared
+            .as_ref()
+            .map(|shared| shared.state == wire::PeerState::Linked)
+    }
+
+    /// Whether its agent hears an answer given here: its host, its sandbox and the share are all
+    /// there. `away`: the hosts out of reach (`Endpoints::worker_unreachable`).
+    pub fn in_reach(&self, away: &[String]) -> bool {
+        let host = self.worker.as_ref();
+        let sandbox = self.sandbox.as_ref();
+        host.is_none_or(|host| !away.contains(&host.id))
+            && sandbox.is_none_or(|sandbox| sandbox.state == wire::SandboxState::Running)
+            && self.linked() != Some(false)
+    }
 }
 
 /// A blank summary is none: the line reads "AskUserQuestion, done", never " , done".
@@ -504,6 +528,35 @@ fn some_vec<T>(list: Vec<T>) -> Option<Vec<T>> {
 
 /// How long after an alert was due it may still sound, in milliseconds.
 pub const ALERT_WINDOW_MS: i64 = 60_000;
+
+/// How the answer to `/read` starts, the agent's screen after it.
+const TERMINAL_LOOK: &str = "Terminal snapshot (untrusted; read-only";
+
+/// Whether a message belongs to a look at an agent's terminal: the owner's `/read`, or the screen
+/// it brings. Both apps show it in a view of its own, and it is no part of the chat.
+pub fn is_terminal_look(message: &wire::Message) -> bool {
+    look(
+        message.from,
+        message.format == wire::TextFormat::Plain,
+        &message.text,
+    ) && message.kind == wire::Kind::Text
+        && message.blobs.is_empty()
+        && message.buttons.is_empty()
+        && message.question.is_none()
+        && message.approval.is_none()
+        && message.secret.is_none()
+        && message.alert.is_none()
+        && message.timer.is_none()
+        && message.marks.is_empty()
+        && message.page_marks.is_empty()
+}
+
+fn look(from: Sender, plain: bool, text: &str) -> bool {
+    match from {
+        Sender::Owner => text.trim() == "/read",
+        Sender::Agent => plain && text.starts_with(TERMINAL_LOOK),
+    }
+}
 
 impl Message {
     pub fn from_wire(message: wire::Message) -> Message {
@@ -805,7 +858,7 @@ impl Message {
                     return if question.review {
                         "Review answers".to_owned()
                     } else {
-                        plain_line(lines(&question.prompt).next().unwrap_or("Question"))
+                        asked(&question.prompt)
                     };
                 }
                 // Nor its tool calls: a turn that has only called tools previews nothing.
@@ -829,7 +882,7 @@ impl Message {
                     }
                     None => self.text.clone(),
                 };
-                plain_line(lines(&shown).next().unwrap_or(""))
+                opening(&shown)
             }
         }
     }
@@ -863,11 +916,30 @@ impl Message {
             .unwrap_or_default()
     }
 
-    /// A text message without text, media, or buttons; a timer or an alert
-    /// shows without text.
-    pub fn is_blank(&self) -> bool {
+    /// A permission dialog still open, with the buttons that answer it.
+    pub fn is_open_approval(&self) -> bool {
+        self.from == Sender::Agent
+            && !self.buttons.is_empty()
+            && self
+                .approval
+                .as_ref()
+                .is_some_and(|approval| approval.decision.is_none())
+    }
+
+    /// A question still open, with the buttons that answer it.
+    pub fn is_open_question(&self) -> bool {
+        self.from == Sender::Agent
+            && !self.buttons.is_empty()
+            && self.format == Format::Question
+            && self
+                .question
+                .as_ref()
+                .is_some_and(|question| !question.resolved)
+    }
+
+    /// A text message that carries nothing besides its text.
+    fn is_text_only(&self) -> bool {
         self.kind == Kind::Text
-            && self.text.chars().all(char::is_whitespace)
             && self.blobs.is_empty()
             && self.buttons.is_empty()
             && self.responses.as_ref().is_none_or(Vec::is_empty)
@@ -878,6 +950,23 @@ impl Message {
             && self.marks.as_ref().is_none_or(Vec::is_empty)
             && self.spoken.as_ref().is_none_or(Vec::is_empty)
             && self.page_marks.as_ref().is_none_or(Vec::is_empty)
+    }
+
+    /// A text message without text, media, or buttons; a timer or an alert
+    /// shows without text.
+    pub fn is_blank(&self) -> bool {
+        self.is_text_only() && self.text.chars().all(char::is_whitespace)
+    }
+
+    /// Whether a chat has nothing to draw of it: it is blank, or belongs to a look at the
+    /// agent's terminal ([`is_terminal_look`]).
+    pub fn is_hidden(&self) -> bool {
+        self.is_blank()
+            || (look(self.from, self.format == Format::Plain, &self.text)
+                && self.is_text_only()
+                && self.question.is_none()
+                && self.approval.is_none()
+                && self.secret.is_none())
     }
 
     /// Its photos and videos, in order: what the gallery lists.
@@ -1056,7 +1145,7 @@ pub fn turn_start(messages: &[Message], started: Option<i64>, seen_ms: i64) -> i
     messages[owner].ts.min(seen_ms)
 }
 
-/// A running turn's elapsed time: "12s", "1m 20s", "1h 3m".
+/// How long something has run: "12s" in its first minute, then "20m", "1h 3m".
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = elapsedText))]
 pub fn elapsed_text(seconds: f64) -> String {
     let ms = if seconds > 0.0 {
@@ -1187,14 +1276,79 @@ fn lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
     .filter(|line| !line.is_empty())
 }
 
+/// A reply's first line as its row says it. One that only leads in to a list, as "Two things:"
+/// does, says nothing alone: the list's first item follows it. Neither code in a block nor a
+/// table is ever the line.
+fn opening(text: &str) -> String {
+    let mut in_code = false;
+    let mut said = lines(text)
+        .filter(|line| {
+            let line = line.trim_start();
+            let fence = line.starts_with("```");
+            in_code ^= fence;
+            !fence && !in_code && !line.starts_with('|')
+        })
+        .map(plain_line)
+        .filter(|line| !line.is_empty());
+    let first = said.next().unwrap_or_default();
+    match said.next() {
+        Some(next) if first.ends_with(':') => format!("{first} {}", item(&next)),
+        _ => first,
+    }
+}
+
+/// What a question card asks, of its heading, the question and what explains it: the first line
+/// that ends with a question mark, else the last.
+fn asked(prompt: &str) -> String {
+    let said: Vec<String> = lines(prompt)
+        .map(plain_line)
+        .filter(|l| !l.is_empty())
+        .collect();
+    said.iter()
+        .find(|line| line.ends_with('?'))
+        .or(said.last())
+        .cloned()
+        .unwrap_or_else(|| "Question".to_owned())
+}
+
+/// A list's line without its number: `Fixed it` of `1. Fixed it`, but all of `1.5 seconds`.
+fn item(line: &str) -> &str {
+    line.trim_start_matches(|c: char| c.is_ascii_digit())
+        .strip_prefix(['.', ')'])
+        .filter(|rest| rest.starts_with(is_space) && rest.len() + 1 < line.len())
+        .map_or(line, |rest| rest.trim_start_matches(is_space))
+}
+
 /// Tabs and space separators, which a preview trims.
 fn is_space(c: char) -> bool {
     c == '\t'
         || (c.is_whitespace() && !matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
 }
 
-/// A line as a preview shows it: links as their labels, without bold or code marks.
+/// A line as a preview shows it: links as their labels, without the marks of a
+/// heading, a quote, a bullet, bold or code.
 fn plain_line(line: &str) -> String {
+    const MARKS: [&str; 14] = [
+        "# ",
+        "## ",
+        "### ",
+        "#### ",
+        "##### ",
+        "###### ",
+        "> ",
+        "- [ ] ",
+        "- [x] ",
+        "- [X] ",
+        "- ",
+        "* ",
+        "+ ",
+        "\u{2022} ",
+    ];
+    let line = line.trim_matches(is_space);
+    let line = MARKS
+        .iter()
+        .find_map(|mark| line.strip_prefix(mark))
+        .unwrap_or(line);
     link_labels(line)
         .replace("**", "")
         .replace('`', "")

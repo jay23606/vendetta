@@ -2,8 +2,12 @@
 // (a card moving lanes under its key), its filter and counts, a chat menu contribution's
 // action, home without the dashboard plugin, and nodes of kinds this client does not know.
 // That the move animates: e2e/plugin-ui.spec.ts.
+import { render } from "@testing-library/react";
 import { expect, test } from "vitest";
+import type { UiNode } from "../kit/ui";
 import { mock, navEntry, openApp, poll, screen, sentFrames, waitFor, within } from "../test/app";
+import { Page, type PageContext } from "./plugin/page/context";
+import { ButtonNode } from "./plugin/page/SectionsAndLayout";
 
 const SIZE = { width: 1280, height: 800 };
 const dash = () => within(screen.getByRole("main", { name: "Overview" }));
@@ -25,9 +29,10 @@ test("a patch moves a card to another lane under the same key, without asking fo
 
 test("the page's filter and search narrow every lane and its count, and the nav shows the badge", async () => {
   const { user } = await openApp("#/p/dashboard/overview", SIZE);
-  await waitFor(() => expect(navEntry("Overview")?.badge).toBe(2));
-  await waitFor(() => expect(count("Needs you")).toHaveTextContent(/^2$/));
-  await user.click(within(dash().getByRole("toolbar", { name: "Filters" })).getByRole("button", { name: "vendetta" }));
+  await waitFor(() => expect(navEntry("Overview")?.badge).toBe(3));
+  await waitFor(() => expect(count("Needs you")).toHaveTextContent(/^3$/));
+  await user.click(within(dash().getByRole("toolbar", { name: "Filters" })).getByRole("button", { name: "Any project" }));
+  await user.click(await screen.findByRole("menuitemradio", { name: "vendetta" }));
   await waitFor(() => expect(dash().queryByRole("group", { name: "Checkout copy" })).toBeNull());
   expect(dash().getByRole("group", { name: "Web client parity" })).toBeInTheDocument();
   const working = lane("Working").getAllByRole("group").length;
@@ -79,4 +84,14 @@ test("a node of an unknown kind is skipped with its subtree; marked required, th
   await mock("/ui?extra=1&required=1");
   await waitFor(() => expect(dash().getByRole("heading", { name: "Update the app to see this page" })).toBeInTheDocument());
   expect(dash().queryByRole("group", { name: "Checkout copy" })).toBeNull();
+});
+
+test("a button that opens a web address draws its icon, its label, then the arrow", () => {
+  const page = { plugin: "acme", pageId: "home" } as PageContext;
+  const { container } = render(
+    <Page.Provider value={page}>
+      <ButtonNode k="docs" node={{ kind: "button", label: "Read the docs", icon: { symbol: "book" }, on: { url: "https://acme.example" } } as UiNode} />
+    </Page.Provider>,
+  );
+  expect([...container.querySelector("a")!.childNodes].map((node) => node.nodeName.toLowerCase())).toEqual(["svg", "#text", "svg"]);
 });

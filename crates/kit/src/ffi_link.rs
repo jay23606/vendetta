@@ -79,11 +79,39 @@ pub fn launch_short_path(path: &str) -> String {
     launch::short_path(path)
 }
 
-/// What `create` names, as JSON, for `project` (`launch::LaunchProject` JSON) on `chosen`.
+use crate::new_agent::{KitNewAgent, KitNewAgentWords, KitProjectRow};
+
+/// A new agent's form (`new_agent::new_agent`) for `ask`, a `NewAgentAsk` as
+/// JSON; `options` is `agents options` and `harnesses` the snapshot's list,
+/// as JSON.
 #[uniffi::export]
-pub fn launch_create_args(project: &str, chosen: Option<String>) -> String {
-    let project: launch::LaunchProject = serde_json::from_str(project).unwrap_or_default();
-    project.create_args(chosen.as_deref()).to_string()
+pub fn new_agent_form(ask: &str, options: &str, harnesses: &str) -> KitNewAgent {
+    crate::new_agent::new_agent(
+        &serde_json::from_str(ask).unwrap_or_default(),
+        crate::logins::parse(options).as_ref(),
+        &crate::harnesses::read(harnesses),
+    )
+}
+
+/// The rows of `projects`, a JSON list of `LaunchProject`, in that form.
+#[uniffi::export]
+pub fn new_agent_rows(
+    projects: &str,
+    ask: &str,
+    options: &str,
+    harnesses: &str,
+) -> Vec<KitProjectRow> {
+    crate::new_agent::rows(
+        &serde_json::from_str::<Vec<_>>(projects).unwrap_or_default(),
+        &serde_json::from_str(ask).unwrap_or_default(),
+        crate::logins::parse(options).as_ref(),
+        &crate::harnesses::read(harnesses),
+    )
+}
+
+#[uniffi::export]
+pub fn new_agent_words() -> KitNewAgentWords {
+    crate::new_agent::words()
 }
 
 /// The projects a search finds, by index, from each one's name and folder.
@@ -101,16 +129,6 @@ pub fn launch_model_problem(typed: &str) -> Option<String> {
 #[uniffi::export]
 pub fn launch_typed_model(typed: &str) -> Option<String> {
     launch::typed_model(typed)
-}
-
-#[uniffi::export]
-pub fn launch_kept_pick(
-    pick: KitLaunchPick,
-    same: bool,
-    models: Vec<String>,
-    efforts: Vec<String>,
-) -> KitLaunchPick {
-    launch::kept_pick(&pick, same, &models, &efforts)
 }
 
 #[uniffi::export]

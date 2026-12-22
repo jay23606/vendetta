@@ -11,7 +11,7 @@ struct StartCommandIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppDelegate.model?.enterCommand()
+        AppDelegate.model?.openCommand()
         return .result()
     }
 }

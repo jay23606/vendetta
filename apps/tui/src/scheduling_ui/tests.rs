@@ -288,7 +288,7 @@ fn on_demand_reads_and_saves_without_a_time_of_its_own() {
     assert!(row_label(&demand).starts_with("on demand hook · "));
     let mut manager = Manager::new(demand.schedule, true, Path::new("/unused"));
     assert_eq!(manager.fields[1], "on demand");
-    assert_eq!(split_timing(" On Demand "), (None, None, None));
+    assert_eq!(split_timing(" On demand "), (None, None, None));
     let draft = manager.draft();
     assert!(draft.cron.is_none() && draft.at.is_none());
     manager.fields[1] = "on demand".into();

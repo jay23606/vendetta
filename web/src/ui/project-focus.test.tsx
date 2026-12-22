@@ -41,11 +41,11 @@ test("home folds every project, and the project page focuses its project", async
 test("a folded header counts its running agents, and an open one does not", async () => {
   await openApp("#/", { prefs: follow });
   await waitFor(() => expect(header("vendetta")).toBeTruthy());
-  const running = () => header("vendetta").querySelector(".project__running");
-  expect(running()).toHaveTextContent(/^[1-9]\d*$/);
+  const running = () => header("vendetta").querySelector('.project__mark[data-state="running"]');
+  expect(running()).toHaveTextContent(/^([2-9]|\d\d)?$/);
   expect(running()?.querySelector(".state-dot")).not.toBeNull();
   go("#/topic/t1");
-  await waitFor(() => expect(header("vendetta").querySelector(".project__running")).toBeNull());
+  await waitFor(() => expect(header("vendetta").querySelector('.project__mark[data-state="running"]')).toBeNull());
 });
 
 test("the chevron folds the focused project while its chat is open, and opens another; changing project resets it", async () => {
@@ -72,8 +72,8 @@ test("with the option off the folds are manual and the limit applies", async () 
   expect(groupRows("vendetta").length).toBeGreaterThan(0);
   await user.click(fold("vendetta"));
   await waitFor(() => expect(groupRows("vendetta")).toHaveLength(0));
-  expect(header("vendetta").querySelector(".project__running")).not.toBeNull();
-  expect(header("acme-art.shop").querySelector(".project__running")).toBeNull();
+  expect(header("vendetta").querySelector('.project__mark[data-state="running"]')).not.toBeNull();
+  expect(header("acme-art.shop").querySelector('.project__mark[data-state="running"]')).toBeNull();
 });
 
 test("Settings turns the option on and off", async () => {
@@ -85,10 +85,9 @@ test("Settings turns the option on and off", async () => {
   expect(localStorage.getItem("vendetta.followProjects")).toBe("true");
 });
 
-test("a manager's team folds from a chevron on its row; no rail is drawn", async () => {
+test("a manager's team folds from a chevron on its row", async () => {
   const { user } = await openApp("#/topic/t1", { prefs: follow });
   await waitFor(() => expect(all(".sidebar .row--team").length).toBeGreaterThan(0));
-  expect(document.querySelector(".team-rail, .team-strip")).toBeNull();
   const manager = all(".sidebar .row--team")[0];
   const button = manager.querySelector<HTMLElement>(".team-fold")!;
   expect(button).toHaveAccessibleName(/^Hide \d+ agents?$/);
@@ -157,7 +156,7 @@ test("a fold by hand ends when the chat moves to another project, even with Hist
   await waitFor(() => expect(location.hash).toBe("#/topic/t1"));
   go("#/topic/t4");
   await waitFor(() => expect(location.hash).toBe("#/topic/t4"));
-  await user.click(screen.getByRole("button", { name: "Chats" }));
+  await user.click(screen.getByRole("button", { name: "Back to chats" }));
   await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
 });
 

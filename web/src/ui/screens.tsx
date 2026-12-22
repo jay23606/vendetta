@@ -1,12 +1,13 @@
 // The screens beside the chats: Tasks, Calendar, Schedules and the plugins' own. Their keys stay
-// bound wherever the sidebar is; the footer and the palette list them.
+// bound wherever the list is; the rail and the palette list them.
 import { CalendarDays, Clock, ListChecks } from "lucide-react";
 import type { ReactNode } from "react";
 import type { BindingId } from "../kit/keymap";
+import { scheduleOn } from "../kit/schedules";
 import type { UiStatus } from "../kit/ui";
 import { store, useApp } from "../model/store";
-import { cx } from "./common";
 import { navCurrent, navIcon, runContribution, useHome, useSlot } from "./plugin/slots";
+import { useSections } from "./sections";
 import { navId, useShortcut } from "./shortcuts";
 
 /** A screen the owner can go to, with what shows beside its name. */
@@ -21,18 +22,14 @@ export interface Screen {
   plugin?: boolean;
   /** The home page: the palette calls it Home. */
   home?: boolean;
+  /** The usage plugin's: the rail keeps it at its foot, as a gauge. */
+  usage?: boolean;
   run: () => void;
 }
 
-/** A `nav` entry's status: a figure in its tone, after a dot of that tone when it asks or alarms. */
-export function NavStatus({ status, className }: { status: UiStatus; className: string }) {
-  const tone = status.tone === "ask" || status.tone === "alarm" || status.tone === "ok" || status.tone === "muted" ? status.tone : undefined;
-  return (
-    <span className={cx(className, "num", tone && `is-${tone}`)} aria-hidden>
-      {(tone === "ask" || tone === "alarm") && <span className="nav-status__dot" />}
-      {status.text}
-    </span>
-  );
+/** How many chats need the owner: the list's Needs you, the same number wherever it shows. */
+export function useNeeds(): number {
+  return useSections("state").sections.find((section) => section.kind === "needs_you")?.count ?? 0;
 }
 
 export function openTasks() {
@@ -53,8 +50,7 @@ export function useScreens(): Screen[] {
   const home = useHome();
   const personalHub = useApp((s) => !!s.state.personalHub);
   const tasks = useApp((s) => s.tasks?.tasks.filter((t) => t.status !== "done" && t.status !== "canceled").length ?? 0);
-  const schedules = useApp((s) => s.schedules?.schedules.length ?? 0);
-  const narrow = useApp(() => window.innerWidth < 900);
+  const schedules = useApp((s) => s.schedules?.schedules.filter(scheduleOn).length ?? 0);
   return [
     ...nav.map(
       (c): Screen => ({
@@ -63,9 +59,10 @@ export function useScreens(): Screen[] {
         icon: (size) => navIcon(c, size),
         count: c.badge,
         status: c.status,
-        current: navCurrent(c, route, home, narrow),
+        current: navCurrent(c, route),
         plugin: true,
         home: c === home,
+        usage: c.plugin === "usage",
         run: () => runContribution(c),
       }),
     ),

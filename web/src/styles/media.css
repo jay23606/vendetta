@@ -34,8 +34,8 @@
   width: 48px;
   height: 48px;
   border-radius: var(--radius-round);
-  background: var(--color-photo-scrim);
-  color: var(--color-photo-ink);
+  background: var(--photo-scrim);
+  color: var(--photo-ink);
   pointer-events: none;
 }
 .video-tile__glyph svg {
@@ -51,11 +51,11 @@ span.video-tile__glyph:has(> .spin) {
   right: var(--space-xs);
   bottom: var(--space-xs);
   padding: 1px 6px;
-  border-radius: var(--radius-round);
-  background: var(--color-photo-scrim);
-  color: var(--color-photo-ink);
-  font-size: var(--text-2xs);
-  font-weight: 600;
+  border-radius: var(--radius-tag);
+  background: var(--photo-scrim);
+  color: var(--photo-ink);
+  font-size: var(--text-xs);
+  font-weight: 500;
   pointer-events: none;
 }
 /* A 32 px circle in a 44 px target, clear of the play glyph in the middle. */
@@ -69,7 +69,7 @@ span.video-tile__glyph:has(> .spin) {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-photo-ink);
+  color: var(--photo-ink);
   cursor: pointer;
 }
 .video-tile__button::before {
@@ -78,10 +78,10 @@ span.video-tile__glyph:has(> .spin) {
   inset: 6px;
   z-index: -1;
   border-radius: var(--radius-round);
-  background: var(--color-photo-scrim);
+  background: var(--photo-scrim);
 }
 .video-tile__button:focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--focus);
   outline-offset: -4px;
 }
 .video-tile__button--expand {
@@ -99,7 +99,7 @@ span.video-tile__glyph:has(> .spin) {
   right: 0;
   bottom: 0;
   height: 2px;
-  background: var(--color-photo-ink);
+  background: var(--photo-ink);
   transform-origin: left;
   pointer-events: none;
 }
@@ -112,7 +112,7 @@ span.video-tile__glyph:has(> .spin) {
   gap: var(--space-2xs);
   max-width: 90%;
   padding: var(--space-xs);
-  color: var(--color-muted);
+  color: var(--ink-2);
   font-size: var(--text-xs);
   text-align: center;
 }
@@ -132,16 +132,18 @@ span.video-tile__glyph:has(> .spin) {
   z-index: var(--z-modal);
   display: flex;
   flex-direction: column;
-  color: var(--color-gallery-ink);
+  /* Dark in either theme: a picture is read on black. */
+  color-scheme: dark;
+  color: var(--gallery-ink);
   /* Solid black at rest, as on iOS; lighter only as a swipe down takes it away. */
   background: oklch(0% 0 0 / var(--viewer-shade, 1));
   animation: fade var(--dur-short) var(--ease-out);
 }
 .viewer .btn--ghost {
-  color: var(--color-gallery-ink);
+  color: var(--gallery-ink);
 }
 .viewer .btn--ghost:hover:not(:disabled) {
-  background: var(--color-gallery-hover);
+  background: var(--gallery-hover);
 }
 .viewer__bar {
   position: relative;
@@ -150,7 +152,8 @@ span.video-tile__glyph:has(> .spin) {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
+  min-height: var(--bar);
+  padding: 0 var(--space-sm);
   transition: opacity var(--dur-short) var(--ease-out);
 }
 .viewer__bar.is-hidden {
@@ -163,6 +166,7 @@ span.video-tile__glyph:has(> .spin) {
 }
 .viewer__actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-3xs);
 }
@@ -236,19 +240,27 @@ span.video-tile__glyph:has(> .spin) {
   max-width: min(420px, 90%);
   padding: var(--space-md);
   border-radius: var(--radius-card);
-  background: var(--color-photo-scrim);
-  color: var(--color-gallery-ink);
+  background: var(--photo-scrim);
+  color: var(--gallery-ink);
   text-align: center;
 }
 .viewer__spinner {
   position: relative;
   z-index: 1;
 }
-.viewer__nav {
+/* On the picture itself: on a ground of its own. */
+.viewer .btn.viewer__nav {
   position: absolute;
   top: 50%;
   z-index: 2;
-  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  margin-top: -20px;
+  border-radius: 50%;
+  background: var(--photo-scrim);
+}
+.viewer .btn.viewer__nav:hover {
+  background: color-mix(in oklab, var(--photo-scrim), white 14%);
 }
 .viewer__nav--prev {
   left: var(--space-sm);
@@ -277,85 +289,93 @@ span.video-tile__glyph:has(> .spin) {
 }
 .viewer__controls {
   width: 100%;
-  max-width: 720px;
-  padding: var(--space-lg) var(--space-md) var(--space-sm);
-  background: linear-gradient(to bottom, transparent, oklch(0% 0 0 / 0.75) 30%);
+  max-width: 760px;
+  padding: var(--space-2xs) var(--space-md) var(--space-xs);
+  background: rgb(8 9 10 / 0.78);
   pointer-events: auto;
 }
 @media (min-width: 760px) {
   .viewer__controls {
     margin-bottom: var(--space-md);
-    border-radius: var(--radius-card);
-    background: var(--color-photo-scrim);
-    padding-top: var(--space-sm);
+    border-radius: var(--radius-float);
   }
 }
-.viewer__times {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--text-xs);
-  opacity: 0.85;
-}
+/* Where it is, then the frame and play controls in the middle, then speed and sound. */
 .viewer__buttons {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin-top: 6px;
+}
+.viewer__buttons > * {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: var(--space-2xs);
+  gap: 2px;
+}
+.viewer__buttons > :last-child {
+  justify-content: flex-end;
+}
+.viewer__times {
+  gap: 4px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.viewer__times span + span {
+  color: color-mix(in oklab, currentColor 70%, transparent);
 }
 .viewer__icon,
 .viewer__play {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-round);
+  border-radius: var(--radius-control);
   background: none;
   color: inherit;
   cursor: pointer;
   touch-action: none;
 }
 .viewer__play {
-  width: 56px;
-  height: 56px;
+  margin: 0 6px;
+  border-radius: 50%;
+  background: var(--gallery-ink);
+  color: #08090a;
 }
 .viewer__play svg {
   fill: currentColor;
 }
-.viewer__icon:hover,
+.viewer__icon:hover {
+  background: var(--gallery-hover);
+}
 .viewer__play:hover {
-  background: var(--color-gallery-hover);
+  background: #fff;
 }
 .viewer__icon:focus-visible,
 .viewer__play:focus-visible,
 .scrubber:focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--focus);
 }
 .viewer__speed select {
-  appearance: none;
-  text-align: center;
-  height: 44px;
-  min-width: 56px;
-  padding: 0 var(--space-xs);
+  width: auto;
+  min-width: 44px;
+  height: 36px;
+  padding: 0 6px;
   border: 0;
-  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
-  font: inherit;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
+  font-weight: 500;
+  text-align: center;
 }
-.viewer__speed select option {
-  color: var(--color-ink);
-  background: var(--color-paper-2);
+.viewer__speed select:hover {
+  background: var(--gallery-hover);
 }
 
 /* The scrubber: a filmstrip with marks' ticks and ranges, and the play head. */
 .scrubber {
   position: relative;
-  padding-top: 18px;
+  padding-top: 16px;
   touch-action: none;
   cursor: pointer;
   border-radius: var(--radius-control);
@@ -398,16 +418,16 @@ span.video-tile__glyph:has(> .spin) {
   width: 3px;
   margin-left: -1.5px;
   border-radius: 1.5px;
-  background: var(--color-mark, var(--color-accent));
+  background: var(--mark-tint, var(--accent));
   pointer-events: none;
 }
 .scrubber__range {
   position: absolute;
   top: 0;
   bottom: 0;
-  border: 2px solid var(--color-mark, var(--color-accent));
+  border: 2px solid var(--mark-tint, var(--accent));
   border-radius: 3px;
-  background: color-mix(in oklch, var(--color-mark, var(--color-accent)) 35%, transparent);
+  background: color-mix(in oklch, var(--mark-tint, var(--accent)) 35%, transparent);
   pointer-events: none;
 }
 .scrubber__badges {
@@ -424,7 +444,7 @@ span.video-tile__glyph:has(> .spin) {
   height: 14px;
   margin-left: -7px;
   border-radius: var(--radius-round);
-  background: var(--color-mark, var(--color-accent));
+  background: var(--mark-tint, var(--accent));
   color: oklch(0% 0 0);
   font-size: 10px;
   font-weight: 700;
@@ -433,31 +453,6 @@ span.video-tile__glyph:has(> .spin) {
 }
 .scrubber__badge.is-selected {
   background: oklch(100% 0 0);
-}
-
-/* A video's poster as a thumbnail. */
-.video-thumb {
-  position: relative;
-}
-.video-thumb > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.video-thumb__glyph {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-round);
-  background: var(--color-photo-scrim);
-  color: var(--color-photo-ink);
-}
-.video-thumb__glyph svg {
-  fill: currentColor;
 }
 
 /* The owner's video before Vendetta has it, and how much of it has gone. */
@@ -478,7 +473,7 @@ span.video-tile__glyph:has(> .spin) {
   gap: var(--space-sm);
   width: 100%;
   min-width: 220px;
-  max-width: 360px;
+  max-width: 420px;
   margin-top: var(--space-xs);
 }
 .upload-progress__bar {
@@ -487,17 +482,17 @@ span.video-tile__glyph:has(> .spin) {
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--color-rule);
+  background: var(--line);
 }
 .upload-progress__bar > span {
   position: absolute;
   inset: 0;
-  background: var(--color-ink);
+  background: var(--ink);
   transform-origin: left;
   transition: transform 0.2s linear;
 }
 .upload-progress__label {
-  font-size: var(--text-xs, 12px);
-  color: var(--color-ink-2);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
   white-space: nowrap;
 }

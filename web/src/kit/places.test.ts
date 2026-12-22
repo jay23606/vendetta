@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { launchProjects, launchWhere } from "./launch";
-import { createArgs, offersPlaces, placeChip, placeDetail, placeGroups, placeName, placeNote, placeOf, placeTitle, placesOf, shownPlace, startsThere, statusThere } from "./places";
+import { launchProjects } from "./launch";
+import placement from "../../../fixtures/kit/placement.json";
+import { offersPlaces, placeDetail, placeGroups, placeName, placeOf, placeOfChat, placeTitle, picksPlace, placesOf, startsThere, statusThere } from "./places";
 import { parseProjects } from "./support";
 import type * as Wire from "./wire";
 
@@ -51,7 +52,7 @@ describe("project records", () => {
     expect(placeOf(shop)?.place).toBe("gpu");
     expect(placeOf(shop, "mac")?.place).toBe("mac");
     expect(placeOf(shop, "nowhere")?.place).toBe("gpu");
-    expect(placeTitle("host")).toBe("This host");
+    expect(placeTitle("host")).toBe("This computer");
     expect(placeDetail(shop.places![0])).toBe("Linux · gpu, big");
     expect(placeDetail(notes.places![0])).toBe("");
     expect(shop.places!.map((p) => statusThere(p, false))).toEqual(["Clones it there first", "In ~/work/shop", "forge.test does not answer from mac"]);
@@ -62,14 +63,12 @@ describe("project records", () => {
     expect(placeDetail({ place: "mac", os: "macos", tags: [], clonable: true })).toBe("macOS");
     const fresh: Wire.ProjectPlace = { place: "shop", kind: "sandbox", os: "linux", tags: [], clonable: true };
     const made: Wire.ProjectPlace = { place: "mac/shop", kind: "sandbox", on: "mac", os: "linux", tags: [], checkout: "/src/shop", clonable: false };
-    expect([placeName(fresh, "shop"), placeChip(fresh, "shop"), placeDetail(fresh), statusThere(fresh, false)]).toEqual([
+    expect([placeName(fresh, "shop"), placeDetail(fresh), statusThere(fresh, false)]).toEqual([
       "New sandbox for shop",
-      "In a new sandbox",
-      "On this host · Linux",
+      "On this computer · Linux",
       "Made first, with its own clone",
     ]);
-    expect([placeName(made, "shop"), placeChip(made, "shop"), placeDetail(made)]).toEqual(["shop", "In sandbox shop", "Sandbox on mac · Linux"]);
-    expect(placeNote(fresh, "shop", false)).toBe("Makes a sandbox for shop on this host first");
+    expect([placeName(made, "shop"), placeDetail(made)]).toEqual(["shop", "Sandbox on mac · Linux"]);
     expect(placeGroups([fresh, unlinked, made]).hosts).toEqual([unlinked]);
     expect(shop.places!.map((p) => startsThere(p, false))).toEqual([true, true, false]);
     // Only one's own record with more than one place asks where.
@@ -80,10 +79,10 @@ describe("project records", () => {
   });
 
   it("names a worker's place by the worker, its sandbox as on it", () => {
-    expect(["host", "desk", "vm/shop"].map(placeTitle)).toEqual(["This host", "desk", "shop on vm"]);
+    expect(["host", "desk", "vm/shop"].map(placeTitle)).toEqual(["This computer", "desk", "shop on vm"]);
   });
 
-  it("offers Chats each place of the fleet that does not refuse, and starts it there by its id; this host names nothing", () => {
+  it("offers Chats each place of the fleet that does not refuse", () => {
     const fleet = structuredClone(records) as { projects: { places: Wire.ProjectPlace[] }[] };
     fleet.projects[0].places.push(
       { place: "vm", os: "linux", tags: [], clonable: false },
@@ -93,29 +92,19 @@ describe("project records", () => {
     expect(placesOf(chats).map((p) => p.place)).toEqual(["host", "vm"]);
     // The dialog starts Chats at once on its default; the new chat picks another.
     expect(offersPlaces(chats)).toBe(false);
-    expect(shownPlace(chats)?.place).toBe("host");
+    expect(picksPlace(chats)).toBe(true);
+    expect(placeOf(chats)?.place).toBe("host");
     expect(startsThere(placesOf(chats)[1], true)).toBe(true);
     expect(startsThere(placesOf(chats)[1], false)).toBe(false);
     expect(statusThere(placesOf(chats)[1], true)).toBe("In a folder of its own there");
-    expect(createArgs(chats, "vm")).toEqual({ project_id: "chats", place: "vm" });
-    expect(createArgs(chats, "mac")).toEqual({});
-    expect(createArgs(chats)).toEqual({});
-    // With only this host's, it shows no place.
-    expect(shownPlace(parseProjects(records)[0])).toBeUndefined();
   });
+});
 
-  it("starts Chats naming nothing, a record by its id and its place away from the default, an unlisted project by its folder", () => {
-    const [chats, shop] = parseProjects(records);
-    expect(createArgs(chats, "host")).toEqual({});
-    expect(createArgs(shop)).toEqual({ project_id: shop.id });
-    expect(createArgs(shop, "gpu")).toEqual({ project_id: shop.id });
-    expect(createArgs(shop, "host")).toEqual({ project_id: shop.id, place: "host" });
-    expect(createArgs(shop, "nowhere")).toEqual({ project_id: shop.id });
-    // A default its places do not list (a sandbox running another project) never runs: the place shown does.
-    const stale = { ...shop, defaultPlace: "company" };
-    expect(shownPlace(stale)?.place).toBe(shop.places?.[0]?.place);
-    expect(createArgs(stale)).toEqual({ project_id: shop.id, place: shop.places?.[0]?.place });
-    expect(createArgs({ name: "soup", cwd: "/p/soup" })).toEqual({ project: "soup", cwd: "/p/soup" });
-    expect(launchWhere({ name: "recipes", cwd: "", group: "g-ana", by: "Ana" }, "host")).toEqual({ project: "recipes", cwd: "", group: "g-ana" });
+describe("the place a chat runs on", () => {
+  // Replays fixtures/kit/placement.json, which the kit's own tests and iOS read too.
+  it.each(placement.chats)("$name", ({ places, chat, place }) => {
+    const project = { name: "shop", cwd: "", places: places as Wire.ProjectPlace[] };
+    const { worker, name, own, sandbox } = chat as { worker?: string; name?: string; own?: boolean; sandbox?: string };
+    expect(placeOfChat(project, { worker: worker ? { id: worker, name: name! } : undefined, own: !!own, sandbox })?.place ?? null).toBe(place);
   });
 });

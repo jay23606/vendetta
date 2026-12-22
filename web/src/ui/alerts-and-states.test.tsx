@@ -2,7 +2,7 @@
 // Where a reply shows in the chat's scroll, a card's height until Show more, a timer's size as it
 // ticks, and an alarm that rings only once: e2e/alerts-and-states.spec.ts.
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { type Opened, all, fireAlert, go, mock, openApp, openRow, poll, row, screen, waitFor, within, showHistory } from "../test/app";
+import { type Opened, all, fireAlert, go, mock, openAbout, openApp, openRow, poll, row, screen, strip, waitFor, within, showHistory } from "../test/app";
 
 const composer = () => screen.getByRole("textbox", { name: "Message" });
 const rightClick = (user: Opened["user"], target: Element) => user.pointer({ keys: "[MouseRight]", target });
@@ -116,10 +116,11 @@ async function refresh(user: Opened["user"]) {
 
 test("mutes and unmutes a chat from its row and its chat: a muted glyph, no notification or unread but its alerts, and none of the page's unread total", async () => {
   const { user } = await openApp("#/", { prefs: { notifications: "true" } });
-  // Resumed audit's manager started it, so it came muted (only its avatar picture dimmed, no bell).
+  // Resumed audit's manager started it, so it came muted: an icon after its title.
   expect(row("Resumed audit")).toHaveClass("is-muted");
-  expect(row("Resumed audit").querySelector(".muted-mark")).toBeNull();
+  expect(row("Resumed audit").querySelector(".row__title + .muted-mark")).toHaveAccessibleName("Muted");
   expect(row("Checkout copy")).not.toHaveClass("is-muted");
+  expect(row("Checkout copy").querySelector(".muted-mark")).toBeNull();
   expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
   const before = titleCount();
   // The row's menu mutes it; its own unread count stays, and the page's total leaves it out.
@@ -158,7 +159,7 @@ test("mutes and unmutes a chat from its row and its chat: a muted glyph, no noti
 
 test("keeps and stops keeping a chat from its row and its chat, and /keep does the same: never on the Master", async () => {
   const { user } = await openApp();
-  expect(await offers(user, "Training coach", "Don’t Keep")).toBe(false);
+  expect(await offers(user, "Training coach", "Don't keep")).toBe(false);
   // The Master is never auto-deleted, so its menu has no Keep.
   await rightClick(user, row("Master"));
   expect(await screen.findByRole("menuitem", { name: "Mute" })).toBeInTheDocument();
@@ -168,22 +169,22 @@ test("keeps and stops keeping a chat from its row and its chat, and /keep does t
   await rightClick(user, row("Training coach"));
   await pick(user, "Keep");
   await toasted("Keeping Training coach");
-  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(true));
+  await poll(() => offers(user, "Training coach", "Don't keep"), (has) => expect(has).toBe(true));
   // Its chat's menu stops keeping it.
   await openRow(user, "Training coach");
-  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(true));
+  await poll(() => offers(user, "Training coach", "Don't keep"), (has) => expect(has).toBe(true));
   await user.click(within(screen.getByRole("main", { name: "Training coach" })).getByRole("button", { name: "More" }));
-  await pick(user, "Don’t Keep");
+  await pick(user, "Don't keep");
   await toasted("No longer keeping Training coach");
-  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(false));
-  expect(await offers(user, "Training coach", "Don’t Keep")).toBe(false);
+  await poll(() => offers(user, "Training coach", "Don't keep"), (has) => expect(has).toBe(false));
+  expect(await offers(user, "Training coach", "Don't keep")).toBe(false);
   // /keep typed in the chat does the same, through Vendetta, and /unkeep undoes it.
   const said = (text: string) => all(".message--agent", screen.getByRole("main", { name: "Training coach" })).some((el) => el.textContent?.includes(text));
   await send(user, "/keep");
-  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(true));
+  await poll(() => offers(user, "Training coach", "Don't keep"), (has) => expect(has).toBe(true));
   await waitFor(() => expect(said("Kept. Auto-delete never removes this conversation.")).toBe(true));
   await send(user, "/unkeep");
-  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(false));
+  await poll(() => offers(user, "Training coach", "Don't keep"), (has) => expect(has).toBe(false));
   await waitFor(() => expect(said("No longer kept.")).toBe(true));
 });
 
@@ -192,30 +193,30 @@ test("makes a chat ephemeral from its row and its chat: and keeping it ends ephe
   // The Master never goes.
   await rightClick(user, row("Master"));
   expect(await screen.findByRole("menuitem", { name: "Mute" })).toBeInTheDocument();
-  expect(screen.queryByRole("menuitem", { name: "Make Ephemeral" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Make ephemeral" })).toBeNull();
   await user.keyboard("{Escape}");
   await rightClick(user, row("Training coach"));
-  await pick(user, "Make Ephemeral");
+  await pick(user, "Make ephemeral");
   await toasted("Training coach deletes after 30 min idle");
-  await poll(() => offers(user, "Training coach", "Not Ephemeral"), (has) => expect(has).toBe(true));
+  await poll(() => offers(user, "Training coach", "Not ephemeral"), (has) => expect(has).toBe(true));
   await openRow(user, "Training coach");
-  await poll(() => offers(user, "Training coach", "Not Ephemeral"), (has) => expect(has).toBe(true));
+  await poll(() => offers(user, "Training coach", "Not ephemeral"), (has) => expect(has).toBe(true));
   const more = () => user.click(within(screen.getByRole("main", { name: "Training coach" })).getByRole("button", { name: "More" }));
   // Keeping it ends ephemeral, as Vendetta does.
   await more();
-  expect(await screen.findByRole("menuitem", { name: "Not Ephemeral" })).toBeInTheDocument();
+  expect(await screen.findByRole("menuitem", { name: "Not ephemeral" })).toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Keep" }));
-  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(true));
-  expect(await offers(user, "Training coach", "Not Ephemeral")).toBe(false);
-  expect(await offers(user, "Training coach", "Not Ephemeral")).toBe(false);
+  await poll(() => offers(user, "Training coach", "Don't keep"), (has) => expect(has).toBe(true));
+  expect(await offers(user, "Training coach", "Not ephemeral")).toBe(false);
+  expect(await offers(user, "Training coach", "Not ephemeral")).toBe(false);
   // And ephemeral again ends keeping.
   await more();
-  await pick(user, "Make Ephemeral");
-  await poll(() => offers(user, "Training coach", "Not Ephemeral"), (has) => expect(has).toBe(true));
-  expect(await offers(user, "Training coach", "Don’t Keep")).toBe(false);
+  await pick(user, "Make ephemeral");
+  await poll(() => offers(user, "Training coach", "Not ephemeral"), (has) => expect(has).toBe(true));
+  expect(await offers(user, "Training coach", "Don't keep")).toBe(false);
   await more();
-  await pick(user, "Not Ephemeral");
-  await poll(() => offers(user, "Training coach", "Not Ephemeral"), (has) => expect(has).toBe(false));
+  await pick(user, "Not ephemeral");
+  await poll(() => offers(user, "Training coach", "Not ephemeral"), (has) => expect(has).toBe(false));
   await toasted("Training coach is no longer ephemeral");
 });
 
@@ -240,39 +241,47 @@ test("a stopped conversation says when auto-delete removes it, a kept one never 
   expect(deletesIn("Flaky test triage")).toBeNull();
   // A right-click stops keeping it, and its countdown is back.
   await rightClick(user, history("Flaky test triage"));
-  await pick(user, "Don’t keep");
+  await pick(user, "Don't keep");
   await toasted("No longer keeping Flaky test triage");
   await waitFor(() => expect(hasImg(history("Flaky test triage"), "Kept")).toBe(false));
   await waitFor(() => expect(deletesIn("Flaky test triage")).toHaveTextContent(/^Deletes in 10h$/));
-  // An entry with a chat keeps the chat: its row shows it, and its header no countdown.
+  // An entry with a chat keeps the chat: its row shows it, and its info window no countdown.
   await rightClick(user, history("Health check"));
   await pick(user, "Keep");
   await waitFor(() => expect(hasImg(history("Health check"), "Kept")).toBe(true));
   expect(deletesIn("Health check")).toBeNull();
   go("#/topic/t8");
   await screen.findByRole("main", { name: "Health check" });
-  expect(chatHead("Health check").querySelector(".deletes-in")).toBeNull();
+  let about = await openAbout(user, "Health check");
+  expect(about).not.toHaveTextContent("Deletes in");
+  expect(about).toHaveTextContent("Kept: never deleted automatically");
+  await user.keyboard("{Escape}");
   await user.click(within(screen.getByRole("main", { name: "Health check" })).getByRole("button", { name: "More" }));
-  await pick(user, "Don’t Keep");
-  await waitFor(() => expect(chatHead("Health check")).toHaveTextContent("Exited"));
-  await waitFor(() => expect(chatHead("Health check").querySelector(".deletes-in")).toHaveTextContent(/^Deletes in 2d$/));
+  await pick(user, "Don't keep");
+  await waitFor(() => expect(hasImg(chatHead("Health check"), "Ended")).toBe(true));
+  about = await openAbout(user, "Health check");
+  await waitFor(() => expect(about).toHaveTextContent("Deletes in 2d"));
+  await user.keyboard("{Escape}");
   // An agent stopped now goes once the whole wait has passed, from the moment it stopped.
   go("#/topic/t7");
   await screen.findByRole("main", { name: "Training coach" });
-  expect(chatHead("Training coach").querySelector(".deletes-in")).toBeNull();
   await send(user, "/stop");
-  await waitFor(() => expect(chatHead("Training coach").querySelector(".deletes-in")).toHaveTextContent(/^Deletes in 2d$/));
+  await waitFor(() => expect(hasImg(chatHead("Training coach"), "Ended")).toBe(true));
+  about = await openAbout(user, "Training coach");
+  await waitFor(() => expect(about).toHaveTextContent("Deletes in 2d"));
 });
 
-test("a chat at its usage limit says so and when it resets in its header, its row's mark in its own colour; back to work it says nothing of it", async () => {
+test("a chat at its usage limit says so and when it resets over its message box, in its info window and its row, its row's mark in its own colour; back to work it says nothing of it", async () => {
   const { user } = await openApp();
   // Its state mark wears the limit's colour.
   const limited = (title: string) => row(title).querySelector(".state-dot.tone-limit");
   expect(limited("Invoice export")).toHaveAttribute("aria-label", "Usage limit");
+  const resets = /Usage limit · resets in 2h( \d+m)?/;
+  expect(row("Invoice export").querySelector(".row__says")).toHaveTextContent(resets);
   await openRow(user, "Invoice export");
-  // Its header says so and when it resets.
-  await waitFor(() => expect(screen.getByRole("main", { name: "Invoice export" }).querySelector(".chat__head .chat__state")).toHaveTextContent(/^Usage limit · Resets in 2h( \d+m)?$/));
-  await waitFor(() => expect(document.querySelector(".inspector__facts .state-text")).toHaveTextContent(/Usage limit · Resets in 2h( \d+m)?/));
+  await waitFor(() => expect(strip()).toHaveTextContent(resets));
+  expect((await openAbout(user, "Invoice export")).querySelector(".about__state")).toHaveTextContent(resets);
+  await user.keyboard("{Escape}");
   // Limited, it still takes a prompt.
   expect(composer()).toHaveAttribute("contenteditable", "true");
   // Another agent reaches its limit live.
@@ -291,7 +300,7 @@ test("a prompt the owner did not send shows as a card from its sender: Markdown 
   const message = update.closest<HTMLElement>(".message")!;
   expect(message).not.toHaveClass("message--owner");
   expect(message.querySelector(".bubble--owner")).toBeNull();
-  for (const mark of ["Sending", "Sent", "Delivered", "Accepted", "Rejected", "Waiting", "Read", "Not delivered"]) expect(within(message).queryByLabelText(mark, { exact: true })).toBeNull();
+  for (const mark of ["Sending", "Sent", "Delivered", "Accepted", "Rejected", "Queued", "Read", "Not delivered"]) expect(within(message).queryByLabelText(mark, { exact: true })).toBeNull();
   expect(within(message).queryByRole("button", { name: /Resend|Retry/ })).toBeNull();
   // A team update shows each member in a line with its event, without the relay's preamble or keys.
   expect(update).toHaveTextContent("Web client parity finished its turn: reply");
@@ -353,7 +362,7 @@ test("a deep link opens the chat and reply it names, and a reply or chat it cann
   highlighted.length = 0;
   const hash = deep.searchParams.get("conversation");
   await openApp(`?conversation=${hash}&reply=0000000000000000`);
-  await poll(() => toasts, (t) => expect(t).toContain("That reply isn’t in this chat; showing its end"));
+  await poll(() => toasts, (t) => expect(t).toContain("That reply isn't in this chat; showing its end"));
   await waitFor(() => expect(location.hash).toBe("#/topic/t1"));
   expect(highlighted).toEqual([]);
   // A conversation Vendetta does not know: nothing opens.
@@ -473,7 +482,7 @@ test("a timer counts down live, and Cancel ends it without a sound", async () =>
   expect(card()).toHaveTextContent("Rings at");
   await user.click(within(card()).getByRole("button", { name: "Cancel" }));
   // Once Vendetta answers the cancel.
-  await waitFor(() => expect(readout()).toHaveTextContent(/^Cancelled$/));
+  await waitFor(() => expect(card()).toHaveTextContent(/^Rest before set 3 · cancelled, was due at \d\d:\d\d$/));
   expect(within(card()).queryByRole("button", { name: "Cancel" })).toBeNull();
   expect(seen.tones).toEqual([]);
   // A timer started in another chat is a new message there, as on iOS, though it sounds only once it rings.
@@ -490,8 +499,10 @@ test("a timer that rings plays its sound once, and one that rang before a snapsh
   await waitFor(() => expect(within(card()).getByRole("timer")).toHaveTextContent(/^\d+:\d\d$/));
   expect(seen.tones).toEqual([]);
   await ring(id);
-  await waitFor(() => expect(within(card()).getByRole("timer")).toHaveTextContent(/^Done$/));
-  expect(card()).toHaveTextContent("Rang at");
+  await waitFor(() => expect(card()).toHaveTextContent(/^Start set 4 · rang at \d\d:\d\d$/));
+  expect(within(card()).queryByRole("timer")).toBeNull();
+  // Its bell plays the sound again.
+  expect(within(card()).getByRole("button", { name: "Play the alarm again" })).toBeInTheDocument();
   await waitFor(() => expect(seen.tones).toHaveLength(12));
   // Ringing while the tab is hidden, it notifies too.
   seen.hidden = true;
@@ -502,6 +513,6 @@ test("a timer that rings plays its sound once, and one that rang before a snapsh
   // A full refresh brings it in a snapshot.
   await startTimer("t4", "Rang while away", { done: true, sound: "bell" });
   await refresh(user);
-  await waitFor(() => expect(within(alertCard("Rang while away")!).getByRole("timer")).toHaveTextContent(/^Done$/));
+  await waitFor(() => expect(alertCard("Rang while away")).toHaveTextContent(/^Rang while away · rang at \d\d:\d\d$/));
   expect(seen.tones).toEqual([]);
 });

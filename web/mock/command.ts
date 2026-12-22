@@ -68,9 +68,31 @@ export function commandFeed() {
   return topics.t3 ? "ok" : "no t3";
 }
 
-/** `/command-approval?topic=`: the agent opens a permission dialog now: a deploy, with Allow once and Deny bound to it. */
-export function commandApproval(topic: string): string {
+const numbered = (count: number, line: (n: number) => string) => Array.from({ length: count }, (_, i) => line(i + 1)).join("\n");
+/** The calls `/command-approval` asks about: a deploy, or by `call` one that is hard to fit on a card. */
+const CALLS: Record<string, J> = {
+  deploy: { tool: "Bash", title: "Deploy to staging", code: "./deploy.sh --env staging", reason: "Running a deploy needs approval." },
+  /** A command of 60 lines, with two more arguments. */
+  command: { tool: "Bash", title: "Rebuild every image", code: numbered(60, (n) => `docker build --tag registry.example.com/shop/service-${n}:2.4.0 services/service-${n} &&`), args: "timeout: 600000\nrun_in_background: true", reason: "Running containers needs approval." },
+  /** An edit of 40 lines. */
+  edit: { tool: "Edit", title: "Rename the retry settings", path: "/home/me/notes/config/retries.toml", old: numbered(20, (n) => `retry_${n} = ${n}`), new: numbered(20, (n) => `attempts_${n} = ${n * 2}`), reason: "Edits outside the project need approval." },
+  /** Eight arguments, one of several lines. */
+  args: {
+    tool: "mcp__mail__send",
+    title: "Send the release mail",
+    args: 'to: team@example.com\ncc: press@example.com\nsubject: Version 2.4.0 is out\nbody:\n  Hello all,\n\n  2.4.0 is out. The notes are on the site.\nattachments: ["notes.pdf", "checksums.txt"]\nimportance: high\nsend_at: 2026-12-22T18:00:00Z\ntrack_opens: false',
+    reason: "Sending mail needs approval.",
+  },
+  /** A file whose path has 180 characters. */
+  path: { tool: "Write", path: `/home/me/notes/${"archive-of-every-release-note-since-the-first/".repeat(3)}2026-december-draft-last.md`, new: "# Notes\n\nNothing yet.", reason: "Edits outside the project need approval." },
+  /** More than its harness can say. */
+  partial: { tool: "Bash", title: "Import the customer list", code: numbered(8, (n) => `psql shop -c "insert into customers values (${n})" &&`), partial: true, reason: "Writing to the database needs approval." },
+};
+
+/** `/command-approval?topic=&call=`: the agent opens a permission dialog now, with Allow once and Deny bound to it. */
+export function commandApproval(topic: string, call = "deploy"): string {
   if (!topics[topic]) return "no such topic";
+  if (!CALLS[call]) return "no such call";
   setState(topic, "approval");
   const id = `${topic}dialog${Date.now()}`;
   emit({
@@ -79,9 +101,9 @@ export function commandApproval(topic: string): string {
       topic,
       from: "agent",
       ts: Date.now(),
-      text: "Approval needed\n\nBash: ./deploy.sh --env staging\nDeploy to staging",
+      text: `Approval needed\n\n${CALLS[call].tool}: ${CALLS[call].code ?? CALLS[call].path ?? ""}\n${CALLS[call].title ?? ""}`,
       format: "plain",
-      approval: { tool: "Bash", title: "Deploy to staging", code: "./deploy.sh --env staging", reason: "Running a deploy needs approval." },
+      approval: CALLS[call],
       buttons: [[{ text: "Allow once", data: `a:${id}:allow` }, { text: "Deny", data: `a:${id}:deny`, role: "cancel" }]],
     }),
   });

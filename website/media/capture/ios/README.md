@@ -82,8 +82,8 @@ symbols on screen, to try others.)
 | `shippingbox`, `shippingbox.fill` | `server.rack` | Container mark (drawn, as is `archivebox`, but in two pieces, one floating over text) |
 | `hand.point.up.left`, `plus.viewfinder`, `rectangle.dashed` | `square.on.square`, `plus`, `square` | Marks editor's tools |
 | `apple.terminal` | `terminal` | Terminal view, an agent's prompt |
-| `plus.bubble` | `bubble.left` | New Agent Here |
-| `doc.text.magnifyingglass` | `doc.text` | Open in Reader |
+| `plus.bubble` | `bubble.left` | New agent here |
+| `doc.text.magnifyingglass` | `doc.text` | Open in reader |
 | `gauge.with.dots.needle.50percent` | `chart.bar` | Usage and context |
 | `rectangle.expand.vertical` | `arrow.up.left.and.arrow.down.right` | In-between responses |
 | `person.2.badge.gearshape` | `person.2` | Managers |

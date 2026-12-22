@@ -2,7 +2,7 @@ import SwiftUI
 import VendettaKit
 
 /// A voice call: whom it talks to, an orb that follows whoever is speaking, what is
-/// happening, the last words, and Mute, Talk To, and End. In its chat it takes the
+/// happening, the last words, and Mute, Talk to, and End. In its chat it takes the
 /// composer's place; elsewhere it floats over the app.
 struct VoiceCallBar: View {
     @Environment(AppModel.self) private var model
@@ -14,11 +14,11 @@ struct VoiceCallBar: View {
     var body: some View {
         let phase = call.phase
         VStack(spacing: 12) {
-            Capsule().fill(Color.secondary.opacity(0.4)).frame(width: 36, height: 5)
+            Capsule().fill(Quiet.rule2).frame(width: 36, height: 5)
                 .accessibilityHidden(true)
             if showsChat {
                 Button { model.show(.topic(model.voiceCallTopic)) } label: {
-                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(name).secondFont(.semibold).foregroundStyle(Quiet.ink2).lineLimit(1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("voice-call-chat")
@@ -27,15 +27,15 @@ struct VoiceCallBar: View {
             VStack(spacing: 4) {
                 Text(status(phase)).font(.headline).accessibilityIdentifier("voice-call-status")
                 if let hint = hint(phase) {
-                    Text(hint).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text(hint).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).multilineTextAlignment(.center)
                 }
             }
             if let caption = caption(phase) {
                 Text("“\(caption)”")
-                    .font(.subheadline)
+                    .secondFont()
                     .lineLimit(3)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(phase == .speaking ? .primary : .secondary)
+                    .foregroundStyle(phase == .speaking ? Quiet.ink : Quiet.ink2)
                     .accessibilityIdentifier("voice-call-caption")
             }
             controls
@@ -50,18 +50,19 @@ struct VoiceCallBar: View {
                 model.endVoiceCall()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .secondFont(.bold)
+                    .foregroundStyle(Quiet.ink2)
                     .frame(width: 32, height: 32)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    .background(Quiet.paper3, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .frame(minWidth: 44, minHeight: 44)
             .padding(10)
-            .accessibilityLabel("End Voice Mode")
+            .accessibilityLabel("End voice mode")
             .accessibilityIdentifier("voice-end")
         }
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .background(Quiet.paper)
+        .overlay(alignment: .top) { Hairline() }
         .offset(y: max(0, drag))
         // Swiping the panel down ends the call.
         .gesture(
@@ -75,7 +76,7 @@ struct VoiceCallBar: View {
                     withAnimation(.snappy) { drag = 0 }
                 })
         .animation(.snappy, value: phase)
-        .accessibilityAction(named: "End Call") { model.endVoiceCall() }
+        .accessibilityAction(named: "End call") { model.endVoiceCall() }
     }
 
     private var name: String { voiceCallName(model) }
@@ -87,8 +88,8 @@ struct VoiceCallBar: View {
                 .frame(width: 104, height: 104)
                 .scaleEffect(moving(phase) ? 1 + CGFloat(min(1, call.level * 3)) * 0.35 : 1)
                 .animation(.easeOut(duration: 0.12), value: call.level)
-            Circle().fill(color(phase).gradient).frame(width: 72, height: 72)
-            Image(systemName: Self.symbol(phase)).font(.system(size: 28, weight: .semibold)).foregroundStyle(.white)
+            Circle().fill(color(phase)).frame(width: 72, height: 72)
+            Image(systemName: Self.symbol(phase)).font(.system(size: 28, weight: .semibold)).foregroundStyle(Quiet.onTone)
                 .contentTransition(.symbolEffect(.replace))
         }
         .accessibilityElement()
@@ -107,7 +108,7 @@ struct VoiceCallBar: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 12) {
+        SharedRow(spacing: 12) {
             Button {
                 Haptics.select()
                 call.setMuted(!call.muted)
@@ -116,30 +117,25 @@ struct VoiceCallBar: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+            .tint(Quiet.ink)
             .accessibilityIdentifier("voice-call-mute")
             VoiceCallFocusMenu(call: call)
             Button(role: .destructive) {
                 Haptics.select()
                 model.endVoiceCall()
             } label: {
-                Label("End", systemImage: "phone.down.fill").frame(maxWidth: .infinity)
+                Label("End", systemImage: "phone.down.fill").foregroundStyle(Quiet.onTone).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .tint(.red)
+            .tint(Quiet.alarm)
             .accessibilityIdentifier("voice-call-end")
         }
         .controlSize(.large)
         .labelStyle(.titleAndIcon)
+        .lineLimit(1)
     }
 
-    private func color(_ phase: VoiceCall.Phase) -> Color {
-        switch phase {
-        case .listening: .app
-        case .hearing: .red
-        case .speaking: .green
-        default: .gray
-        }
-    }
+    private func color(_ phase: VoiceCall.Phase) -> Color { VoiceSound(phase).tone }
 
     static func symbol(_ phase: VoiceCall.Phase) -> String {
         switch phase {
@@ -157,12 +153,82 @@ struct VoiceCallBar: View {
         let working = call.agent == .running
         switch phase {
         case .starting, .connecting: return "Allow the microphone if asked."
-        case .hearing: return "Pause when you’re done."
+        case .hearing: return "Pause when you're done."
         case .thinking: return working ? "\(name) is working." : nil
         case .speaking: return "Talk over it to cut in."
-        case .muted: return "It doesn’t hear you. It still speaks."
+        case .muted: return "It doesn't hear you. It still speaks."
         case .ended: return nil
-        case .listening: return working ? "\(name) is working. Ask how it’s going." : "Talk any time."
+        case .listening: return working ? "\(name) is working. Ask how it's going." : "Talk any time."
+        }
+    }
+}
+
+/// Views side by side over the whole width, each on a line of its own length and an equal part of the
+/// room over; with too little, the longest shortens first.
+struct SharedRow: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let own = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = proposal.width ?? own.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(0, own.count - 1))
+        return CGSize(width: width, height: own.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let room = bounds.width - spacing * CGFloat(max(0, subviews.count - 1))
+        var x = bounds.minX
+        for (view, width) in zip(subviews, Self.widths(subviews.map { $0.sizeThatFits(.unspecified).width }, in: room)) {
+            view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
+    }
+
+    /// What each of `own` widths gets of `room`.
+    static func widths(_ own: [CGFloat], in room: CGFloat) -> [CGFloat] {
+        guard !own.isEmpty else { return [] }
+        let over = room - own.reduce(0, +)
+        if over >= 0 { return own.map { $0 + over / CGFloat(own.count) } }
+        // The widest a view may be: what is left once the shorter ones have theirs.
+        var (left, most) = (room, CGFloat(0))
+        for (index, width) in own.sorted().enumerated() {
+            most = left / CGFloat(own.count - index)
+            if width > most { break }
+            left -= width
+        }
+        return own.map { min($0, max(0, most)) }
+    }
+}
+
+/// What a conversation by voice is at, a call's phase or voice mode's, and its colour on every voice view.
+enum VoiceSound {
+    /// It waits for the owner to speak, hears them, or speaks itself; it needs them on screen; or nothing sounds.
+    case listening, hearing, speaking, needsScreen, still
+
+    init(_ phase: VoiceCall.Phase) {
+        self = switch phase {
+        case .listening: .listening
+        case .hearing: .hearing
+        case .speaking: .speaking
+        case .starting, .connecting, .thinking, .muted, .ended: .still
+        }
+    }
+
+    init(_ phase: VoiceMode.Phase, heard: Bool) {
+        self = switch phase {
+        case .listening: heard ? .hearing : .listening
+        case .speaking: .speaking
+        case .needsScreen: .needsScreen
+        case .sending, .waiting, .paused, .muted: .still
+        }
+    }
+
+    /// Blue while it is the owner's turn, green while either speaks.
+    var tone: Color {
+        switch self {
+        case .listening: Quiet.ready
+        case .hearing, .speaking: Quiet.live
+        case .needsScreen: Quiet.ask
+        case .still: Quiet.muted
         }
     }
 }
@@ -197,14 +263,15 @@ private struct VoiceCallFocusMenu: View {
                     call.focus(topic.master ? nil : topic.id)
                 } label: {
                     Text(topic.master ? "Master" : model.listing.displayName(topic.id))
-                    Text(topic.state.label)
+                    Text(model.headState(topic).label)
                 }
                 .disabled(model.callTalks(to: topic.id))
             }
         } label: {
-            Label("Talk To", systemImage: "arrow.left.arrow.right").frame(maxWidth: .infinity)
+            Label("Talk to", systemImage: "arrow.left.arrow.right").frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
+        .tint(Quiet.ink)
         .disabled(call.session == nil)
         .accessibilityIdentifier("voice-call-focus")
     }
@@ -230,16 +297,15 @@ struct VoiceCallPill: View {
         HStack(spacing: 10) {
             Image(systemName: VoiceCallBar.symbol(phase))
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Color.app)
+                .foregroundStyle(Quiet.ink2)
                 .frame(width: 36, height: 36)
-                .background(Color.app.opacity(0.15), in: Circle())
                 .accessibilityHidden(true)
             Button {
                 model.show(.topic(model.voiceCallTopic))
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(voiceCallName(model)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(voiceCallStatus(phase)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(voiceCallName(model)).secondFont(.semibold).lineLimit(1)
+                    Text(voiceCallStatus(phase)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.ink2).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -249,23 +315,25 @@ struct VoiceCallPill: View {
                 Haptics.select()
                 call.setMuted(!call.muted)
             } label: {
-                Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill").frame(width: 36, height: 36)
+                Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .frame(minWidth: 44, minHeight: 44)
             .accessibilityLabel(call.muted ? "Unmute" : "Mute")
             Button {
                 Haptics.select()
                 model.endVoiceCall()
             } label: {
                 Image(systemName: "phone.down.fill")
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Quiet.onTone)
                     .frame(width: 36, height: 36)
-                    .background(Color.red, in: Circle())
+                    .background(Quiet.alarm, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .frame(minWidth: 44, minHeight: 44)
-            .accessibilityLabel("End Call")
+            .accessibilityLabel("End call")
         }
         .padding(.leading, 8)
         .padding(.trailing, 6)

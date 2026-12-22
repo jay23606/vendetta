@@ -124,8 +124,8 @@ const takes: Take[] = [
 
   // Pages, apps, and the overview.
   { slug: "page-chat-focus", world: "showcase", route: "#/topic/growth", view: MAIN, alt: "A page an agent made, live inside its chat: three ways to price the team plan, each with a Choose button that answers the agent" },
-  { slug: "overview-filter-focus", world: "showcase", route: "#/p/dashboard/overview", view: MAIN, alt: "The overview filtered by provider: Any provider, Claude, Codex, or OMP, beside the project and team filters",
-    arrange: async (page) => { await page.getByRole("button", { name: /Any provider/ }).click(); await sleep(500); } },
+  { slug: "overview-filter-focus", world: "showcase", route: "#/p/dashboard/overview", view: MAIN, alt: "The overview filtered by harness: Any harness, Claude, Codex, or OMP, beside the project and team filters",
+    arrange: async (page) => { await page.getByRole("button", { name: /Any harness/ }).click(); await sleep(500); } },
   { slug: "apps-focus", world: "showcase", route: "#/p/apps/apps", view: MAIN, alt: "Apps: the marketplace by source, Vendetta's own apps and the ones you made, each with a preview and its version",
     arrange: async (page) => { await page.getByText("Marketplace", { exact: true }).first().scrollIntoViewIfNeeded(); await scrollMain(page, 240); } },
   { slug: "changes-focus", world: "showcase", route: "#/p/diff/changes", view: MAIN, alt: "Changes: each agent's branch with its project, state, size, and age, filtered by project, agent, and state" },

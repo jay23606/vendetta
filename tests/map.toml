@@ -768,6 +768,12 @@ note = "tsc over src and the e2e specs, incremental, against a debug build of th
 budget = 120  # it builds the kit (cargo) when crates/kit changed
 
 [[test]]
+run = "cd web && bunx vitest run src/styles/tokens.test.ts"
+paths = ["web/src/styles/tokens.css", "web/src/styles/tokens.test.ts", "ios/App/Sources/Views/Quiet.swift"]
+before = ["web"]
+note = "Both apps' colours are the same: iOS's Quiet.swift against the web's tokens.css. Reads the two files, builds nothing."
+
+[[test]]
 run = "cd web && bun run test:related"
 paths = ["web/src/**", "fixtures/app/**", "fixtures/kit/**", "fixtures/list-order/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**", "crates/plugin-ui/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
@@ -937,7 +943,7 @@ tier = "deploy"
 deploy = "after"
 paths = ["ios/App/Sources/Views/LiveEditViews.swift", "ios/App/Sources/Views/MessageRow.swift", "ios/App/Sources/Views/SettingsView.swift", "ios/App/Sources/Model/MockLiveDiffs.swift", "ios/App/Sources/Views/ToolDetailViews.swift", "ios/scripts/isim-live-diffs.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
-note = "Run's working turn with live edit cards, one opened, and Show Live Diffs turned off in isim; SHOTS=DIR keeps the screenshots."
+note = "Run's working turn with live edit cards, one opened, and Show live diffs turned off in isim; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-tool-details.sh --build"
@@ -946,7 +952,7 @@ tier = "deploy"
 deploy = "after"
 paths = ["ios/App/Sources/Views/ToolDetailViews.swift", "ios/App/Sources/Views/MessageRow.swift", "ios/App/Sources/Views/MarkdownView.swift", "ios/App/Sources/Model/MockToolDetails.swift", "ios/App/Sources/Model/ToolDetails.swift", "ios/scripts/isim-tool-details.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
-note = "Run's working turn with tool lines and edit cards in order, a Bash call opened to its input and output, a failed call, one that cannot be read, and Show Tool Calls turned off in isim; SHOTS=DIR keeps the screenshots."
+note = "Run's working turn with tool lines and edit cards in order, a Bash call opened to its input and output, a failed call, one that cannot be read, and Show tool calls turned off in isim; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-secrets.sh --build"
@@ -1891,7 +1897,7 @@ run = "ios/scripts/isim-placement.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 deploy = "after"
-paths = ["ios/App/Sources/Views/NewChatScreen.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Model/MockSecrets.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/App/Sources/Model/MockSocket*.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Logins.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginUI.swift", "ios/scripts/isim-placement.sh", "ios/scripts/isim-scenario.sh"]
+paths = ["ios/App/Sources/Views/NewChatScreen.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Model/MockSecrets.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/App/Sources/Model/MockSocket*.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/NewAgentForm.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginUI.swift", "ios/scripts/isim-placement.sh", "ios/scripts/isim-scenario.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Placement refusals, the Login row, a place change, the manager's sheet, and settings rows' sources in isim; each case its own isim process, two at a time (ISIM_MEMORY_MAX=6G caps each); SHOTS=DIR keeps the screenshots."
 
