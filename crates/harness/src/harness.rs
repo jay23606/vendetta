@@ -105,7 +105,8 @@ pub trait Harness: Send + Sync {
         unsupported("clear_key")
     }
     /// Where `text`, just submitted into the agent's prompt, is on `screen`;
-    /// `None` when the harness cannot tell.
+    /// `None` when the harness cannot tell. For a terminal of a shared server,
+    /// asked before Enter too.
     fn typed(&self, _screen: &str, _text: &str) -> Result<Option<crate::native::Typed>> {
         unsupported("typed")
     }

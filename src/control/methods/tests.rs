@@ -1981,6 +1981,115 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
     assert!(!submitted.load(Ordering::SeqCst));
 }
 
+/// A terminal, and its input: a question covers its prompt from the look
+/// numbered `opens` on, where a paste is lost and Enter picks an answer.
+#[derive(Clone)]
+struct Asking(std::sync::Arc<std::sync::Mutex<Prompting>>);
+
+struct Prompting {
+    looks: usize,
+    opens: usize,
+    prompt: String,
+    did: Vec<String>,
+}
+
+impl Asking {
+    fn new(opens: usize, prompt: &str) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(Prompting {
+            looks: 0,
+            opens,
+            prompt: prompt.into(),
+            did: Vec::new(),
+        })))
+    }
+
+    fn holds(&self, text: &str) -> Option<vendetta_harness::native::Typed> {
+        use vendetta_harness::native::Typed;
+        let mut its = self.0.lock().unwrap();
+        its.looks += 1;
+        if its.looks >= its.opens {
+            return None;
+        }
+        if its.prompt.is_empty() {
+            return Some(Typed::Absent);
+        }
+        (its.prompt == text).then_some(Typed::InPrompt)
+    }
+
+    /// What typing `text` there answers, and all that was typed.
+    fn takes(&self, text: &str, shows: impl Fn() -> bool) -> (String, Vec<String>) {
+        let holds = |text: &str| self.holds(text);
+        let took = super::conversation::submit_seen(self, text, None, holds, shows, false);
+        let said = match took {
+            Ok(Ok(())) => "sent".to_owned(),
+            Ok(Err(error)) => error.to_string(),
+            Err(reason) => format!("{reason:?}"),
+        };
+        (said, self.0.lock().unwrap().did.clone())
+    }
+}
+
+impl vendetta_agents::terminals::terminal::Input for Asking {
+    fn submit(&self, _: &str) -> Result<()> {
+        panic!("Enter went unseen")
+    }
+    fn key(&self, key: vendetta_agents::terminals::terminal::KeyPress) -> Result<()> {
+        let mut its = self.0.lock().unwrap();
+        its.did.push(key.key);
+        its.prompt.clear();
+        Ok(())
+    }
+    fn paste(&self, text: &str) -> Result<()> {
+        let mut its = self.0.lock().unwrap();
+        its.did.push(text.into());
+        if its.looks < its.opens {
+            its.prompt.push_str(text);
+        }
+        Ok(())
+    }
+}
+
+/// Whenever a question opens in the terminal, Enter never answers it: before
+/// the text is typed nothing is, and after that it stays unsent.
+#[test]
+fn enter_never_goes_to_a_question_that_opened_as_a_command_was_typed() {
+    let shows = || true;
+    assert_eq!(
+        Asking::new(9, "").takes(" /status\n", shows),
+        ("sent".into(), vec!["/status".into(), "enter".into()])
+    );
+    let nothing = Vec::<String>::new();
+    let held = format!("{:?}", InputBlockReason::TerminalPrompt);
+    assert_eq!(
+        Asking::new(1, "").takes("/status", shows),
+        (held.clone(), nothing.clone())
+    );
+    // Looked at before the paste, then until it stands there, then once more.
+    for opens in 2..4 {
+        let (said, did) = Asking::new(opens, "").takes("/status", shows);
+        assert!(said.starts_with("Not sent"), "{opens}: {said}");
+        assert_eq!(did, ["/status"], "{opens}");
+    }
+    let draft = Asking::new(9, "half a message").takes("/status", shows);
+    assert_eq!(draft, (held, nothing.clone()), "a draft is left alone");
+    let unknown = format!("{:?}", InputBlockReason::ConversationUnknown);
+    assert_eq!(
+        Asking::new(9, "").takes("/status", || false),
+        (unknown, nothing)
+    );
+    // Its terminal turns to another conversation as it is pasted.
+    let asked = std::cell::Cell::new(0);
+    let leaves = || asked.replace(asked.get() + 1) == 0;
+    let (said, did) = Asking::new(9, "").takes("/status", leaves);
+    assert!(said.starts_with("Not sent"), "{said}");
+    assert_eq!(did, ["/status"]);
+    // A space ends what a list under the prompt would complete.
+    for text in ["see @src", "@src", "/review it", "over\\"] {
+        let (said, did) = Asking::new(9, "").takes(text, shows);
+        assert_eq!((said.as_str(), &did[0]), ("sent", &format!("{text} ")));
+    }
+}
+
 #[test]
 fn deletions_list_skips_requests_when_since_matches_generation() {
     vendetta_layers_testing::serve();

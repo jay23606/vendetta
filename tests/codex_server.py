@@ -17,11 +17,14 @@ keeps the ones terminals left.
 - After `/new` a terminal shows the new conversation, and after `/resume` of the
   other's that one: a message for the one it left is refused, and one sent
   just as it leaves goes to its conversation. A command, which the terminal
-  runs, is never said to be sent when the terminal switched meanwhile.
+  runs, stands unsent when the terminal switches meanwhile, and one sent as a
+  permission is asked for never answers it.
+- A message sent while a conversation compacts arrives after that.
 - A permission answered in the terminal reads so before the command ends.
 - One of two terminals on a conversation closed leaves its turn running, and
   the reply says so, as does one closed while another switches to its
-  conversation; the last one closed ends it, as deleting does.
+  conversation; the last one closed ends it, as deleting does, though
+  the sandbox around its command is named as a terminal is.
 - A conversation whose terminal quit shows in the one that resumes it.
 - Another home's server that hangs costs this one's terminals nothing.
 - The server gone, no terminal keeps a conversation.
@@ -39,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import owned_worker
 from fixtures import build  # noqa: E402
@@ -46,26 +50,35 @@ from fixtures import build  # noqa: E402
 BINARY = build.BIN / 'vendetta'
 HOOK = build.BIN / 'vendetta-harness-codex'
 SERVER = f'vendetta-codex-server-{os.getpid()}'
-ENV = {**os.environ, 'TERM': 'xterm-256color', 'VENDETTA_TEST_AGENT_SCAN_MS': '200'}
+ENV = {**os.environ, 'TERM': 'xterm-256color', 'VENDETTA_TEST_AGENT_SCAN_MS': '200',
+       'VENDETTA_TEST_RETITLED_MS': '300',
+       # A slow run's Enter may take longer after its paste, as a question does then.
+       'VENDETTA_TEST_ENTERED_MS': '2000', 'TEST_HOLDS': '2.2'}
 for key in ('TMUX', 'TMUX_PANE', 'NO_COLOR', 'CODEX_HOME', 'CODEX_THREAD_ID'):
     ENV.pop(key, None)
 
 # A terminal: hosts its MCP port, starts the server when there is none, titles
 # itself with the conversation it shows, and passes on what is typed.
 TERMINAL = r'''
-import json, os, socket, subprocess, sys, termios, threading, time
+import json, os, re, socket, subprocess, sys, threading, time, tty
 HOME = os.environ["CODEX_HOME"]
 mcp = socket.create_server(("127.0.0.1", 0))
 port = mcp.getsockname()[1]
 # The conversation that has the keyboard, and the one drawn and in the title.
 shows = drawn = None
-ran = ""
+# What each one's composer holds, and the commands its terminal ran.
+composers, ran = {}, ""
+# When something was last pasted: a question waits a while after that.
+pasted, HOLDS = 0, float(os.environ["TEST_HOLDS"])
 
 def ask(**request):
     with socket.socket(socket.AF_UNIX) as peer:
         peer.connect(HOME + "/terminals.sock")
         peer.sendall((json.dumps({"port": port, **request}) + "\n").encode())
         return json.loads(peer.makefile().readline())
+
+def asked(view):
+    return view["asks"] and time.monotonic() - pasted > HOLDS
 
 def draw():
     """The title and the screen, as the server says."""
@@ -75,26 +88,51 @@ def draw():
             view = ask(view=drawn)
         except OSError:
             return
-        parts = [view["name"], os.path.basename(os.getcwd())]
-        if view["asks"]:
-            parts.insert(0, "[ ! ] Action Required")
-        text = ("⠙ " if view["runs"] and not view["asks"] else "") + " | ".join(filter(None, parts))
-        if (text, ran) != said:
-            said = (text, ran)
-            footer = " · ".join(filter(None, ["  gpt-6", "~/project", view["name"]]))
-            print("\x1b]0;" + text + "\x07\x1b[H\x1b[2J>_ OpenAI Codex (v0.179.0)\n\n" + ran + "› Ask Codex to do anything\n\n" + footer, flush=True)
+        asks = asked(view)
+        title = ["[ ! ] Action Required"] if asks else []
+        title = " | ".join(filter(None, [*title, view["name"], os.path.basename(os.getcwd())]))
+        title = ("⠙ " if view["runs"] and not asks else "") + title
+        rule = "─" * os.get_terminal_size().columns
+        if asks:
+            below = ["  Would you like to run the following command?", "", "› 1. Yes, proceed (y)",
+                     "  2. No, and tell Codex what to do differently (esc)", "", "  Press enter to confirm or esc to cancel"]
+        else:
+            below = [rule, "› " + (composers.get(drawn) or "Ask Codex to do anything"), rule,
+                     " · ".join(filter(None, ["  gpt-6", "~/project", view["name"]])), "  ← for agents"]
+        screen = "\r\n".join([">_ OpenAI Codex (v0.179.0)", "", ran, *below])
+        if (title, screen) != said:
+            said = (title, screen)
+            print("\x1b]0;" + title + "\x07\x1b[H\x1b[2J" + screen, end="", flush=True)
         time.sleep(.03)
 
 def switch(to):
     """What is typed goes to `to` at once; the title and screen follow, after
-    the seconds in the file `lag`, or just after a command when it says so."""
+    the seconds in the file `lag`, or just after a paste when it says so."""
     global shows, drawn
-    shows, was = to, ran
+    shows, was = to, pasted
     lag = open(HOME + "/lag").read()
-    while lag == "command" and ran == was:
+    while lag == "paste" and pasted == was:
         time.sleep(.01)
-    time.sleep(.2 if lag == "command" else float(lag))
+    time.sleep(.2 if lag == "paste" else float(lag))
     drawn = to
+
+def queue(to, text):
+    """A turn that compacts takes no message: it goes once that has ended."""
+    while ask(view=to)["compacts"]:
+        time.sleep(.02)
+    ask(view=to, prompt=text)
+
+def enter(text):
+    global shows, drawn, ran
+    text = text.strip()
+    if text == "/new":
+        shows = drawn = ask(open=True)["id"]
+    elif text.startswith("/resume "):
+        threading.Thread(target=switch, args=(ask(named=text.split(" ", 1)[1])["id"],)).start()
+    elif text:
+        threading.Thread(target=queue, args=(shows, text)).start()
+        if text.startswith("/"):
+            ran += "› " + text + "\r\n"
 
 try:
     shows = ask(open=True)["id"]
@@ -107,28 +145,44 @@ except OSError:
         time.sleep(.02)
     shows = ask(open=True)["id"]
 drawn = shows
-raw = termios.tcgetattr(0)
-raw[3] &= ~termios.ECHO
-termios.tcsetattr(0, termios.TCSANOW, raw)
+tty.setraw(0)
+print("\x1b[?2004h", end="", flush=True)
 threading.Thread(target=draw, daemon=True).start()
+typed = ""
 while True:
-    typed = sys.stdin.readline().strip()
-    if typed == "/new":
-        shows = drawn = ask(open=True)["id"]
-    elif typed.startswith("/resume "):
-        threading.Thread(target=switch, args=(ask(named=typed.split(" ", 1)[1])["id"],)).start()
-    elif typed == "y":
-        ask(view=shows, allow=True)
-    elif typed:
-        ask(view=shows, prompt=typed)
-        if typed.startswith("/"):
-            ran += "› " + typed + "\n"
+    typed += os.read(0, 65536).decode()
+    # A paste comes whole.
+    while typed and not ("\x1b[200~" in typed and "\x1b[201~" not in typed):
+        paste = re.match("\x1b\\[200~(.*?)\x1b\\[201~", typed, re.S)
+        key = paste[0] if paste else typed[0]
+        typed = typed[len(key):]
+        if asked(ask(view=shows)):
+            if key in ("\r", "y"):
+                ask(view=shows, allow=True)
+        elif paste:
+            composers[shows] = composers.get(shows, "") + paste[1]
+            pasted = time.monotonic()
+        elif key == "\r":
+            enter(composers.pop(shows, ""))
+        elif key == "\x03":
+            composers.pop(shows, None)
+        else:
+            composers[shows] = composers.get(shows, "") + key
+'''
+
+# Codex's sandbox, by the name it has: what a turn's command runs in.
+SANDBOX = r'''
+import subprocess, sys
+open("/proc/self/comm", "w").write("codex")
+sys.exit(subprocess.run(["sh", "-c", sys.argv[1]]).returncode)
 '''
 
 # The background server, by the name Codex gives it.
 BACKGROUND = r'''
-import base64, hashlib, json, os, socket, struct, subprocess, threading, time, uuid
+import base64, hashlib, json, os, signal, socket, struct, subprocess, threading, time, uuid
 open("/proc/self/comm", "w").write("codex")
+# Python takes its own path from the name it was started by.
+PYTHON = os.readlink("/proc/self/exe")
 HOME, HOOK, PROJECT = os.environ["CODEX_HOME"], os.environ["TEST_HOOK"], os.environ["TEST_PROJECT"]
 threads, lock = {}, threading.RLock()
 
@@ -139,7 +193,7 @@ def stamp():
 class Thread:
     def __init__(self, port):
         self.id, self.port, self.file, self.turn = str(uuid.uuid4()), port, None, None
-        self.name, self.runs, self.asks, self.command = None, False, False, None
+        self.name, self.runs, self.asks, self.command, self.compacts = None, False, False, None, False
         day = time.strftime(HOME + "/sessions/%Y/%m/%d", time.gmtime())
         self.path = f"{day}/rollout-{time.strftime('%Y-%m-%dT%H-%M-%S', time.gmtime())}-{self.id}.jsonl"
 
@@ -177,13 +231,15 @@ class Thread:
         self.hook("PermissionRequest", turn_id=self.turn, tool_name="Bash", tool_input={"command": command})
 
     def allow(self):
-        self.command, self.asks = subprocess.Popen(["sh", "-c", self.asks], cwd=PROJECT), False
+        self.command = subprocess.Popen(["codex-linux-sandbox", "sandbox", self.asks], executable=PYTHON,
+                                        start_new_session=True)
+        self.asks = False
 
     def end(self):
         if self.command:
-            self.command.kill()
+            os.killpg(self.command.pid, signal.SIGKILL)
             self.command.wait()
-        self.runs, self.asks, self.command = False, False, None
+        self.runs, self.asks, self.command, self.compacts = False, False, None, False
 
     def interrupt(self):
         if self.runs:
@@ -218,8 +274,12 @@ def terminal(peer):
         ran = subprocess.run(request["tool"], text=True, timeout=30, env={**os.environ, "CODEX_THREAD_ID": thread.id},
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         answer = {"said": ran.stdout}
-    said = {"id": thread.id, "name": thread.name, "runs": thread.runs, "asks": bool(thread.asks), "path": thread.path}
+    said = {"id": thread.id, "name": thread.name, "runs": thread.runs, "asks": bool(thread.asks),
+            "compacts": thread.compacts, "path": thread.path}
     peer.sendall((json.dumps({**said, **answer}) + "\n").encode())
+
+class Refused(dict):
+    pass
 
 def result(method, params):
     with lock:
@@ -237,6 +297,11 @@ def result(method, params):
                            "ephemeral": False, "parentThreadId": None, "forkedFromId": None, "source": "vscode",
                            "threadSource": "user", "cwd": PROJECT, "path": thread.path, "turns": [],
                            "status": {"type": "active", "activeFlags": []} if thread.runs else {"type": "idle"}}}
+    if method == "turn/start" and thread.compacts:
+        return Refused(code=-32603, message="failed to submit turn input: ActiveTurnNotSteerable { turn_kind: Compact }")
+    if method == "thread/compact/start":
+        thread.runs = thread.compacts = True
+        return {}
     if method == "turn/start":
         thread.prompt("".join(item["text"] for item in params["input"]))
         return {"turn": {"id": thread.turn, "status": "inProgress", "items": []}}
@@ -271,7 +336,9 @@ def control(peer):
         if "id" not in request:
             continue
         said = result(request["method"], request.get("params") or {})
-        said = {"result": said} if said is not None else {"error": {"code": -32600, "message": "thread not loaded"}}
+        if said is None:
+            said = Refused(code=-32600, message="thread not loaded")
+        said = {"error" if isinstance(said, Refused) else "result": said}
         body = json.dumps({"id": request["id"], **said}).encode()
         length = bytes([len(body)]) if len(body) < 126 else b"\x7e" + struct.pack(">H", len(body))
         stream.write(b"\x81" + length + body)
@@ -335,6 +402,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
     codex.write_text(f'#!{sys.executable}\n{TERMINAL}')
     codex.chmod(0o755)
     (scripts / 'app-server').write_text(BACKGROUND)
+    (scripts / 'sandbox').write_text(SANDBOX)
     tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'hold', '-x', '120', '-y', '30', 'cat')
     tmux_socket = tmux('display-message', '-p', '#{socket_path}')
     config = temp / 'worker.toml'
@@ -398,7 +466,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
                 ask(text, run=f'while :; do echo tick >> {mark}; sleep .05; done')
                 reads(name, 'approval', text)
                 say(name, 'y')
-                wait_for(mark.exists, 'the command did not run')
+                wait_for(mark.exists, lambda: f'the command did not run: {shown()}')
 
             def ticks(mark):
                 return len(mark.read_text().splitlines())
@@ -466,20 +534,50 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
 
             say('first', '/resume GAMMA')
             left = reads('first', 'running', 'GAMMA')
-            sent = send(left, '/compact')
-            assert sent['submitted'] and got('GAMMA', '/compact'), sent
+            sent = send(left, '/status')
+            assert sent['submitted'], sent
+            wait_for(lambda: got('GAMMA', '/status'), 'a command typed was lost')
             say('first', '/resume BETA')
             assert not send(left, '/early')['submitted'] and not got('BETA', '/early'), shown()
             say('first', '/resume GAMMA')
             left = reads('first', 'running', 'GAMMA')
-            (home / 'lag').write_text('command')
+            (home / 'lag').write_text('paste')
             say('first', '/resume BETA')
             sent = send(left, '/late')
-            assert not sent['submitted'] and 'not known' in sent['message'], sent
-            assert got('BETA', '/late'), 'the command was to land in the other conversation'
+            assert not sent['submitted'] and 'Not sent' in sent['message'], sent
+            wait_for(lambda: '› /late' in tmux('capture-pane', '-p', '-t', 'first'),
+                     'the command was to stand in the other conversation')
+            assert not got('BETA', '/late') and not got('GAMMA', '/late'), shown()
+            assert not send(agent('first'), '/status')['submitted'], 'a draft was sent with a command'
+            tmux('send-keys', '-t', 'first', 'C-c')
             (home / 'lag').write_text('.3')
             reads('first', 'running', 'BETA')
-            print('PASS a command typed as the terminal switches is never said to be sent')
+            print('PASS a command typed as the terminal switches is never sent, nor said to be')
+
+            mark = project / 'never'
+            for late in (.05, .3, .5, .6, .8):
+                with ThreadPoolExecutor(1) as aside:
+                    sending = aside.submit(send, agent('first'), '/status')
+                    # sleep-ok: the question opens so long after the command was sent
+                    time.sleep(late)
+                    ask('BETA', run=f'touch {mark}')
+                    sent = sending.result()
+                wait_for(lambda: 'Yes, proceed' in tmux('capture-pane', '-p', '-t', 'first'), 'nothing was asked')
+                assert ask('BETA')['asks'] and not mark.exists(), f'{late}: answered by {sent}'
+                ask('BETA', finish=True)
+                say('second', 'AGAIN')
+                reads('first', 'running', 'BETA')
+            print('PASS a question that opens as a command is typed is never answered by its Enter')
+
+            ask('BETA', finish=True)
+            reads('first', 'input', 'BETA')
+            assert send(agent('first'), '/compact')['submitted'] and ask('BETA')['compacts'], shown()
+            assert not send(agent('first'), '/compact')['submitted'], 'a compaction was started over'
+            sent = send(agent('first'), 'MEANWHILE')
+            assert sent['submitted'] and not got('BETA', 'MEANWHILE'), sent
+            ask('BETA', finish=True)
+            wait_for(lambda: got('BETA', 'MEANWHILE'), 'a message sent as the conversation compacts was lost')
+            print('PASS a message sent while the conversation compacts arrives after that')
 
             mark = project / 'shared'
             ask('BETA', finish=True)
@@ -524,7 +622,6 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
             assert interrupted['interrupt_sent'], interrupted
             stopped(mark)
             wait_for(lambda: agent('fourth')['state'] in ('idle', 'input'), lambda: f'still working: {shown()}')
-            settled = time.monotonic() + 4
             print("PASS a conversation whose terminal quit shows where it is resumed, and its turn ends there")
 
             start('one')
@@ -557,8 +654,6 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
                 raise AssertionError('a selection that changed was deleted')
             was = ticks(mark)
             wait_for(lambda: ticks(mark) > was + 2, 'a deletion that was refused ended the turn')
-            # A terminal whose title just changed may be switching.
-            wait_for(lambda: time.monotonic() > settled, 'the clock stands still')
             deleted = control.call('delete_selection', {'plan': plan})
             assert 'continues' not in deleted, deleted
             wait_for(lambda: not agent('one') and not agent('two'), lambda: f'deleted, still listed: {shown()}')

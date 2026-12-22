@@ -60,6 +60,9 @@ const SWITCHES: &[&str] = &[
     "subagents",
     "worktree",
 ];
+/// What the server says of a message for a turn that takes none, one that
+/// compacts or reviews: it has no code of its own.
+const TAKES_NONE: &str = "ActiveTurnNotSteerable";
 /// How often a turn told to end is looked at.
 const ENDING: Duration = Duration::from_millis(50);
 /// The most loaded conversations asked about.
@@ -162,10 +165,13 @@ pub(crate) fn end_turn(turn: &SharedTurn) -> Result<()> {
 }
 
 /// Gives `prompt` to its conversation as a terminal's Enter does: it starts a
-/// turn, or joins the running one. Codex's terminals run its commands and
-/// `!` shell lines themselves.
+/// turn, or joins the running one. A command or `!` line is the call its
+/// terminal makes for it, where that is all it does there.
 pub(crate) fn prompt(prompt: &SharedPrompt) -> Result<Took> {
-    if let Some(switches) = terminals_own(&prompt.text) {
+    let its = its_call(&prompt.text);
+    if its.is_none()
+        && let Some(switches) = terminals_own(&prompt.text)
+    {
         return Ok(Took::Typed { switches });
     }
     let deadline = Instant::now() + TAKEN_BY;
@@ -174,21 +180,89 @@ pub(crate) fn prompt(prompt: &SharedPrompt) -> Result<Took> {
         .flatten()
         .context(gone)
         .and_then(|home| connect(prompt.server.pid, &home, deadline)?.context(gone));
+    // Ending background commands is not in its stable API.
     let asked = stream
         .as_ref()
-        .map(|stream| Asked::new(stream, deadline, false));
+        .map(|stream| Asked::new(stream, deadline, true));
     let mut asked = match asked {
         Ok(Ok(asked)) => asked,
         Ok(Err(error)) => return Ok(Took::Refused(format!("{error:#}"))),
         Err(error) => return Ok(Took::Refused(format!("{error:#}"))),
     };
     // Nothing else named: its model, permissions, and folder stay as they are.
-    let input = json!([{"type": "text", "text": prompt.text}]);
-    let turn = json!({"threadId": prompt.session_id, "input": input});
-    Ok(match asked.answer("turn/start", turn)? {
+    let its = its.unwrap_or_else(|| Call {
+        method: "turn/start",
+        params: json!({"input": [{"type": "text", "text": prompt.text}]}),
+        between_turns: false,
+    });
+    // It would end the one that runs, which its terminal never does.
+    if its.between_turns {
+        match asked.runs(&prompt.session_id) {
+            Ok(false) => {}
+            Ok(true) => {
+                let why = "Codex takes that command only between turns";
+                return Ok(Took::Refused(why.into()));
+            }
+            Err(error) => return Ok(Took::Refused(format!("{error:#}"))),
+        }
+    }
+    let mut params = its.params;
+    params["threadId"] = json!(prompt.session_id);
+    Ok(match asked.answer(its.method, params)? {
         Ok(_) => Took::Taken,
-        Err(why) => Took::Refused(why),
+        Err(error) => match refused(&error) {
+            // Its terminal holds a message back until such a turn has ended.
+            why if why.contains(TAKES_NONE) => Took::Typed { switches: false },
+            why => Took::Refused(why),
+        },
     })
+}
+
+/// A request that does what a command does in a terminal.
+struct Call {
+    method: &'static str,
+    params: Value,
+    /// Its terminal takes it only while no turn runs.
+    between_turns: bool,
+}
+
+/// The request for the command or `!` line `text`; none where its terminal
+/// does more than make one, or `text` is neither.
+fn its_call(text: &str) -> Option<Call> {
+    let text = text.trim();
+    let call = |method, params, between_turns| Call {
+        method,
+        params,
+        between_turns,
+    };
+    if let Some(command) = text.strip_prefix('!') {
+        let shell = || {
+            let params = json!({"command": command.trim()});
+            call("thread/shellCommand", params, false)
+        };
+        return (!command.trim().is_empty()).then(shell);
+    }
+    let (name, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    Some(match (name, rest.trim()) {
+        ("/compact", "") => call("thread/compact/start", json!({}), true),
+        ("/stop", "") => call("thread/backgroundTerminals/clean", json!({}), false),
+        ("/rename", name) if !name.is_empty() => {
+            call("thread/name/set", json!({"name": name}), false)
+        }
+        ("/review", asked) if !asked.is_empty() => {
+            let target = json!({"type": "custom", "instructions": asked});
+            let params = json!({"target": target, "delivery": "inline"});
+            call("review/start", params, true)
+        }
+        _ => return None,
+    })
+}
+
+/// What the owner is told of the server's `error`.
+fn refused(error: &Value) -> String {
+    let why = error["message"].as_str().unwrap_or("no reason given");
+    let why: String = why.chars().take(300).collect();
+    format!("Codex refused it: {why}")
 }
 
 /// Whether `text` is one of the terminal's own, a command or a shell line,
@@ -294,9 +368,9 @@ impl<'a> Asked<'a> {
         Ok(self.answer(method, params)?.ok())
     }
 
-    /// The result of `method`, or the server's words why not. What it sends
-    /// unasked is passed over.
-    fn answer(&mut self, method: &str, params: Value) -> Result<Result<Value, String>> {
+    /// The result of `method`, or the server's error. What it sends unasked is
+    /// passed over.
+    fn answer(&mut self, method: &str, params: Value) -> Result<Result<Value, Value>> {
         self.last += 1;
         self.send(&json!({"id": self.last, "method": method, "params": params}))?;
         loop {
@@ -308,15 +382,7 @@ impl<'a> Asked<'a> {
             let mut answer: Value = serde_json::from_str(&text)?;
             if answer["id"] == self.last && answer.get("method").is_none() {
                 let result = answer.get_mut("result").map(Value::take);
-                return Ok(result.ok_or_else(|| {
-                    let why = answer["error"]["message"]
-                        .as_str()
-                        .unwrap_or("no reason given");
-                    format!(
-                        "Codex refused it: {}",
-                        why.chars().take(300).collect::<String>()
-                    )
-                }));
+                return Ok(result.ok_or_else(|| answer["error"].take()));
             }
         }
     }

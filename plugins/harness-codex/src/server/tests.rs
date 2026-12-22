@@ -94,13 +94,23 @@ fn serve(stream: UnixStream, home: &Path) -> Result<()> {
                 Some(json!({"userAgent": "codex-tui/0.179.0"}))
             }
             "turn/interrupt" => thread.map(|_| json!({})),
-            "turn/start" => {
+            "turn/start" if thread.is_some_and(|thread| thread["compacts"] == true) => {
+                let why = "failed to submit turn input: ActiveTurnNotSteerable { turn_kind: Compact }";
+                let error = json!({"code": -32603, "message": why});
+                socket_send(&mut socket, &json!({"id": request["id"], "error": error}))?;
+                continue;
+            }
+            "turn/start"
+            | "thread/compact/start"
+            | "thread/shellCommand"
+            | "thread/name/set"
+            | "review/start" => {
                 if thread.is_some() {
                     let mut taken = fs::File::options()
                         .append(true)
                         .create(true)
                         .open(home.join(TAKEN))?;
-                    writeln!(taken, "{}", request["params"])?;
+                    writeln!(taken, "{method} {}", request["params"])?;
                 }
                 thread.map(|_| json!({"turn": {"id": "t", "status": "inProgress"}}))
             }
@@ -493,8 +503,9 @@ fn a_turn_that_does_not_end_is_an_error() {
     assert!(end(&server, "a", true).is_err());
 }
 
-/// A prompt goes to its conversation alone, naming nothing of its settings;
-/// what only a terminal runs is left to be typed.
+/// A prompt goes to its conversation alone, naming nothing of its settings, and
+/// a command that is one request as that; what only a terminal runs is left to
+/// be typed, as is a message for a turn that takes none.
 #[test]
 fn a_prompt_goes_to_the_conversation_named_and_a_command_to_its_terminal() {
     let home = Home::new();
@@ -515,20 +526,83 @@ fn a_prompt_goes_to_the_conversation_named_and_a_command_to_its_terminal() {
     let refused = give(&server, "b", "Fix it");
     assert!(matches!(&refused, Took::Refused(why) if why.contains("thread not loaded")));
     for (text, switches) in [
-        ("/compact", false),
-        ("  !ls", false),
+        ("/status", false),
+        ("/compact now", false),
+        ("/review", false),
+        ("/rename", false),
+        (" ! ", false),
         ("/new", true),
         ("/resume a", true),
     ] {
         assert_eq!(give(&server, "a", text), Took::Typed { switches });
     }
-    let taken = fs::read_to_string(home.dir.path().join(TAKEN)).unwrap();
-    let taken: Vec<Value> = taken
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    let whole = |text| json!({"threadId": "a", "input": [{"type": "text", "text": text}]});
-    assert_eq!(taken, [whole("Fix it"), whole(path)]);
+    let taken = || {
+        let taken = fs::read_to_string(home.dir.path().join(TAKEN)).unwrap();
+        fs::remove_file(home.dir.path().join(TAKEN)).unwrap();
+        let line = |line: &str| {
+            let (method, params) = line.split_once(' ').unwrap();
+            let params: Value = serde_json::from_str(params).unwrap();
+            assert_eq!(params["threadId"], "a", "{line}");
+            (method.to_owned(), params)
+        };
+        taken.lines().map(line).collect::<Vec<_>>()
+    };
+    let one = |method: &str, mut params: Value| {
+        params["threadId"] = "a".into();
+        (method.to_owned(), params)
+    };
+    let whole = |text: &str| {
+        let input = json!([{"type": "text", "text": text}]);
+        one("turn/start", json!({"input": input}))
+    };
+    assert_eq!(taken(), [whole("Fix it"), whole(path)]);
+
+    let calls = [
+        ("/compact", one("thread/compact/start", json!({}))),
+        (
+            "/review  the parser\nand its tests ",
+            one(
+                "review/start",
+                json!({"delivery": "inline", "target": {
+                    "type": "custom", "instructions": "the parser\nand its tests"}}),
+            ),
+        ),
+        (
+            "/rename New name",
+            one("thread/name/set", json!({"name": "New name"})),
+        ),
+        (
+            "  !ls -l ",
+            one("thread/shellCommand", json!({"command": "ls -l"})),
+        ),
+    ];
+    for (text, call) in &calls {
+        assert_eq!(give(&server, "a", text), Took::Taken, "{text}");
+        assert_eq!(taken(), std::slice::from_ref(call), "{text}");
+    }
+    assert_eq!(give(&server, "a", "/stop"), Took::Taken);
+    assert_eq!(home.ended(), "thread/backgroundTerminals/clean a\n");
+
+    // The first two would end the turn that runs.
+    let mut busy = thread("a", None, &home.rollout("a"));
+    busy["runs"] = true.into();
+    home.load(std::slice::from_ref(&busy));
+    for (index, (text, _)) in calls.iter().enumerate() {
+        let took = give(&server, "a", text);
+        if index < 2 {
+            assert!(matches!(took, Took::Refused(_)), "{text}");
+        } else {
+            assert_eq!(took, Took::Taken, "{text}");
+        }
+    }
+    let taken: Vec<String> = taken().into_iter().map(|(method, _)| method).collect();
+    assert_eq!(taken, ["thread/name/set", "thread/shellCommand"]);
+    busy["compacts"] = true.into();
+    home.load(&[busy]);
+    assert_eq!(
+        give(&server, "a", "Fix it"),
+        Took::Typed { switches: false }
+    );
     server.process.start.push('0');
     assert!(matches!(give(&server, "a", "Fix it"), Took::Refused(_)));
 }

@@ -491,9 +491,12 @@ for certain is answered with none, shown with none, and typed nothing. An agent 
 started too lately to tell whether it is a client goes in `starting`: until it tells, a
 terminal that closes leaves its turn running. A hook under the server records the
 conversation as the server's (`HookRecord::shared`), for whichever terminals show it.
-`prompt` gives a message to a conversation there, or answers that only a terminal runs
-it, as a command, which is then typed. `end_turn` ends a turn there, and with `all`
-everything the conversation runs, as when its terminal is stopped.
+`prompt` gives a message to a conversation there, makes the request a command stands for,
+or answers that only a terminal takes the text, which is then typed. `typed` is asked
+before that, where only `Absent`, an empty prompt, has it pasted, and again before Enter,
+where only `InPrompt`, the prompt holding that text alone, has it sent. `end_turn` ends a
+turn there, and with `all` everything the conversation runs, as when its terminal is
+stopped.
 A harness that declares `completes` gives `complete_command`:
 the command that answers one prompt headless and prints the answer as plain text as it is
 written; narration runs it. One

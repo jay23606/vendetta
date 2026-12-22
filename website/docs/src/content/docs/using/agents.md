@@ -36,8 +36,11 @@ apps, and the Master all use the same launcher, unless you ask for a
   - while several are open and `/title` leaves out the conversation's name, or Vendetta
     cannot read the terminal's title: outside tmux and Kitty, or renamed in Kitty.
 - A message goes to its conversation through the server, even as the terminal switches to
-  another. A `/command` or `!` line is typed: when the terminal switched meanwhile, the
-  reply says that which conversation took it is not known.
+  another, and so do `/compact`, `/review INSTRUCTIONS`, `/rename NAME`, `/stop` and `!`
+  lines; the first two only between turns. Other commands are typed, as is a message while
+  the conversation compacts or reviews, which Codex holds until that ends. Nothing is typed
+  while a question, a menu or your own half-written message holds the terminal, and one
+  that opens meanwhile leaves the text unsent there; the reply says so.
 - Stopping or restarting such an agent ends its turn in the server too, unless another
   terminal has the conversation open, or may be switching to it; the reply says when work
   goes on.
