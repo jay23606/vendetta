@@ -1038,7 +1038,7 @@ main() {
     install_marketplace marketplace
     config_path="${XDG_CONFIG_HOME:-$HOME/.config}/vendetta/config.toml"
     if [ ! -e "$config_path" ]; then
-        install -m 644 config.example.toml "$config_path"
+        install -m 644 integrations/config.toml "$config_path"
     fi
     prompt_path="${XDG_CONFIG_HOME:-$HOME/.config}/vendetta/master-prompt.md"
     if [ ! -e "$prompt_path" ]; then

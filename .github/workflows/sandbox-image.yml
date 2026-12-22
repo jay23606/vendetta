@@ -20,6 +20,7 @@ on:
       - plugins/tools/**
       - plugins/provision-podman/**
       - plugins/provision-docker/**
+      - third_party/crossterm/**
       - integrations/**
       - workflows/default/**
       - fixtures/**

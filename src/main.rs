@@ -208,10 +208,11 @@ enum Action {
         #[command(subcommand)]
         command: vendetta_secrets::cli::Command,
     },
-    /// Your settings: show, set, and check any key of config.toml.
+    /// Your settings: with nothing after it, pick and change the everyday ones;
+    /// or show, set, and check any key of config.toml.
     Config {
         #[command(subcommand)]
-        command: worker::config_reload::Command,
+        command: Option<worker::config_reload::Command>,
     },
     /// Run the worker: alerts, the control socket, and supervised plugins.
     Notify {
@@ -305,12 +306,12 @@ enum Action {
         #[command(subcommand)]
         command: ApiCommand,
     },
-    /// Plugins: which are on, turning one on or off, and installing, updating,
-    /// and removing them.
+    /// Plugins: with nothing after it, pick one to turn on or off or set up;
+    /// or list, install, update, and remove them.
     #[command(name = "plugin")]
     PluginInstall {
         #[command(subcommand)]
-        command: plugins::install::cli::Command,
+        command: Option<plugins::install::cli::Command>,
     },
     /// Workflows: instructions for the Master, managers, members, and agents,
     /// and team settings, from a repository; install, scope, and edit them.
@@ -366,6 +367,17 @@ fn api_schema(app: bool, json: bool) -> Result<()> {
         println!("{}", entry[key].as_str().unwrap_or_default());
     }
     Ok(())
+}
+
+/// Prints `vendetta NAME`'s help and exits 2, as a command that lacks its subcommand does.
+pub(crate) fn subcommand_help(name: &str) -> Result<()> {
+    let mut command = Cli::command();
+    command.build();
+    let sub = command
+        .find_subcommand_mut(name)
+        .context("A built-in command")?;
+    eprintln!("{}", sub.render_help());
+    std::process::exit(2);
 }
 
 /// The commands built into `vendetta`, which a plugin's never replace.

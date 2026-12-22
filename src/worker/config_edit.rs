@@ -359,6 +359,12 @@ pub(crate) fn resolve(path: &Path, key: &str) -> Result<(Vec<String>, Option<Nod
     editable(config_keys::rejoined(config_keys::parts(key)?, &own))
 }
 
+/// Whether the key at `parts` turns a plugin on, which is more than a key: the plugin
+/// installed, and what it needs set.
+pub(crate) fn enables(parts: &[String]) -> bool {
+    matches!(parts, [plugins, _, enabled] if plugins == "plugins" && enabled == "enabled")
+}
+
 /// Whether the key at `parts` holds a password or token itself, or a reference to one: a
 /// variable of a program's environment, or a key of a plugin's own, named as one is.
 pub(crate) fn holds_credential(parts: &[String], node: Option<Node>) -> bool {
@@ -398,6 +404,8 @@ pub(crate) fn credential(parts: &[String], node: Option<Node>, value: &toml::Val
             .iter()
             .any(|item| credential(parts, node.and_then(Node::items), item)),
         toml::Value::String(text) if text.contains("://") => false,
+        // `auth = true` says whether, not what.
+        toml::Value::Boolean(_) if !source => false,
         // A token where the table that says where one is belongs.
         _ if source => true,
         value => {
@@ -423,7 +431,11 @@ pub(crate) fn read(parts: &[String], node: Option<Node>, words: &[String]) -> Re
         bail!("{} is a table{}", dotted(parts), keys_of(node, parts));
     }
     let value = match words {
-        [word] if holds_credential(parts, node) && !counts_tokens(parts, word) => {
+        [word]
+            if holds_credential(parts, node)
+                && !counts_tokens(parts, word)
+                && !matches!(word.as_str(), "true" | "false") =>
+        {
             word.as_str().into()
         }
         _ => value(node, words)?,
@@ -774,6 +786,14 @@ mod tests {
                 );
             }
         }
+        // Every comment of the config an install starts from outlives each of its tables.
+        let start = include_str!("../../integrations/config.toml");
+        let opening = start.split_once("\n\n[").unwrap().0;
+        for name in ["terminal-tmux", "dashboard", "apps"] {
+            let after = unset(start, &format!("plugins.{name}"));
+            assert!(after.starts_with(opening), "{after}");
+            assert!(!after.contains(name), "{after}");
+        }
     }
 
     #[test]
@@ -843,6 +863,11 @@ mod tests {
         let value = read(&parts, None, &["0x1F".to_owned()]).unwrap();
         assert_eq!(value.as_str(), Some("0x1F"));
         assert!(credential(&parts, None, &31.into()));
+        // Whether there is one is not one.
+        let parts = config_keys::parts("plugins.mine.auth").unwrap();
+        assert!(!credential(&parts, None, &true.into()));
+        let value = read(&parts, None, &["false".to_owned()]).unwrap();
+        assert_eq!(value.as_bool(), Some(false));
         // How many tokens is not one.
         for key in [
             "harnesses.claude.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS",

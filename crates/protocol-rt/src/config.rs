@@ -100,13 +100,14 @@ pub fn unread(error: &toml::de::Error, text: &str) -> anyhow::Error {
 }
 
 /// The key `line` sets, when it is sure to be one: bare, with a value after it. A token
-/// may stand on a line of its own, or end in `=`.
+/// may stand on a line of its own, or end in `=`, before a quote that was opened above.
 fn key_of(line: &str) -> Option<&str> {
     let (key, value) = line.split_once('=')?;
     let key = key.trim();
     let bare = |letter: char| letter.is_ascii_alphanumeric() || "_-.".contains(letter);
-    let sure = !key.is_empty() && key.chars().all(bare) && !value.trim().is_empty();
-    (sure && !value.starts_with('=')).then_some(key)
+    let value = value.trim().trim_start_matches(['"', '\'']);
+    let sure = !key.is_empty() && key.chars().all(bare) && !value.is_empty();
+    (sure && !value.starts_with(['=', ',', ']', '#'])).then_some(key)
 }
 
 /// `message` with each string value it quotes, as in `invalid type: string "x"`, left out.
@@ -143,6 +144,10 @@ mod layer_tests {
             // The `=` left out, or a token on a line of its own: no key is named.
             ("[env]\nAPI_KEY \"hunter2=\"\n", "line 2: "),
             ("[worker]\ntags = [\nhunter2==\n]\n", "line 3: "),
+            ("[worker]\ntags = [\nhunter2=,\n]\n", "line 3: "),
+            ("[worker]\ntags = [\nhunter2= ,\n]\n", "line 3: "),
+            ("hunter2= # bot\n", "line 1: "),
+            ("[worker]\ntags = [\nhunter2=\",\n]\n", "line 3: "),
             ("[env]\n[\"hunter2\"\n", "line 2: "),
         ] {
             let error = format!("{:?}", super::table(text).unwrap_err());

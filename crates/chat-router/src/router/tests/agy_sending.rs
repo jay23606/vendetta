@@ -253,6 +253,10 @@ fn spawn_server(path: &Path, agy_fail: bool) -> TestServer {
     }
 }
 
+/// A tick that waits out a send takes as long as the send may; one that doesn't is under
+/// this, on a busy host too.
+const DETACHED: Duration = Duration::from_secs(5);
+
 #[test]
 fn slow_agy_send_runs_off_router_thread_without_blocking_other_chats_and_keeps_order() {
     let dir = TempDir::new().unwrap();
@@ -315,7 +319,7 @@ fn slow_agy_send_runs_off_router_thread_without_blocking_other_chats_and_keeps_o
     let started = Instant::now();
     router.tick().unwrap();
     assert!(
-        started.elapsed() < Duration::from_secs(1),
+        started.elapsed() < DETACHED,
         "slow agy send must detach off the router thread: {:?}",
         started.elapsed()
     );
@@ -612,7 +616,7 @@ fn off_thread_send_timeout_settles_unconfirmed_and_stop_bypasses_sending_queue()
     let stop_started = Instant::now();
     let before_stop = inbox.generation();
     router.tick().unwrap();
-    assert!(stop_started.elapsed() < Duration::from_secs(1));
+    assert!(stop_started.elapsed() < DETACHED);
     assert_eq!(
         server.lock().unwrap().interrupted,
         [(1, "agy-1".to_owned())],

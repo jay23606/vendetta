@@ -46,7 +46,7 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 | [`vendetta providers`](#vendetta-providers) | What you can connect or are given (GitHub and the like): list, connect, disconnect |
 | [`vendetta tools`](#vendetta-tools) | Your skills and MCP tools for projects and people (the tools plugin) |
 | [`vendetta secret`](#vendetta-secret) | Secrets from your password manager: providers, search, requests, grants, the audit, and confirming the config's secrets |
-| [`vendetta config`](#vendetta-config) | Your settings: show, set, and check any key of config.toml |
+| [`vendetta config`](#vendetta-config) | Your settings: with nothing after it, pick and change the everyday ones; or show, set, and check any key of config.toml |
 | [`vendetta notify`](#vendetta-notify) | Run the worker: alerts, the control socket, and supervised plugins |
 | [`vendetta alert`](#vendetta-alert) | Sound an alert on the owner's devices, in this agent's chat, now or up to a day ahead. Pending alerts live in the worker's memory only |
 | [`vendetta timer`](#vendetta-timer) | Start a timer the owner's app counts down, sounding when it ends: an alert set DURATION ahead |
@@ -57,7 +57,7 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 | [`vendetta release`](#vendetta-release) | Publish this install as a signed release, or show this worker's release key |
 | [`vendetta update`](#vendetta-update) | Install a release, or return to what the last one replaced |
 | [`vendetta api`](#vendetta-api) | The control socket's and app protocol's machine-readable schemas |
-| [`vendetta plugin`](#vendetta-plugin) | Plugins: which are on, turning one on or off, and installing, updating, and removing them |
+| [`vendetta plugin`](#vendetta-plugin) | Plugins: with nothing after it, pick one to turn on or off or set up; or list, install, update, and remove them |
 | [`vendetta workflow`](#vendetta-workflow) | Workflows: instructions for the Master, managers, members, and agents, and team settings, from a repository; install, scope, and edit them |
 | [`vendetta skill`](#vendetta-skill) | Skills for every agent of yours: review, install, update, list and remove them from a repository or a folder of yours |
 | [`vendetta mcp`](#vendetta-mcp) | MCP servers for every agent of yours: add (a URL), remove, list |
@@ -2853,10 +2853,10 @@ Options:
 
 ## `vendetta config`
 
-Your settings: show, set, and check any key of config.toml
+Your settings: with nothing after it, pick and change the everyday ones; or show, set, and check any key of config.toml
 
 ```text
-vendetta config [OPTIONS] <COMMAND>
+vendetta config [OPTIONS] [COMMAND]
 ```
 
 ### `vendetta config show`
@@ -2883,7 +2883,7 @@ vendetta config set [OPTIONS] <KEY> [VALUE]...
 ```text
 Arguments:
   <KEY>       The key, dotted: `auto_delete.after`, `plugins.ntfy.url`
-  [VALUE]...  Its value; for a list, each entry in turn; `-` to read it from stdin
+  [VALUE]...  Its value; for a list, each entry in turn; `-` to read it from stdin. Asked for when left out, a password or token unseen
 ```
 
 ### `vendetta config unset`
@@ -3389,10 +3389,10 @@ Options:
 
 ## `vendetta plugin`
 
-Plugins: which are on, turning one on or off, and installing, updating, and removing them
+Plugins: with nothing after it, pick one to turn on or off or set up; or list, install, update, and remove them
 
 ```text
-vendetta plugin [OPTIONS] <COMMAND>
+vendetta plugin [OPTIONS] [COMMAND]
 ```
 
 ### `vendetta plugin install`
@@ -3466,7 +3466,7 @@ Options:
 
 ### `vendetta plugin enable`
 
-Turn a plugin on: the worker starts it. At a terminal it is installed first when it is not here; a setting it needs is named, with its command
+Turn a plugin on: the worker starts it. At a terminal it is installed first when it is not here, and you are asked for the settings it needs
 
 ```text
 vendetta plugin enable [OPTIONS] <NAME>

@@ -194,11 +194,13 @@ def unclear_removal(command, depth=0):
         elif name == 'rm':
             flags, paths = removed_paths(step)
             recursive = any(re.fullmatch(r'--recursive|-[A-Za-z]*[rR][A-Za-z]*', flag) for flag in flags)
-            for path in paths:
-                path = expand(path)
+            for written in paths:
+                path = expand(written)
                 globbed = bool(re.search(r'[*?\[]', re.sub(r'\$\{[^}]*\}', '', path)))
                 if moved and globbed and not path.startswith(('/', '~', '$')):
                     return '`rm` of a relative glob after `cd`. ' + REMOVAL
+                # A glob is asked about whatever the variable was set to in the command.
+                path = written if globbed else path
                 left = [part for part in re.sub(r'\$(?:\{[^}]*\}|\w+|\(.*\)|\$)?', '', path).split('/') if part]
                 if (recursive or globbed) and ('`' in path or '$' in path and ':?' not in path
                                                and len(left) < (3 if globbed else 2)):

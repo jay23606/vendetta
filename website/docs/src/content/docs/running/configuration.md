@@ -11,13 +11,14 @@ Change everyday settings with commands, and leave the file for the host itself:
 
 | To change | Run |
 | --- | --- |
-| Plugins: on, off, and what each needs | `vendetta plugin enable NAME`, `disable NAME`, `list` ([Plugins](/running/plugins/)) |
+| Everyday settings: the default agent, alerts, clean-up, reminders, icons | `vendetta config`, and pick from the list |
+| Plugins: on, off, and what each needs | `vendetta plugin`, or `vendetta plugin enable NAME` |
 | Skills and MCP servers for your agents | `vendetta skill`, `vendetta mcp` ([Skills and tools](/using/skills-and-tools/)) |
 | Workflows and a team's settings | `vendetta workflow` ([Workflows](/using/workflows/)) |
 | What people and projects get from you | `vendetta share`, `vendetta people` ([People](/running/people/)) |
 | Sandbox projects | `vendetta sandbox` ([Sandboxes](/running/sandboxes/)) |
 | Schedules | `vendetta schedule` ([Schedules](/using/scheduling/)) |
-| Any one key | `vendetta config set KEY VALUE` |
+| Any other key | `vendetta config set KEY VALUE` |
 | The host: programs and arguments, sandbox limits, VMs, SSH hosts, placement | `vendetta config edit` |
 
 `vendetta status` says how this host stands, and what to run for anything wrong.
@@ -31,9 +32,9 @@ vendetta config unset auto_delete.after                    # back to its default
 
 `set`, `unset`, and `edit` check the whole file before they write it, keep its comments and
 order, and have the worker apply it. Setting a plugin's key never turns the plugin on:
-`vendetta plugin enable NAME` does. A password or token is read from stdin (`vendetta config
-set KEY -`), never taken from the command line, and the file is then yours alone to read;
-most keys take a reference to one ([Secrets](/using/secrets/)).
+`vendetta plugin enable NAME` does. A password or token is asked for, or read from stdin
+(`vendetta config set KEY -`), never taken from the command line, and the file is then yours
+alone to read; most keys take a reference to one ([Secrets](/using/secrets/)).
 
 ## The files
 
@@ -79,6 +80,7 @@ vendetta config show auto_delete  # one key or table, its unset keys' defaults t
 ```
 
 Each value is marked `default`, `coordinator`, `coordinator, enforced`, or `this worker`.
+A new install sets few keys of its own, so what the coordinator shares applies.
 
 ### Applying changes
 

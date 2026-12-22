@@ -16,12 +16,14 @@ plugin can ask but never decide.
 ## Plugins that ship with Vendetta
 
 ```sh
+vendetta plugin                   # pick one: turn it on or off, or set it up
 vendetta plugin list              # which are on, what each is doing, and the rest
-vendetta plugin enable telegram   # installs it when missing; names the settings it needs
+vendetta plugin enable telegram   # installs it when missing, and asks for what it needs
 vendetta plugin disable telegram  # its settings stay
 ```
 
-A plugin that needs a setting stays off: `enable` prints the commands that set it. The table names each plugin's `config.toml` table.
+Away from a terminal, `enable` installs nothing and asks nothing: it prints the commands to
+run first and leaves the plugin off. The table names each plugin's `config.toml` table.
 
 | Plugin | What it does | Its table | Guide |
 |---|---|---|---|
