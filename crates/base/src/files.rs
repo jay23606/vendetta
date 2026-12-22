@@ -30,7 +30,7 @@ pub fn write_replacing(path: &Path, text: &str, mode: u32) -> Result<()> {
 }
 
 /// The path of the binary process `pid` runs when an install has since put
-/// another file there (or removed it): the process still runs the old one.
+/// another file there (on Linux, or removed it): the process still runs the old one.
 pub fn replaced_binary(pid: u32) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let named = vendetta_protocol_rt::process::executable(pid)?;
