@@ -446,11 +446,17 @@ struct IconRow<Trailing: View>: View {
     var rule: Bool
     /// A file's name, which shortens in its middle rather than break.
     var file: Bool
+    /// Said under the title, where there is no room beside it.
+    var under: Text?
     @ViewBuilder var trailing: Trailing
 
-    init(_ title: String, symbol: String, rule: Bool = true, file: Bool = false, @ViewBuilder trailing: () -> Trailing) {
+    init(
+        _ title: String, symbol: String, rule: Bool = true, file: Bool = false, under: Text? = nil,
+        @ViewBuilder trailing: () -> Trailing
+    ) {
         self.title = title
         self.file = file
+        self.under = under
         self.symbol = symbol
         self.rule = rule
         self.trailing = trailing()
@@ -459,8 +465,12 @@ struct IconRow<Trailing: View>: View {
     var body: some View {
         HStack(spacing: Quiet.Metrics.iconGap) {
             ColumnIcon(symbol)
-            Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
-                .lineLimit(file ? 1 : nil).truncationMode(.middle)
+            VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
+                Text(title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink)
+                    .lineLimit(file ? 1 : nil).truncationMode(.middle)
+                if let under { under.font(Quiet.Fonts.meta) }
+            }
+            .padding(.vertical, under == nil ? 0 : 8)
             Spacer(minLength: 8)
             trailing
         }

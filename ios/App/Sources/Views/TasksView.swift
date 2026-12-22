@@ -618,8 +618,9 @@ struct TaskEditor: View {
                         }
                     }
                     Section(label: "Notes") {
-                        TextField("Notes", text: $notes, axis: .vertical)
+                        TextField("", text: $notes, axis: .vertical)
                             .lineLimit(3...16)
+                            .accessibilityLabel("Notes")
                             .accessibilityIdentifier("task-notes")
                     }
                     dateSection("Start", systemImage: "calendar", choice: $start)

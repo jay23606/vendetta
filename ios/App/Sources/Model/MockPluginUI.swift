@@ -528,7 +528,7 @@ extension MockSocket {
         nodes["notices"] = ["kind": "list", "style": "notices", "children": .array(fileNotices(overview, &nodes))]
         nodes["list"] = children.isEmpty
             ? ["kind": "empty", "title": "No projects yet", "text": "Start an agent in a folder to track its project here."]
-            : ["kind": "list", "title": "Projects", "children": .array(children)]
+            : ["kind": "list", "children": .array(children)]
         nodes["top"] = ["kind": "stack", "children": ["head", "notices", "list"]]
         return nodes
     }

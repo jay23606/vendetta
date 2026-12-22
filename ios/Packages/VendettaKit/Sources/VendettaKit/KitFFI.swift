@@ -1600,9 +1600,11 @@ public protocol KitCommandLineProtocol: AnyObject, Sendable {
     
     func close() 
     
-    func heard(text: String, lookingAt: String?, masterBusy: Bool, seen: [String])  -> [CommandAction]?
+    func heard(text: String, turn: UInt32, lookingAt: String?, masterBusy: Bool, seen: [String])  -> [CommandAction]?
     
     func hush()  -> [CommandAction]
+    
+    func note(nowMs: Double, lookingAt: String?, seen: [String]) 
     
     func pending()  -> PendingAnswer?
     
@@ -1616,7 +1618,7 @@ public protocol KitCommandLineProtocol: AnyObject, Sendable {
     
     func shownCard()  -> PriorityCard?
     
-    func speechBegan(lookingAt: String?, seen: [String]) 
+    func speechBegan(turn: UInt32, nowMs: Double, lookingAt: String?, seen: [String]) 
     
     func start(newest: Int64, cards: [PriorityCard]) 
     
@@ -1667,11 +1669,12 @@ open class KitCommandLine: KitCommandLineProtocol, @unchecked Sendable {
     public func uniffiClonePointer() -> UnsafeMutableRawPointer {
         return try! rustCall { uniffi_vendetta_kit_fn_clone_kitcommandline(self.pointer, $0) }
     }
-public convenience init(cancelMs: Double) {
+public convenience init(cancelMs: Double, lagMs: Double) {
     let pointer =
         try! rustCall() {
     uniffi_vendetta_kit_fn_constructor_kitcommandline_new(
-        FfiConverterDouble.lower(cancelMs),$0
+        FfiConverterDouble.lower(cancelMs),
+        FfiConverterDouble.lower(lagMs),$0
     )
 }
     self.init(unsafeFromRawPointer: pointer)
@@ -1718,10 +1721,11 @@ open func close()  {try! rustCall() {
 }
 }
     
-open func heard(text: String, lookingAt: String?, masterBusy: Bool, seen: [String]) -> [CommandAction]?  {
+open func heard(text: String, turn: UInt32, lookingAt: String?, masterBusy: Bool, seen: [String]) -> [CommandAction]?  {
     return try!  FfiConverterOptionSequenceTypeCommandAction.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_method_kitcommandline_heard(self.uniffiClonePointer(),
         FfiConverterString.lower(text),
+        FfiConverterUInt32.lower(turn),
         FfiConverterOptionString.lower(lookingAt),
         FfiConverterBool.lower(masterBusy),
         FfiConverterSequenceString.lower(seen),$0
@@ -1734,6 +1738,15 @@ open func hush() -> [CommandAction]  {
     uniffi_vendetta_kit_fn_method_kitcommandline_hush(self.uniffiClonePointer(),$0
     )
 })
+}
+    
+open func note(nowMs: Double, lookingAt: String?, seen: [String])  {try! rustCall() {
+    uniffi_vendetta_kit_fn_method_kitcommandline_note(self.uniffiClonePointer(),
+        FfiConverterDouble.lower(nowMs),
+        FfiConverterOptionString.lower(lookingAt),
+        FfiConverterSequenceString.lower(seen),$0
+    )
+}
 }
     
 open func pending() -> PendingAnswer?  {
@@ -1780,8 +1793,10 @@ open func shownCard() -> PriorityCard?  {
 })
 }
     
-open func speechBegan(lookingAt: String?, seen: [String])  {try! rustCall() {
+open func speechBegan(turn: UInt32, nowMs: Double, lookingAt: String?, seen: [String])  {try! rustCall() {
     uniffi_vendetta_kit_fn_method_kitcommandline_speech_began(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(turn),
+        FfiConverterDouble.lower(nowMs),
         FfiConverterOptionString.lower(lookingAt),
         FfiConverterSequenceString.lower(seen),$0
     )
@@ -7549,16 +7564,18 @@ public struct KitConstants {
     public var noReply: String
     public var voiceSeconds: Int64
     public var answerGuardMs: Int64
+    public var commandNoteMs: Int64
     public var chats: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(changedMessage: String, trustNote: String, noReply: String, voiceSeconds: Int64, answerGuardMs: Int64, chats: String) {
+    public init(changedMessage: String, trustNote: String, noReply: String, voiceSeconds: Int64, answerGuardMs: Int64, commandNoteMs: Int64, chats: String) {
         self.changedMessage = changedMessage
         self.trustNote = trustNote
         self.noReply = noReply
         self.voiceSeconds = voiceSeconds
         self.answerGuardMs = answerGuardMs
+        self.commandNoteMs = commandNoteMs
         self.chats = chats
     }
 }
@@ -7585,6 +7602,9 @@ extension KitConstants: Equatable, Hashable {
         if lhs.answerGuardMs != rhs.answerGuardMs {
             return false
         }
+        if lhs.commandNoteMs != rhs.commandNoteMs {
+            return false
+        }
         if lhs.chats != rhs.chats {
             return false
         }
@@ -7597,6 +7617,7 @@ extension KitConstants: Equatable, Hashable {
         hasher.combine(noReply)
         hasher.combine(voiceSeconds)
         hasher.combine(answerGuardMs)
+        hasher.combine(commandNoteMs)
         hasher.combine(chats)
     }
 }
@@ -7615,6 +7636,7 @@ public struct FfiConverterTypeKitConstants: FfiConverterRustBuffer {
                 noReply: FfiConverterString.read(from: &buf), 
                 voiceSeconds: FfiConverterInt64.read(from: &buf), 
                 answerGuardMs: FfiConverterInt64.read(from: &buf), 
+                commandNoteMs: FfiConverterInt64.read(from: &buf), 
                 chats: FfiConverterString.read(from: &buf)
         )
     }
@@ -7625,6 +7647,7 @@ public struct FfiConverterTypeKitConstants: FfiConverterRustBuffer {
         FfiConverterString.write(value.noReply, into: &buf)
         FfiConverterInt64.write(value.voiceSeconds, into: &buf)
         FfiConverterInt64.write(value.answerGuardMs, into: &buf)
+        FfiConverterInt64.write(value.commandNoteMs, into: &buf)
         FfiConverterString.write(value.chats, into: &buf)
     }
 }
@@ -23636,7 +23659,12 @@ public enum VoiceModeAction {
     case wordsOpen
     case wordsClose
     /**
-     * Speech began: the device's cue.
+     * Speech began, in a turn or over a reading: `turn` tells its words from others'.
+     */
+    case speechBegan(turn: UInt32
+    )
+    /**
+     * The device's cue that a turn is heard.
      */
     case heard
     /**
@@ -23659,9 +23687,9 @@ public enum VoiceModeAction {
      */
     case transcribe
     /**
-     * A short utterance's words: then `intercepted`, whether they were handled here.
+     * A short utterance's words, said in `turn`: then `intercepted`, whether they were handled here.
      */
-    case intercept(text: String
+    case intercept(text: String, turn: UInt32
     )
     /**
      * Sends the note, or what it said as text; then `posted`.
@@ -23723,35 +23751,38 @@ public struct FfiConverterTypeVoiceModeAction: FfiConverterRustBuffer {
         
         case 9: return .wordsClose
         
-        case 10: return .heard
-        
-        case 11: return .micFailed
-        
-        case 12: return .stopSpeaker
-        
-        case 13: return .speak(id: try FfiConverterString.read(from: &buf), topic: try FfiConverterOptionString.read(from: &buf), text: try FfiConverterString.read(from: &buf), server: try FfiConverterString.read(from: &buf)
+        case 10: return .speechBegan(turn: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 14: return .tone(attempt: try FfiConverterUInt32.read(from: &buf)
+        case 11: return .heard
+        
+        case 12: return .micFailed
+        
+        case 13: return .stopSpeaker
+        
+        case 14: return .speak(id: try FfiConverterString.read(from: &buf), topic: try FfiConverterOptionString.read(from: &buf), text: try FfiConverterString.read(from: &buf), server: try FfiConverterString.read(from: &buf)
         )
         
-        case 15: return .transcribe
-        
-        case 16: return .intercept(text: try FfiConverterString.read(from: &buf)
+        case 15: return .tone(attempt: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 17: return .sendVoice
+        case 16: return .transcribe
         
-        case 18: return .sendText(text: try FfiConverterString.read(from: &buf)
+        case 17: return .intercept(text: try FfiConverterString.read(from: &buf), turn: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 19: return .read(id: try FfiConverterString.read(from: &buf)
+        case 18: return .sendVoice
+        
+        case 19: return .sendText(text: try FfiConverterString.read(from: &buf)
         )
         
-        case 20: return .heardWhileMuted(text: try FfiConverterString.read(from: &buf)
+        case 20: return .read(id: try FfiConverterString.read(from: &buf)
         )
         
-        case 21: return .listenMuted
+        case 21: return .heardWhileMuted(text: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 22: return .listenMuted
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -23802,20 +23833,25 @@ public struct FfiConverterTypeVoiceModeAction: FfiConverterRustBuffer {
             writeInt(&buf, Int32(9))
         
         
-        case .heard:
+        case let .speechBegan(turn):
             writeInt(&buf, Int32(10))
+            FfiConverterUInt32.write(turn, into: &buf)
+            
         
-        
-        case .micFailed:
+        case .heard:
             writeInt(&buf, Int32(11))
         
         
-        case .stopSpeaker:
+        case .micFailed:
             writeInt(&buf, Int32(12))
         
         
-        case let .speak(id,topic,text,server):
+        case .stopSpeaker:
             writeInt(&buf, Int32(13))
+        
+        
+        case let .speak(id,topic,text,server):
+            writeInt(&buf, Int32(14))
             FfiConverterString.write(id, into: &buf)
             FfiConverterOptionString.write(topic, into: &buf)
             FfiConverterString.write(text, into: &buf)
@@ -23823,40 +23859,41 @@ public struct FfiConverterTypeVoiceModeAction: FfiConverterRustBuffer {
             
         
         case let .tone(attempt):
-            writeInt(&buf, Int32(14))
+            writeInt(&buf, Int32(15))
             FfiConverterUInt32.write(attempt, into: &buf)
             
         
         case .transcribe:
-            writeInt(&buf, Int32(15))
-        
-        
-        case let .intercept(text):
             writeInt(&buf, Int32(16))
+        
+        
+        case let .intercept(text,turn):
+            writeInt(&buf, Int32(17))
             FfiConverterString.write(text, into: &buf)
+            FfiConverterUInt32.write(turn, into: &buf)
             
         
         case .sendVoice:
-            writeInt(&buf, Int32(17))
+            writeInt(&buf, Int32(18))
         
         
         case let .sendText(text):
-            writeInt(&buf, Int32(18))
+            writeInt(&buf, Int32(19))
             FfiConverterString.write(text, into: &buf)
             
         
         case let .read(id):
-            writeInt(&buf, Int32(19))
+            writeInt(&buf, Int32(20))
             FfiConverterString.write(id, into: &buf)
             
         
         case let .heardWhileMuted(text):
-            writeInt(&buf, Int32(20))
+            writeInt(&buf, Int32(21))
             FfiConverterString.write(text, into: &buf)
             
         
         case .listenMuted:
-            writeInt(&buf, Int32(21))
+            writeInt(&buf, Int32(22))
         
         }
     }
@@ -31591,10 +31628,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_close() != 61303) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_method_kitcommandline_heard() != 30010) {
+    if (uniffi_vendetta_kit_checksum_method_kitcommandline_heard() != 2970) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_hush() != 39360) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_kitcommandline_note() != 50397) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_pending() != 20304) {
@@ -31615,7 +31655,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_shown_card() != 7553) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_method_kitcommandline_speech_began() != 2169) {
+    if (uniffi_vendetta_kit_checksum_method_kitcommandline_speech_began() != 24389) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitcommandline_start() != 11031) {
@@ -31960,7 +32000,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_constructor_kitcarryswitch_new() != 15436) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_constructor_kitcommandline_new() != 15220) {
+    if (uniffi_vendetta_kit_checksum_constructor_kitcommandline_new() != 5119) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_constructor_kitendpoints_new() != 35884) {

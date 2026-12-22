@@ -419,6 +419,7 @@ struct CardBody: View, Equatable {
     var showTeam: () -> Void = {}
     @State private var ask = AskFold()
     @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     static func == (a: CardBody, b: CardBody) -> Bool {
         a.agent == b.agent && a.ended == b.ended && a.ago == b.ago && a.place == b.place && a.words == b.words
@@ -553,7 +554,10 @@ struct CardBody: View, Equatable {
             } else if let subagents = words.subagents {
                 Text(subagents)
             }
-            if !ended, let manager = place.first(where: { $0.kind == .manager }) { AtMost(width: 200) { Text(manager.text) } }
+            if !ended, let manager = place.first(where: { $0.kind == .manager }) {
+                // In large letters it has a line of its own.
+                if typeSize.isAccessibilitySize { Text(manager.text) } else { AtMost(width: 200) { Text(manager.text) } }
+            }
             if let schedule = agent.schedule {
                 HStack(spacing: 3) {
                     Image(systemName: "clock").imageScale(.small).accessibilityLabel("Started by the schedule")

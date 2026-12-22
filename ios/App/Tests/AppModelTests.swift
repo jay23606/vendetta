@@ -830,6 +830,16 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(opened)
     }
 
+    /// So does a link, as the lock screen's activity opens the app with.
+    func testALinkToAChatNotListedYetOpensItOnceListed() async throws {
+        let model = model()
+        try model.openLink(XCTUnwrap(Route(url: XCTUnwrap(URL(string: "vendetta://topic/t-coach")))))
+        XCTAssertEqual(model.path, [])
+        model.start()
+        let opened = await wait { model.path == [.topic("t-coach")] }
+        XCTAssertTrue(opened)
+    }
+
     /// The owner went elsewhere while a tapped push waited for its chat: they stay there.
     func testAPushWaitingForItsChatLeavesAScreenTheOwnerOpenedMeanwhile() async throws {
         let model = model()

@@ -11,6 +11,8 @@ export const KIT = JSON.parse(kit.kitConstants()) as {
   voiceSeconds: number;
   /** How long a request's answers take no press once they came to stand where they are. */
   answerGuardMs: number;
+  /** How often command mode notes what waits and what is in sight. */
+  commandNoteMs: number;
   chats: string;
 };
 

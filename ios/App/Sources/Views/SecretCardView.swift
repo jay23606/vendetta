@@ -279,11 +279,12 @@ struct SecretCardView: View {
                     }
                 }
                 if choices.count > 1 {
-                    HStack(spacing: 8) {
+                    // How far each goes is read whole.
+                    AdaptiveStack(spacing: 8) {
                         ForEach(choices.dropFirst()) { option in
                             Button(option.choice.label) { press(option.button) }
                                 .buttonStyle(ChatButtonStyle(dimmed: pressed != nil))
-                            .accessibilityIdentifier("secret-choice-\(option.choice.scope.rawValue)")
+                                .accessibilityIdentifier("secret-choice-\(option.choice.scope.rawValue)")
                         }
                     }
                 }

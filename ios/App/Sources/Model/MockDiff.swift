@@ -497,7 +497,7 @@ extension MockSocket {
                              "search_label": "Search changes"]
             nodes["row:\(diffChange)"] = [
                 "kind": "row", "title": .string(title), "project": ["name": "vendetta"],
-                "spans": [["text": "Open", "tone": "accent"], ["text": "1 comment", "tone": "ask"], ["text": "Release lead", "faint": true],
+                "spans": [["text": "Open"], ["text": "1 comment", "tone": "ask"], ["text": "Release lead", "faint": true],
                           ["text": "link-backoff", "faint": true], ["text": .string("+\(add) −\(del)"), "mono": true],
                           ["time": ago(12), "style": "age"]],
                 "facets": ["state": ["open"], "project": ["vendetta"], "agent": ["t2"]],

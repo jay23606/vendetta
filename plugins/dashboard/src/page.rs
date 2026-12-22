@@ -806,10 +806,7 @@ pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> 
                 "text": "Start an agent in a folder to track its project here."}),
         );
     } else {
-        nodes.insert(
-            "list".into(),
-            json!({"kind": "list", "title": "Projects", "children": children}),
-        );
+        nodes.insert("list".into(), json!({"kind": "list", "children": children}));
     }
     nodes.insert(
         "top".into(),

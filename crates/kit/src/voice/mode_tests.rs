@@ -455,6 +455,56 @@ fn muted_while_a_word_is_intercepted_what_was_said_goes_and_the_line_stays_muted
     muted_while_on_its_way(&mut line, |line| line.voice.intercepted(&line.chat, false));
 }
 
+/// The turn speech began in.
+fn spoken_turn(actions: &[VoiceModeAction]) -> Option<u32> {
+    actions.iter().find_map(|a| match a {
+        VoiceModeAction::SpeechBegan { turn } => Some(*turn),
+        _ => None,
+    })
+}
+
+#[test]
+fn words_are_told_apart_by_the_turn_they_were_said_in() {
+    let mut line = Line::new(VoiceModeOptions {
+        continuous: true,
+        intercept: true,
+        transcribe: true,
+        barge_in: true,
+        ..Default::default()
+    });
+    let first = spoken_turn(&line.voice.heard()).expect("speech began");
+    line.voice.input_ended(1.0);
+    let actions = line.voice.finished(&line.chat, true, None);
+    assert_eq!(actions, vec![VoiceModeAction::Transcribe]);
+    // While Vendetta makes that out, something is read and the owner speaks over it.
+    let actions = line
+        .voice
+        .say(&line.chat, "note".into(), "Deploy needs you.".into());
+    line.run(actions);
+    assert_eq!(line.phase(), VoiceModePhase::Speaking);
+    let second = spoken_turn(&line.voice.barged_in()).expect("speech began over the reading");
+    assert_ne!(first, second);
+    // Noticed again in the same turn, it is that turn's.
+    assert_eq!(spoken_turn(&line.voice.heard()), Some(second));
+    assert_eq!(
+        line.voice.transcribed(Some("allow".into())),
+        vec![VoiceModeAction::Intercept {
+            text: "allow".into(),
+            turn: first
+        }]
+    );
+    line.voice.intercepted(&line.chat, true);
+    line.voice.input_ended(1.0);
+    let actions = line.voice.finished(&line.chat, true, Some("deny".into()));
+    assert_eq!(
+        actions,
+        vec![VoiceModeAction::Intercept {
+            text: "deny".into(),
+            turn: second
+        }]
+    );
+}
+
 fn mic_attempt(actions: &[VoiceModeAction]) -> u32 {
     actions
         .iter()

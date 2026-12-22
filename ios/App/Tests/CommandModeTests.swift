@@ -103,9 +103,11 @@ final class FakeWordInput: VoiceInput {
 /// reply as rows, and approvals answered by voice.
 extension AppModelTests {
     /// `reply`: the Master answers the line's opening, as the mock does, with four agents' links.
-    private func commandLine(reply: Bool = false) async throws -> (AppModel, CommandMode, FakeWordInput) {
+    /// `lag`: how long after its first word speech is noticed; as it begins unless given.
+    private func commandLine(reply: Bool = false, lag: TimeInterval = 0) async throws -> (AppModel, CommandMode, FakeWordInput) {
         MockSocket.commandFrames = []
         MockSocket.commandReplied = !reply
+        CommandMode.speechLag = lag
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
@@ -122,6 +124,7 @@ extension AppModelTests {
     private func endCommand(_ model: AppModel) {
         model.leaveCommand()
         CommandMode.cancelSeconds = 3
+        CommandMode.speechLag = WordTurn.lead
         MockSocket.approvalDecisions["deploy"] = nil
         MockSocket.commandReplied = false
     }
@@ -234,6 +237,47 @@ extension AppModelTests {
         await readThrough(model, command, input)
         input.say("allow")
         XCTAssertNotNil(command.pending)
+        endCommand(model)
+    }
+
+    /// Nor are words the phone noticed only once it stood there: they began before.
+    func testAllowByVoiceBeganBeforeThePhoneNoticedIt() async throws {
+        let (model, command, input) = try await commandLine(lag: 0.6)
+        command.look(at: .init(topic: "t-running"))
+        try await Task.sleep(nanoseconds: 500_000_000)
+        command.look(at: nil)
+        let seen = await wait { !command.inSight.isEmpty }
+        XCTAssertTrue(seen)
+        input.say("allow")
+        XCTAssertNil(command.pending)
+        XCTAssertTrue(command.voice.read.last?.hasPrefix("unread-") == true)
+        await readThrough(model, command, input)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        input.say("allow")
+        XCTAssertNotNil(command.pending)
+        endCommand(model)
+    }
+
+    /// Words Vendetta makes out after the owner spoke again are for what stood there as they were said.
+    func testWordsMadeOutLateAreForWhatStoodThereAsTheyWereSaid() async throws {
+        let (model, command, input) = try await commandLine()
+        input.recognizes = false
+        MockSocket.heldTranscripts = []
+        defer { MockSocket.heldTranscripts = nil }
+        command.look(at: .init(topic: "t-running"))
+        input.say("allow")
+        let asked = await wait { MockSocket.heldTranscripts?.count == 1 }
+        XCTAssertTrue(asked)
+        command.look(at: nil)
+        let seen = await wait { !command.inSight.isEmpty }
+        XCTAssertTrue(seen)
+        command.voice.say(id: "note", text: "Deploy needs you.")
+        input.begin()
+        XCTAssertTrue(command.voice.heard)
+        MockSocket.heldTranscripts?.first?()
+        let unread = await wait { command.voice.read.last?.hasPrefix("unread-") == true }
+        XCTAssertTrue(unread)
+        XCTAssertNil(command.pending)
         endCommand(model)
     }
 

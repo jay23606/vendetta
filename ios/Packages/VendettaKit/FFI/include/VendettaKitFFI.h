@@ -530,7 +530,7 @@ void uniffi_vendetta_kit_fn_free_kitcommandline(void*_Nonnull ptr, RustCallStatu
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_CONSTRUCTOR_KITCOMMANDLINE_NEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_CONSTRUCTOR_KITCOMMANDLINE_NEW
-void*_Nonnull uniffi_vendetta_kit_fn_constructor_kitcommandline_new(double cancel_ms, RustCallStatus *_Nonnull out_status
+void*_Nonnull uniffi_vendetta_kit_fn_constructor_kitcommandline_new(double cancel_ms, double lag_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_ANSWER
@@ -555,12 +555,17 @@ void uniffi_vendetta_kit_fn_method_kitcommandline_close(void*_Nonnull ptr, RustC
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_HEARD
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_HEARD
-RustBuffer uniffi_vendetta_kit_fn_method_kitcommandline_heard(void*_Nonnull ptr, RustBuffer text, RustBuffer looking_at, int8_t master_busy, RustBuffer seen, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_method_kitcommandline_heard(void*_Nonnull ptr, RustBuffer text, uint32_t turn, RustBuffer looking_at, int8_t master_busy, RustBuffer seen, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_HUSH
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_HUSH
 RustBuffer uniffi_vendetta_kit_fn_method_kitcommandline_hush(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_NOTE
+void uniffi_vendetta_kit_fn_method_kitcommandline_note(void*_Nonnull ptr, double now_ms, RustBuffer looking_at, RustBuffer seen, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_PENDING
@@ -595,7 +600,7 @@ RustBuffer uniffi_vendetta_kit_fn_method_kitcommandline_shown_card(void*_Nonnull
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_SPEECH_BEGAN
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_SPEECH_BEGAN
-void uniffi_vendetta_kit_fn_method_kitcommandline_speech_began(void*_Nonnull ptr, RustBuffer looking_at, RustBuffer seen, RustCallStatus *_Nonnull out_status
+void uniffi_vendetta_kit_fn_method_kitcommandline_speech_began(void*_Nonnull ptr, uint32_t turn, double now_ms, RustBuffer looking_at, RustBuffer seen, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITCOMMANDLINE_START
@@ -5180,6 +5185,12 @@ uint16_t uniffi_vendetta_kit_checksum_method_kitcommandline_heard(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITCOMMANDLINE_HUSH
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITCOMMANDLINE_HUSH
 uint16_t uniffi_vendetta_kit_checksum_method_kitcommandline_hush(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITCOMMANDLINE_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITCOMMANDLINE_NOTE
+uint16_t uniffi_vendetta_kit_checksum_method_kitcommandline_note(void
     
 );
 #endif

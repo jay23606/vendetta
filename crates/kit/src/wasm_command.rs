@@ -125,9 +125,9 @@ pub struct WebCommandLine {
 #[wasm_bindgen(js_class = CommandLine)]
 impl WebCommandLine {
     #[wasm_bindgen(constructor)]
-    pub fn new(cancel_ms: f64) -> WebCommandLine {
+    pub fn new(cancel_ms: f64, lag_ms: f64) -> WebCommandLine {
         WebCommandLine {
-            line: Line::new(cancel_ms),
+            line: Line::new(cancel_ms, lag_ms),
         }
     }
 
@@ -170,20 +170,32 @@ impl WebCommandLine {
         self.line.read(id);
     }
 
+    pub fn note(&mut self, now_ms: f64, looking_at: Option<String>, seen: Vec<String>) {
+        self.line.note(now_ms, looking_at.as_deref(), &seen);
+    }
+
     #[wasm_bindgen(js_name = speechBegan)]
-    pub fn speech_began(&mut self, looking_at: Option<String>, seen: Vec<String>) {
-        self.line.speech_began(looking_at.as_deref(), &seen);
+    pub fn speech_began(
+        &mut self,
+        turn: u32,
+        now_ms: f64,
+        looking_at: Option<String>,
+        seen: Vec<String>,
+    ) {
+        let looking_at = looking_at.as_deref();
+        self.line.speech_began(turn, now_ms, looking_at, &seen);
     }
 
     pub fn heard(
         &mut self,
         text: &str,
+        turn: u32,
         looking_at: Option<String>,
         master_busy: bool,
         seen: Vec<String>,
     ) -> Option<String> {
         self.line
-            .heard(text, looking_at.as_deref(), master_busy, &seen)
+            .heard(text, turn, looking_at.as_deref(), master_busy, &seen)
             .map(|actions| json(&actions))
     }
 

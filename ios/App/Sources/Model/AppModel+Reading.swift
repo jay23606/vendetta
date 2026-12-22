@@ -376,9 +376,14 @@ extension AppModel {
         pendingPush = (target, from, expiry)
     }
 
+    /// Opens a link's screen, a chat's as a push's: once it is listed.
+    func openLink(_ route: Route) {
+        guard case .topic(let topic?) = route else { return show(route) }
+        openPush(PushTarget(topic: topic, fleetKey: nil))
+    }
+
     /// How long a tapped push waits for its chat to be listed.
     static let pushWaitLimit: UInt64 = 30_000_000_000
-
 
     /// A waiting push's chat is listed now.
     func openPendingPush() {

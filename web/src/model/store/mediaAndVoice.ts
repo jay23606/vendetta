@@ -288,8 +288,8 @@ export class MediaAndVoiceSlice {
       overhear: true,
       words: line.words,
       transcribe: (note) => this.transcribe(note),
-      intercept: (text) => line.intercept(text),
-      onSpeech: () => line.speechBegan(),
+      intercept: (text, turn) => line.intercept(text, turn),
+      onSpeech: (turn) => line.speechBegan(turn),
       onPhase: (phase) => line.onPhase(phase),
       onRead: (id) => line.onRead(id),
     });
