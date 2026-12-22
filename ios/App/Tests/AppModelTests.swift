@@ -1206,9 +1206,9 @@ final class AppModelTests: XCTestCase {
         let stopping = MockSocket.stubborn
         MockSocket.stoppingSince[stopping] = (Date().timeIntervalSince1970 * 1000).rounded()
         let told = try XCTUnwrap(MockSocket().snapshot()["topics"].array?.first { $0["id"].string == stopping })
-        model.change { $0.applying(["type": "topic", "topic": told]).changes }
+        model.change { $0.applying(["type": "topic", "seq": .number(Double($0.seq + 1)), "topic": told]).changes }
         let counts = await wait { model.feed(stopping).menu.stop?.phase == "stopping" }
-        XCTAssertTrue(counts)
+        XCTAssertTrue(counts, "the frame reached the chat")
         try await settle(4)
         let shown = model.feed(stopping).menu.stop?.label
         let before = KitCalls.count
