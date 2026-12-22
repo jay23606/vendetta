@@ -9,6 +9,7 @@ use std::{
     cell::Cell,
     collections::{HashMap, HashSet},
     io::{Read, Write},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
@@ -55,22 +56,40 @@ impl std::fmt::Display for CutOff {
 
 impl std::error::Error for CutOff {}
 
-/// Ends a git call out of time: asked first, as one killed at once clears nothing
-/// away. One asked while it moves refs may still leave a lock ([`Mirror::unlock`]).
+/// Ends a git call out of time, and what it started: a fetch's `git-upload-pack` reads the
+/// repo in a process of its own, and would wait on there. Asked first, as one killed at
+/// once clears nothing away. One asked while it moves refs may still leave a lock
+/// ([`Mirror::unlock`]).
 fn end(child: &mut Child) {
-    if let Ok(pid) = i32::try_from(child.id()) {
-        // SAFETY: the child is not waited for yet, so its pid is still its own.
-        unsafe { libc::kill(pid, libc::SIGTERM) };
+    // One already waited for has given up its pid.
+    if !matches!(child.try_wait(), Ok(None)) {
+        return;
     }
-    let asked = Instant::now();
-    while asked.elapsed() < LAST_WORDS {
-        if !matches!(child.try_wait(), Ok(None)) {
-            return;
+    let pid = child.id();
+    let signal = |signal| {
+        if let Ok(group) = i32::try_from(pid) {
+            // SAFETY: the child leads its group ([`command`]) and is not waited for yet,
+            // so the group is still its own.
+            unsafe { libc::kill(-group, signal) };
         }
+    };
+    signal(libc::SIGTERM);
+    let asked = Instant::now();
+    while asked.elapsed() < LAST_WORDS && !ended(pid) {
         thread::sleep(Duration::from_millis(5));
     }
-    let _ = child.kill();
+    signal(libc::SIGKILL);
     let _ = child.wait();
+}
+
+/// Whether the child `pid` ended, without waiting for it: its pid stays its own.
+fn ended(pid: u32) -> bool {
+    // SAFETY: a zeroed siginfo_t is a valid one, which waitid only writes to.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let how = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        libc::waitid(libc::P_PID, pid, &raw mut info, how) != 0 || info.si_pid() != 0
+    }
 }
 
 /// How often a mirror drops loose objects nothing reaches and packs the rest.
@@ -214,7 +233,8 @@ fn run_on(
     Ok((status.success(), out))
 }
 
-/// Git with `args`, as every call of the plugin's runs it.
+/// Git with `args`, as every call of the plugin's runs it: leading a process group of its
+/// own, which [`end`] ends whole.
 fn command(dir: Option<&Path>, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     if let Some(dir) = dir {
@@ -227,7 +247,8 @@ fn command(dir: Option<&Path>, args: &[&str]) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("LC_ALL", "C")
-        .env("GIT_CONFIG_NOSYSTEM", "1");
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .process_group(0);
     command
 }
 
@@ -292,10 +313,8 @@ pub(crate) fn piped(
             second_status = consumer.try_wait()?;
         }
         if start.elapsed() > limit {
-            for child in [&mut producer, &mut consumer] {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
+            end(&mut producer);
+            end(&mut consumer);
             bail!("git {} took too long", first.first().unwrap_or(&""));
         }
         thread::sleep(Duration::from_millis(5));
