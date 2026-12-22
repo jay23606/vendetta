@@ -4,11 +4,12 @@
 //! off the screen (`Blocker`): its numbered options, Esc, or leaving it.
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{KeyPress, Pane, Terminal};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use vendetta_harness::native::{Blocker, Dialog, DialogAnswer, DialogChoice, DialogKey};
+use vendetta_protocol::InputBlockReason;
 
 /// How long a dialog may take to close once its answer is typed: its Mod
 /// looks every half second and closes it after two looks without it.
@@ -57,12 +58,18 @@ pub(crate) fn live(pane: Option<&Pane>) -> Option<&Pane> {
     pane.filter(|pane| !pane.dead)
 }
 
-/// What holds the agent's terminal, read off `screen` by its harness; an
-/// error when its harness could not be asked.
+/// A pane's screen as text; `screen_unread` when it could not be read.
+pub(crate) fn screen_of(pane: &Pane, host: &dyn Terminal) -> Result<String> {
+    host.capture(pane, 0)
+        .context(InputBlockReason::ScreenUnread)
+}
+
+/// What holds the agent's terminal, read off `screen` by its harness;
+/// `harness_unavailable` when its harness could not be asked.
 pub fn blocker(provider: &str, screen: &str) -> Result<Option<Blocker>> {
-    crate::agents::harness_link::link(provider)?
-        .get()
-        .blocker(screen)
+    crate::agents::harness_link::link(provider)
+        .and_then(|link| link.get().blocker(screen))
+        .context(InputBlockReason::HarnessUnavailable)
 }
 
 fn clear_key_of(provider: &str, screen: &str) -> Option<String> {
@@ -80,8 +87,8 @@ fn clear_key_of(provider: &str, screen: &str) -> Option<String> {
 }
 
 /// What holds the agent's pane now, read off its screen: the same check in
-/// every terminal. An error when the screen could not be read, which says
-/// nothing of what is open there.
+/// every terminal. An error is "not known", with its `InputBlockReason`: it
+/// says nothing of what is open there, so no caller takes it for nothing.
 pub fn pane_blocker(
     agent: &Agent,
     pane: Option<&Pane>,
@@ -90,7 +97,7 @@ pub fn pane_blocker(
     let Some(pane) = live(pane) else {
         return Ok(None);
     };
-    blocker(agent.provider.as_str(), &host.capture(pane, 0)?)
+    blocker(agent.provider.as_str(), &screen_of(pane, host)?)
 }
 
 /// What holds the agent's terminal once its screen has settled: a screen read
@@ -118,7 +125,7 @@ pub fn settled_undismissible_blocker(
             let Some(pane) = live(pane) else {
                 return Ok(None);
             };
-            let screen = host.capture(pane, 0)?;
+            let screen = screen_of(pane, host)?;
             blocker_ignoring_clearable(
                 &screen,
                 |s| blocker(agent.provider.as_str(), s),
@@ -258,7 +265,7 @@ fn asks_unseen(unseen: &Dialog, blocker: Option<&Blocker>) -> bool {
 
 /// The dialog open in the agent's terminal, as its bridge tells it or names it
 /// for the screen to show ([`on_pane`]), or, for a harness with none, as its
-/// screen shows one: unfilled.
+/// screen shows one: unfilled. An error when neither could tell.
 pub fn open_dialog(
     agent: &Agent,
     start: &str,
@@ -271,7 +278,7 @@ pub fn open_dialog(
             None => Ok(None),
         };
     }
-    if agent.question_pending || !matches!(pane_blocker(agent, pane, host), Ok(Some(_))) {
+    if agent.question_pending || pane_blocker(agent, pane, host)?.is_none() {
         return Ok(None);
     }
     let base = Dialog {
@@ -348,20 +355,44 @@ fn screen_id(dialog: &Dialog) -> String {
     )
 }
 
-/// The dialog as `read_agent_dialog` shows it, filled in from the screen
-/// where its bridge could not describe it; its answer left out where the
-/// owner cannot give one from an app (no pane, or typed once already).
-pub fn shown(dialog: Dialog, agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> Dialog {
-    let blocker = if dialog.answer.is_none() {
-        pane_blocker(agent, pane, host).ok().flatten()
-    } else {
-        None
+/// The dialog open in the agent's terminal as `read_agent_dialog` shows it,
+/// filled in from the screen where its bridge could not describe it; its
+/// answer left out where the owner cannot give one from an app (no pane, or
+/// typed once already). And whether the screen could not be read: the dialog
+/// is then only what its bridge tells, and none is not known to be none.
+pub fn shown(
+    agent: &Agent,
+    start: &str,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+) -> Result<(Option<Dialog>, bool)> {
+    let open = match open_dialog(agent, start, pane, host) {
+        // Only the screen tells of one, and it could not be read.
+        Err(error) if unread(&error) => return Ok((None, true)),
+        open => open?,
     };
-    let mut dialog = filled(dialog, blocker.as_ref());
+    let Some(dialog) = open else {
+        return Ok((None, false));
+    };
+    let blocker = if dialog.answer.is_none() {
+        pane_blocker(agent, pane, host)
+    } else {
+        Ok(None)
+    };
+    let unread = blocker.is_err();
+    let mut dialog = filled(dialog, blocker.ok().flatten().as_ref());
     if !answerable(&dialog.id, pane) || dialog.validate().is_err() {
         dialog.answer = None;
     }
-    dialog
+    Ok((Some(dialog), unread))
+}
+
+/// Whether `error` is of reading the screen, not of asking its bridge.
+fn unread(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref(),
+        Some(InputBlockReason::ScreenUnread | InputBlockReason::HarnessUnavailable)
+    )
 }
 
 fn words(text: &str) -> String {
@@ -454,33 +485,24 @@ pub fn answer(
         },
         None => None,
     };
-    let read = || {
-        open_dialog(agent, start, pane, host)
-            .ok()
-            .flatten()
-            .filter(|dialog| dialog.validate().is_ok())
+    // The dialog open now, filled in from the screen as the owner saw it; an
+    // error when that is not known.
+    let current = || -> Result<Option<Dialog>> {
+        let open = open_dialog(agent, start, pane, host)?;
+        let Some(dialog) = open.filter(|dialog| dialog.validate().is_ok()) else {
+            return Ok(None);
+        };
+        let read = if dialog.answer.is_none() {
+            pane_blocker(agent, pane, host)?
+        } else {
+            None
+        };
+        Ok(Some(filled(dialog, read.as_ref())))
     };
-    let screen_blocker = || {
-        live(pane)
-            .and_then(|pane| host.capture(pane, 0).ok())
-            .map(|screen| {
-                let read = blocker(agent.provider.as_str(), &screen).ok().flatten();
-                (screen, read)
-            })
-    };
-    // The dialog open now, filled in from the screen as the owner saw it.
-    let current = || {
-        read().map(|dialog| {
-            let read = if dialog.answer.is_none() {
-                screen_blocker().and_then(|(_, read)| read)
-            } else {
-                None
-            };
-            filled(dialog, read.as_ref())
-        })
-    };
-    let Some(dialog) = current().filter(|dialog| dialog.id == dialog_id) else {
-        return Ok(Outcome::Refused("closed"));
+    let dialog = match current() {
+        Ok(Some(dialog)) if dialog.id == dialog_id => dialog,
+        Ok(_) => return Ok(Outcome::Refused("closed")),
+        Err(error) => return Ok(Outcome::Refused(not_known(&error))),
     };
     if dialog.answer.is_none() || unclosed(&dialog.id) {
         return Ok(Outcome::Refused("terminal_only"));
@@ -495,11 +517,14 @@ pub fn answer(
         return Ok(Outcome::Refused("no_terminal"));
     };
     let shown = || {
-        screen_blocker()
-            .is_some_and(|(screen, read)| on_screen(&dialog, choice, &screen, read.as_ref()))
+        let screen = screen_of(pane, host)?;
+        let read = blocker(agent.provider.as_str(), &screen)?;
+        Ok(on_screen(&dialog, choice, &screen, read.as_ref()))
     };
-    if !drawn_past_grace(shown, std::thread::sleep) {
-        return Ok(Outcome::Refused("not_on_screen"));
+    match drawn_past_grace(shown, std::thread::sleep) {
+        Ok(true) => {}
+        Ok(false) => return Ok(Outcome::Refused("not_on_screen")),
+        Err(error) => return Ok(Outcome::Refused(not_known(&error))),
     }
     let input = host.pin(pane)?;
     // Once a key is typed the answer is given: any failure after it is the
@@ -525,14 +550,27 @@ pub fn answer(
         }
         Ok(())
     })?;
-    let deadline = Instant::now() + CLOSE_WAIT;
+    // Closed once a reading shows it gone, or its process ended with it
+    // (Codex's "No, quit"), when there may be no screen left to read.
+    if closes(|| match current() {
+        Ok(open) => open.is_none_or(|open| open.id != dialog.id),
+        Err(_) => crate::agents::discovery::process_start(agent.pid) != start,
+    }) {
+        return Ok(Outcome::Answered);
+    }
+    remember_unclosed(&dialog.id);
+    Ok(Outcome::NotClosed)
+}
+
+/// Whether `gone` says so within [`CLOSE_WAIT`] of the keys.
+fn closes(mut gone: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + vendetta_protocol::deadline("DIALOG_CLOSE", CLOSE_WAIT);
     loop {
-        if current().is_none_or(|open| open.id != dialog.id) {
-            return Ok(Outcome::Answered);
+        if gone() {
+            return true;
         }
         if Instant::now() >= deadline {
-            remember_unclosed(&dialog.id);
-            return Ok(Outcome::NotClosed);
+            return false;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -555,41 +593,47 @@ pub fn close_panel(
     };
     let mut own_lock = None;
     crate::agents::screen_input::ensure_pane_lock(typing_lock.unwrap_or(&mut own_lock), pane)?;
-    let panel = || match pane_blocker(agent, Some(pane), host) {
-        Ok(Some(Blocker::Panel { name })) => Some(name),
-        _ => None,
+    let panel = || -> Result<Option<String>> {
+        Ok(match pane_blocker(agent, Some(pane), host)? {
+            Some(Blocker::Panel { name }) => Some(name),
+            _ => None,
+        })
     };
-    let Some(name) = panel() else {
+    let Ok(Some(name)) = panel() else {
         return Ok(None);
     };
-    if !drawn_past_grace(|| panel().as_ref() == Some(&name), std::thread::sleep) {
+    let drawn = drawn_past_grace(|| Ok(panel()?.as_ref() == Some(&name)), std::thread::sleep);
+    if !matches!(drawn, Ok(true)) {
         return Ok(None);
     }
     host.pin(pane)?.key(press("escape"))?;
-    let deadline = Instant::now() + CLOSE_WAIT;
-    loop {
-        let open = open_dialog(agent, start, Some(pane), host)
-            .ok()
-            .flatten()
-            .is_some();
-        if !open && panel().is_none() {
-            return Ok(Some(name));
-        }
-        if Instant::now() >= deadline {
-            return Ok(None);
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    let closed = closes(|| {
+        matches!(open_dialog(agent, start, Some(pane), host), Ok(None))
+            && matches!(panel(), Ok(None))
+    });
+    Ok(closed.then_some(name))
 }
 
 /// Whether the dialog is drawn, and still is once Claude's opening grace has
-/// passed since it was first seen, so the keys typed next are taken.
-fn drawn_past_grace(mut shown: impl FnMut() -> bool, sleep: impl Fn(Duration)) -> bool {
-    if !shown() {
-        return false;
+/// passed since it was first seen, so the keys typed next are taken; an error
+/// when that is not known.
+fn drawn_past_grace(
+    mut shown: impl FnMut() -> Result<bool>,
+    sleep: impl Fn(Duration),
+) -> Result<bool> {
+    if !shown()? {
+        return Ok(false);
     }
     sleep(OPENING_GRACE);
     shown()
+}
+
+/// The refusal of an answer while it is not known what the terminal shows.
+fn not_known(error: &anyhow::Error) -> &'static str {
+    match error.downcast_ref() {
+        Some(InputBlockReason::ScreenUnread) => "screen_unread",
+        _ => "harness_unavailable",
+    }
 }
 
 fn remember_unclosed_on_failure(id: &str, typing: impl FnOnce() -> Result<()>) -> Result<()> {
@@ -800,13 +844,13 @@ mod tests {
         let slept = std::cell::Cell::new(Duration::ZERO);
         let sleep = |gap| slept.set(slept.get() + gap);
         let mut looks = vec![true, true].into_iter();
-        assert!(drawn_past_grace(|| looks.next().unwrap(), sleep));
+        assert!(drawn_past_grace(|| Ok(looks.next().unwrap()), sleep).unwrap());
         assert_eq!(slept.get(), OPENING_GRACE);
         // Closed meanwhile: nothing is typed.
         let mut looks = vec![true, false].into_iter();
-        assert!(!drawn_past_grace(|| looks.next().unwrap(), sleep));
+        assert!(!drawn_past_grace(|| Ok(looks.next().unwrap()), sleep).unwrap());
         slept.set(Duration::ZERO);
-        assert!(!drawn_past_grace(|| false, sleep));
+        assert!(!drawn_past_grace(|| Ok(false), sleep).unwrap());
         assert_eq!(slept.get(), Duration::ZERO, "not drawn: refused at once");
     }
 

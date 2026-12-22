@@ -5,7 +5,7 @@
 
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{Input, Pane, Terminal};
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use std::{
     cell::Cell,
     collections::HashMap,
@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_harness::native::{InterruptStep, Typed};
+use vendetta_protocol::InputBlockReason;
 use vendetta_terminal::KeyPress;
 
 /// How long a caller waits for another pane typing sequence before failing
@@ -542,7 +543,8 @@ fn queued_now(typed: &Typed, was: &Typed) -> bool {
 
 /// Where a typed prompt was before it was typed, for [`confirm`] to tell
 /// an identical earlier one from it; `None` for a harness that cannot tell.
-/// An error when the screen could not be read: nothing may be typed.
+/// An error, with its `InputBlockReason`, when that is not known: nothing may
+/// be typed.
 pub fn before(
     agent: &Agent,
     pane: Option<&Pane>,
@@ -552,8 +554,11 @@ pub fn before(
     let (Some(pane), Some(link)) = (crate::agents::dialogs::live(pane), harness(agent)) else {
         return Ok(None);
     };
-    let screen = host.capture(pane, 0)?;
-    let typed = link.get().typed(&screen, text)?;
+    let screen = crate::agents::dialogs::screen_of(pane, host)?;
+    let typed = link
+        .get()
+        .typed(&screen, text)
+        .context(InputBlockReason::HarnessUnavailable)?;
     Ok(typed.map(|typed| (screen, typed)))
 }
 

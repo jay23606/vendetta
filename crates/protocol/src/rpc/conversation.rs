@@ -91,11 +91,15 @@ pub struct ReadAgentDialog {
 request!(ReadAgentDialog = "read_agent_dialog" => AgentDialog);
 
 /// What [`ReadAgentDialog`] answers: null while none is open. Its `answer`
-/// says how an app can answer it, absent where only the terminal can.
+/// says how an app can answer it, absent where only the terminal can. With
+/// `unread` its screen could not be read: what was open there before may still
+/// be, and `dialog` is only what is known without it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AgentDialog {
     pub id: String,
     pub dialog: Option<crate::Dialog>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 /// Ends an agent's running turn, as Escape or Ctrl+C does.

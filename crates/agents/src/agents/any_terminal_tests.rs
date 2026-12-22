@@ -9,19 +9,20 @@ use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use vendetta_harness::native::{Blocker, DialogChoice, Typed};
-use vendetta_protocol::State;
+use vendetta_harness::native::{Blocker, Dialog, DialogChoice, Typed};
+use vendetta_protocol::{InputBlockReason, State};
 
 const DIALOG: &str = "Trust this folder?\n1. Yes\n2. No\n";
 const PROMPT: &str = "ready\n";
 
-/// A terminal of one pane showing `screen`, `None` when it cannot be read;
-/// a digit or Esc closes its dialog.
+/// A terminal of one pane showing `screen`, `None` when it cannot be read; a
+/// key makes it show `then`: its prompt, as when the key closed its dialog.
 #[derive(Clone)]
 struct Stub(Arc<Mutex<Shown>>);
 
 struct Shown {
     screen: Option<&'static str>,
+    then: Option<&'static str>,
     captures: usize,
     typed: Vec<String>,
 }
@@ -30,9 +31,14 @@ impl Stub {
     fn new(screen: Option<&'static str>) -> Self {
         Self(Arc::new(Mutex::new(Shown {
             screen,
+            then: Some(PROMPT),
             captures: 0,
             typed: Vec::new(),
         })))
+    }
+    fn then(self, then: Option<&'static str>) -> Self {
+        self.0.lock().unwrap().then = then;
+        self
     }
     fn typed(&self) -> Vec<String> {
         self.0.lock().unwrap().typed.clone()
@@ -50,7 +56,7 @@ impl Input for Stub {
     fn key(&self, key: KeyPress) -> Result<()> {
         let mut shown = self.0.lock().unwrap();
         shown.typed.push(key.key);
-        shown.screen = Some(PROMPT);
+        shown.screen = shown.then;
         Ok(())
     }
     fn paste(&self, _: &str) -> Result<()> {
@@ -129,7 +135,11 @@ fn a_dialog_holds_typed_input_and_an_unread_screen_is_no_clear_one() {
         assert!(matches!(held, Some(Blocker::Choice { .. })), "{held:?}");
         let clear = check(agent, Some(&pane), &Stub::new(Some(PROMPT))).unwrap();
         assert_eq!(clear, None);
-        assert!(check(agent, Some(&pane), &Stub::new(None)).is_err());
+        let unread = check(agent, Some(&pane), &Stub::new(None)).unwrap_err();
+        assert_eq!(
+            InputBlockReason::from_error(unread),
+            InputBlockReason::ScreenUnread
+        );
     }
 }
 
@@ -138,10 +148,7 @@ fn the_owner_answers_the_dialog_the_screen_shows() {
     let pane = shown_in("answered", "idle");
     let agent = &pane.agents[0];
     let host = Stub::new(Some(DIALOG));
-    let open = dialogs::open_dialog(agent, "1", Some(&pane), &host)
-        .unwrap()
-        .expect("a dialog");
-    let shown = dialogs::shown(open, agent, Some(&pane), &host);
+    let shown = asked(agent, "1", &pane, &host);
     assert!(shown.answer.is_some(), "{shown:?}");
     let pick = DialogChoice::Option(1);
     let outcome = dialogs::answer(agent, "1", Some(&pane), &host, &shown.id, &pick).unwrap();
@@ -150,6 +157,74 @@ fn the_owner_answers_the_dialog_the_screen_shows() {
     assert_eq!(
         dialogs::open_dialog(agent, "1", Some(&pane), &host).unwrap(),
         None
+    );
+}
+
+fn asked(agent: &Agent, start: &str, pane: &Pane, host: &Stub) -> Dialog {
+    let (open, unread) = dialogs::shown(agent, start, Some(pane), host).unwrap();
+    assert!(!unread);
+    open.expect("a dialog")
+}
+
+#[test]
+fn an_unread_screen_is_neither_no_dialog_nor_a_closed_one() {
+    let instance = vendetta_instance::Instance::new("unread");
+    instance.set_var("VENDETTA_TEST_DIALOG_CLOSE_MS", "150");
+    let _entered = instance.enter();
+    let mut pane = shown_in("unknown", "idle");
+    let unread = Stub::new(None);
+    assert_eq!(
+        dialogs::shown(&pane.agents[0], "1", Some(&pane), &unread).unwrap(),
+        (None, true)
+    );
+    let pick = DialogChoice::Option(0);
+    let give = |pane: &Pane, start: &str, id: &str, host: &Stub| {
+        dialogs::answer(&pane.agents[0], start, Some(pane), host, id, &pick).unwrap()
+    };
+    // Unread before the answer: nothing typed, and not told as closed.
+    assert_eq!(
+        give(&pane, "1", "x", &unread),
+        dialogs::Outcome::Refused("screen_unread")
+    );
+    assert!(unread.typed().is_empty());
+    // Unread after it: only a process that ended took its dialog with it.
+    let pid = std::process::id();
+    pane.agents[0].pid = pid;
+    let running = super::discovery::process_start(pid);
+    for (start, outcome) in [
+        (running.as_str(), dialogs::Outcome::NotClosed),
+        ("1", dialogs::Outcome::Answered),
+    ] {
+        let host = Stub::new(Some(DIALOG)).then(None);
+        let shown = asked(&pane.agents[0], start, &pane, &host);
+        assert_eq!(give(&pane, start, &shown.id, &host), outcome);
+        assert_eq!(host.typed(), ["1"]);
+    }
+}
+
+#[test]
+fn a_panel_is_closed_only_once_a_reading_shows_it_gone() {
+    let instance = vendetta_instance::Instance::new("panel");
+    instance.set_var("VENDETTA_TEST_DIALOG_CLOSE_MS", "150");
+    let _entered = instance.enter();
+    let pane = shown_in("panel", "idle");
+    for (then, closed) in [(Some(PROMPT), Some("/mcp".to_owned())), (None, None)] {
+        let host = Stub::new(Some("panel /mcp\n")).then(then);
+        let name = dialogs::close_panel(&pane.agents[0], "1", Some(&pane), &host, None).unwrap();
+        assert_eq!(name, closed);
+        assert_eq!(host.typed(), ["escape"]);
+    }
+}
+
+#[test]
+fn a_harness_that_cannot_be_asked_is_told_apart_from_an_unread_screen() {
+    let mut pane = shown_in("harnessless", "idle");
+    pane.agents[0].provider = "nobody".parse().unwrap();
+    let host = Stub::new(Some(PROMPT));
+    let unknown = dialogs::settled_blocker(&pane.agents[0], Some(&pane), &host).unwrap_err();
+    assert_eq!(
+        InputBlockReason::from_error(unknown),
+        InputBlockReason::HarnessUnavailable
     );
 }
 

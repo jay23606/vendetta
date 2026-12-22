@@ -228,8 +228,8 @@ fn send_once(
     Ok(serde_json::to_value(receipt)?)
 }
 
-/// Captures `before`, refuses `ScreenUnread` without typing if it could not
-/// be, or `Busy` if `typing_lock` was
+/// Captures `before`, refuses without typing if it could not be, by its
+/// reason, or `Busy` if `typing_lock` was
 /// preempted by an owner Stop right before `target.submit`, marks the active
 /// paste across `target.submit`, and confirms the typed input.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -267,7 +267,7 @@ pub(in crate::control::methods) fn submit_guarded_with(
     typing_lock: Option<&vendetta_agents::agents::screen_input::TypingLock>,
     confirm: impl FnOnce(Option<(String, vendetta_harness::native::Typed)>) -> Result<()>,
 ) -> std::result::Result<Result<()>, InputBlockReason> {
-    let before = before().map_err(|_| InputBlockReason::ScreenUnread)?;
+    let before = before().map_err(InputBlockReason::from_error)?;
     if typing_lock.is_some_and(vendetta_agents::agents::screen_input::TypingLock::preempted) {
         return Err(InputBlockReason::Busy);
     }

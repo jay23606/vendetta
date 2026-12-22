@@ -1958,7 +1958,7 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
     assert!(!submitted.load(Ordering::SeqCst));
     // A screen that could not be read right before typing refuses it too.
     let unread = super::conversation::submit_guarded_with(
-        || Err(anyhow::anyhow!("cannot be read")),
+        || Err(anyhow::anyhow!("cannot be read").context(InputBlockReason::ScreenUnread)),
         &target,
         "hello",
         None,

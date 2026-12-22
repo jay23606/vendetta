@@ -99,6 +99,8 @@ refused; and when a call failed, `cause`, what failed underneath, with the sourc
 | `worker_working` | The agent is working, and what was asked waits for it to be idle. |
 | `worker_terminal_prompt` | A dialog in the agent's terminal waits for an answer there. |
 | `worker_screen_unread` | The agent's terminal could not be read, so a dialog could be open there. |
+| `worker_harness_unavailable` | The plugin that knows the agent's screens did not answer, so a dialog could be open there. |
+| `worker_status_only` | A program that only reports its status: it is sent nothing. |
 | `worker_terminal_only` | The command opens a panel only the agent's terminal shows; never run. |
 | `worker_taken` | Send now found the message already taken into the running turn, which goes on with it; nothing was interrupted. |
 | `worker_after_turn` | Send now found the message still waiting, but the running turn already took an earlier one: it goes when that turn ends; nothing was interrupted. |

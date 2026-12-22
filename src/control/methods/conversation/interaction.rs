@@ -60,7 +60,8 @@ pub(super) fn read_agent_approval(
 
 /// A dialog a Mod-bridged agent waits on in its terminal that its bridge did
 /// not raise (Claude's own confirmations, an MCP server's request), for the
-/// owner to read: `{id, dialog}`, `dialog` null when none is open. Its
+/// owner to read: `{id, dialog}`, `dialog` null when none is open, `unread`
+/// when that is not known. Its
 /// `answer` says how the owner can answer it from an app, absent where only
 /// the terminal can: an agent in no pane, or a dialog typed into once.
 pub(super) fn read_agent_dialog(
@@ -90,27 +91,15 @@ pub(super) fn read_agent_dialog(
     } else {
         agent.state != State::Approval && typed
     };
-    let dialog = if open && !agent.question_pending {
-        vendetta_agents::agents::dialogs::open_dialog(
-            &agent,
-            &start,
-            pane.as_ref(),
-            &*control.terminals,
-        )?
-        .map(|dialog| {
-            vendetta_agents::agents::dialogs::shown(
-                dialog,
-                &agent,
-                pane.as_ref(),
-                &*control.terminals,
-            )
-        })
+    let (dialog, unread) = if open && !agent.question_pending {
+        vendetta_agents::agents::dialogs::shown(&agent, &start, pane.as_ref(), &*control.terminals)?
     } else {
-        None
+        (None, false)
     };
     Ok(serde_json::to_value(AgentDialog {
         id: args.id,
         dialog,
+        unread,
     })?)
 }
 

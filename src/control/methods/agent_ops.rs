@@ -151,6 +151,9 @@ impl Control {
         let (pane, agent) = self
             .writable(id, allow_running)
             .map_err(InputBlockReason::from_error)?;
+        if agent.provider.as_str() == vendetta_base::harnesses::PROGRAM {
+            return Err(InputBlockReason::StatusOnly);
+        }
         if agent.question_pending {
             return Err(InputBlockReason::QuestionPending);
         }
@@ -178,7 +181,7 @@ impl Control {
                 Ok(Some(_)) => return Err(InputBlockReason::TerminalPrompt),
                 // Its command may have asked, and nobody could look: even
                 // native input waits until its screen, or its Mod, tells.
-                Err(_) => return Err(InputBlockReason::ScreenUnread),
+                Err(error) => return Err(InputBlockReason::from_error(error)),
             }
         }
         if vendetta_agents::agents::harness::capabilities(agent.provider.as_str()).has_mod
@@ -234,13 +237,13 @@ impl Control {
         };
         // Typed input with a picker or dialog on screen would go to it, the
         // Enter picking (Codex's model picker, omp's /tree), and so may input
-        // typed into a screen that could not be read; native input goes.
+        // typed while what is open there is not known; native input goes.
         match blocker {
             Ok(None) => {}
             Ok(Some(_)) => return Err(InputBlockReason::TerminalPrompt),
             Err(error) => {
                 eprintln!("vendetta: reading the terminal of {id} before typing: {error:#}");
-                return Err(InputBlockReason::ScreenUnread);
+                return Err(InputBlockReason::from_error(error));
             }
         }
         let target = match &pane {
