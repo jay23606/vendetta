@@ -128,7 +128,7 @@ fn wanted(effective: &toml::Table) -> Wanted {
     for record in &records {
         installed.push(InstalledPlugin {
             name: record.name.clone(),
-            source: record.source.text.clone(),
+            source: record.source.shown(),
             commit: record.commit.clone(),
         });
     }
@@ -194,7 +194,7 @@ fn wanted(effective: &toml::Table) -> Wanted {
                 commit: String::new(),
                 asks: Vec::new(),
                 state: InstallState::Keeps {
-                    source: record.source.text.clone(),
+                    source: record.source.shown(),
                 },
             }),
             Some(_) => wants.push(want),
@@ -289,7 +289,7 @@ fn read(want: &Want) -> Result<(Prepared, String, Vec<String>)> {
     ensure!(
         reviewed.manifest.name == want.name,
         "{} is plugin {}, not {}",
-        source.text,
+        source.shown(),
         reviewed.manifest.name,
         want.name
     );

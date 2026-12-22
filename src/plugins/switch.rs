@@ -108,7 +108,7 @@ pub(crate) fn rows(config_path: &Path) -> Result<Vec<Row>> {
                 },
             };
             let summary = match &record {
-                Some(record) => format!("{} {}", record.source.text, record.version),
+                Some(record) => format!("{} {}", record.source.shown(), record.version),
                 None => summary(&name),
             };
             Row {

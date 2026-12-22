@@ -2,6 +2,7 @@
 //! `HOST/OWNER/REPO[/SUBDIR]` on any forge, or any git URL or local path,
 //! with `//SUBDIR` after it. Fetching one is `plugins::install`'s.
 
+use crate::project_identity::without_login;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
@@ -128,6 +129,11 @@ impl Source {
         })
     }
 
+    /// As the owner gave it, to say where something comes from: no login.
+    pub fn shown(&self) -> String {
+        without_login(&self.text)
+    }
+
     /// The plugin's folder in a clone at `checkout`.
     pub fn folder(&self, checkout: &std::path::Path) -> std::path::PathBuf {
         match &self.subdir {
@@ -165,6 +171,21 @@ mod tests {
         assert_eq!(scp.url, "git@example.com:me/notes.git");
         let local = parse("/srv/notes");
         assert_eq!(local.url, "file:///srv/notes");
+    }
+
+    #[test]
+    fn a_source_is_shown_and_its_errors_said_without_user_info() {
+        let source = parse("https://me:pw@127.0.0.1:1/me/notes//docs");
+        assert_eq!(source.url, "https://me:pw@127.0.0.1:1/me/notes");
+        assert_eq!(source.shown(), "https://127.0.0.1:1/me/notes//docs");
+        // Nothing listens there.
+        let staging = tempfile::tempdir().unwrap();
+        let error = crate::install::fetch::stage(&source, staging.path(), false)
+            .err()
+            .unwrap();
+        let error = format!("{error:#}");
+        assert!(error.contains("https://127.0.0.1:1/me/notes"), "{error}");
+        assert!(!error.contains("me:pw"), "{error}");
     }
 
     #[test]

@@ -117,7 +117,7 @@ impl Loaded {
             return ("Vendetta's own".to_owned(), "local".to_owned());
         }
         match (&self.record, &self.configured.path) {
-            (Some(record), _) => (record.source.text.clone(), record.short_commit().to_owned()),
+            (Some(record), _) => (record.source.shown(), record.short_commit().to_owned()),
             (None, Some(path)) => (path.clone(), "local".to_owned()),
             (None, None) => (String::new(), String::new()),
         }

@@ -6,6 +6,7 @@ use super::{Record, Reviewed, first_party, index, source::Source};
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use std::path::{Path, PathBuf};
+use vendetta_base::project_identity::without_login;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -119,7 +120,7 @@ fn show(reviewed: &Reviewed, before: Option<&Record>) {
     }
     eprintln!(
         "From {} at {}",
-        reviewed.source.text,
+        reviewed.source.shown(),
         reviewed.short_commit()
     );
     eprintln!("It asks for:");
@@ -245,7 +246,7 @@ fn install(source: &str, git_ref: Option<&str>, yes: bool, config_path: &Path) -
         );
     }
     let source = Source::parse(source, git_ref)?;
-    eprintln!("Fetching {}", source.url);
+    eprintln!("Fetching {}", without_login(&source.url));
     let reviewed = super::review(&source, false)?;
     let before = super::record(&reviewed.manifest.name)?;
     show(&reviewed, before.as_ref());

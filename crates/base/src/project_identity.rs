@@ -247,11 +247,51 @@ pub fn read_small(path: &Path) -> Option<String> {
     read(path)
 }
 
+/// `text`, a URL or a message naming some, each `SCHEME://` URL in it without
+/// the login in its user info: `https://USER:SECRET@HOST/PATH` is
+/// `https://HOST/PATH`. An SSH URL keeps its user, which its server needs, and
+/// drops a password; `USER@HOST:PATH` is left as it is. A repository's URL
+/// goes through here wherever it leaves that repository's own config: into a
+/// sandbox, an answer, a record, a log, or an error.
+pub fn without_login(text: &str) -> String {
+    let mut clean = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (before, after) = rest.split_at(at + 3);
+        clean.push_str(before);
+        rest = after;
+        let word = after.split(char::is_whitespace).next().unwrap_or_default();
+        let host = word.split('/').next().unwrap_or_default();
+        // A password typed with a plain `/` in it: what reads as a port is none.
+        let cut_short = !host.contains(['@', '['])
+            && host
+                .split_once(':')
+                .is_some_and(|(_, port)| port.starts_with(|c: char| !c.is_ascii_digit()));
+        let Some(end) = if cut_short { word } else { host }.rfind('@') else {
+            continue;
+        };
+        let scheme = before[..at]
+            .rsplit(|c: char| !c.is_ascii_alphanumeric() && !"+-.".contains(c))
+            .next()
+            .unwrap_or_default();
+        if scheme.to_ascii_lowercase().contains("ssh") {
+            let user = after[..end].split(':').next().unwrap_or_default();
+            if !user.is_empty() {
+                clean.push_str(user);
+                clean.push('@');
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    clean.push_str(rest);
+    clean
+}
+
 /// A remote URL as an id's: host lower-cased, no scheme, credentials, port,
 /// or `.git`, so a repository's https, ssh, and `git@HOST:` remotes are one.
 /// `None` for one that names a folder on this host.
 pub fn normalize(url: &str) -> Option<String> {
-    let url = url.trim();
+    let url = without_login(url.trim());
     let (authority, path) = match url.split_once("://") {
         Some((scheme, rest)) => {
             if scheme.eq_ignore_ascii_case("file") {
@@ -382,6 +422,38 @@ mod tests {
         ] {
             assert_eq!(normalize(local), None, "{local}");
         }
+    }
+
+    #[test]
+    fn a_url_keeps_its_ssh_user_and_no_login() {
+        for (written, clean) in [
+            ("https://me:pw@h.dev/o/r.git", "https://h.dev/o/r.git"),
+            ("https://token@h.dev/o/r", "https://h.dev/o/r"),
+            ("HTTP://me:p%40w@h.dev:8080/o/r", "HTTP://h.dev:8080/o/r"),
+            ("https://me@corp:p@w@h.dev/o/r", "https://h.dev/o/r"),
+            ("https://me:p/w@h.dev/o/r", "https://h.dev/o/r"),
+            ("https://me:pw@[::1]:80/o/r", "https://[::1]:80/o/r"),
+            ("ssh://git:pw@h.dev/o/r", "ssh://git@h.dev/o/r"),
+            ("git+ssh://:pw@h.dev/o/r", "git+ssh://h.dev/o/r"),
+            // Nothing to drop.
+            ("ssh://git@h.dev:22/o/r", "ssh://git@h.dev:22/o/r"),
+            ("git@h.dev:o/r.git", "git@h.dev:o/r.git"),
+            ("https://h.dev:443/@o/r@2", "https://h.dev:443/@o/r@2"),
+            ("https://[::1]/@o/r", "https://[::1]/@o/r"),
+            ("file:///srv/r@2", "file:///srv/r@2"),
+            ("/srv/r", "/srv/r"),
+            // Every URL a message names.
+            (
+                "Cloning 'https://a:b@h.dev/x' failed:\nno Password for 'https://t@h.dev': off, me@h.dev",
+                "Cloning 'https://h.dev/x' failed:\nno Password for 'https://h.dev': off, me@h.dev",
+            ),
+        ] {
+            assert_eq!(without_login(written), clean);
+        }
+        assert_eq!(
+            normalize("https://me:p/w@h.dev/o/r").as_deref(),
+            Some("h.dev/o/r")
+        );
     }
 
     #[test]

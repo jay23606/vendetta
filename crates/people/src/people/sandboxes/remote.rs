@@ -42,6 +42,15 @@ pub fn command(command: &Command) -> Option<Result<()>> {
                 person,
                 ..
             } => {
+                let clone = match (clone, person) {
+                    (Some(url), Some(_)) => {
+                        match super::cli::clone_url(url, std::io::stdin().lock()) {
+                            Ok(url) => Some(url),
+                            Err(error) => return Some(Err(error)),
+                        }
+                    }
+                    _ => None,
+                };
                 let from = match (existing, new, clone) {
                     (Some(folder), _, _) => json!({"existing": folder}),
                     (_, true, _) => json!({"new": name}),

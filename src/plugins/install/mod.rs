@@ -225,8 +225,8 @@ pub fn install(reviewed: Reviewed, config_path: &Path, quiet: bool) -> Result<Re
     {
         bail!(
             "{name} is installed from {}: remove it first to install it from {}",
-            before.source.text,
-            reviewed.source.text
+            before.source.shown(),
+            reviewed.source.shown()
         );
     }
     prepare(&reviewed, quiet)?;

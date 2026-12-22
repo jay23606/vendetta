@@ -45,7 +45,14 @@ fn entry(name: &str) -> Result<WorkflowEntry> {
 
 /// A fetched workflow, whole: anyone may read one before the owner decides.
 pub(crate) fn review(source: &str, git_ref: Option<&str>) -> Result<Reviewed> {
-    let source = Source::parse(source, git_ref)?;
+    // A listing shows an installed one's source without its login: its record
+    // has the source as it was given.
+    let given = resolve::entries()
+        .iter()
+        .filter(|entry| entry.source == source)
+        .find_map(|entry| store::record(&entry.name).ok().flatten())
+        .map(|record| record.source.text);
+    let source = Source::parse(given.as_deref().unwrap_or(source), git_ref)?;
     let review = store::review(&source)?;
     let workflow = &review.workflow;
     let name = workflow.manifest.name.clone();
@@ -60,7 +67,7 @@ pub(crate) fn review(source: &str, git_ref: Option<&str>) -> Result<Reviewed> {
         name,
         version: workflow.manifest.version.clone(),
         description: workflow.manifest.description.clone(),
-        source: source.text.clone(),
+        source: source.shown(),
         git_ref: source.git_ref.clone(),
         commit: review.staged.commit.clone(),
         instructions: workflow.texts.clone(),
@@ -132,7 +139,7 @@ pub(crate) fn update(name: &str, commit: &str) -> Result<WorkflowEntry> {
     ensure!(
         review.workflow.manifest.name == name,
         "{} names itself {} now, not {name}",
-        source.text,
+        source.shown(),
         review.workflow.manifest.name
     );
     store::install(&review, Some(commit), None, &path)?;

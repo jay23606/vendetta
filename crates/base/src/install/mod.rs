@@ -6,7 +6,7 @@ pub mod config;
 pub mod fetch;
 pub mod index;
 pub mod record;
-use crate::source;
+use crate::{project_identity::without_login, source};
 
 use anyhow::{Context, Result, bail};
 use std::{
@@ -44,7 +44,7 @@ pub fn run(argv: &[String], cwd: Option<&Path>, limit: Duration, quiet: bool) ->
         command.stdout(std::io::stderr());
         None
     };
-    let shown = shell_words(argv);
+    let shown = without_login(&shell_words(argv));
     let mut child = command
         .spawn()
         .with_context(|| format!("Running `{shown}`"))?;
@@ -68,7 +68,7 @@ pub fn run(argv: &[String], cwd: Option<&Path>, limit: Duration, quiet: bool) ->
         .map(|log| {
             let text = std::fs::read_to_string(log).unwrap_or_default();
             let _ = std::fs::remove_file(log);
-            text
+            without_login(&text)
         })
         .unwrap_or_default();
     if !status.success() {

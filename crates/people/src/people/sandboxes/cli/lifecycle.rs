@@ -10,6 +10,8 @@ use std::{
     process::Command as Process,
     time::Duration,
 };
+use vendetta_base::project_identity as identity;
+
 /// Git in the owner's repository: trusted, never inside a clone.
 fn git(repo: &Path) -> Process {
     let mut command = Process::new("git");
@@ -23,7 +25,7 @@ fn git(repo: &Path) -> Process {
 }
 
 /// The sandbox's clone of the owner's repository, its origin set.
-fn clone(sandbox: &Sandbox) -> Result<()> {
+pub(super) fn clone(sandbox: &Sandbox) -> Result<()> {
     // --no-hardlinks: the container is the owner's uid and must not share
     // object files with the owner's repository.
     let mut clone = Process::new("git");
@@ -125,9 +127,9 @@ pub(super) fn proxied_prefixes(gitconfig: &str) -> Vec<&str> {
         .collect()
 }
 
-/// A fresh clone's `origin`: the owner's repo's own remote when the admin's
-/// git proxy serves its host in this sandbox, so agents inside fetch and push
-/// there; otherwise the repo's path stays, which the sandbox cannot reach.
+/// A fresh clone's `origin`: the owner's repo's own remote ([`origin_url`])
+/// when the admin's git proxy serves its host in this sandbox, so agents
+/// inside fetch and push there; otherwise the repo's path stays, which the sandbox cannot reach.
 /// Run only on a clone just made, before the sandbox ever ran in it.
 fn set_origin(sandbox: &Sandbox) -> Result<()> {
     let Some(url) = origin_url(sandbox) else {
@@ -139,9 +141,9 @@ fn set_origin(sandbox: &Sandbox) -> Result<()> {
     Ok(())
 }
 
-/// The owner's repo's own remote, when the sandbox's git reaches its host
-/// through a proxy.
-fn origin_url(sandbox: &Sandbox) -> Option<String> {
+/// The owner's repo's own remote without a login in it, when the sandbox's
+/// git reaches its host through a proxy, which holds the login.
+pub(super) fn origin_url(sandbox: &Sandbox) -> Option<String> {
     // The admin's git proxy's, and each of the person's own providers'.
     let mut config = sandbox
         .git_dir
@@ -159,36 +161,48 @@ fn origin_url(sandbox: &Sandbox) -> Option<String> {
     let mut get = git(&sandbox.repo);
     get.args(["config", "--get", "remote.origin.url"]);
     let output = get.output().ok()?;
-    let url = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    if url.is_empty() {
-        return None;
-    }
-    if proxied_prefixes(&config)
+    proxied_origin(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        &config,
+        || {
+            let served = vendetta_protocol_rt::socket_path()
+                .and_then(|socket| {
+                    vendetta_protocol_rt::Client::connect(&socket, "sandboxes")?
+                        .call("git_login", serde_json::json!({}))
+                })
+                .ok()?;
+            served["source"]["hosts"]
+                .as_array()?
+                .iter()
+                .map(|host| host.as_str().map(str::to_owned))
+                .collect()
+        },
+    )
+}
+
+/// The remote `written` as a sandbox whose git has `gitconfig` reaches it, if
+/// it does. `served`: the hosts the admin's git proxy serves, asked when no
+/// prefix matches.
+pub(super) fn proxied_origin(
+    written: &str,
+    gitconfig: &str,
+    served: impl FnOnce() -> Option<Vec<String>>,
+) -> Option<String> {
+    let url = identity::without_login(written);
+    if proxied_prefixes(gitconfig)
         .iter()
         .any(|prefix| url.starts_with(prefix))
     {
         return Some(url);
     }
-    // The target's gitconfig may not be written yet: the hosts the admin's
-    // git proxy serves say the same.
-    let host = vendetta_base::project_identity::normalize(&url)?
-        .split_once('/')
-        .map(|(host, _)| host.to_owned())?;
-    let served = vendetta_protocol_rt::socket_path()
-        .and_then(|socket| {
-            vendetta_protocol_rt::Client::connect(&socket, "sandboxes")?
-                .call("git_login", serde_json::json!({}))
-        })
-        .ok()?;
-    served["source"]["hosts"]
-        .as_array()?
+    // The target's gitconfig may not be written yet, or the remote is in a
+    // form it does not rewrite, as with an SSH port: https is one it does.
+    let normalized = identity::normalize(&url)?;
+    let (host, _) = normalized.split_once('/')?;
+    served()?
         .iter()
-        .any(|served| {
-            served
-                .as_str()
-                .is_some_and(|served| served.eq_ignore_ascii_case(&host))
-        })
-        .then_some(url)
+        .any(|served| served.eq_ignore_ascii_case(host))
+        .then(|| format!("https://{normalized}"))
 }
 
 /// After a sandbox starts: waits briefly for the worker's link to it, which

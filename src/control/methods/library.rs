@@ -6,6 +6,7 @@
 
 use super::*;
 use std::time::Duration;
+use vendetta_base::project_identity::without_login;
 use vendetta_library::{
     File,
     entries::{Library, McpEntry, SkillEntry},
@@ -63,7 +64,7 @@ fn row(entry: &SkillEntry) -> SkillRow {
         description: entry.description.clone(),
         hash: entry.hash.clone(),
         bytes: entry.bytes,
-        source: entry.source.clone(),
+        source: entry.source.as_deref().map(without_login),
         git_ref: entry.git_ref.clone(),
         commit: entry.commit.clone(),
         live: entry
@@ -204,13 +205,25 @@ fn reviewed(skill: &Candidate, library: &Library) -> Result<ReviewedSkill> {
     })
 }
 
+/// A listing shows an installed skill's source without its login ([`row`]):
+/// the source as it was given, when `shown` is one's.
+fn stored_source<'a>(shown: &'a str, library: &'a Library) -> &'a str {
+    library
+        .skills
+        .iter()
+        .filter_map(|entry| entry.source.as_deref())
+        .find(|source| without_login(source) == shown)
+        .unwrap_or(shown)
+}
+
 /// A source's skills read whole: anyone may read before the owner decides.
 fn skill_review(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: SkillReview = serde_json::from_value(arguments)?;
-    let fetched = fetched(&args.source, args.git_ref.as_deref(), args.live)?;
     let library = library()?;
+    let source = stored_source(&args.source, &library);
+    let fetched = fetched(source, args.git_ref.as_deref(), args.live)?;
     Ok(serde_json::to_value(SkillReviewed {
-        source: fetched.text.clone(),
+        source: without_login(&fetched.text),
         git_ref: fetched.git_ref.clone(),
         commit: fetched.commit.clone(),
         skills: fetched
@@ -294,7 +307,8 @@ fn skill_update(control: &mut Control, name: &str, arguments: Value) -> Result<V
         .pick(std::slice::from_ref(&args.name))
         .with_context(|| {
             format!(
-                "{source} no longer holds {}: remove it or install another",
+                "{} no longer holds {}: remove it or install another",
+                without_login(source),
                 args.name
             )
         })?;
@@ -743,5 +757,24 @@ mod live {
                 &serde_json::to_vec(&live).unwrap_or_default(),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_listed_source_has_no_user_info_and_is_reviewed_as_it_was_given() {
+        let given = "https://me:pw@h.dev/o/skills//notes";
+        let library: Library = serde_json::from_value(json!({"skills": [
+            {"name": "local", "hash": "a", "bytes": 1},
+            {"name": "notes", "hash": "b", "bytes": 1, "source": given},
+        ]}))
+        .unwrap();
+        let shown = row(&library.skills[1]).source.unwrap();
+        assert_eq!(shown, "https://h.dev/o/skills//notes");
+        assert_eq!(stored_source(&shown, &library), given);
+        assert_eq!(stored_source("o/other", &library), "o/other");
     }
 }

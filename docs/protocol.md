@@ -839,7 +839,8 @@ and answers `{job, place, clone: {url, into?}}` with nothing launched: on `host`
 clone` of its origin into `[sandboxes] checkouts`/NAME with your own git; on its sandbox
 place, a new sandbox project from its origin (as `sandbox_project_create --clone`),
 on `host` when given (one of `[hosts.NAME]`, else `place_unknown`), else this host,
-its git inside through the git proxy or providers; `clone` then has `host` too. A `host`
+its git inside through the git proxy or providers; `clone` then has `host` too. `url` has
+no user info. A `host`
 for any other place is refused (`place_unknown`) unless it is that sandbox's host. Once the job is `done`, the same
 launch starts in the new checkout. It refuses before anything starts with
 `project_unknown` (no such id), `place_unknown`, `project_no_checkout` (a `local:` project

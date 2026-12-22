@@ -408,8 +408,9 @@ pub fn place_from_files(top: &Path, branch: Option<String>) -> Result<Place> {
     })
 }
 
-/// The repo's `origin` remote's URL, from its config file alone.
-pub fn origin_url(common: &Path) -> Option<String> {
+/// The web page of the repo's `origin` remote, from its config file alone;
+/// empty for a remote with none, as a folder.
+pub fn origin_page(common: &Path) -> Option<String> {
     let (ok, out) = run(
         None,
         &[
@@ -424,6 +425,7 @@ pub fn origin_url(common: &Path) -> Option<String> {
     .ok()?;
     ok.then(|| text(out).trim().to_owned())
         .filter(|url| !url.is_empty())
+        .map(|url| web_base(&url).unwrap_or_default())
 }
 
 /// The branch `origin/HEAD` names in the repo, read from the ref's file.
@@ -1313,6 +1315,23 @@ mod tests {
         );
         assert_eq!(web_base("/srv/repos/app"), None);
         assert_eq!(web_base("https://h/../x"), None);
+    }
+
+    #[test]
+    fn a_changes_remote_is_its_origins_page_without_user_info() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = |url: &str| {
+            let text = format!("[remote \"origin\"]\n\turl = {url}\n");
+            std::fs::write(dir.path().join("config"), text).unwrap();
+            origin_page(dir.path())
+        };
+        let page = config("https://me:pw@git.example.dev/me/app.git").unwrap();
+        assert_eq!(page, "https://git.example.dev/me/app");
+        // Read again from a change's record.
+        assert_eq!(web_base(&page), Some(page));
+        assert_eq!(config("http://me:pw@h.dev/me/app").as_deref(), Some(""));
+        std::fs::write(dir.path().join("config"), "").unwrap();
+        assert_eq!(origin_page(dir.path()), None);
     }
 
     #[test]

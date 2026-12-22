@@ -377,3 +377,72 @@ fn workflows_review_install_stack_update_and_remove() {
         .unwrap();
     assert!(local.exists());
 }
+
+/// A source with user info: fetched with it, listed and told to agents
+/// without, and still reviewed and updated by what the listing shows.
+#[test]
+fn a_workflows_source_is_shown_without_its_user_info() {
+    let root = vendetta_layers_testing::tempdir().unwrap();
+    let repo = root.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(
+        repo.join("vendetta-workflow.toml"),
+        "vendetta_workflow = 1\nname = \"plain\"\nversion = \"0.1.0\"\n\n[instructions]\nagent = \"agent.md\"\n",
+    )
+    .unwrap();
+    std::fs::write(repo.join("agent.md"), "Say what you changed.\n").unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    let source = "https://me:invented-pw@git.example.test/o/plain.git";
+    let shown = "https://git.example.test/o/plain.git";
+    // Git finds the repository here by that URL alone, its user info too.
+    let gitconfig = root.path().join("gitconfig");
+    std::fs::write(
+        &gitconfig,
+        format!(
+            "[url \"file://{}\"]\n\tinsteadOf = {source}\n",
+            repo.display()
+        ),
+    )
+    .unwrap();
+    // SAFETY: set before the world starts any thread of this test process.
+    unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", &gitconfig) };
+    let world = World::new();
+    let review = |source: &str| {
+        let review = world
+            .call("workflow_review", json!({"source": source}))
+            .unwrap();
+        assert_eq!(review["source"], shown, "{review}");
+        review["commit"].as_str().unwrap().to_owned()
+    };
+    let first = review(source);
+    let entry = world
+        .call(
+            "workflow_install",
+            json!({"source": source, "commit": first}),
+        )
+        .unwrap();
+    assert_eq!(entry["source"], shown, "{entry}");
+    let effective = world
+        .call(
+            "workflow_effective",
+            json!({"project": "shop", "roles": ["agent"]}),
+        )
+        .unwrap();
+    let text = effective.to_string();
+    assert!(text.contains(shown), "{text}");
+    assert!(!text.contains("invented-pw"), "{text}");
+
+    std::fs::write(repo.join("agent.md"), "Say why too.\n").unwrap();
+    git(&repo, &["commit", "-q", "-am", "second"]);
+    let second = review(shown);
+    assert_ne!(first, second);
+    let entry = world
+        .call(
+            "workflow_update",
+            json!({"name": "plain", "commit": second}),
+        )
+        .unwrap();
+    assert_eq!(entry["commit"], second.as_str(), "{entry}");
+}

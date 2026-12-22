@@ -11,7 +11,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
 use vendetta_base::install::fetch::{self, Staged};
-use vendetta_base::source::Source;
+use vendetta_base::{project_identity::without_login, source::Source};
 
 /// One skill in a source, read whole.
 #[derive(Clone, Debug)]
@@ -108,7 +108,7 @@ pub fn fetch(text: &str, git_ref: Option<&str>, staging: &Path) -> Result<Fetche
     let staged = fetch::stage(&source, staging, true)?;
     let root = staged.folder();
     let found = discover::find(&root, &staged.dir)
-        .with_context(|| format!("In {} at {}", source.text, staged.short_commit()))?;
+        .with_context(|| format!("In {} at {}", source.shown(), staged.short_commit()))?;
     Ok(Fetched {
         text: source.text.clone(),
         git_ref: source.git_ref.clone(),
@@ -165,7 +165,7 @@ impl Fetched {
         ensure!(
             expected.len() >= 7 && commit.starts_with(expected),
             "changed: {} is at {} now, not the {expected} you saw: review it again",
-            self.text,
+            without_login(&self.text),
             &commit[..commit.len().min(12)]
         );
         Ok(())
@@ -185,7 +185,7 @@ impl Fetched {
                     .with_context(|| {
                         format!(
                             "{} has no skill {name}: it holds {}",
-                            self.text,
+                            without_login(&self.text),
                             self.skills
                                 .iter()
                                 .map(|skill| skill.name.as_str())

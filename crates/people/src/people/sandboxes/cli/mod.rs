@@ -38,6 +38,7 @@ use lifecycle::{
     mount_points_in_volumes, proxied_prefixes, remove_folder, take_down, valid_branch,
 };
 pub use project::ProjectCommand;
+pub(super) use project::clone_url;
 use project::project;
 #[cfg(test)]
 use project::set_size;

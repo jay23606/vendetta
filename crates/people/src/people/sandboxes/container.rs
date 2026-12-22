@@ -14,6 +14,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command as Process,
 };
+use vendetta_base::project_identity::without_login;
 
 pub(crate) const CREATE_STEPS: [&str; 7] = [
     "config", "image", "clone", "claude", "create", "restart", "ready",
@@ -92,7 +93,8 @@ fn git() -> Process {
     command
 }
 
-/// Runs git, its stdout on success, else its stderr as the error.
+/// Runs git, its stdout on success, else its stderr as the error, a URL in
+/// it without its login.
 pub(super) fn run(mut command: Process, what: &str) -> Result<String> {
     let output = command
         .output()
@@ -100,7 +102,7 @@ pub(super) fn run(mut command: Process, what: &str) -> Result<String> {
     ensure!(
         output.status.success(),
         "{what} failed: {}",
-        String::from_utf8_lossy(&output.stderr).trim()
+        without_login(String::from_utf8_lossy(&output.stderr).trim())
     );
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
@@ -142,7 +144,8 @@ pub(crate) fn valid_url(url: &str) -> bool {
 
 /// The name a clone takes from its URL: the last path part, without `.git`.
 fn name_from_url(url: &str) -> Option<String> {
-    let last = url
+    let last = without_login(url);
+    let last = last
         .trim_end_matches('/')
         .rsplit(['/', ':'])
         .next()?
@@ -238,7 +241,11 @@ pub fn resolve(
             (typed.trim().to_owned(), name, repo, Origin::New, false)
         }
         Source::Clone { url, name } => {
-            ensure!(valid_url(url), "Not a URL git clones from: {url}");
+            ensure!(
+                valid_url(url),
+                "Not a URL git clones from: {}",
+                without_login(url)
+            );
             let typed = match name {
                 Some(name) => name.clone(),
                 None => name_from_url(url).context("Name the project: its URL has no name")?,
@@ -497,7 +504,7 @@ pub fn create(config: Option<PathBuf>, plan: &Plan) -> Result<()> {
         match list.get_mut(name) {
             Some(entry) if entry.repo == plan.repo && entry.origin == plan.origin => {
                 entry.creating = true;
-                if entry.url.is_none() {
+                if url.is_some() {
                     entry.url = url;
                 }
             }
@@ -528,11 +535,21 @@ pub fn create(config: Option<PathBuf>, plan: &Plan) -> Result<()> {
     let result = create_steps(config, plan);
     projects::update(&state, |list| {
         if let Some(entry) = list.get_mut(name) {
-            entry.creating = false;
+            ended(entry);
         }
         Ok(())
     })?;
     result
+}
+
+/// Marks a create that ended, done or failed. Once cloned, its repository
+/// keeps the URL as written, so only a create still to clone needs a login in
+/// its record.
+fn ended(entry: &mut Entry) {
+    entry.creating = false;
+    if git_root(&entry.repo).as_deref() == Some(&entry.repo) {
+        entry.url = entry.url.as_deref().map(without_login);
+    }
 }
 
 /// What a recorded project's create would be made again from, to finish it.
@@ -1147,6 +1164,53 @@ mod tests {
     }
 
     #[test]
+    fn an_error_names_a_url_without_its_user_info() {
+        let mut said = Process::new("sh");
+        said.args([
+            "-c",
+            "echo \"no Password for 'https://invented-pw@h.dev'\" >&2; exit 1",
+        ]);
+        let error = run(said, "Cloning").unwrap_err().to_string();
+        assert_eq!(error, "Cloning failed: no Password for 'https://h.dev'");
+        let source = Source::Clone {
+            url: "https://me:invented-pw@h.dev/a b".into(),
+            name: None,
+        };
+        let error = resolve(None, source, false, false, Placement::default()).unwrap_err();
+        let error = format!("{error:#}");
+        assert!(error.contains("https://h.dev/a b"), "{error}");
+        assert!(!error.contains("invented-pw"), "{error}");
+    }
+
+    #[test]
+    fn a_record_keeps_a_urls_user_info_only_until_it_is_cloned() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = directory.path().canonicalize().unwrap().join("shop");
+        let written = "https://me:pw@h.dev/o/shop.git";
+        let mut entry = Entry {
+            repo: repo.clone(),
+            memory: None,
+            origin: Origin::Clone,
+            created_ms: 1,
+            url: Some(written.into()),
+            creating: true,
+            on_host: None,
+            tags: Vec::new(),
+            clone: None,
+            runtime: None,
+            cpus: None,
+            disk: None,
+        };
+        // Failed before its clone: made again from the same URL.
+        ended(&mut entry);
+        assert!(!entry.creating);
+        assert_eq!(entry.url.as_deref(), Some(written));
+        init(&repo).unwrap();
+        ended(&mut entry);
+        assert_eq!(entry.url.as_deref(), Some("https://h.dev/o/shop.git"));
+    }
+
+    #[test]
     fn a_clone_is_named_after_its_url() {
         assert_eq!(
             name_from_url("https://example.com/a/groceries.git").as_deref(),
@@ -1159,6 +1223,11 @@ mod tests {
         assert_eq!(
             name_from_url("file:///srv/git/list/").as_deref(),
             Some("list")
+        );
+        // Never after its user info, the last part of a URL with no path.
+        assert_eq!(
+            name_from_url("https://me:pw@example.com").as_deref(),
+            Some("example.com")
         );
     }
 

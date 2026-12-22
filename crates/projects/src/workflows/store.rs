@@ -158,7 +158,7 @@ pub fn install(
         ensure!(
             review.staged.commit.starts_with(expected) && expected.len() >= 7,
             "changed: {} is at {} now, not the {expected} you saw: review it again",
-            review.staged.source.text,
+            review.staged.source.shown(),
             review.staged.short_commit()
         );
     }
@@ -183,8 +183,8 @@ pub fn install(
     {
         bail!(
             "{name} is installed from {}: remove it first to install it from {}",
-            before.source.text,
-            review.staged.source.text
+            before.source.shown(),
+            review.staged.source.shown()
         );
     }
     let record = Record {
