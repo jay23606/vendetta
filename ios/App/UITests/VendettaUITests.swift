@@ -489,20 +489,16 @@ final class VendettaUITests: XCTestCase {
         launched = app
         startNewAgent(app)
         _ = newChatText(app)
-        addUIInterruptionMonitor(withDescription: "Microphone") { alert in
-            let allow = alert.buttons["kTCCServiceMicrophone-allow-button"].firstMatch
-            (allow.exists ? allow : alert.buttons.element(boundBy: 1)).tap()
-            return true
-        }
         let mic = app.descendants(matching: .any)["Record a voice message"].firstMatch
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
         let start = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.6, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -120)))
         let send = app.buttons["Send voice message"].firstMatch
-        if !send.waitForExistence(timeout: 3) { app.tap() }
         XCTAssertTrue(send.waitForExistence(timeout: 5))
-        // Longer than the shortest a recording is kept for.
-        XCTAssertFalse(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 1.5))
+        // It records once the microphone is allowed; a note under a second is dropped.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["kTCCServiceMicrophone-allow-button"].firstMatch
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        XCTAssertFalse(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 2.5))
         send.tap()
         XCTAssertTrue(app.staticTexts["new-chat-voice-note"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["new-chat-error"].exists)
@@ -524,6 +520,9 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["start-manager"].waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(cancel.frame.maxX, kind.frame.minX)
         XCTAssertLessThanOrEqual(kind.frame.maxX, flame.frame.minX)
+        // Its choices scroll, so Start stays above the keyboard.
+        XCTAssertTrue(app.buttons["start-manager"].isHittable)
+        XCTAssertGreaterThan(cancel.frame.minY, 50)
         screenshot(app, "new-manager-large")
     }
 

@@ -31,6 +31,7 @@ struct NewChatScreen: View {
     @State private var starting = false
     @State private var failure: String?
     @State private var pickingProject = false
+    @State private var choicesHeight: CGFloat = 0
     @State private var pickingPlace = false
     @State private var readingProjects = false
     /// How far the first message's videos and large files have uploaded, while they do.
@@ -112,14 +113,21 @@ struct NewChatScreen: View {
         } middle: {
             if let note, !starting { heldNote(note) }
             Hairline()
-            VStack(alignment: .leading, spacing: 0) {
-                choices
-                notes
+            // As tall as what it holds; where the screen has less, at a large text size, it scrolls.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    choices
+                    notes
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Quiet.Metrics.side)
+                .padding(.top, 6)
+                .padding(.bottom, 4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { choicesHeight = $0 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Quiet.Metrics.side)
-            .padding(.top, 6)
-            .padding(.bottom, 4)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: choicesHeight)
+            .layoutPriority(1)
             if let uploading {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
