@@ -3,6 +3,7 @@
 // note, and a pasted photo: e2e/new-chat.spec.ts.
 import { describe, expect, test, vi } from "vitest";
 import { type Opened, newAgent, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, startSelecting, waitFor, within } from "../test/app";
+import type { RequestOutcome } from "../model/store/types";
 
 const chat = () => newChatScreen();
 
@@ -211,4 +212,67 @@ test("a harness its place refuses holds Start and the microphone", async () => {
   expect(chat().getByRole("button", { name: "Start the agent in homelab" })).toBeDisabled();
   await user.clear(chat().getByRole("textbox", { name: "First message" }));
   await waitFor(() => expect(chat().getByRole("button", { name: "Record a voice message" })).toHaveAccessibleDescription("Claude can't start here: Nothing runs here"));
+});
+
+const plan = () => new File(["Plan"], "plan.txt", { type: "text/plain" });
+const picker = () => screen.getByRole("dialog", { name: /^New (agent|manager)$/ }).querySelector<HTMLInputElement>("input[type=file]:not([accept])")!;
+
+test("a start whose answer never came keeps the message and its files", async () => {
+  const { user, store } = await openApp("#/");
+  const create = vi.spyOn(store, "createAgent").mockResolvedValue({ kind: "uncertain", message: "No answer" });
+  await newChat(user);
+  await user.click(chat().getByRole("textbox", { name: "First message" }));
+  await user.paste("Read the plan");
+  await user.upload(picker(), plan());
+  await user.click(await waitFor(() => {
+    const start = chat().getByRole("button", { name: /^Start the agent in / });
+    expect(start).toBeEnabled();
+    return start;
+  }));
+  expect(await chat().findByRole("alert")).toHaveTextContent(/may have/i);
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ prompt: "Read the plan", attachments: [expect.objectContaining({ fileName: "plan.txt" })] }));
+  expect(chat().getByRole("textbox", { name: "First message" })).toHaveTextContent("Read the plan");
+  expect(chat().getByLabelText("Attachments")).toBeInTheDocument();
+  create.mockRestore();
+});
+
+test("a form closed while it starts gives back its message and files once that is refused; meanwhile it takes no more", async () => {
+  const { user, store } = await openApp("#/");
+  let answer!: (outcome: RequestOutcome) => void;
+  const create = vi.spyOn(store, "createAgent").mockReturnValue(new Promise((done) => (answer = done)));
+  await newChat(user);
+  await user.click(chat().getByRole("textbox", { name: "First message" }));
+  await user.paste("Read the plan");
+  await user.upload(picker(), plan());
+  await user.click(await waitFor(() => {
+    const start = chat().getByRole("button", { name: /^Start the agent in / });
+    expect(start).toBeEnabled();
+    return start;
+  }));
+  await waitFor(() => expect(chat().getByRole("button", { name: "Attach" })).toBeDisabled());
+  await user.click(chat().getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "New agent" })).toBeNull());
+  answer({ kind: "failed", message: "Not now" });
+  await create.mock.results[0].value;
+  create.mockRestore();
+  await newChat(user);
+  expect(chat().getByRole("textbox", { name: "First message" })).toHaveTextContent("Read the plan");
+  expect(chat().getByLabelText("Attachments")).toBeInTheDocument();
+});
+
+test("Start waits for a photo still being made ready", async () => {
+  const { user } = await openApp("#/");
+  let ready!: () => void;
+  const picture = vi.fn(() => new Promise((_, unreadable) => (ready = () => unreadable(new Error("Not a photo")))));
+  vi.stubGlobal("createImageBitmap", picture);
+  await newChat(user);
+  await user.click(chat().getByRole("textbox", { name: "First message" }));
+  await user.paste("What is this?");
+  const start = () => chat().getByRole("button", { name: /^Start the agent in / });
+  await waitFor(() => expect(start()).toBeEnabled());
+  await user.upload(picker(), new File(["p"], "cat.png", { type: "image/png" }));
+  await waitFor(() => expect(start()).toBeDisabled());
+  ready();
+  await waitFor(() => expect(start()).toBeEnabled());
+  vi.unstubAllGlobals();
 });
