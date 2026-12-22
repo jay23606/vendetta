@@ -107,7 +107,7 @@ struct AppPageScreen: View {
                     if let url, let html = try? String(contentsOf: url, encoding: .utf8) {
                         PageWebView(html: html, topic: chat, page: ref, preview: view.preview)
                     } else if finished {
-                        Label("Page unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                        Label("Page unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(Quiet.ink2)
                     } else {
                         ProgressView()
                     }
@@ -190,7 +190,7 @@ struct ChatPeek: View {
                         .foregroundStyle(Quiet.ink)
                     if let line {
                         Text(line)
-                            .font(Quiet.Fonts.rowSecondary)
+                            .secondFont()
                             .foregroundStyle(Quiet.ink2)
                             .lineLimit(1)
                     }
