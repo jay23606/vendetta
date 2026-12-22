@@ -186,7 +186,7 @@ None of these name diffs.
 
 | Where | What |
 |---|---|
-| `nav` `changes` | Changes: all changes, newest activity first; `filter_bar` project, agent, team (managers), state, and while there are any, deleted chats' by branch, with the header's button that lists them and the one that closes them; its project and agent options those of the most recently active changes, as many as the worker's 16 KiB a node holds (the rest found by search); the newest 3000 changes in lists of 500, older ones in `vendetta diff list`; badge = changes with open comments |
+| `nav` `changes` | Changes: all changes, newest activity first; `filter_bar` project, agent, team (managers), state, and while there are any, deleted chats' by branch, with a button that lists them and one that closes them; its project and agent options those of the most recently active changes, as many as the worker's 16 KiB a node holds (the rest found by search); the newest 3000 changes in lists of 500, older ones in `vendetta diff list`; badge = changes with open comments |
 | `chat_menu` `changes` | "Changes" → action replying `{page: "agent:KEY"}` |
 | `agent:KEY` | that conversation's changes, open first, then closed and merged by date |
 | `team:KEY` | a manager's members' changes grouped by member, any depth; linked from the manager's agent page and its chat menu |

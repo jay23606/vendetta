@@ -25,14 +25,17 @@ read it and comment on it without a push or a forge. The `diff` plugin
 the phone, each with its state and line counts. On the web a manager's panel also lists its
 members' changes, member by member.
 
-On the web, **Changes** in the sidebar's footer or the command palette opens the full list, newest activity first, with a
-count of open changes and of those with open comments. Filter it by state (Open, Merged,
-Closed), project, and agent, or search it. It shows the most recent changes; `vendetta diff list`
-has the rest. While open changes belong to deleted chats, the header says how many: that
-button lists them, **Deleted chat** filters them by whether their branch is gone, and
-**Close** over the list closes those with no branch, or all of them, after asking you once.
-Only you can. Closing deletes no branch, work tree, or commit: a closed change stays under
-Closed, and `vendetta diff open` on its branch opens a new one. On the phone, changes waiting for review sit in the chat list's Review section.
+On the web, **Changes** in the sidebar's footer or the command palette opens the full list,
+newest activity first, with a count of open changes and of those with open comments. Filter it
+by state (Open, Merged, Closed), project, and agent, or search it. It shows the most recent
+changes; `vendetta diff list` has the rest. On the phone, changes waiting for review sit in the
+chat list's Review section.
+
+While open changes belong to deleted chats, a button over the list says how many and lists them,
+and **Deleted chat** filters them by whether their branch is gone. **Close**, beside it, closes
+those with no branch, or all of them, after asking you once. Only you can. Closing deletes no
+branch, work tree, or commit: a closed change stays under Closed, and `vendetta diff open` on
+its branch opens a new one.
 
 A change has four views:
 
