@@ -153,7 +153,10 @@ impl Control {
             pid: agent.pid,
             start: identity.start.clone(),
         };
-        stopping::begin(keys[1], agent.provider.as_str(), &stopped, &*self.terminals);
+        let idle = matches!(agent.state, State::Idle | State::Input | State::Limited)
+            && agent.background.is_none();
+        let ended = stopping::begin(keys[1], agent.provider.as_str(), &stopped, &*self.terminals);
+        let continues = ended.and_then(|ended| ended.continues(idle));
         if let Err(error) = process.terminate() {
             stopping::forget(keys[1]);
             let _ = vendetta_agents::agents::bindings::unpause(
@@ -223,6 +226,7 @@ impl Control {
             target: Some(receipt.target),
             conversation_key: Some(conversation),
             resending: Some(resent),
+            continues: continues.map(str::to_owned),
             ..Restarted::default()
         })
     }

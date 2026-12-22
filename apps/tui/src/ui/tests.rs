@@ -2640,12 +2640,14 @@ fn restart_confirms_then_forces_a_busy_agent_and_says_why_others_were_refused() 
     assert!(!message.contains("gone:"));
     let done: vendetta_protocol::rpc::agents::Restarted =
         serde_json::from_value(serde_json::json!({"id": "a", "restarted": true,
-            "target": "%1", "conversation_key": "c", "resending": 1}))
+            "target": "%1", "conversation_key": "c", "resending": 1,
+            "continues": "Its turn may go on."}))
         .unwrap();
     let Restarted::Done(message) = keys::restart_outcome(&done, target, false) else {
         panic!("a restart read as refused");
     };
     assert!(message.starts_with("Restarted "), "{message}");
+    assert!(message.ends_with(". Its turn may go on."), "{message}");
 }
 
 #[test]

@@ -603,7 +603,7 @@ export class AgentsSlice {
     restarting.delete(topic);
     this.restarting = restarting;
     // A refusal that offers Force restart is the caller's to ask about.
-    if (outcome.kind !== "failed" || !restartOffersForce(outcome.message)) this.sayAgent("restart", outcome, { name: displayName(this.state, topic) });
+    if (outcome.kind !== "failed" || !restartOffersForce(outcome.message)) this.sayAgent("restart", outcome, { name: displayName(this.state, topic), detail: outcome.kind === "done" ? str(obj(outcome.value).continues) : undefined });
     this.changed();
     return outcome;
   }

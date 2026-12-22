@@ -2200,7 +2200,7 @@ Options:
 
 ```text
 Prints the `restart_agent` answer as JSON:
-{conversation_key, id, reason, rejected, resending, restarted, target}
+{continues, conversation_key, id, reason, rejected, resending, restarted, target}
 ```
 
 ### `vendetta agent delete`

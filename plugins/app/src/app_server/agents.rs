@@ -804,7 +804,11 @@ pub(super) fn restart_agent(shared: &Shared, conversation: &str, force: bool) ->
         return Err(uncertain());
     }
     if receipt["restarted"] == true {
-        return Ok(json!({"resending": receipt["resending"]}));
+        let mut restarted = json!({"resending": receipt["resending"]});
+        if receipt["continues"].is_string() {
+            restarted["continues"] = receipt["continues"].clone();
+        }
+        return Ok(restarted);
     }
     if receipt["rejected"] != true {
         return Err(uncertain());

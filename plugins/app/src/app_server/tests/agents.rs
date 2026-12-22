@@ -1067,7 +1067,8 @@ fn restart_reaches_the_worker_and_a_busy_refusal_reads_in_words() {
                     ))
                 } else {
                     Some(Ok(
-                        json!({"id": params["id"], "restarted": true, "resending": 1}),
+                        json!({"id": params["id"], "restarted": true, "resending": 1,
+                        "continues": "Its turn may go on."}),
                     ))
                 }
             }
@@ -1110,7 +1111,10 @@ fn restart_reaches_the_worker_and_a_busy_refusal_reads_in_words() {
     };
     let restarted = act("1", json!({"topic": chats["idle"]}));
     assert_eq!(restarted["ok"], true, "{restarted}");
-    assert_eq!(restarted["value"], json!({"resending": 1}));
+    assert_eq!(
+        restarted["value"],
+        json!({"resending": 1, "continues": "Its turn may go on."})
+    );
     let busy = act("2", json!({"topic": chats["working"]}));
     assert_eq!(busy["ok"], false);
     assert_eq!(busy["uncertain"], false, "{busy}");

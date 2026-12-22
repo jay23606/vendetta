@@ -51,6 +51,19 @@
   },
   {
    "action": "restart",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Release",
+    "detail": "Its background server did not end its turn, which may go on in the background."
+   },
+   "toast": [
+    "Restarted Release. Its background server did not end its turn, which may go on in the background.",
+    "warning"
+   ]
+  },
+  {
+   "action": "restart",
    "outcome": "failed",
    "message": "busy: It is in a turn",
    "subject": {},

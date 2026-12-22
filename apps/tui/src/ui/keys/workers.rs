@@ -161,7 +161,7 @@ pub(in crate::ui) fn restart_outcome(
     let name = target_name(&target);
     if reply.restarted {
         let resending = reply.resending.unwrap_or(0);
-        return Restarted::Done(match resending {
+        let mut done = match resending {
             0 => format!("Restarted {name} on the installed build."),
             1 => format!(
                 "Restarted {name} on the installed build; it gets its pending message again."
@@ -169,7 +169,11 @@ pub(in crate::ui) fn restart_outcome(
             n => format!(
                 "Restarted {name} on the installed build; it gets its {n} pending messages again."
             ),
-        });
+        };
+        if let Some(why) = &reply.continues {
+            done += &format!(" {why}");
+        }
+        return Restarted::Done(done);
     }
     let reason = reply.reason.as_deref().unwrap_or_default();
     if !force && vendetta_kit::restart::offers_force(reason) {

@@ -1384,6 +1384,10 @@ describe("restarting an agent", () => {
     expect(await done).toEqual({ kind: "done", value: { resending: 1 } });
     expect(store.restarting.size).toBe(0);
     expect(store.toast).toMatchObject({ text: "Restarted Vendetta", error: false });
+    const forced = store.restartAgent("t1", true);
+    receive({ type: "agents_result", request: sent[1].request, action: "restart", ok: true, value: { resending: 0, continues: "Its turn may go on." } });
+    await forced;
+    expect(store.toast).toMatchObject({ text: "Restarted Vendetta. Its turn may go on.", error: false });
   });
 
   it("leaves a busy refusal to the caller to ask about, and shows any other", async () => {
