@@ -8,9 +8,9 @@ exception, Ctrl-C, or SIGKILL, the pipe closes, and the reaper stops every proce
 carries the token. A process started with a scrubbed environment carries no token, so the
 test still stops what it started in `finally`; the reaper is for what that misses.
 
-`kill_marked(name, token)` stops every process whose environment has `name=token`, but the
-`SHARED` ones; tests/slot marks each check with `VENDETTA_TEST_RUN`, which tests
-leave alone, and stops what remains when it ends.
+`kill_marked(name, token)` stops every process whose environment has `name=token`; the test
+slots (tests/slot) mark each check with `VENDETTA_TEST_RUN`, which tests leave alone, and stop
+what remains when it ends, but the `SHARED` ones.
 
 `sweep()` stops the tmux servers whose `-S` socket, and the SSH master connections whose
 control socket, lies under a /tmp/vendetta-* or /tmp/vt-* folder that no longer exists:
@@ -107,14 +107,16 @@ def _marked(name, token):
 
 def kill_marked(name, token, grace=3.0):
     """Stops every process of this user whose environment has `name=token`: SIGTERM once,
-    as a second one cuts some programs' cleaning up short, then SIGKILL after `grace` seconds.
+    as a second one cuts some programs' cleaning up short, then SIGKILL `grace` seconds after the first.
     Returns the command name of each process it signalled, by PID."""
     signalled = {}
-    deadline = time.monotonic() + grace
+    deadline = None
     while True:
         found = _marked(name, token)
         if not found:
             return signalled
+        # Not before listing them, which takes `ps` seconds on a loaded Mac.
+        deadline = deadline or time.monotonic() + grace
         number = signal.SIGTERM if time.monotonic() < deadline else signal.SIGKILL
         for pid, comm in found.items():
             if number == signal.SIGTERM and pid in signalled:
