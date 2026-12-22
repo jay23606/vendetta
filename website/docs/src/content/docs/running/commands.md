@@ -4485,7 +4485,7 @@ vendetta apps list [OPTIONS] [QUERY]...
 
 ```text
 Arguments:
-  [QUERY]...  
+  [QUERY]...  Words to look for; none lists all
 ```
 
 ```text
@@ -4503,7 +4503,7 @@ vendetta apps show [OPTIONS] <APP>
 
 ```text
 Arguments:
-  <APP>  
+  <APP>  The app, as SOURCE/ID
 ```
 
 ```text
@@ -4521,7 +4521,7 @@ vendetta apps use [OPTIONS] <APP>
 
 ```text
 Arguments:
-  <APP>  
+  <APP>  The app, as SOURCE/ID
 ```
 
 ```text
@@ -4553,7 +4553,7 @@ vendetta apps state [OPTIONS] <PAGE>
 
 ```text
 Arguments:
-  <PAGE>  
+  <PAGE>  The page, as `active` lists it
 ```
 
 ```text
@@ -4572,7 +4572,7 @@ vendetta apps close [OPTIONS] <PAGE>
 
 ```text
 Arguments:
-  <PAGE>  
+  <PAGE>  The page, as `active` lists it
 ```
 
 ```text
@@ -4590,7 +4590,7 @@ vendetta apps new [OPTIONS] <DIR>
 
 ```text
 Arguments:
-  <DIR>  
+  <DIR>  The folder to write
 ```
 
 ```text
@@ -4608,7 +4608,7 @@ vendetta apps check [OPTIONS] <DIR>
 
 ```text
 Arguments:
-  <DIR>  
+  <DIR>  The app's folder
 ```
 
 ```text
@@ -4626,7 +4626,7 @@ vendetta apps add [OPTIONS] [DIR]
 
 ```text
 Arguments:
-  [DIR]  
+  [DIR]  The app's folder
 ```
 
 ```text
@@ -4645,7 +4645,7 @@ vendetta apps index [OPTIONS] [DIR]
 
 ```text
 Arguments:
-  [DIR]  
+  [DIR]  A folder of apps
 ```
 
 ```text
@@ -4690,8 +4690,8 @@ vendetta apps source add [OPTIONS] <NAME> <URL>
 
 ```text
 Arguments:
-  <NAME>  
-  <URL>   
+  <NAME>  What to call the source
+  <URL>   The address of its index.json
 ```
 
 ```text
@@ -4710,8 +4710,8 @@ vendetta apps source review [OPTIONS] <NAME> <STATE>
 
 ```text
 Arguments:
-  <NAME>   
-  <STATE>  [possible values: on, off]
+  <NAME>   The source's name
+  <STATE>  Whether each app waits for the owner [possible values: on, off]
 ```
 
 ```text
@@ -4729,7 +4729,7 @@ vendetta apps source remove [OPTIONS] <NAME>
 
 ```text
 Arguments:
-  <NAME>  
+  <NAME>  The source's name
 ```
 
 ```text
@@ -4761,7 +4761,7 @@ vendetta claude-proxy status [OPTIONS]
 ```text
 Options:
       --config <CONFIG>  Config file; defaults to $VENDETTA_CONFIG, then the Vendetta config path
-      --json             
+      --json             Print JSON
 ```
 
 ## `vendetta diff`
@@ -4787,7 +4787,7 @@ vendetta diff open [OPTIONS] <TITLE>
 
 ```text
 Arguments:
-  <TITLE>  
+  <TITLE>  What the change does, in a few words
 ```
 
 ```text
@@ -4809,12 +4809,12 @@ vendetta diff update [OPTIONS] [ID]
 
 ```text
 Arguments:
-  [ID]  
+  [ID]  The change (default: your open one)
 ```
 
 ```text
 Options:
-      --title <TITLE>  
+      --title <TITLE>  A new title
       --json           Print the plugin's answer as JSON
 ```
 
@@ -4828,7 +4828,7 @@ vendetta diff list [OPTIONS]
 
 ```text
 Options:
-      --team  
+      --team  Your members' changes too
       --all   Every change (the owner's default)
       --json  Print the plugin's answer as JSON
 ```
@@ -4843,7 +4843,7 @@ vendetta diff show [OPTIONS] [ID]
 
 ```text
 Arguments:
-  [ID]  
+  [ID]  The change (default: your open one)
 ```
 
 ```text
@@ -4861,13 +4861,13 @@ vendetta diff addressed [OPTIONS] <ID> [NUMBERS]...
 
 ```text
 Arguments:
-  <ID>          
-  [NUMBERS]...  
+  <ID>          The change
+  [NUMBERS]...  The comments' numbers
 ```
 
 ```text
 Options:
-      --all   
+      --all   Every open comment
       --json  Print the plugin's answer as JSON
 ```
 
@@ -4881,7 +4881,7 @@ vendetta diff close [OPTIONS] [ID]
 
 ```text
 Arguments:
-  [ID]  
+  [ID]  The change (default: your open one)
 ```
 
 ```text
@@ -4899,7 +4899,7 @@ vendetta diff forget [OPTIONS] <ID>
 
 ```text
 Arguments:
-  <ID>  
+  <ID>  The change
 ```
 
 ```text
@@ -4987,7 +4987,7 @@ vendetta git-proxy status [OPTIONS]
 ```text
 Options:
       --config <CONFIG>  Config file; defaults to $VENDETTA_CONFIG, then the Vendetta config path
-      --json             
+      --json             Print JSON
 ```
 
 ## `vendetta telegram`
