@@ -1156,24 +1156,21 @@ final class AppModelTests: XCTestCase {
         // The harnesses' logos are on disk, as after the app's first draw of them.
         model.logos.want(model.harnesses, dark: false)
         model.logos.want(model.harnesses, dark: true)
-        // Another starts stopping here, stamped a little ahead: its Stop counts all through what follows.
-        let stopping = MockSocket.stubborn
-        MockSocket.stoppingSince[stopping] = (Date().timeIntervalSince1970 * 1000 + 3000).rounded()
-        await model.stop(topic: stopping)
-        let counts = await wait { model.feed(stopping).menu.stop?.phase == "stopping" }
-        XCTAssertTrue(counts)
         KitCalls.counting = true
         defer { KitCalls.counting = false }
         // The mock says no more, and what it had said settles first.
         MockSocket.generation += 1
-        let settling = KitCalls.count
-        var quiet = 0
-        for _ in 0..<160 where quiet < 12 {
-            let start = KitCalls.count
-            try await Task.sleep(nanoseconds: 50_000_000)
-            quiet = KitCalls.count == start ? quiet + 1 : 0
+        func settle(_ still: Int) async throws {
+            let from = KitCalls.count
+            var quiet = 0
+            for _ in 0..<160 where quiet < still {
+                let start = KitCalls.count
+                try await Task.sleep(nanoseconds: 50_000_000)
+                quiet = KitCalls.count == start ? quiet + 1 : 0
+            }
+            XCTAssertEqual(quiet, still, "the model settles: \(KitCalls.since(from))")
         }
-        XCTAssertEqual(quiet, 12, "the model settles: \(KitCalls.since(settling))")
+        try await settle(12)
         // The counter counts: a call the main thread makes is seen.
         let counting = KitCalls.count
         _ = model.state.quote(member, id: "none")
@@ -1204,12 +1201,20 @@ final class AppModelTests: XCTestCase {
         }
         XCTAssertEqual(draw(), 0, "rows, headers, menus, swipes, Stop and starts come with the chats' models")
         XCTAssertEqual(draw(), 0)
-        // Their clocks tick: Stop counts each second, a start is worded again every 2 s; the ages are
-        // worded anew, as each minute does, and drawn.
-        model.refreshRights()
+        // Their clocks tick: a start is worded again every 2 s, and Stop counts each second, on a chat
+        // told only now to stop, as it counts for 10 s.
+        let stopping = MockSocket.stubborn
+        MockSocket.stoppingSince[stopping] = (Date().timeIntervalSince1970 * 1000).rounded()
+        let told = try XCTUnwrap(MockSocket().snapshot()["topics"].array?.first { $0["id"].string == stopping })
+        model.change { $0.applying(["type": "topic", "topic": told]).changes }
+        let counts = await wait { model.feed(stopping).menu.stop?.phase == "stopping" }
+        XCTAssertTrue(counts)
+        try await settle(4)
+        let shown = model.feed(stopping).menu.stop?.label
         let before = KitCalls.count
         RunLoop.main.run(until: Date().addingTimeInterval(2.5))
         XCTAssertEqual(KitCalls.count - before, 0, "ticking asked the kit: \(KitCalls.since(before))")
+        XCTAssertNotEqual(model.feed(stopping).menu.stop?.label, shown, "Stop counted meanwhile")
         // A row's menu is the kit's, as its chat's model holds it, its member's sections per manager.
         let lead = try XCTUnwrap(topics.first { $0.id == "t-lead" })
         XCTAssertEqual(model.feed(lead.id).menu.sections(under: nil), ChatAction.items(for: lead, voice: model.listing.transcription, voiceMode: model.voiceModeOn, unread: model.hasUnread(chats: [lead.id]), pinned: model.pins.pinned(agent: lead.id)))
