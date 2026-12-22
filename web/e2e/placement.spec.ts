@@ -47,7 +47,7 @@ test("the Login menu lists each login omp runs on, its default picked", async ({
   await menu.getByRole("menuitemradio", { name: "omp's own login" }).click();
   await expect(chat.getByRole("button", { name: "Login: omp's own login" })).toBeVisible();
   // The menus stay inside the screen.
-  const row = (await chat.getByRole("group", { name: "Agent" }).boundingBox())!;
+  const row = (await chat.locator(".new-chat__choices").boundingBox())!;
   const screenBox = (await chat.boundingBox())!;
   expect(row.x + row.width).toBeLessThanOrEqual(screenBox.x + screenBox.width + 0.5);
 });

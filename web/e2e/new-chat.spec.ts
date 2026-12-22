@@ -89,7 +89,7 @@ for (const size of [
       await expect(screen(page).getByRole("group", { name: "Agent" }).getByRole("button")).toHaveText([/Claude/, /^Claude on this computer$/, "Default model", "Default effort"]);
       await shot(page, `new-chat-typed-${size.name}`);
       // The menus never sit under To Master and Send.
-      const menus = (await screen(page).getByRole("group", { name: "Agent" }).boundingBox())!;
+      const menus = (await screen(page).locator(".new-chat__choices").boundingBox())!;
       for (const name of ["To Master", "Start in dot"]) {
         const b = (await screen(page).getByRole("button", { name }).boundingBox())!;
         const overlaps = menus.x < b.x + b.width && menus.x + menus.width > b.x && menus.y < b.y + b.height && menus.y + menus.height > b.y;
@@ -142,7 +142,6 @@ test("photos and files go with an agent's first message, an admin's project too;
     document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   });
   await expect(screen(page).locator(".tray__item")).toHaveCount(2);
-  await expect(screen(page).getByText("New agents open in the project’s Agents window.", { exact: false })).toBeVisible();
   // A manager takes no attachments: no Attach, and Start waits with what to do instead.
   await screen(page).getByRole("button", { name: "Type: Agent" }).click();
   await page.getByRole("menuitemradio", { name: /^Manager/ }).click();

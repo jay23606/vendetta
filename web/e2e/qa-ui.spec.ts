@@ -19,14 +19,14 @@ async function open(page: Page, route = "#/", setup: string[] = []) {
   await online(page);
 }
 
-test("#16 New agent in a sandbox project offers Claude alone and says it starts in the sandbox; resuming says so plainly", async ({ page }) => {
+test("#16 New agent in a sandbox project offers Claude alone and says its host names the sandbox", async ({ page }) => {
   await open(page, "#/project/groceries", ["/sharing?on"]);
   await page.getByRole("button", { name: "New agent" }).first().tap();
   const screen = page.getByRole("dialog", { name: /^New (agent|manager)$/ });
   await screen.getByRole("button", { name: /^Harness: / }).tap();
   await expect(page.getByRole("menuitemradio")).toHaveText(["Claude"]);
   await page.keyboard.press("Escape");
-  await expect(screen.getByText("It starts in the project’s sandbox.")).toBeVisible();
+  await expect(screen.getByLabel("Host: This computer, sandbox groceries")).toBeVisible();
   await expect(screen.getByText(/Agents window|at the terminal/)).toHaveCount(0);
 });
 

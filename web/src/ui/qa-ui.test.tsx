@@ -37,7 +37,7 @@ test("#16 for a person who uses only the apps, New agent says nothing of termina
   const { user } = await openApp("#/", { ...PHONE, before: () => mock("/empty") });
   await user.click(screen.getAllByRole("button", { name: "New agent" })[0]);
   const chat = within(await screen.findByRole("dialog", { name: "New agent" }));
-  await waitFor(() => expect(chat.getByText(/It starts in the project\./)).toBeInTheDocument());
+  expect(await chat.findByLabelText("Host: This computer")).toBeInTheDocument();
   expect(chat.queryAllByText(/Agents window|at the terminal/)).toHaveLength(0);
 });
 
