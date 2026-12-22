@@ -20,7 +20,7 @@ use vendetta_protocol::sandbox_identity;
 
 const DIRECTORY: &str = "person-notes";
 /// The most notes a chat keeps; the oldest go first.
-pub(crate) const MAX_NOTES: usize = 200;
+pub(crate) const MAX_NOTES: usize = if cfg!(test) { 20 } else { 200 };
 /// The longest note, in characters.
 pub const MAX_CHARS: usize = 4_000;
 /// The most people one note mentions.
