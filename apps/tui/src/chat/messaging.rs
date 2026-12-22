@@ -377,7 +377,7 @@ impl ChatView {
                 topic: card.topic.clone(),
                 message: card.message.clone(),
                 data: choice.data.clone(),
-                reading: Reading::new(first.question.clone(), &first.lines),
+                reading: Reading::new(&first.call),
             });
         } else {
             if choice.toggles

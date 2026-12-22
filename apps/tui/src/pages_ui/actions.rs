@@ -100,7 +100,7 @@ impl Screen {
         {
             self.allowing = Some(Allowing {
                 agent,
-                reading: Reading::new(format!("Allow {} once?", request.tool), &request.lines),
+                reading: Reading::new(&request.call),
                 request: request.clone(),
             });
             return;
@@ -512,7 +512,7 @@ pub(super) fn read_answers(worker: &Worker, agent: &Chosen) -> Result<Answers, S
             .map_err(|error| format!("Its approval could not be read: {error}"))?;
         let request = open.as_ref().map(Request::of);
         return Ok(match request {
-            Some(request) if request.partial.is_none() => Answers::Approval(request),
+            Some(request) if request.call.partial.is_none() => Answers::Approval(request),
             _ => Answers::Elsewhere,
         });
     }

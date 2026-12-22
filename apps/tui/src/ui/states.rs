@@ -4,11 +4,12 @@
 
 use super::chats::waiting_state;
 use super::*;
-use crate::approvals::Request;
+use crate::approvals::{self, Request};
 use crate::chat::ChatView;
 use crate::dialog::SURFACE;
 use crossterm::event::KeyEvent;
 use vendetta_app_wire::{ChatList, ListBand, ListRow, ListSection, TopicGit};
+use vendetta_kit::approval::ApprovalCard;
 use vendetta_kit::list_state::{self, Kind as Section, StateChat};
 use vendetta_kit::models::AgentState;
 use vendetta_protocol::Answer;
@@ -103,6 +104,8 @@ pub(super) struct Peek {
     who: Who,
     handle: String,
     lines: Vec<String>,
+    /// An approval's call, drawn beneath them.
+    call: Option<ApprovalCard>,
     answers: Answers,
     /// All of it has been on screen: until then an approval takes no answer.
     read: bool,
@@ -856,26 +859,32 @@ impl App {
             return;
         };
         let mut peek = peek.clone();
-        let mut lines = self.peek_lines(&peek);
+        let width = usize::from(self.overlay_width(frame.area(), 90).saturating_sub(2));
+        let mut lines = self.peek_lines(&peek, width);
         peek.read = self.overlay_fits(frame.area(), &lines, 90);
         if !peek.read && matches!(peek.answers, Answers::Approval { .. }) {
             peek.answers = Answers::Elsewhere;
             let note = "Not all of it fits here: open it to answer.";
             peek.lines.insert(0, note.into());
-            lines = self.peek_lines(&peek);
+            lines = self.peek_lines(&peek, width);
         }
         let title = format!("{} · {}", peek.who.title, peek.who.provider);
         self.mode = Mode::Peek(peek);
         self.overlay(frame, &title, lines, 90);
     }
 
-    fn peek_lines(&self, peek: &Peek) -> Vec<Line<'static>> {
+    fn peek_lines(&self, peek: &Peek, width: usize) -> Vec<Line<'static>> {
         let keys = &self.config.keys;
         let mut lines: Vec<Line> = peek
             .lines
             .iter()
             .map(|line| Line::raw(line.clone()))
             .collect();
+        lines.extend(
+            peek.call
+                .iter()
+                .flat_map(|call| approvals::rows(call, true, width)),
+        );
         lines.push(Line::raw(""));
         match &peek.answers {
             Answers::Question { options, .. } => {
@@ -1067,16 +1076,16 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
                 who,
                 handle,
                 lines: vec!["Its terminal holds the approval.".into()],
+                call: None,
                 answers: Answers::Elsewhere,
                 read: false,
             });
         };
         let request = Request::of(&approval);
-        let mut lines = vec![format!("Approve {}?", request.tool)];
-        lines.extend(request.lines);
-        let answers = match request.partial {
-            Some(note) => {
-                lines.push(note);
+        let mut lines = vec![format!("Approve {}?", request.call.tool)];
+        let answers = match &request.call.partial {
+            Some(partial) => {
+                lines.push(partial.note.clone());
                 Answers::Elsewhere
             }
             None => Answers::Approval {
@@ -1087,6 +1096,7 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
             who,
             handle,
             lines,
+            call: Some(request.call),
             answers,
             read: false,
         });
@@ -1099,6 +1109,7 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
             who,
             handle,
             lines: vec!["Its terminal holds the question.".into()],
+            call: None,
             answers: Answers::Elsewhere,
             read: false,
         });
@@ -1124,6 +1135,7 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
         who,
         handle,
         lines,
+        call: None,
         answers,
         read: false,
     })

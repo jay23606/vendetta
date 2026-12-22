@@ -238,7 +238,10 @@ impl Answers {
             Self::Approval(request) => {
                 // One no line can say is read in full first.
                 let more = if request.line.is_none() { "…" } else { "" };
-                vec![format!("Approve {}{more}", request.tool), "Deny".into()]
+                vec![
+                    format!("Approve {}{more}", request.call.tool),
+                    "Deny".into(),
+                ]
             }
             Self::Elsewhere => Vec::new(),
         }

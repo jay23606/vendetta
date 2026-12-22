@@ -139,12 +139,13 @@ pub fn modal_colored(
         .style(Style::default().bg(if page { BG } else { RAISED }).fg(FG));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
-    // One column of padding when there is room for it.
-    if inner.width > 20 {
-        Rect::new(inner.x + 1, inner.y, inner.width - 2, inner.height)
-    } else {
-        inner
-    }
+    let pad = padding(inner.width);
+    Rect::new(inner.x + pad, inner.y, inner.width - 2 * pad, inner.height)
+}
+
+/// The empty columns at each side of a modal this wide: one when there is room for it.
+fn padding(width: u16) -> u16 {
+    (width > 20).into()
 }
 
 /// A modal's width: up to `max`, with a margin only where there is room for one.
@@ -644,6 +645,7 @@ impl<T: Clone> Menu<T> {
 
 /// A yes/no question with its consequences, confirmed with the configured key.
 pub fn confirm(frame: &mut Frame, keys: &Keys, title: &str, text: &str, scroll: u16) {
+    let text = |_| Text::raw(text.to_owned());
     reading(frame, title, text, scroll, |ends| {
         let mut hints = vec![(Action::Confirm, "confirm"), (Action::Cancel, "back")];
         if !ends {
@@ -653,19 +655,21 @@ pub fn confirm(frame: &mut Frame, keys: &Keys, title: &str, text: &str, scroll: 
     });
 }
 
-/// A question over `text`, `scroll` rows down, and its keys, told whether the
-/// text's end shows: how far it scrolls, and the rows of it that show.
+/// A question over `text`, drawn for the columns it has and `scroll` rows down,
+/// and its keys, told whether the text's end shows: how far it scrolls, and the
+/// rows of it that show.
 pub fn reading(
     frame: &mut Frame,
     title: &str,
-    text: &str,
+    text: impl FnOnce(usize) -> Text<'static>,
     scroll: u16,
     keys: impl FnOnce(bool) -> Line<'static>,
 ) -> (u16, u16) {
     let screen = frame.area();
     let width = width_for(screen.width, 76);
-    let paragraph = Paragraph::new(text.to_owned()).wrap(Wrap { trim: false });
-    let lines = paragraph.line_count(width.saturating_sub(4)) as u16;
+    let columns = width.saturating_sub(2 * padding(width));
+    let paragraph = Paragraph::new(text(columns.into())).wrap(Wrap { trim: false });
+    let lines = paragraph.line_count(columns).min(usize::from(u16::MAX)) as u16;
     let height = lines.saturating_add(4).min(screen.height);
     let inner = modal(frame, title, width, height);
     let areas = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(inner);

@@ -330,19 +330,43 @@ pub fn held(approval: &vendetta_app_wire::Approval) -> Call {
 }
 
 /// Whether the line [`asks`] makes says all of a request, so it may be allowed beside that line
-/// alone: nothing of the call is missing, no edit has lines to read, and among several arguments
-/// none has a line that could read as another.
+/// alone: nothing of the call is missing, no edit has lines to read, no line of it could read as
+/// an argument it isn't, and the line keeps every space but those that set a line in.
 pub fn says_all(approval: &vendetta_app_wire::Approval) -> bool {
-    let lines = |text: &Option<String>| text.as_deref().unwrap_or("").trim().lines().count();
-    let (code, path) = (lines(&approval.code), lines(&approval.path));
+    let text = |part: &Option<String>| part.as_deref().unwrap_or("").trim().to_owned();
+    let (code, path) = (text(&approval.code), text(&approval.path));
     // A text of several lines stands set in beneath its name.
     let args = approval.args.as_deref().unwrap_or("");
     let set_in = args.lines().any(|line| line.starts_with("  "));
-    let alone = path == 0 && args.is_empty();
+    let apart = if path.is_empty() && args.is_empty() {
+        !code.lines().skip(1).any(reads_as_argument)
+    } else {
+        code.lines().count() < 2 && path.lines().count() < 2 && !set_in
+    };
+    let kept = |line: &str| on_one_line(line) == line.trim_start();
     !approval.partial
         && approval.old.is_none()
         && approval.new.is_none()
-        && (alone || (code < 2 && path < 2 && !set_in))
+        && apart
+        && held(approval)
+            .detail
+            .is_none_or(|text| text.lines().all(kept))
+}
+
+/// Whether a line begins as a call's arguments do, `name: value`, the name in quotes where it is
+/// not a plain one.
+fn reads_as_argument(line: &str) -> bool {
+    let line = line.trim_start();
+    let plain = |c: char| c.is_alphanumeric() || "_-.$".contains(c);
+    let named = match line.strip_prefix('"') {
+        Some(rest) => rest.split_once("\":"),
+        None => line
+            .split_once(':')
+            .filter(|(name, _)| name.chars().all(plain)),
+    };
+    named.is_some_and(|(name, value)| {
+        !name.is_empty() && (value.is_empty() || value.starts_with(char::is_whitespace))
+    })
 }
 
 /// What an approval asks for, in one line: the call it holds. One without an argument adds what

@@ -3,14 +3,15 @@
 //! and how a card is worded come from the kit (`question`, `approval`);
 //! a card with buttons also gives what pressing each sends (`CardHit`),
 //! numbered as drawn so a digit picks one.
-use super::markdown::{code, dim, inline, paragraph, wrap};
+use super::markdown::{dim, inline, paragraph, wrap};
+use crate::approvals;
 use crate::dialog::{GREEN, MAUVE, PEACH, RED, YELLOW};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::collections::HashSet;
 use std::ops::Range;
 use vendetta_app_wire::{Answered, ButtonRole, Question};
-use vendetta_kit::approval;
+use vendetta_kit::approval::{self, ApprovalCard};
 use vendetta_kit::models::Message;
 use vendetta_kit::question;
 use vendetta_kit::rows::QuestionThread;
@@ -51,11 +52,10 @@ pub(crate) struct Choice {
     pub first: Option<First>,
 }
 
-/// What pressing an approval's Allow asks first, all of the request beneath it.
+/// What pressing an approval's Allow asks first, over all of the request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct First {
-    pub question: String,
-    pub lines: Vec<String>,
+    pub call: ApprovalCard,
     /// Always, as its card doesn't show all of it; else only while the screen doesn't.
     pub always: bool,
 }
@@ -106,25 +106,6 @@ impl Card {
     fn text(&mut self, text: &str, style: Style) {
         let lines = paragraph(text, style, self.inner(), &[], &[]);
         self.extend(lines);
-    }
-
-    /// Text as it is, never read as Markdown.
-    fn plain(&mut self, text: &str, style: Style) {
-        for line in text.split('\n') {
-            let spans = [Span::styled(line.replace('\t', "    "), style)];
-            let lines = wrap(&spans, self.inner(), Vec::new(), Vec::new());
-            self.extend(lines);
-        }
-    }
-
-    /// A command or arguments in a box, `folded` unless `opened`.
-    fn boxed(&mut self, whole: &str, folded: Option<&str>, opened: bool) {
-        let text = folded.filter(|_| !opened).unwrap_or(whole);
-        self.extend(code(None, text, self.inner()));
-        let more = whole.split('\n').count() - text.split('\n').count();
-        if more > 0 {
-            self.text(&format!("… {more} more lines"), dim());
-        }
     }
 
     fn note(&mut self, note: Option<&str>) {
@@ -318,56 +299,12 @@ pub(crate) fn approval_card(
         card.extend(lines);
     }
     if shown.open || opened {
-        card.plain(&shown.title, Style::default().add_modifier(Modifier::BOLD));
-        if let Some(path) = shown.path.as_ref().filter(|path| **path != shown.title) {
-            card.plain(path, dim());
-        }
-        if let Some(code) = &shown.code {
-            card.boxed(code, shown.code_folded.as_deref(), opened);
-        }
-        if !shown.diff.is_empty() {
-            let count = if opened {
-                shown.diff.len()
-            } else {
-                shown.diff_folded as usize
-            };
-            for line in &shown.diff[..count.min(shown.diff.len())] {
-                let style = match line.sign.as_str() {
-                    "+" => Style::default().fg(GREEN),
-                    "-" => Style::default().fg(RED),
-                    _ => dim(),
-                };
-                let lines = wrap(
-                    &[Span::styled(format!("{} {}", line.sign, line.text), style)],
-                    card.inner(),
-                    Vec::new(),
-                    vec![Span::raw("  ")],
-                );
-                card.extend(lines);
-            }
-            if count < shown.diff.len() {
-                card.text(&format!("… {} more lines", shown.diff.len() - count), dim());
-            }
-        }
-        if let Some(args) = &shown.args {
-            card.boxed(args, shown.args_folded.as_deref(), opened);
-        }
-        if let Some(reason) = &shown.reason {
-            card.plain(reason, dim());
-        }
+        card.extend(approvals::rows(&shown, opened, card.inner()));
         card.note(shown.partial.as_ref().map(|partial| partial.note.as_str()));
     }
     let mut choices = Vec::new();
     if shown.open && buttons {
         let always = shown.partial.is_some() || (shown.folds() && !opened);
-        let mut all = crate::approvals::lines(dialog, &shown);
-        let question = match &shown.partial {
-            Some(partial) => {
-                all.splice(0..0, [partial.note.clone(), String::new()]);
-                partial.confirm.clone()
-            }
-            None => format!("Allow {} once?", shown.tool),
-        };
         let pressed: Vec<_> = message.buttons.iter().flatten().collect();
         let primary = pressed
             .iter()
@@ -377,8 +314,7 @@ pub(crate) fn approval_card(
             .enumerate()
             .map(|(index, button)| {
                 let first = (!button.text.to_lowercase().contains("deny")).then(|| First {
-                    question: question.clone(),
-                    lines: all.clone(),
+                    call: shown.clone(),
                     always,
                 });
                 let more = if first.is_some() && always { "…" } else { "" };
@@ -692,12 +628,9 @@ mod tests {
         };
         let folded = first(hit);
         let asked = folded[0].as_ref().unwrap();
-        assert_eq!(
-            (asked.question.as_str(), asked.always),
-            ("Allow Edit once?", true)
-        );
-        // All of it, whatever the card shows: 22 lines of the edit, its file and why.
-        assert_eq!(asked.lines.len(), 24);
+        assert!(asked.always);
+        // All of it, whatever the card shows: 22 lines of the edit, its file by name and path, and why.
+        assert_eq!(approvals::rows(&asked.call, true, 40).len(), 25);
         assert_eq!(folded[1], None);
         let (opened, hit) = approval_card(&approval(None), true, true, 40);
         let shown = text(&opened);
@@ -736,21 +669,7 @@ mod tests {
         );
         let choices = hit.unwrap().choices;
         let first = choices[0].first.as_ref().unwrap();
-        assert!(first.always);
-        assert_eq!(first.question, "Allow a request you can’t see all of?");
-        assert_eq!(
-            first.lines,
-            [
-                "Not all of this request is shown here. The agent’s terminal shows it whole.",
-                "",
-                "Say *hi*",
-                "/a_b_c",
-                "echo **hi**",
-                "```",
-                "rm x",
-                "cwd: /etc",
-            ]
-        );
+        assert!(first.always && first.call.partial.is_some());
         assert_eq!(choices[1].first, None);
     }
 
