@@ -706,7 +706,11 @@ fn a_manager_that_refused_its_brief_says_so_in_its_chat() {
 /// named by their paths there.
 #[test]
 fn files_for_an_agent_on_another_worker_are_written_there_first() {
-    let key = vendetta_protocol::worker_key("0123456789abcdef", &process_key()).unwrap();
+    let key = vendetta_protocol::worker_key(
+        "0123456789abcdef",
+        &vendetta_protocol::process_key("boot", "omp", 170, "9"),
+    )
+    .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let socket_path = directory.path().join("control.sock");
     let named = key.clone();
