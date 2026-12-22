@@ -88,8 +88,8 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   const project = heldProject(projects, picked) ?? (projects ? defaultProject(projects, from) : undefined);
   const managing = kind === "manager";
   const [startsAt] = useState(() => (startOn ? { project: from ?? CHATS, place: startOn } : undefined));
-  const { form, choices, choice, team, lostPlace, pickPlace, pickProvider, pickLogin, setChoice, setTeam } = useNewAgent({ project, manager: managing, place: startsAt });
-  const rowOf = useProjectRows(projects, form.provider);
+  const { form, provider, choices, choice, team, lostPlace, pickPlace, pickProvider, pickLogin, setChoice, setTeam } = useNewAgent({ project, manager: managing, place: startsAt });
+  const rowOf = useProjectRows(projects, provider, form.provider);
   const after = idleWords(options?.ephemeral_after_ms ?? 30 * 60_000);
   const filled = !!text.trim() || attachments.length > 0;
   // Photos and files go with a new agent's first message, never a manager's request; voice goes with both.
@@ -103,9 +103,9 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
   const blocked = !!refused && refused === form.note;
   const both = !!note && filled;
   const canStart = (filled || !!note) && !both && !refused && busy === null && !filesRefused;
-  // What a start was refused for may be past once it starts elsewhere.
+  // What a start was refused for may be past once it starts elsewhere, or what refuses it changes.
   const where = JSON.stringify(form.create);
-  useEffect(() => setError(null), [where]);
+  useEffect(() => setError(null), [where, form.refused]);
 
   const finish = () => {
     writeLocal(DRAFT, "");
@@ -166,6 +166,8 @@ export function NewChat({ project: from, place: startOn, draft, inTeam, onClose 
       className="new-chat"
       aria-label={managing ? "New manager" : "New agent"}
       onCancel={(event) => {
+        // React passes on the places' own Escape, which closes them alone.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         // Escape closes an open menu first, never the screen behind it.
         if (recording || dialog.current?.querySelector("[role=menu], .project-menu__panel")) return;

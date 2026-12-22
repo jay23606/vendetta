@@ -87,7 +87,14 @@ test("a place picked that goes away stays, unreachable, and Start waits for anot
   await user.click(button(/^Host: /));
   const picker = within(await screen.findByRole("dialog", { name: "Start shop on" }));
   expect(picker.getByRole("option", { selected: true })).toHaveTextContent("Not reachable now");
-  await user.click(picker.getByRole("option", { name: /^desk/ }));
+  await user.keyboard("{Escape}");
+  // Its host answers again without it: the sandbox itself is gone.
+  list(record("shop", "desk", desk, vm));
+  await waitFor(() => expect(form().getByRole("alert")).toHaveTextContent("New sandbox for shop is no longer listed"));
+  await user.click(button(/^Host: /));
+  const now = within(await screen.findByRole("dialog", { name: "Start shop on" }));
+  expect(now.getByRole("option", { selected: true })).toHaveTextContent("No longer listed");
+  await user.click(now.getByRole("option", { name: /^desk/ }));
   await user.click(button("Start the agent in shop"));
   await waitFor(() => expect(sent()).toMatchObject({ place: "desk" }));
 });
@@ -141,6 +148,32 @@ test("a project the picked harness runs nowhere in is grey, and says why", async
   expect(form().getByRole("option", { name: /^till/ })).toBeEnabled();
 });
 
+test("the harness a sandbox shows is not the owner's pick until they tap it", async () => {
+  const { user, store } = await world(record("shop", "vm/shop", host("vm"), box("vm/shop", "vm")), record("till", "mac", host("mac")));
+  store.launchOptions = { ...store.launchOptions!, placement: { mac: { claude: { reason: "Claude stays off the Mac" } } } };
+  store.changed();
+  await newAgent(user);
+  const harness = async (name: string) => {
+    await user.click(button(/^Harness: /));
+    await user.click(await screen.findByRole("menuitemradio", { name }));
+  };
+  await harness("Codex");
+  await pickProject(user, "shop");
+  expect(button("Harness: Claude")).toBeInTheDocument();
+  // Picked, it would start the owner's Codex.
+  await user.click(button(/^Project: /));
+  expect(await form().findByRole("option", { name: /^till/ })).toBeEnabled();
+  await user.click(form().getByRole("option", { name: /^till/ }));
+  expect(button("Harness: Codex")).toBeInTheDocument();
+  await pickProject(user, "shop");
+  await harness("Claude");
+  await pickHost(user, "shop", /^vm/);
+  expect(button("Harness: Claude")).toBeInTheDocument();
+  await user.click(button(/^Project: /));
+  expect(await form().findByRole("option", { name: /^till/ })).toBeDisabled();
+  expect(form().getByRole("option", { name: /^till/ })).toHaveTextContent("Claude can't start here: Claude stays off the Mac");
+});
+
 /** The dialog for the chats selected, turned to an agent. */
 async function dialog(user: Opened["user"]) {
   await startSelecting(user);
@@ -170,6 +203,11 @@ test("the manager's dialog asks for the project, its host, what it runs on, the 
   const chat = await dialog(user);
   await user.click(await chat.findByRole("option", { name: /^shop/ }));
   const order = all(".field__label", document.querySelector<HTMLElement>("dialog[open]")!).map((label) => label.textContent!.split(":")[0]);
+  // Escape closes the places alone.
+  await user.click(chat.getByRole("button", { name: /^Host: / }));
+  await screen.findByRole("dialog", { name: "Start shop on" });
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Start shop on" })).toBeNull();
   expect(order.filter((label) => ["Project", "Host", "Harness", "Model", "Request", "Team", "Team model"].includes(label))).toEqual(["Project", "Host", "Harness", "Model", "Request", "Team", "Team model"]);
   await user.type(chat.getByRole("textbox", { name: "Request" }), "Ship it");
   expect(chat.getByRole("button", { name: "Start the manager in shop" })).toBeDisabled();
@@ -209,6 +247,10 @@ test("a voice note whose start is refused stays in the form, and goes once anoth
   await waitFor(() => expect(form().getByLabelText("Voice note")).toHaveTextContent("Voice note, 0:07"));
   expect(create).not.toHaveBeenCalled();
   expect(button("Record a voice message")).toHaveAccessibleDescription("Send or remove the voice note first");
+  // Its host back, nothing says it is away.
+  list(record("shop", "vm", host("vm"), host("desk")));
+  await waitFor(() => expect(button("Start the agent in shop")).toBeEnabled());
+  expect(form().queryByRole("alert")).toBeNull();
   await pickHost(user, "shop", /^desk/);
   await user.click(button("Start the agent in shop"));
   await waitFor(() => expect(sent()).toMatchObject({ place: "desk", voice: note }));
