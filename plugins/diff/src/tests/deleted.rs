@@ -1,0 +1,378 @@
+//! Changes of deleted chats: which close as the chat goes, which wait for the
+//! owner, and the owner's one action over them.
+use super::*;
+
+const OTHER: &str = "vendetta:conversation:v1/6:claude/36:00000002-aaaa-bbbb-cccc-dddddddddddd";
+
+fn receipt(key: &str, state: &str) -> Value {
+    json!({"id": format!("{key}-{state}"), "provider": "claude", "conversation_key": key,
+        "process_key": "p1", "topics": [], "state": state, "process_exited": true})
+}
+
+/// Main, and a branch of one commit for each name.
+fn repo(root: &Path, branches: &[&str]) -> PathBuf {
+    let repo = root.join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    commit(&repo, "a.txt", "one\n", "Start");
+    for branch in branches {
+        git(&repo, &["checkout", "-q", "-b", branch, "main"]);
+        commit(&repo, &format!("{branch}.txt"), "x\n", branch);
+    }
+    git(&repo, &["checkout", "-q", "main"]);
+    repo
+}
+
+impl Rig {
+    /// `key`'s change on `branch`, its id.
+    fn change(&mut self, repo: &Path, key: &str, branch: &str) -> String {
+        let me = Caller {
+            conversation_key: Some(key.into()),
+            ..caller(repo)
+        };
+        let args = json!({"title": format!("On {branch}"), "branch": branch});
+        let opened = self.plugin.command("open", &args, &me).unwrap();
+        opened["id"].as_str().unwrap().to_owned()
+    }
+
+    fn journal(&self, requests: &[Value]) {
+        self.worker.lock().unwrap().deletions = Some(requests.to_vec());
+    }
+
+    /// The worker says its deletions changed; the plugin's next turn.
+    fn deletions(&mut self) {
+        self.plugin.deletions_stale = true;
+        self.plugin.read_context().unwrap();
+        self.plugin.chats_deleted();
+        self.plugin.publish().unwrap();
+    }
+
+    /// A plugin that read the journal before anything was deleted.
+    fn followed(temp: tempfile::TempDir) -> Self {
+        let mut rig = rig(temp);
+        rig.journal(&[]);
+        rig.deletions();
+        rig
+    }
+
+    /// The plugin ends and starts again, over the same state, on a worker
+    /// whose journal holds `requests` by then.
+    fn restarted(self, requests: Option<&[Value]>) -> Self {
+        let mut rig = rig(self._temp);
+        rig.worker.lock().unwrap().deletions = requests.map(<[Value]>::to_vec);
+        rig.plugin.read_context().unwrap();
+        rig.plugin.recheck();
+        rig.plugin.chats_deleted();
+        rig.plugin.publish().unwrap();
+        rig
+    }
+
+    fn state(&self, id: &str) -> &'static str {
+        self.plugin.store.changes[id].state.word()
+    }
+
+    /// Answers a tap on the button of the Changes page that closes them.
+    fn tap(&mut self, choice: usize, owner: bool) -> Value {
+        let (_, button) = self.close_button().expect("a button to close them");
+        self.send(&button["ask"]["choices"][choice]["on"], owner)
+    }
+
+    fn send(&mut self, on: &Value, owner: bool) -> Value {
+        self.worker.lock().unwrap().taken = json!({"page": "changes", "node": "close",
+            "action": on["action"], "args": on["args"], "context": {}, "caller": {"owner": owner}});
+        self.plugin.answer(1).unwrap();
+        self.plugin.publish().unwrap();
+        self.worker.lock().unwrap().replied.clone()
+    }
+
+    fn close_button(&self) -> Option<(String, Value)> {
+        let page = self.page("changes");
+        let (key, node) = nodes(&page).iter().find(|(k, _)| k.starts_with("close:"))?;
+        Some((key.clone(), node.clone()))
+    }
+}
+
+#[test]
+fn a_deleted_chat_s_changes_close_only_where_the_branch_is_gone() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(
+        temp.path(),
+        &["gone", "there", "elsewhere", "pushed", "merged", "other"],
+    );
+    let mut rig = Rig::followed(temp);
+    let [gone, there, elsewhere, pushed, merged] =
+        ["gone", "there", "elsewhere", "pushed", "merged"].map(|b| rig.change(&repo, KEY, b));
+    let others = rig.change(&repo, OTHER, "other");
+    let mut ranged = caller(&repo);
+    ranged.conversation_key = Some(KEY.into());
+    let range = rig
+        .plugin
+        .command(
+            "open",
+            &json!({"title": "Range", "range": "main..there"}),
+            &ranged,
+        )
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // One branch is checked out in another work tree, one is only on origin.
+    let tree = rig.root.join("tree");
+    git(
+        &repo,
+        &["worktree", "add", "-q", tree.to_str().unwrap(), "elsewhere"],
+    );
+    git(
+        &repo,
+        &["update-ref", "refs/remotes/origin/pushed", "pushed"],
+    );
+    git(&repo, &["merge", "-q", "--no-ff", "-m", "Merge", "merged"]);
+    git(
+        &repo,
+        &["branch", "-q", "-D", "gone", "pushed", "merged", "other"],
+    );
+    let refs = git(&repo, &["for-each-ref"]);
+
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+
+    assert_eq!(rig.state(&gone), "closed");
+    for open in [&there, &elsewhere, &pushed, &range, &others] {
+        assert_eq!(
+            rig.state(open),
+            "open",
+            "{}",
+            rig.plugin.store.changes[open].title
+        );
+    }
+    assert_eq!(
+        rig.state(&merged),
+        "merged",
+        "merged just before its branch went"
+    );
+    assert!(!rig.plugin.store.changes[&pushed].branch_gone);
+    // Nothing of the repo went, and the closed change still opens.
+    assert_eq!(git(&repo, &["for-each-ref"]), refs);
+    assert!(tree.join("elsewhere.txt").exists());
+    let page = rig.open(&format!("change-{gone}"));
+    assert_eq!(kind(&page, "diff_file").len(), 1);
+
+    // Its branch goes later: the chat's deletion was acted on once.
+    git(&repo, &["branch", "-q", "-D", "there"]);
+    rig.plugin.refresh_repo(&repo.join(".git")).unwrap();
+    rig.journal(&[receipt(KEY, "deleted"), receipt("another", "deleted")]);
+    rig.deletions();
+    assert_eq!(rig.state(&there), "open");
+    assert!(rig.plugin.store.changes[&there].branch_gone);
+}
+
+#[test]
+fn a_chat_that_only_ended_or_whose_deletion_was_not_carried_out_keeps_its_changes_open() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["work"]);
+    let mut rig = Rig::followed(temp);
+    rig.set_agent(agent(0, "idle"));
+    rig.plugin.read_context().unwrap();
+    let id = rig.change(&repo, KEY, "work");
+    git(&repo, &["branch", "-q", "-D", "work"]);
+    // Exited, archived, or its worker out of reach: gone from every list.
+    rig.worker.lock().unwrap().agents.clear();
+    rig.deletions();
+    assert_eq!(rig.state(&id), "open");
+    rig.journal(&[receipt(KEY, "prepared"), receipt(KEY, "blocked")]);
+    rig.deletions();
+    assert_eq!(rig.state(&id), "open");
+    // Deleted, but still listed as running: only once it is not.
+    rig.set_agent(agent(0, "idle"));
+    rig.journal(&[
+        receipt(KEY, "prepared"),
+        receipt(KEY, "blocked"),
+        receipt(KEY, "ready"),
+    ]);
+    rig.deletions();
+    assert_eq!(rig.state(&id), "open");
+    rig.worker.lock().unwrap().agents.clear();
+    rig.plugin.read_context().unwrap();
+    assert!(rig.plugin.chats_deleted());
+    assert_eq!(rig.state(&id), "closed");
+}
+
+#[test]
+fn a_chat_deleted_while_the_plugin_was_stopped_is_caught_up_when_it_starts() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["gone", "there"]);
+    let mut rig = Rig::followed(temp);
+    let gone = rig.change(&repo, KEY, "gone");
+    let there = rig.change(&repo, KEY, "there");
+    git(&repo, &["branch", "-q", "-D", "gone"]);
+    // The journal cannot be read at first: nothing closes until it can.
+    let mut rig = rig.restarted(None);
+    assert_eq!(rig.state(&gone), "open");
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+    assert_eq!((rig.state(&gone), rig.state(&there)), ("closed", "open"));
+}
+
+#[test]
+fn the_first_start_closes_nothing_deleted_before_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["old", "new"]);
+    let mut rig = rig(temp);
+    let old = rig.change(&repo, KEY, "old");
+    let new = rig.change(&repo, OTHER, "new");
+    git(&repo, &["branch", "-q", "-D", "old", "new"]);
+    // The first start whose journal cannot be read is not the first read.
+    rig = rig.restarted(None);
+    assert!(!rig.plugin.store.deletions_read);
+    let rig = rig.restarted(Some(&[receipt(KEY, "deleted")]));
+    assert_eq!((rig.state(&old), rig.state(&new)), ("open", "open"));
+    // Nor does any later start, or another chat's deletion.
+    let rig = rig.restarted(Some(&[receipt(KEY, "deleted"), receipt(OTHER, "deleted")]));
+    assert_eq!((rig.state(&old), rig.state(&new)), ("open", "closed"));
+}
+
+#[test]
+fn a_repo_that_cannot_be_read_keeps_its_changes_open_until_it_can() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["gone"]);
+    let mut rig = Rig::followed(temp);
+    let id = rig.change(&repo, KEY, "gone");
+    git(&repo, &["branch", "-q", "-D", "gone"]);
+    let away = rig.root.join("away");
+    std::fs::rename(&repo, &away).unwrap();
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+    assert_eq!(rig.state(&id), "open");
+    std::fs::rename(&away, &repo).unwrap();
+    rig.journal(&[receipt(KEY, "deleted"), receipt(OTHER, "deleted")]);
+    rig.deletions();
+    assert_eq!(rig.state(&id), "closed");
+}
+
+#[test]
+fn a_deleted_chat_run_again_keeps_the_changes_it_opens_then() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["again"]);
+    let mut rig = Rig::followed(temp);
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+    rig.set_agent(agent(0, "idle"));
+    rig.plugin.read_context().unwrap();
+    let id = rig.change(&repo, KEY, "again");
+    git(&repo, &["branch", "-q", "-D", "again"]);
+    rig.worker.lock().unwrap().agents.clear();
+    rig.deletions();
+    assert_eq!(rig.state(&id), "open");
+}
+
+#[test]
+fn a_long_pass_over_deleted_chats_changes_goes_on_next_turn() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["one", "two"]);
+    let mut rig = Rig::followed(temp);
+    let ids = ["one", "two"].map(|branch| rig.change(&repo, KEY, branch));
+    git(&repo, &["branch", "-q", "-D", "one", "two"]);
+    rig.plugin.pass = Duration::ZERO;
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+    let closed = |rig: &Rig| ids.iter().filter(|id| rig.state(id) == "closed").count();
+    assert_eq!((closed(&rig), rig.plugin.deleting), (1, true));
+    assert!(rig.plugin.chats_deleted());
+    assert_eq!((closed(&rig), rig.plugin.deleting), (2, false));
+}
+
+#[test]
+fn the_owner_closes_the_open_changes_of_deleted_chats_together() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = repo(temp.path(), &["gone1", "gone2", "there", "mine"]);
+    let mut rig = rig(temp);
+    let [gone1, gone2, there] = ["gone1", "gone2", "there"].map(|b| rig.change(&repo, KEY, b));
+    let mine = rig.change(&repo, OTHER, "mine");
+    git(&repo, &["branch", "-q", "-D", "gone1", "gone2", "mine"]);
+    let mut rig = rig.restarted(Some(&[]));
+    assert!(rig.close_button().is_none());
+    let page = rig.page("changes");
+    assert!(page["nodes"]["head"].get("trailing").is_none());
+    assert_eq!(
+        page["nodes"]["filters"]["facets"].as_array().unwrap().len(),
+        3
+    );
+
+    let refs = git(&repo, &["for-each-ref"]);
+    // Three were open when the plugin first read the journal.
+    rig.plugin.store.deletions_read = false;
+    rig.journal(&[receipt(KEY, "deleted")]);
+    rig.deletions();
+    let page = rig.page("changes");
+    // The header's button lists them: the filter picks their rows, and the
+    // button that closes them.
+    let list = &page["nodes"][page["nodes"]["head"]["trailing"][0].as_str().unwrap()];
+    assert_eq!(list["label"], "3 from deleted chats");
+    assert_eq!(
+        list["on"]["filter"],
+        json!({"state": ["open"], "chat": ["gone", "there"], "project": [], "agent": []})
+    );
+    let shown: BTreeSet<&str> = nodes(&page)
+        .iter()
+        .filter(|(_, node)| node["kind"] == "row" && node["facets"].get("chat").is_some())
+        .map(|(key, _)| key.trim_start_matches("c:"))
+        .collect();
+    assert_eq!(shown, [&*gone1, &*gone2, &*there].into());
+    let (key, button) = rig.close_button().unwrap();
+    assert_eq!(page["nodes"]["top"]["children"][2], key);
+    assert_eq!(button["only"], json!({"chat": ["gone", "there"]}));
+    let ask = &button["ask"];
+    assert_eq!(
+        ask["text"],
+        "Branch gone: 2 changes.\nBranch still there: 1 change, which may hold work that is not merged."
+    );
+    let labels: Vec<&Value> = ask["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["label"])
+        .collect();
+    assert_eq!(labels, ["Close the 2 with no branch", "Close all 3"]);
+
+    // Nobody but the owner closes any.
+    let refused = rig.tap(1, false);
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Only the owner"),
+        "{refused}"
+    );
+    let me = caller(&repo);
+    assert!(
+        rig.plugin
+            .command("close_deleted", &json!({}), &me)
+            .is_err()
+    );
+    assert_eq!(rig.state(&gone1), "open");
+
+    // Only those with no branch; then a tap on the older list closes nothing.
+    let stale = ask["choices"][1]["on"].clone();
+    assert!(rig.tap(0, true).get("error").is_none());
+    assert_eq!(
+        [&gone1, &gone2, &there, &mine].map(|id| rig.state(id)),
+        ["closed", "closed", "open", "open"]
+    );
+    let refused = rig.send(&stale, true);
+    assert!(
+        refused["error"].as_str().unwrap().contains("look again"),
+        "{refused}"
+    );
+    assert_eq!(rig.state(&there), "open");
+
+    // The rest, whose branch and commits stay; its branch opens a change again.
+    let (next, button) = rig.close_button().unwrap();
+    assert_ne!(next, key);
+    assert_eq!(button["ask"]["choices"].as_array().unwrap().len(), 1);
+    rig.tap(0, true);
+    assert_eq!([&there, &mine].map(|id| rig.state(id)), ["closed", "open"]);
+    assert!(rig.close_button().is_none());
+    assert_eq!(git(&repo, &["for-each-ref"]), refs);
+    let again = rig.change(&repo, OTHER, "there");
+    assert_eq!(rig.state(&again), "open");
+}

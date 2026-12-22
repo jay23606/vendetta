@@ -19,6 +19,7 @@ mod cache;
 mod cli;
 mod commands;
 mod comments;
+mod deleted;
 mod diff;
 mod git;
 mod pages;
@@ -107,6 +108,7 @@ fn run() -> Result<()> {
     client.subscribe(&[
         Topic::Agents,
         Topic::History,
+        Topic::Deletions,
         Topic::Transcripts,
         Topic::Teams,
         Topic::UiCalls,
@@ -134,6 +136,7 @@ fn run() -> Result<()> {
         let _ = plugin.read_comments(key);
     }
     plugin.recheck();
+    plugin.chats_deleted();
     plugin.watch.watch(&plugin.watched());
     plugin.publish()?;
     plugin
@@ -148,7 +151,7 @@ fn run() -> Result<()> {
     while heartbeat.running(&plugin.client)? {
         let mut events = Vec::new();
         // Idle, nothing wakes the loop but events and moved refs.
-        let wait = if !plugin.unfinished.is_empty() {
+        let wait = if !plugin.unfinished.is_empty() || plugin.deleting {
             Duration::ZERO
         } else if !plugin.watch.works() {
             Duration::from_millis(250)
@@ -188,7 +191,10 @@ fn run() -> Result<()> {
                 Event::Transcript { process_key } => {
                     transcripts.insert(process_key);
                 }
-                Event::Agents | Event::History | Event::Teams | Event::Resync => {
+                Event::Agents | Event::History | Event::Teams => context_dirty = true,
+                // Read with the agents: a chat still running is not gone.
+                Event::Deletions | Event::Resync => {
+                    plugin.deletions_stale = true;
                     context_dirty = true;
                 }
                 // A prompt sent: each change's owner may hold the owner's marks.
@@ -205,6 +211,7 @@ fn run() -> Result<()> {
             read = Instant::now();
             context_dirty = false;
             plugin.read_context()?;
+            plugin.chats_deleted();
             dirty = true;
         }
         plugin
@@ -234,6 +241,9 @@ fn run() -> Result<()> {
                 Err(error) => eprintln!("vendetta-diff: {}: {error:#}", common.display()),
             }
             plugin.watch.watch(&plugin.watched());
+        }
+        if plugin.deleting && !(plugin.stopping)() {
+            dirty |= plugin.chats_deleted();
         }
         // A pass that yielded goes on, one repo a turn, between beats.
         if let Some(common) = plugin.unfinished.keys().next().cloned()

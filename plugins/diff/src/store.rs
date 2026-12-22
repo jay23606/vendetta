@@ -179,8 +179,12 @@ pub struct Change {
     pub revisions: Vec<Revision>,
     #[serde(default)]
     pub merged: Option<Merged>,
+    /// Neither the repo nor its `origin` has the branch.
     #[serde(default)]
     pub branch_gone: bool,
+    /// Its chat's deletion was seen and acted on: never again on its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_deleted: bool,
     #[serde(default)]
     pub pr: Option<Pr>,
     #[serde(default)]
@@ -237,6 +241,22 @@ impl Change {
         .find(|reference| mirror.resolve(reference).is_some())
     }
 
+    /// Whether its branch is gone, by the mirror's last fetch; a fixed range has none to go.
+    fn gone(&self, mirror: &Mirror) -> bool {
+        self.range.is_none()
+            && self
+                .branch
+                .as_ref()
+                .is_none_or(|branch| mirror.branch_gone(branch))
+    }
+
+    /// Closes it: its branch, work tree and commits stay as they are.
+    pub fn close(&mut self, now: i64) {
+        self.state = State::Closed;
+        self.closed_ms = Some(now);
+        self.active_ms = now;
+    }
+
     /// Reads the branch again: a new revision when its tip moved, pinned in
     /// the mirror, and whether it reached the base. Whether anything changed.
     pub fn refresh(&mut self, mirror: &mut Mirror, now: i64) -> Result<bool> {
@@ -258,7 +278,7 @@ impl Change {
                 .as_ref()
                 .is_some_and(|tip| self.latest().is_none_or(|latest| &latest.tip != tip));
             if !moved {
-                let gone = tip.is_none() && self.range.is_none();
+                let gone = self.gone(mirror);
                 let changed = self.branch_gone != gone;
                 self.branch_gone = gone;
                 return Ok(changed);
@@ -273,7 +293,7 @@ impl Change {
             (None, Some(branch)) => mirror.resolve(&format!("refs/heads/{branch}")),
             (None, None) => None,
         };
-        self.branch_gone = tip.is_none();
+        self.branch_gone = self.gone(mirror);
         if let Some(tip) = tip
             && self.latest().is_none_or(|latest| latest.tip != tip)
         {
@@ -400,6 +420,10 @@ fn merged(
 pub struct Store {
     #[serde(default)]
     pub changes: BTreeMap<String, Change>,
+    /// Deletions were read before: the first read only marks the changes whose
+    /// chat was already deleted, which the owner closes together.
+    #[serde(default)]
+    pub deletions_read: bool,
 }
 
 impl Store {
@@ -494,7 +518,7 @@ mod tests {
         commit(&repo, "a.txt", "one\ntwo\n", "add two");
         commit(&repo, "b.txt", "bee\n", "add b");
         let common = crate::git::place(&repo).unwrap().common;
-        let mirror = Mirror::open(&temp.path().join("mirrors"), &common).unwrap();
+        let mut mirror = Mirror::open(&temp.path().join("mirrors"), &common).unwrap();
         mirror.fetch(&common).unwrap();
         let change = Change {
             id: "abcd1234".into(),
@@ -517,6 +541,7 @@ mod tests {
             revisions: Vec::new(),
             merged: None,
             branch_gone: false,
+            chat_deleted: false,
             pr: None,
             comments: Vec::new(),
             active_ms: 0,
@@ -694,7 +719,7 @@ mod tests {
 
     #[test]
     fn reading_a_repo_runs_none_of_its_hooks_or_monitors() {
-        let f = fixture();
+        let mut f = fixture();
         let witness = f.repo.parent().unwrap().join("ran");
         let script = f.repo.parent().unwrap().join("hook.sh");
         std::fs::write(&script, format!("#!/bin/sh\ntouch {}\n", witness.display())).unwrap();

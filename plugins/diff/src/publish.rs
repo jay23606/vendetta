@@ -208,6 +208,7 @@ impl Plugin {
                 self.load(page, &taken["args"], action == "more")?;
                 Ok(json!({}))
             }
+            "close_deleted" => self.close_deleted(taken),
             other => bail!("Unknown action {other}"),
         }
     }

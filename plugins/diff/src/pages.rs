@@ -73,6 +73,8 @@ pub struct Context {
     pub managers: BTreeMap<String, Vec<String>>,
     /// Branches with commits in no change, by conversation: branch and count.
     pub uncovered: BTreeMap<String, (String, usize)>,
+    /// The changes' conversations that were deleted, and don't run again.
+    pub deleted: HashSet<String>,
 }
 
 impl Context {
@@ -102,6 +104,92 @@ fn plural(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
+/// The open changes of deleted chats, by whether their branch is gone.
+pub struct OfDeleted<'a> {
+    pub gone: Vec<&'a Change>,
+    pub there: Vec<&'a Change>,
+}
+
+/// The facet they carry, and its values.
+const CHAT: &str = "chat";
+const GONE: &str = "gone";
+const THERE: &str = "there";
+
+impl<'a> OfDeleted<'a> {
+    pub fn read(all: &'a BTreeMap<String, Change>, context: &Context) -> Self {
+        let (gone, there) = all
+            .values()
+            .filter(|change| of_deleted(change, context))
+            .partition(|change| change.branch_gone);
+        Self { gone, there }
+    }
+
+    fn count(&self) -> usize {
+        self.gone.len() + self.there.len()
+    }
+
+    /// Names exactly these changes, so an answer to an older list closes none.
+    pub fn set(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        for (value, list) in [(GONE, &self.gone), (THERE, &self.there)] {
+            hasher.update(value);
+            list.iter().for_each(|change| hasher.update(&change.id));
+        }
+        let digest = hasher.finalize();
+        digest[..6].iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// The header's button that lists them, and the one over that list that
+    /// closes them, saying how many of each first.
+    fn nodes(&self) -> [(String, Value); 2] {
+        let (gone, there, all) = (self.gone.len(), self.there.len(), self.count());
+        let changes = |count| plural(count, "change", "changes");
+        let list = json!({"kind": "button", "label": format!("{all} from deleted chats"),
+            "style": "ghost", "on": {"filter": {"state": ["open"], (CHAT): [GONE, THERE],
+                "project": [], "agent": []}}});
+        let set = self.set();
+        let mut text = Vec::new();
+        if gone > 0 {
+            text.push(format!("Branch gone: {}.", changes(gone)));
+        }
+        if there > 0 {
+            text.push(format!(
+                "Branch still there: {}, which may hold work that is not merged.",
+                changes(there)
+            ));
+        }
+        let choice = |label: String, close: &str| {
+            json!({"label": label, "on": {"action": "close_deleted",
+                "args": {"set": set, "close": close}}})
+        };
+        let mut choices = Vec::new();
+        if gone > 0 && there > 0 {
+            choices.push(choice(format!("Close the {gone} with no branch"), GONE));
+        }
+        choices.push(choice(
+            if all == 1 {
+                "Close it".into()
+            } else {
+                format!("Close all {all}")
+            },
+            "all",
+        ));
+        let close = json!({"kind": "button", "label": format!("Close {}…", changes(all)),
+            "style": "secondary", "only": {(CHAT): [GONE, THERE]},
+            "ask": {"title": format!("Close {} from deleted chats?", changes(all)),
+                "text": text.join("\n"),
+                "note": "This counts every project. No branch, work tree or commit is deleted, and closed changes stay listed under Closed.",
+                "cancel": "Cancel", "choices": choices}});
+        // Keyed by what it closes: another set is another button.
+        [("deleted".into(), list), (format!("close:{set}"), close)]
+    }
+}
+
+fn of_deleted(change: &Change, context: &Context) -> bool {
+    change.state == State::Open && context.deleted.contains(&change.owner)
+}
+
 /// A change's row in a list.
 fn row(change: &Change, context: &Context) -> Value {
     let latest = change.latest();
@@ -115,8 +203,12 @@ fn row(change: &Change, context: &Context) -> Value {
     if open > 0 {
         spans.push(json!({"text": plural(open, "comment", "comments"), "tone": "ask"}));
     }
+    let deleted = of_deleted(change, context);
+    if deleted {
+        spans.push(json!({"text": "Chat deleted", "faint": true}));
+    }
     spans.push(json!({"time": change.active_ms.max(change.created_ms), "style": "age"}));
-    json!({
+    let mut row = json!({
         "kind": "row",
         "title": change.title,
         "spans": spans,
@@ -124,7 +216,11 @@ fn row(change: &Change, context: &Context) -> Value {
         "on": {"page": change_page(&change.id, latest.map(|r| r.n))},
         "facets": {"project": [change.project], "agent": [change.owner], "state": [change.state.word()]},
         "search": [change.title, branch, title, change.project],
-    })
+    });
+    if deleted {
+        row["facets"][CHAT] = json!([if change.branch_gone { GONE } else { THERE }]);
+    }
+    row
 }
 
 fn by_activity<'a>(changes: impl Iterator<Item = &'a Change>) -> Vec<&'a Change> {
@@ -148,11 +244,18 @@ pub fn changes(all: &BTreeMap<String, Change>, context: &Context) -> Value {
     if commented > 0 {
         subtitle.push_str(&format!(" · {commented} with open comments"));
     }
-    nodes.insert(
-        "head".into(),
-        json!({"kind": "header", "title": "Changes", "subtitle": subtitle, "search": true,
-            "search_label": "Search changes"}),
-    );
+    let mut head = json!({"kind": "header", "title": "Changes", "subtitle": subtitle,
+        "search": true, "search_label": "Search changes"});
+    let deleted = OfDeleted::read(all, context);
+    let mut top = vec![json!("head"), json!("filters")];
+    if deleted.count() > 0 {
+        let [(list, lists), (close, closes)] = deleted.nodes();
+        head["trailing"] = json!([list]);
+        top.push(json!(close));
+        nodes.insert(list, lists);
+        nodes.insert(close, closes);
+    }
+    nodes.insert("head".into(), head);
     // The projects and agents of the most recently active changes first, as many as
     // the worker's node bound holds; the rest are found by searching their names.
     let mut seen = HashSet::new();
@@ -170,21 +273,27 @@ pub fn changes(all: &BTreeMap<String, Change>, context: &Context) -> Value {
     let projects = within(projects, FILTER_BYTES / 3);
     let used = json_len(&Value::Array(projects.clone()));
     let agents = within(agents, FILTER_BYTES.saturating_sub(used));
+    let mut facets = vec![
+        json!({"id": "state", "label": "State", "style": "chips", "options": [
+            {"value": "open", "label": "Open"}, {"value": "merged", "label": "Merged"},
+            {"value": "closed", "label": "Closed"}]}),
+        json!({"id": "project", "label": "Project", "style": "menu", "options": by_label(projects)}),
+        json!({"id": "agent", "label": "Agent", "style": "menu", "options": by_label(agents)}),
+    ];
+    if deleted.count() > 0 {
+        facets.push(
+            json!({"id": CHAT, "label": "Deleted chat", "style": "menu", "options": [
+            {"value": GONE, "label": "Branch gone"}, {"value": THERE, "label": "Branch still there"}]}),
+        );
+    }
     nodes.insert(
         "filters".into(),
-        json!({"kind": "filter_bar", "facets": [
-            {"id": "state", "label": "State", "style": "chips", "options": [
-                {"value": "open", "label": "Open"}, {"value": "merged", "label": "Merged"},
-                {"value": "closed", "label": "Closed"}]},
-            {"id": "project", "label": "Project", "style": "menu", "options": by_label(projects)},
-            {"id": "agent", "label": "Agent", "style": "menu", "options": by_label(agents)},
-        ]}),
+        json!({"kind": "filter_bar", "facets": facets}),
     );
     // The most recent changes, in lists each within the node bound, as many as the
     // page's bound on nodes holds; older ones are in `vendetta diff list`.
     let shown = list.len().min(MOST_ROWS);
     let keys = rows(&mut nodes, &list[..shown], context);
-    let mut top = vec![json!("head"), json!("filters")];
     for (index, chunk) in keys.chunks(ROWS_PER_LIST).enumerate() {
         let key = if index == 0 {
             "list".to_owned()

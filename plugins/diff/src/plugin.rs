@@ -103,6 +103,16 @@ pub(crate) struct Plugin {
     pub(crate) live: HashMap<String, Live>,
     /// Ids of ended conversations, for their transcripts.
     pub(crate) archived: HashMap<String, String>,
+    /// Conversations the worker's journal says were deleted, none before it was
+    /// first read; its generation then, and whether it is to be read again.
+    pub(crate) deleted: Option<HashSet<String>>,
+    pub(crate) deletions: Option<u64>,
+    pub(crate) deletions_stale: bool,
+    /// Changes of deleted chats whose repo could not be read: tried again at
+    /// the next deletion or start, not at every turn.
+    pub(crate) unread: HashSet<String>,
+    /// Closing deleted chats' changes yielded to the main loop: it goes on next turn.
+    pub(crate) deleting: bool,
     pub(crate) texts: comments::Texts,
     pub(crate) badge: Option<usize>,
     /// The last error said of each thing, so a lasting one is said once.
@@ -147,6 +157,11 @@ impl Plugin {
             context: pages::Context::default(),
             live: HashMap::new(),
             archived: HashMap::new(),
+            deleted: None,
+            deletions: None,
+            deletions_stale: true,
+            unread: HashSet::new(),
+            deleting: false,
             texts: comments::Texts::default(),
             badge: None,
             said: HashMap::new(),

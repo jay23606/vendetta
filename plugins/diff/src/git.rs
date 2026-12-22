@@ -6,7 +6,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -451,6 +451,8 @@ pub struct Mirror {
     pub(crate) maintaining: Option<thread::JoinHandle<()>>,
     /// Scratch object stores made so far, each named by its number.
     scratches: u64,
+    /// The branches the repo or its `origin` had when last fetched; none before.
+    branches: Option<HashSet<String>>,
 }
 
 impl Mirror {
@@ -480,6 +482,7 @@ impl Mirror {
             maintained,
             maintaining: None,
             scratches: 0,
+            branches: None,
         })
     }
 
@@ -540,7 +543,7 @@ impl Mirror {
     /// Copies the repo's branches and `origin`'s into the mirror; branches gone
     /// there go here too, but never a pinned revision. Returns whether any ref
     /// was added, updated, or pruned.
-    pub fn fetch(&self, common: &Path) -> Result<bool> {
+    pub fn fetch(&mut self, common: &Path) -> Result<bool> {
         let before = self.refs_snapshot()?;
         let url = format!("file://{}", common.display());
         let (ok, _) = run(
@@ -562,7 +565,25 @@ impl Mirror {
         )?;
         ensure!(ok, "Fetching {} failed", common.display());
         let after = self.refs_snapshot()?;
+        let branches = after
+            .lines()
+            .filter_map(|line| line.split('\0').next())
+            .filter_map(|name| {
+                name.strip_prefix("refs/heads/")
+                    .or_else(|| name.strip_prefix("refs/remotes/origin/"))
+            })
+            .map(str::to_owned)
+            .collect();
+        self.branches = Some(branches);
         Ok(before != after)
+    }
+
+    /// Whether neither the repo nor its `origin` had the branch when last
+    /// fetched: a branch only pushed is still there. Never fetched, not known gone.
+    pub fn branch_gone(&self, branch: &str) -> bool {
+        self.branches
+            .as_ref()
+            .is_some_and(|branches| !branches.contains(branch))
     }
 
     /// The commit `reference` names, if it exists.
