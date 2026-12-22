@@ -80,6 +80,7 @@ vendetta config show auto_delete  # one key or table, its unset keys' defaults t
 ```
 
 Each value is marked `default`, `coordinator`, `coordinator, enforced`, or `this worker`.
+A new install sets few keys of its own, so what the coordinator shares applies.
 
 ### Applying changes
 

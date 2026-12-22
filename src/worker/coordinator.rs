@@ -1083,7 +1083,7 @@ fn without_table(raw: &str) -> String {
 }
 
 /// The config `install.sh` writes where there is none.
-const DEFAULT_CONFIG: &str = include_str!("../../config.example.toml");
+const DEFAULT_CONFIG: &str = include_str!("../../integrations/config.toml");
 
 /// `vendetta coordinator join URL CODE`.
 pub fn join(

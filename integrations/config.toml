@@ -1,0 +1,22 @@
+# Vendetta on this host. Two commands change most of it, and keep this file valid:
+#
+#   vendetta config    everyday settings: the default agent, alerts, clean-up, reminders
+#   vendetta plugin    plugins: turn them on or off, and set them up
+#
+# Edit the file for the host itself: programs and arguments, sandbox limits, VMs, SSH hosts,
+# placement rules. Every key and its default: https://docs.vendetta.sh/running/configuration/
+# A key not set here takes its default, or what your coordinator shares.
+
+[plugins.terminal-tmux]
+[plugins.dashboard]
+[plugins.pictures]
+[plugins.diff]
+[plugins.apps]
+
+# The agent picked first for a new chat.
+[harnesses]
+default = "claude"
+
+# What Claude agents a manager starts run on.
+[workflows.default.team]
+claude = { effort = "high" }
