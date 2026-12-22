@@ -38,8 +38,6 @@ struct StartBar: View {
                 content(view)
             }
         }
-        .background(Quiet.paper)
-        .overlay(alignment: .top) { Hairline() }
     }
 
     private func content(_ view: StartView) -> some View {

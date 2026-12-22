@@ -351,16 +351,13 @@ struct SharedComposerNote: View {
     var note: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "eye")
-            Text(note).fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(.bar)
+        Text(note)
+            .font(.subheadline)
+            .foregroundStyle(Quiet.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("shared-composer-note")
     }

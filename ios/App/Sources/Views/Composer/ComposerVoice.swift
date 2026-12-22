@@ -12,7 +12,7 @@ struct VoiceButton: View {
     @Binding var slide: CGFloat
     /// The seconds this recording may take; nil for Vendetta's whole limit.
     var limit: Int? = nil
-    /// At rest, a 32-point rounded square inside the composer's box, as the web client's.
+    /// At rest, a disc of the message box's row.
     var boxed = false
     /// Called with the recording when it ends, by hand or at its limit.
     var send: (OutgoingAttachment) -> Void
@@ -62,18 +62,18 @@ struct VoiceButton: View {
                         .frame(width: big, height: big)
                     Image(systemName: "mic.fill")
                         .font(.system(size: big * 0.36, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(cancelling ? .white : Color.onApp)
                 }
                 .offset(offset)
                 .transition(.scale(scale: base / big).combined(with: .opacity))
             } else if boxed {
                 // Locked, it sends: filled as Send is.
-                RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius)
+                Circle()
                     .fill(recorder.locked ? Color.app : Quiet.paper3)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 34, height: 34)
                 Image(systemName: recorder.locked ? "arrow.up" : "mic")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(recorder.locked ? Color.white : Quiet.ink)
+                    .foregroundStyle(recorder.locked ? Color.onApp : Quiet.ink)
                     .contentTransition(.symbolEffect(.replace))
             } else {
                 Circle()
@@ -81,11 +81,11 @@ struct VoiceButton: View {
                     .frame(width: base, height: base)
                 Image(systemName: recorder.locked ? "arrow.up" : "mic.fill")
                     .font(.system(size: 0.47 * base, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onApp)
                     .contentTransition(.symbolEffect(.replace))
             }
         }
-        .frame(width: boxed ? 44 : max(44, base), height: boxed ? 44 : max(44, base))
+        .frame(width: boxed ? 40 : max(44, base), height: boxed ? 44 : max(44, base))
         .animation(.spring(response: 0.32, dampingFraction: 0.72), value: holding)
         .animation(.easeOut(duration: 0.15), value: cancelling)
         .animation(.snappy, value: recorder.locked)
@@ -227,11 +227,10 @@ struct LockHint: View {
                     .transition(.opacity)
             }
         }
-        .foregroundStyle(closed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+        .foregroundStyle(closed ? Quiet.mine : Quiet.ink2)
         .frame(width: 40, height: 76 - 34 * progress)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color(uiColor: .separator), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+        .background(Quiet.paper2, in: Capsule())
+        .overlay(Capsule().strokeBorder(Quiet.rule2))
         .offset(y: -12 * progress)
         .animation(.snappy(duration: 0.2), value: closed)
         .onAppear {
@@ -256,7 +255,7 @@ struct RecordingBar: View {
                 Button(role: .destructive, action: discard) {
                     Image(systemName: "trash")
                         .font(.title3)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Quiet.alarmInk)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -264,7 +263,7 @@ struct RecordingBar: View {
                 .accessibilityIdentifier("discard-recording")
                 .transition(.scale.combined(with: .opacity))
             }
-            Circle().fill(.red).frame(width: 8, height: 8)
+            Circle().fill(Quiet.alarm).frame(width: 8, height: 8)
                 .opacity(recorder.phase == .recording && Int(recorder.elapsed * 2) % 2 == 0 ? 1 : 0.35)
             Text(Duration.seconds(recorder.elapsed), format: .time(pattern: .minuteSecond))
                 .font(.body.monospacedDigit())
@@ -281,7 +280,7 @@ struct RecordingBar: View {
         }
         .padding(.horizontal, boxed ? 6 : 12)
         .frame(minHeight: 44)
-        .background(boxed ? Color.clear : Color(uiColor: .secondarySystemBackground), in: Capsule())
+        .background(boxed ? Color.clear : Quiet.paper2, in: Capsule())
         .animation(.snappy, value: recorder.locked)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Recording")
@@ -296,10 +295,10 @@ struct TimeLeft: View {
         if let left = recorder.remaining {
             Text(VoiceLimit.label(left))
                 .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(left <= 10 ? Color.red : Color.orange)
+                .foregroundStyle(left <= 10 ? Quiet.alarmInk : Quiet.askInk)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background((left <= 10 ? Color.red : Color.orange).opacity(0.14), in: Capsule())
+                .background((left <= 10 ? Quiet.alarm : Quiet.ask).opacity(0.14), in: Capsule())
                 .fixedSize()
                 .contentTransition(.numericText(countsDown: true))
                 .accessibilityLabel("\(left) seconds left; it sends when the time runs out")
@@ -321,10 +320,10 @@ struct QuickVoiceNote: View {
         VStack(spacing: 18) {
             VStack(spacing: 2) {
                 Text("Voice Note").font(.headline)
-                Text(title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(title).font(.subheadline).foregroundStyle(Quiet.ink2).lineLimit(1)
             }
             HStack(spacing: 10) {
-                Circle().fill(.red).frame(width: 8, height: 8)
+                Circle().fill(Quiet.alarm).frame(width: 8, height: 8)
                     .opacity(recorder.phase == .recording && Int(recorder.elapsed * 2) % 2 == 0 ? 1 : 0.35)
                 Text(Duration.seconds(recorder.elapsed), format: .time(pattern: .minuteSecond))
                     .font(.body.monospacedDigit())
@@ -334,7 +333,7 @@ struct QuickVoiceNote: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 48)
-            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+            .background(Quiet.paper2, in: Capsule())
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Recording")
             HStack(spacing: 48) {
@@ -344,9 +343,9 @@ struct QuickVoiceNote: View {
                 } label: {
                     Image(systemName: "trash")
                         .font(.title3)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Quiet.alarmInk)
                         .frame(width: 56, height: 56)
-                        .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                        .background(Quiet.paper2, in: Circle())
                 }
                 .accessibilityLabel("Delete recording")
                 Button(action: send) {

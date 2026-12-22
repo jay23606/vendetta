@@ -18,7 +18,7 @@ struct MentionPicker: View {
         Group {
             if matches.isEmpty && pictures.isEmpty {
                 Text(term.isEmpty ? "No one to mention" : "Nothing matches “\(term)”")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(Quiet.ink2)
                     .frame(maxWidth: .infinity, minHeight: 44)
             } else {
                 ScrollView {
@@ -31,7 +31,7 @@ struct MentionPicker: View {
                                         if let preview = photo.preview {
                                             Image(uiImage: preview).resizable().scaledToFill()
                                         } else {
-                                            Image(systemName: "photo").foregroundStyle(.tint)
+                                            Image(systemName: "photo").foregroundStyle(Quiet.ink2)
                                         }
                                     }
                                     .frame(width: 28, height: 28)
@@ -52,12 +52,12 @@ struct MentionPicker: View {
                             Button { pick(mention) } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: mention.symbol)
-                                        .foregroundStyle(mention.kind == .person ? AnyShapeStyle(Quiet.ink2) : AnyShapeStyle(.tint))
+                                        .foregroundStyle(mention.kind == .person ? AnyShapeStyle(Quiet.ink2) : AnyShapeStyle(Quiet.mine))
                                         .frame(width: 24)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(mention.name).font(.subheadline.weight(.medium)).lineLimit(1)
                                         if !mention.detail.isEmpty {
-                                            Text(mention.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            Text(mention.detail).font(.caption).foregroundStyle(Quiet.ink2).lineLimit(1)
                                         }
                                     }
                                     Spacer(minLength: 0)
@@ -75,7 +75,7 @@ struct MentionPicker: View {
                 .frame(maxHeight: 220)
             }
         }
-        .background(.bar)
+        .overlay(alignment: .bottom) { Hairline() }
         .task {
             // Chats' conversation keys come from history; tasks from the hub.
             if model.history.isEmpty { await model.refreshHistory() }
@@ -125,8 +125,8 @@ struct NoteWarning: View {
         .font(Quiet.Fonts.meta)
         .foregroundStyle(Quiet.muted)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Quiet.Metrics.gutter)
-        .padding(.top, 8)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
         .accessibilityElement(children: .combine)
     }
 }
@@ -204,12 +204,12 @@ struct CommandPicker: View {
             } else {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("Loading commands…").font(.footnote).foregroundStyle(.secondary)
+                    Text("Loading commands…").font(.footnote).foregroundStyle(Quiet.ink2)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
-        .background(.bar)
+        .overlay(alignment: .bottom) { Hairline() }
         .task(id: topic) { model.loadSlashCommands(topic: topic) }
         .accessibilityIdentifier("command-picker")
     }
@@ -219,20 +219,20 @@ struct CommandPicker: View {
             HStack(spacing: 6) {
                 // One line that takes what the badge leaves; a long hint gives way first.
                 (name(command).font(.subheadline)
-                    + Text(command.hint.map { "  " + $0 } ?? "").font(.caption).foregroundColor(.secondary))
+                    + Text(command.hint.map { "  " + $0 } ?? "").font(.caption).foregroundColor(Quiet.ink2))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let label = command.sourceLabel {
                     Text(label)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Quiet.ink2)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
                 }
             }
             if !command.description.isEmpty {
-                Text(command.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(command.description).font(.caption).foregroundStyle(Quiet.ink2).lineLimit(1)
             }
         }
         .padding(.horizontal, 14)
@@ -265,7 +265,7 @@ struct AttachmentTray: View {
                         chip(attachment)
                             .frame(width: 64, height: 64)
                             .background(Quiet.paper3)
-                            .clipShape(RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
+                            .clipShape(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 guard attachment.kind == .photo, let edit else { return }
@@ -299,17 +299,17 @@ struct AttachmentTray: View {
                 ForEach(0..<model.preparing, id: \.self) { _ in
                     VStack(spacing: 4) {
                         ProgressView().controlSize(.small)
-                        Text("Preparing").font(.caption2).foregroundStyle(Quiet.muted)
+                        Text("Preparing").font(.caption).foregroundStyle(Quiet.muted)
                     }
                     .frame(width: 64, height: 64)
                     .background(Quiet.paper3)
-                    .clipShape(RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
+                    .clipShape(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("attachment-preparing")
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
         }
     }
 
@@ -321,7 +321,7 @@ struct AttachmentTray: View {
             VStack(spacing: 4) {
                 Image(systemName: "video.fill").font(.title2)
                 if let ms = attachment.durationMs {
-                    Text(MarkFormat.duration(ms)).font(.caption2).monospacedDigit()
+                    Text(MarkFormat.duration(ms)).font(.caption).monospacedDigit()
                 }
             }
             .foregroundStyle(Quiet.ink2)
@@ -329,7 +329,7 @@ struct AttachmentTray: View {
         } else {
             VStack(spacing: 4) {
                 Image(systemName: "doc.fill").font(.title2)
-                Text(attachment.fileName ?? "File").font(.caption2).lineLimit(2)
+                Text(attachment.fileName ?? "File").font(.caption).lineLimit(2)
             }
             .padding(6)
         }
@@ -366,70 +366,25 @@ struct CameraPicker: UIViewControllerRepresentable {
     }
 }
 
-/// Modes beside the message field: talk instead of typing.
-struct ComposerModes: View {
+/// Talking with the agent instead of typing.
+struct VoiceModeButton: View {
     @Environment(AppModel.self) private var model
     let topic: String?
-    /// The agent's model and effort, as chips ahead of the modes.
-    var facts: ChatFacts? = nil
-    /// Icon-only, for the working line.
-    var compact = false
-    /// Its voice button; the settings line stays while the agent works.
-    var voice = true
-    @State private var inspecting = false
 
     var body: some View {
-        if compact {
-            HStack(spacing: 6) { buttons }
-        } else {
-            HStack(spacing: 8) {
-                if let facts, let topic {
-                    ComposerSettings(facts: facts, permission: model.feed(topic).topic?.permissionMode) { inspecting = true }
-                        .sheet(isPresented: $inspecting, onDismiss: { facts.read(model, topic: topic) }) { AgentInfoSheet(topic: topic).environment(model) }
-                }
-                buttons
-                Spacer()
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-        }
-    }
-
-    @ViewBuilder
-    private var buttons: some View {
-        if model.voiceModeOn, voice {
-            Button {
-                Haptics.select()
-                model.startVoiceMode(topic: topic)
-            } label: {
-                mode("Voice", symbol: "waveform", active: false)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Voice")
-            .accessibilityHint("Talk with the agent and hear its replies")
-            .accessibilityIdentifier("voice-mode")
-        }
-    }
-
-    @ViewBuilder
-    private func mode(_ text: String, symbol: String, active: Bool) -> some View {
-        if compact {
-            // A bare icon, the working line's height: 44 points around it take the tap.
-            Image(systemName: symbol)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(active ? Quiet.ink : Quiet.ink2)
-                .frame(width: 44, height: 44)
+        Button {
+            Haptics.select()
+            model.startVoiceMode(topic: topic)
+        } label: {
+            Image(systemName: "waveform")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Quiet.ink2)
+                .frame(width: 40, height: 44)
                 .contentShape(Rectangle())
-        } else {
-            // Plain text beside the model line, no chip.
-            HStack(spacing: 4) {
-                Image(systemName: symbol).imageScale(.small)
-                Text(text)
-            }
-            .font(Quiet.Fonts.meta)
-            .foregroundStyle(active ? Quiet.ink : Quiet.muted)
-            .frame(minHeight: 32)
-            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Voice")
+        .accessibilityHint("Talk with the agent and hear its replies")
+        .accessibilityIdentifier("voice-mode")
     }
 }

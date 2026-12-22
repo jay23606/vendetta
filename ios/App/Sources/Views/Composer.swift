@@ -16,8 +16,10 @@ struct Composer: View {
     @State private var attachments: [OutgoingAttachment] = []
     /// This composer, as its chat's feed knows who set its reply (`ChatFeed.reply`).
     @State private var me = UUID()
-    /// The agent's model, effort and context use, for the chips and the ring.
+    /// The agent's model, effort and context use, for the row under the field.
     var facts = ChatFacts()
+    /// Opens the agent's info sheet, where its model and effort change.
+    var inspect: () -> Void = {}
     static let expandWidth: CGFloat = 32
 
     /// The quoted message's quote and who wrote it, as its chat keeps them
@@ -45,10 +47,6 @@ struct Composer: View {
     /// The agent is starting: what is typed goes to the chat's queue, which
     /// goes on after its first turn; photos, files, and voice wait until it is ready.
     var queues = false
-    /// The modes row shows above the field unless the working line carries it.
-    var showsModes = true
-    /// Kept for callers: the composer draws no rule above it (minimal style).
-    var ruled = true
 
     /// Something is typed or attached: Send shows, enabled once it can go.
     private var drafted: Bool {
@@ -77,6 +75,11 @@ struct Composer: View {
         model.noteDraft(topic: topic, text: text, attachments: attachments.count, replying: replying)
     }
 
+    /// Talking instead of typing: while nothing is written and no talk is on.
+    private var offersVoice: Bool {
+        model.voiceModeOn && !drafted && !queues && model.voiceMode?.topic != topic && !model.callTalks(to: topic)
+    }
+
     /// The message box quotes a message or a Progress item.
     private var replying: Bool { replyTo != nil || replyItem != nil }
 
@@ -92,12 +95,13 @@ struct Composer: View {
                     Button {
                         self.replyTo = nil
                     } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Quiet.ink2)
+                            .frame(width: 36, height: 36).contentShape(Rectangle())
                     }
                     .accessibilityLabel("Cancel reply")
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let replyItem {
                 HStack {
@@ -106,13 +110,14 @@ struct Composer: View {
                     Button {
                         self.replyItem = nil
                     } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Quiet.ink2)
+                            .frame(width: 36, height: 36).contentShape(Rectangle())
                     }
                     .accessibilityLabel("Cancel reply")
                     .accessibilityIdentifier("cancel-progress-reply")
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !attachments.isEmpty || model.preparing > 0 {
@@ -137,17 +142,50 @@ struct Composer: View {
                 }
                 .onAppear(perform: askPeople)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if !recorder.active && showsModes {
-                ComposerModes(topic: topic, facts: facts, voice: !running)
             }
             if let note, !recorder.active {
                 NoteWarning(blocked: note.blocked)
                     .transition(.opacity)
             }
-            // The voice button keeps its place while recording, so its gesture
-            // survives the bar replacing the text field. Every button sits inside
-            // the field's box, as in the web client.
-            HStack(alignment: .bottom, spacing: 4) {
+            if !recorder.active {
+                ComposerField(
+                    text: $text, focused: $focused, placeholder: placeholder, chips: peopleNames,
+                    multiline: { lines in withAnimation(.quietMotion) { multiline = lines } }, pasted: attach
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // A text of several lines leaves its top-right corner to the expand button.
+                .padding(.trailing, multiline ? Self.expandWidth - 6 : 0)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+                // The room around the text writes too.
+                .contentShape(Rectangle())
+                .onTapGesture { focused = true }
+                .accessibilityIdentifier("composer")
+                .overlay(alignment: .topTrailing) {
+                    if multiline {
+                        Button {
+                            Haptics.select()
+                            expanded = true
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Quiet.ink2)
+                                .frame(width: Self.expandWidth, height: Self.expandWidth)
+                                .contentShape(Rectangle().inset(by: -6))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(4)
+                        .accessibilityLabel("Expand")
+                        .accessibilityHint("Writes in full screen")
+                        .accessibilityIdentifier("expand-composer")
+                        .transition(.opacity)
+                    }
+                }
+            }
+            // The voice button keeps its place at the row's end while recording, so its gesture
+            // survives the bar replacing the rest of the row.
+            HStack(spacing: 0) {
                 if recorder.active {
                     RecordingBar(recorder: recorder, cancelling: cancelRecording, slide: recordingSlide, boxed: true) {
                         _ = recorder.finish(cancel: true)
@@ -156,49 +194,15 @@ struct Composer: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 } else {
                     if !queues { AttachButton(attachments: $attachments) }
-                    ComposerField(
-                        text: $text, focused: $focused, placeholder: placeholder, chips: peopleNames,
-                        multiline: { lines in withAnimation(.quietMotion) { multiline = lines } }, pasted: attach
-                    )
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 12)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("composer")
+                    ComposerSettings(facts: facts, open: inspect).padding(.leading, queues ? 10 : 0)
+                    Spacer(minLength: 4)
+                    if offersVoice { VoiceModeButton(topic: topic) }
                 }
                 actionButtons
             }
-            // A multi-line text leaves room above Send for the expand button.
-            .frame(minHeight: multiline && !recorder.active ? Self.expandWidth + 44 : nil, alignment: .bottom)
-            .padding(4)
-            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
-            .overlay(alignment: .topTrailing) {
-                // Expand: in the box's top-right corner once the text
-                // runs past a line, over the column Send sits at the foot of.
-                if multiline && !recorder.active {
-                    Button {
-                        Haptics.select()
-                        expanded = true
-                    } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Quiet.muted)
-                            .frame(width: Self.expandWidth, height: Self.expandWidth)
-                            .contentShape(Rectangle().inset(by: -6))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(4)
-                    .accessibilityLabel("Expand")
-                    .accessibilityHint("Writes in full screen")
-                    .accessibilityIdentifier("expand-composer")
-                    .transition(.opacity)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 4)
         }
-        .background(Quiet.paper)
         .animation(.quietMotion, value: canSend)
         .animation(.quietMotion, value: running)
         .animation(.quietMotion, value: recorder.active)
@@ -271,11 +275,9 @@ struct Composer: View {
         if shown.contains(.stop), let topic {
             Button { Task { await model.interrupt(topic: topic) } } label: {
                 Image(systemName: "stop.fill")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Quiet.ink)
-                    .frame(width: 44, height: 44)
-                    .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
-                    .contentShape(Rectangle())
+                    .composerDisc(Quiet.paper3)
             }
             .buttonStyle(.plain)
             .opacity(model.interrupting.contains(topic) ? 0.5 : 1)
@@ -291,9 +293,7 @@ struct Composer: View {
                 Image(systemName: "text.badge.plus")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Quiet.ink)
-                    .frame(width: 44, height: 44)
-                    .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
-                    .contentShape(Rectangle())
+                    .composerDisc(Quiet.paper3)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Queue for After This Turn")
@@ -306,11 +306,9 @@ struct Composer: View {
             // Where Vendetta transcribes nothing, Send stands in for the voice button.
             Button(action: send) {
                 Image(systemName: queues ? "text.badge.plus" : "arrow.up")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(canSend ? Color.onApp : Quiet.muted)
-                    .frame(width: 44, height: 44)
-                    .background(canSend ? Color.app : Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
-                    .contentShape(Rectangle())
+                    .composerDisc(canSend ? Color.app : Quiet.paper3)
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
@@ -335,6 +333,10 @@ struct Composer: View {
     private var placeholder: String {
         if replyTo?.replyPrompt == true || replyTo?.question != nil { return "Your answer" }
         if queues { return "Queue a message" }
+        // Who else reads what is written here.
+        if let readers = model.feed(topic).topic?.shares.map(\.name), !readers.isEmpty {
+            return "\(readers.formatted(.list(type: .and))) can read this chat"
+        }
         return topic == nil ? "Message Vendetta" : "Message"
     }
 
@@ -414,7 +416,14 @@ struct Composer: View {
     }
 }
 
-/// The composer's buttons beside the field, from what it holds and the chat's turn.
+extension View {
+    /// A round button of the message box: drawn at 34 points, tapped at 44.
+    func composerDisc(_ fill: Color) -> some View {
+        frame(width: 34, height: 34).background(fill, in: Circle()).frame(width: 40, height: 44).contentShape(Rectangle())
+    }
+}
+
+/// The composer's buttons under the field, from what it holds and the chat's turn.
 struct ComposerButtons: OptionSet {
     let rawValue: Int
     static let stop = ComposerButtons(rawValue: 1)
