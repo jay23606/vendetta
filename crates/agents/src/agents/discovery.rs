@@ -9,7 +9,10 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
 };
-use vendetta_harness::wire::Watched;
+use vendetta_harness::{
+    status::HookRecord,
+    wire::{Process, Watched},
+};
 
 pub use vendetta_protocol::State;
 pub use vendetta_ui_common::process::process_start;
@@ -178,6 +181,9 @@ pub struct Monitor {
     /// By pid, the dialog each agent's Mod says its command may open
     /// ([`vendetta_harness::status::HookRecord::unseen`]).
     unseen: HashMap<u32, vendetta_harness::native::Dialog>,
+    /// The background servers the last discovery found, which harnesses'
+    /// agents share.
+    servers: HashSet<u32>,
 }
 
 /// The whole reads' table, kept between them (see
@@ -337,17 +343,70 @@ fn ancestry(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Vec<u32> {
     chain
 }
 
+/// `pid` and its ancestors, nearest first, read now.
+pub fn lineage(pid: u32) -> Vec<u32> {
+    let mut chain = vec![pid];
+    while chain.len() < 128
+        && let Some((parent, _)) = vendetta_protocol_rt::process::info(chain[chain.len() - 1])
+        && parent != 0
+        && !chain.contains(&parent)
+    {
+        chain.push(parent);
+    }
+    chain
+}
+
 pub use vendetta_protocol_rt::project;
 
 /// An agent started by another agent's tool, such as a one-shot run of a
 /// harness from a shell call, belongs to that agent's turn: it is never an
-/// agent of its own.
-fn without_nested(discovered: Vec<Discovered>) -> Vec<Discovered> {
-    let pids: HashSet<u32> = discovered.iter().map(|found| found.agent.pid).collect();
+/// agent of its own. So does one started by a conversation that one of the
+/// shared `servers` runs.
+fn without_nested(discovered: Vec<Discovered>, servers: &HashSet<u32>) -> Vec<Discovered> {
+    let pids: HashSet<u32> = discovered
+        .iter()
+        .map(|found| found.agent.pid)
+        .chain(servers.iter().copied())
+        .collect();
     discovered
         .into_iter()
         .filter(|found| !found.ancestry.iter().skip(1).any(|pid| pids.contains(pid)))
         .collect()
+}
+
+/// How long after a permission was asked for the pane's title may still say
+/// what came before.
+const ASKED: i64 = 3_000;
+
+vendetta_instance::instance_local! {
+    /// The permission each agent's title was last seen to ask for: by pid,
+    /// when the agent reported it.
+    static ASKING: std::sync::Mutex<Option<HashMap<u32, i64>>> = std::sync::Mutex::new(None);
+}
+
+/// A permission the owner answered reads so once `terminal`, its pane's title,
+/// no longer asks for it, or says the turn goes on: a harness may report
+/// nothing more until the tool it was for has ended.
+fn answered(agent: &mut Agent, title: &vendetta_protocol::PaneTitle, terminal: &str) {
+    if agent.state != State::Approval || title.asking.is_empty() {
+        return;
+    }
+    let mut asking = ASKING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let asking = asking.get_or_insert_with(HashMap::new);
+    let works = title.working(terminal);
+    if !works && title.asks(terminal) {
+        if asking.insert(agent.pid, agent.updated_ms).is_none() {
+            asking.retain(|pid, _| vendetta_protocol_rt::process::alive(*pid));
+        }
+        return;
+    }
+    let since = chrono::Utc::now().timestamp_millis() - agent.updated_ms;
+    if asking.get(&agent.pid) == Some(&agent.updated_ms) || since > ASKED && works {
+        agent.state = State::Running;
+        agent.detail = "Working".into();
+    }
 }
 
 /// Attach agents to the nearest pane in their ancestry, titled from the
@@ -367,6 +426,9 @@ pub(super) fn place(discovered: Vec<Discovered>, panes: &mut [Pane]) -> Vec<Disc
         };
         let pane = &mut panes[index];
         let terminal = crate::agents::titles::terminal(&pane.title);
+        if let Some(harness) = registry::get(found.agent.provider.as_str()) {
+            answered(&mut found.agent, &harness.declaration.pane_title, terminal);
+        }
         found.agent.title = registry::get(found.agent.provider.as_str()).map_or_else(
             || terminal.trim().to_owned(),
             |harness| {
@@ -387,7 +449,7 @@ impl Monitor {
     /// Place discovered agents in `panes` and return those no pane holds,
     /// each titled with the name the owner gave its conversation, if any.
     pub fn refresh(&mut self, panes: &mut [Pane]) -> Vec<Discovered> {
-        let discovered = self.discover();
+        let discovered = self.discover(panes);
         let mut unplaced = place(discovered, panes);
         crate::agents::programs::place(panes);
         for pane in panes.iter_mut() {
@@ -396,6 +458,7 @@ impl Monitor {
             for agent in &mut pane.agents {
                 if agent.session_id.is_empty()
                     && agent.pid == pane.pid
+                    && !shared::conversation_unknown(agent.provider.as_str(), agent.pid)
                     && let Some(id) = crate::agents::launch::resumed_session(
                         &pane.server,
                         &agent.provider,
@@ -420,9 +483,11 @@ impl Monitor {
         unplaced
     }
 
-    /// Every agent process of this user, wherever it runs.
-    pub(super) fn discover(&mut self) -> Vec<Discovered> {
-        without_nested(self.all_agents())
+    /// Every agent process of this user, wherever it runs; `panes` say what
+    /// those in one title it.
+    pub(super) fn discover(&mut self, panes: &[Pane]) -> Vec<Discovered> {
+        let agents = self.all_agents(panes);
+        without_nested(agents, &self.servers)
     }
 
     /// Lets discoveries reuse the last whole process table while it is
@@ -472,7 +537,7 @@ impl Monitor {
     }
 
     /// Every agent process, including those another agent started.
-    fn all_agents(&mut self) -> Vec<Discovered> {
+    fn all_agents(&mut self, panes: &[Pane]) -> Vec<Discovered> {
         // A whole read takes the table before the records, as a process
         // reports only once it runs; a reused table is completed from them.
         let (processes, hooks, reused) = if self.reusable() {
@@ -490,6 +555,12 @@ impl Monitor {
         let mut watched: BTreeMap<String, Vec<Watched>> = BTreeMap::new();
         let mut titled = HashSet::new();
         let mut discovered = Vec::new();
+        let mut scans: BTreeMap<String, shared::Scanned> = BTreeMap::new();
+        let panes: HashMap<u32, &Pane> = panes.iter().map(|pane| (pane.pid, pane)).collect();
+        // Servers' records that their clients show, by session.
+        let mut adopted: HashMap<(Process, String), HookRecord> = HashMap::new();
+        // Agents, by place in `discovered`, that may be a server's clients.
+        let mut unasked: Vec<usize> = Vec::new();
         let known_foreign = foreign()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -559,19 +630,60 @@ impl Monitor {
             // Exclude services before hook fallback: old hook records must not
             // turn a provider's explicitly non-conversational process into an agent.
             if named && detected.is_none() {
+                if let Some(harness) = detect::shared_server(name, &command_line)
+                    && !elsewhere(&reported_environment(pid, &processes), &state)
+                {
+                    let scanned = scans.entry(harness.id().to_string()).or_default();
+                    scanned.servers.push(Process { pid, start });
+                }
                 continue;
             }
+            let process = Process {
+                pid,
+                start: start.clone(),
+            };
+            let shares =
+                |harness: &registry::Harness| harness.declaration.detect.shared_server.is_some();
+            let tie = match detected {
+                Some(harness) if shares(harness) => shared::tie(harness.id().as_str(), &process),
+                _ => shared::Tie::Own,
+            };
+            // Its own records, or while its server runs its conversation, the
+            // server's of that one.
+            let runs = match &tie {
+                shared::Tie::Shows(server, _) => server,
+                _ => &process,
+            };
             let hook = hooks
-                .get(&pid)
+                .get(&runs.pid)
                 .into_iter()
                 .flatten()
                 .filter(|hook| {
-                    hook.pid == pid
-                        && hook.process_start == start
+                    hook.process_start == runs.start
+                        && match &tie {
+                            // Its end was another terminal's: this one shows it.
+                            shared::Tie::Shows(_, shown) => {
+                                hook.shared
+                                    && hook.session_id == shown.session_id
+                                    && hook.activity
+                                        != Some(crate::agents::history::Activity::Stopped)
+                            }
+                            shared::Tie::Unsure => false,
+                            shared::Tie::Own | shared::Tie::Unasked => !hook.shared,
+                        }
                         && registry::get(&hook.provider).is_some()
                         && detected.is_none_or(|harness| hook.provider == harness.id().as_str())
                 })
                 .max_by_key(|hook| hook.updated_ms);
+            if let Some(hook) = hook.filter(|hook| hook.shared) {
+                let mine = HookRecord {
+                    pid,
+                    process_start: start.clone(),
+                    shared: false,
+                    ..hook.clone()
+                };
+                adopted.insert((process.clone(), hook.session_id.clone()), mine);
+            }
             let Some(harness) =
                 detected.or_else(|| hook.and_then(|hook| registry::get(&hook.provider)))
             else {
@@ -590,8 +702,9 @@ impl Monitor {
                 continue;
             }
             // The transcripts it holds open by its harness's prefix: its
-            // harness reads its status from them.
-            let transcripts: Vec<PathBuf> = harness
+            // harness reads its status from them. A server's client holds
+            // none: the server does.
+            let mut transcripts: Vec<PathBuf> = harness
                 .declaration
                 .open_transcript_prefix
                 .as_deref()
@@ -602,11 +715,25 @@ impl Monitor {
                         .collect()
                 })
                 .unwrap_or_default();
+            if let shared::Tie::Shows(_, shown) = &tie {
+                transcripts.extend(shown.transcript.clone());
+            }
+            let ancestry = ancestry(pid, &processes);
+            if shares(harness) {
+                let pane = ancestry.iter().find_map(|pid| panes.get(pid));
+                let pane = pane.map(|pane| Pane::clone(pane));
+                let scanned = scans.entry(harness.id().to_string()).or_default();
+                scanned.agents.push((process.clone(), pane));
+                if tie == shared::Tie::Unasked && hook.is_none() && transcripts.is_empty() {
+                    unasked.push(discovered.len());
+                }
+            }
             if harness.capabilities.transcript_status {
                 watched.entry(harness.id().to_string()).or_default().extend(
                     transcripts.iter().map(|path| Watched {
-                        pid,
-                        start: start.clone(),
+                        pid: runs.pid,
+                        start: runs.start.clone(),
+                        shared: runs.pid != pid,
                         path: path.clone(),
                     }),
                 );
@@ -654,9 +781,16 @@ impl Monitor {
                         chrono::Utc::now().timestamp_millis(),
                     );
                 }
+            } else if tie == shared::Tie::Unsure {
+                signal.detail = shared::UNSURE.into();
             } else if harness.capabilities.idle_until_recorded {
                 signal.state = State::Idle;
                 signal.detail = "Ready for a prompt".into();
+                if let shared::Tie::Shows(_, shown) = &tie
+                    && shown.transcript.is_some()
+                {
+                    session_id = shown.session_id.clone();
+                }
             }
             let now = chrono::Utc::now().timestamp_millis();
             let signal = limit_shown(signal, now);
@@ -678,7 +812,6 @@ impl Monitor {
                 .and_then(|path| path.to_str().map(String::from))
                 .unwrap_or_default();
             let terminal = has_terminal;
-            let ancestry = ancestry(pid, &processes);
             let multiplexed = ancestry
                 .iter()
                 // Linux names tmux's server `tmux: server`; macOS keeps `tmux`.
@@ -742,6 +875,28 @@ impl Monitor {
                 conversation_title,
             });
         }
+        // Where a server runs, one not asked about may be its client.
+        for index in unasked {
+            let agent = &mut discovered[index].agent;
+            let shares = |scanned: &shared::Scanned| !scanned.servers.is_empty();
+            if scans.get(agent.provider.as_str()).is_some_and(shares) {
+                agent.state = State::Unknown;
+                agent.detail = shared::UNSURE.into();
+            }
+        }
+        self.servers = scans
+            .values()
+            .flat_map(|scanned| scanned.servers.iter().map(|server| server.pid))
+            .collect();
+        for scanned in scans.values_mut() {
+            scanned.agents.retain(|(agent, _)| {
+                !ancestry(agent.pid, &processes)[1..]
+                    .iter()
+                    .any(|above| self.servers.contains(above))
+            });
+        }
+        crate::agents::hooks::shown(&hooks, adopted.into_values().collect());
+        shared::ask(scans, &hooks);
         live::watch(watched);
         live::keep_titles(&titled);
         // A pid gone, or running something else, is read afresh.
@@ -779,9 +934,15 @@ impl Monitor {
 }
 
 mod live;
+mod shared;
 mod turns;
 
 pub use live::rewatch;
+pub(crate) use shared::end_conversations;
+pub use shared::{
+    Ended, Looks, Runs, above_server, conversation_unknown, end_turn, look_through, prompt,
+    still_shows, switching,
+};
 pub use turns::failed as failed_turn;
 
 /// Whether open file `path` is a live transcript named by `prefix`: the

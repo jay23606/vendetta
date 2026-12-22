@@ -25,6 +25,25 @@ apps, and the Master all use the same launcher, unless you ask for a
 - Every agent shows its conversation's title: in tmux its pane's, or the one its harness
   saved where the pane has none; elsewhere, such as a plain terminal tab, the saved one.
   Until it has one, it shows its folder's name; a name you give it always wins.
+- Codex terminals can share one background server that runs their conversations. A
+  terminal then shows the conversation its title names. While that is not certain it reads
+  unknown, with no conversation, and takes no message from the apps:
+  - in a side chat (`/side`) or a sub-agent's view;
+  - while another open conversation has the same name, as after `/fork` until you `/rename`
+    either;
+  - in a conversation another terminal opened, until the line under the composer names it
+    too: `/statusline` must keep the conversation's name;
+  - while several are open and `/title` leaves out the conversation's name, or Vendetta
+    cannot read the terminal's title: outside tmux and Kitty, or renamed in Kitty.
+- A message goes to its conversation through the server, even as the terminal switches to
+  another, and so do `/compact`, `/review INSTRUCTIONS`, `/rename NAME`, `/stop` and `!`
+  lines; the first two only between turns. Other commands are typed, as is a message while
+  the conversation compacts or reviews, which Codex holds until that ends. Nothing is typed
+  while a question, a menu or your own half-written message holds the terminal, and one
+  that opens meanwhile leaves the text unsent there; the reply says so.
+- Stopping or restarting such an agent ends its turn in the server too, unless another
+  terminal has the conversation open, or may be switching to it; the reply says when work
+  goes on.
 - Background launches never take your focus. A missing project session is created.
 - Closing the Agents tab or its session ends its agents. The tab closes itself when its
   last agent exits.

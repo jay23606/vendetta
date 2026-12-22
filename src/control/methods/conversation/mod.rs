@@ -12,7 +12,7 @@ use vendetta_protocol::rpc::conversation::{
 };
 
 #[cfg(test)]
-pub(in crate::control::methods) use prompts::{submit_guarded, submit_guarded_with};
+pub(in crate::control::methods) use prompts::{submit_guarded, submit_guarded_with, submit_seen};
 
 pub(super) const METHODS: &[Method] = &[
     ("read_final", read_final),

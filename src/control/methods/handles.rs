@@ -108,7 +108,8 @@ impl agents::Handle for Control {
         running: &[Value],
         settled: bool,
     ) -> Result<std::result::Result<usize, &'static str>> {
-        Control::stop_and_delete(self, conversation, running, settled)
+        let deleted = Control::stop_and_delete(self, conversation, running, settled)?;
+        Ok(deleted.map(|(topics, _)| topics))
     }
 
     fn tell_master(&mut self, text: &str, name: &str) -> Option<String> {

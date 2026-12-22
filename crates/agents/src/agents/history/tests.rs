@@ -207,6 +207,7 @@ fn pane(dir: &Path, old: &Entry, provider: &str, title: &str) -> Pane {
         pid: std::process::id(),
         command: "fixture".into(),
         title: title.into(),
+        title_fixed: false,
         cwd: dir.to_string_lossy().into_owned(),
         dead: false,
         program: None,
@@ -997,6 +998,7 @@ fn restored_live_conversation_replaces_legacy_archive_and_keeps_resume_file() {
         pid: archived.pid,
         command: "fixture".into(),
         title: "Restored conversation".into(),
+        title_fixed: false,
         cwd: dir.path().to_string_lossy().into_owned(),
         dead: false,
         program: None,
@@ -1213,6 +1215,7 @@ fn a_resumed_agent_seen_before_it_titles_its_pane_keeps_the_conversations_title(
         pid: std::process::id(),
         command: "bridged-agent".into(),
         title: crate::agents::titles::host_name().into(),
+        title_fixed: false,
         cwd: dir.path().to_string_lossy().into_owned(),
         dead: false,
         program: None,
@@ -1253,6 +1256,7 @@ fn a_restarted_worker_journals_no_hook_record_the_history_already_holds() {
     let dir = directory.path();
     // A pid no process has: no host to ask, no working directory to read.
     let record = |session: &str, state: State, activity: Activity, updated_ms: i64| HookRecord {
+        shared: false,
         provider: "agy".into(),
         pid: u32::MAX - 1,
         process_start: "8".into(),
@@ -1310,6 +1314,7 @@ fn an_exited_agents_hook_record_is_placed_where_its_hook_ran() {
     fs::create_dir_all(project.join(".git")).unwrap();
     // A pid no process has: the agent exited before the worker read it.
     let record = HookRecord {
+        shared: false,
         provider: "agy".into(),
         pid: u32::MAX - 2,
         process_start: "9".into(),

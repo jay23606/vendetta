@@ -312,6 +312,15 @@ pub trait Plugin: Send + Sync {
         None
     }
 
+    /// What the prompt on `screen`, a shared server's terminal, holds of
+    /// `text`: `Absent` for an empty one that would take a paste, where
+    /// `text` is then pasted; `InPrompt` for one that has the keys and holds
+    /// `text` alone, where Enter is then pressed. `None` for anything else,
+    /// and nothing is typed.
+    fn holds(&self, _screen: &crate::native::Drawn, _text: &str) -> Option<crate::native::Typed> {
+        None
+    }
+
     /// How a launch runs without approval prompts, as a sandbox's agents do.
     fn unattended(&self) -> Unattended {
         Unattended::default()
@@ -442,6 +451,27 @@ pub trait Plugin: Send + Sync {
     /// may record its hooks.
     fn records_hooks(&self, _name: &str, _command_line: &[u8]) -> bool {
         true
+    }
+
+    /// What each of `query.clients` that is a client of `query.server` shows,
+    /// for a harness that declares `shared_server`: none where that is not
+    /// certain. Bounded below the call's deadline.
+    fn clients(&self, _query: &crate::wire::ClientsQuery) -> Result<crate::wire::Clients> {
+        Ok(crate::wire::Clients::default())
+    }
+
+    /// Ends `turn`, which a server that `shared_server` declares runs, and
+    /// returns once it has ended or none was running. Bounded below the
+    /// call's deadline.
+    fn end_turn(&self, _turn: &crate::wire::SharedTurn) -> Result<()> {
+        bail!("unsupported: it ends no turn of a shared server")
+    }
+
+    /// Gives `prompt` to a conversation that a server `shared_server` declares
+    /// runs; `Typed` leaves it to the terminal. Bounded below the call's
+    /// deadline.
+    fn prompt(&self, _prompt: &crate::wire::SharedPrompt) -> Result<crate::wire::Took> {
+        Ok(crate::wire::Took::Typed { switches: false })
     }
 
     /// Its slash commands, and whether they came from the running agent.

@@ -4,6 +4,8 @@
 //! failed, sent again once it takes input.
 
 use super::*;
+use vendetta_agents::agents::stopping;
+use vendetta_harness::wire::Process;
 use vendetta_protocol::rpc::agents::{RestartAgent, Restarted};
 
 pub(super) const METHODS: &[Method] = &[("restart_agent", restart_agent)];
@@ -147,7 +149,16 @@ impl Control {
         } else {
             Vec::new()
         };
+        let stopped = Process {
+            pid: agent.pid,
+            start: identity.start.clone(),
+        };
+        let idle = matches!(agent.state, State::Idle | State::Input | State::Limited)
+            && agent.background.is_none();
+        let ended = stopping::begin(keys[1], agent.provider.as_str(), &stopped, &*self.terminals);
+        let continues = ended.and_then(|ended| ended.continues(idle));
         if let Err(error) = process.terminate() {
+            stopping::forget(keys[1]);
             let _ = vendetta_agents::agents::bindings::unpause(
                 &paused,
                 &[keys[0].into(), keys[1].into()],
@@ -215,6 +226,7 @@ impl Control {
             target: Some(receipt.target),
             conversation_key: Some(conversation),
             resending: Some(resent),
+            continues: continues.map(str::to_owned),
             ..Restarted::default()
         })
     }

@@ -1850,9 +1850,10 @@ agent is not the process the Stop reached, such as a new run of its conversation
 
 `restart {topic, force?}` stops the chat's agent and resumes its conversation in the same
 chat on the harness build a launch starts now (`restart_agent`); messages it still held are
-sent again once it takes input. It replies `{resending}`, how many. Refused, `ok: false`
-with a message starting `busy:`, while it works or a question or approval is open: clients
-ask (the kit's `force_restart_prompt`) and send `restart {topic, force: true}`.
+sent again once it takes input. It replies `{resending, continues?}`: how many, and
+why what it was doing goes on, or may, without it. Refused, `ok: false` with a message
+starting `busy:`, while it works or a question or approval is open: clients ask (the kit's
+`force_restart_prompt`) and send `restart {topic, force: true}`.
 
 `interrupt {topic}` ends the agent's current turn, as Escape does in its
 terminal (`interrupt_agent`); the agent keeps running and waits for the next

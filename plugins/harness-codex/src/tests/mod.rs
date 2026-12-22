@@ -126,6 +126,37 @@ fn a_rewrite_runs_exec_ephemeral_without_the_users_config() {
     assert_eq!(command.stdin.as_deref(), Some("Rewrite this"));
 }
 
+/// Codex 0.179 logs a prompt as a completed item, not a `user_message`.
+#[test]
+fn a_prompt_reads_the_same_in_either_format_codex_logs_it_in() {
+    use vendetta_harness::Plugin;
+    let item = |kind: &str, content: serde_json::Value| {
+        serde_json::json!({"type":"event_msg","payload":{
+            "type":"item_completed","thread_id":"t","turn_id":"u",
+            "item":{"type":kind,"id":"i","client_id":"c","content":content}}})
+    };
+    let text = |text: &str| serde_json::json!({"type":"text","text":text,"text_elements":[]});
+    let image = serde_json::json!({"type":"local_image","path":"/tmp/a.png"});
+    let older = serde_json::json!({"type":"event_msg","payload":{"type":"user_message","message":"Fix it"}});
+    for prompt in [
+        older,
+        item(
+            "UserMessage",
+            serde_json::json!([image, text("Fix "), text("it")]),
+        ),
+    ] {
+        assert_eq!(Codex.user_text(&prompt).as_deref(), Some("Fix it"));
+        assert!(Codex.is_user_input(&prompt) && Codex.is_logged_prompt(&prompt));
+        assert!(Codex.reminder_content(&prompt).is_some());
+    }
+    let reply = item(
+        "AgentMessage",
+        serde_json::json!([{"type":"Text","text":"Done"}]),
+    );
+    assert_eq!(Codex.user_text(&reply), None);
+    assert!(!Codex.is_user_input(&reply) && Codex.reminder_content(&reply).is_none());
+}
+
 #[test]
 fn workflows_go_in_as_developer_instructions_one_toml_string() {
     use vendetta_harness::Plugin;
@@ -142,7 +173,10 @@ fn workflows_go_in_as_developer_instructions_one_toml_string() {
 #[test]
 fn a_hook_run_under_the_configured_program_or_plain_codex_is_codexs_agent() {
     use std::collections::{BTreeMap, HashMap};
-    use vendetta_harness::{Plugin, detect, hooks::ancestor};
+    use vendetta_harness::{
+        Plugin, detect,
+        hooks::{Holder, holder},
+    };
     let tree = |agent: &str| {
         HashMap::from([
             (1, (1, "systemd".to_owned())),
@@ -164,14 +198,17 @@ fn a_hook_run_under_the_configured_program_or_plain_codex_is_codexs_agent() {
     let configured = detect::own(&Codex).expect("the worker's configured program");
     // A program named other than the harness is its agent only through
     // the command its worker runs it as.
-    assert_eq!(ancestor(30, &tree("codex-b"), &Codex, &declared), None);
+    assert_eq!(holder(30, &tree("codex-b"), &Codex, &declared), None);
     assert_eq!(
-        ancestor(30, &tree("codex-b"), &Codex, &configured),
-        Some(20)
+        holder(30, &tree("codex-b"), &Codex, &configured),
+        Some(Holder::Agent(20))
     );
     // A plain codex Vendetta did not start still is.
-    assert_eq!(ancestor(30, &tree("codex"), &Codex, &declared), Some(20));
-    assert_eq!(ancestor(30, &tree("other"), &Codex, &configured), None);
+    assert_eq!(
+        holder(30, &tree("codex"), &Codex, &declared),
+        Some(Holder::Agent(20))
+    );
+    assert_eq!(holder(30, &tree("other"), &Codex, &configured), None);
     // A permission request its hook reports reads as one.
     assert_eq!(
         Codex

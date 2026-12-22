@@ -204,6 +204,8 @@ struct App {
     schedule_manager: Option<crate::scheduling_ui::Manager>,
     /// Stop results arrive here while agents shut down.
     stopping: Option<mpsc::Receiver<(bool, String)>>,
+    /// What a confirmed deletion's reply says goes on arrives here.
+    deleting: Option<(Deletion, mpsc::Receiver<Result<Option<String>>>)>,
     /// A restart's outcome arrives here.
     restarting: Option<mpsc::Receiver<Restarted>>,
     /// Who manages whom, as the worker lists it.
@@ -364,6 +366,7 @@ impl App {
             scheduler_running: false,
             schedule_manager: None,
             stopping: None,
+            deleting: None,
             restarting: None,
             teams: Teams::default(),
             team_change: None,

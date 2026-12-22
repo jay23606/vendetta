@@ -181,6 +181,33 @@ impl Harness for Echo {
     fn watch(&self, _agents: &[Watched]) -> Result<()> {
         Ok(())
     }
+    fn clients(&self, query: &crate::wire::ClientsQuery) -> Result<crate::wire::Clients> {
+        let clients = query.clients.iter().map(|client| crate::wire::Client {
+            process: client.process.clone(),
+            shows: client.title.as_ref().map(|title| crate::wire::Shown {
+                session_id: title.clone(),
+                transcript: Some("/t/s1.jsonl".into()),
+            }),
+            look: client.title.is_none(),
+        });
+        Ok(crate::wire::Clients {
+            clients: clients.collect(),
+            starting: vec![query.server.clone()],
+            silent: false,
+            watch: Some("/t/locks".into()),
+        })
+    }
+    fn end_turn(&self, turn: &crate::wire::SharedTurn) -> Result<()> {
+        ensure!(turn.session_id == "s1" && turn.all, "It does not run it");
+        Ok(())
+    }
+    fn prompt(&self, prompt: &crate::wire::SharedPrompt) -> Result<crate::wire::Took> {
+        Ok(match prompt.text.as_str() {
+            "/new" => crate::wire::Took::Typed { switches: true },
+            _ if prompt.session_id == "s1" => crate::wire::Took::Taken,
+            _ => crate::wire::Took::Refused("It does not run it".into()),
+        })
+    }
     fn launch(&self, launch: &LaunchRequest) -> Result<Arguments> {
         Ok(Arguments {
             arguments: launch
@@ -276,6 +303,16 @@ impl Harness for Echo {
     }
     fn composer(&self, screen: &str) -> Result<Option<bool>> {
         Ok((!screen.is_empty()).then(|| screen.contains('x')))
+    }
+    fn holds(
+        &self,
+        screen: &crate::native::Drawn,
+        text: &str,
+    ) -> Result<Option<crate::native::Typed>> {
+        let (column, row) = screen.cursor.context("No cursor")?;
+        let run = &screen.rows[usize::from(row)][0];
+        let holds = column == 2 && run.dim && run.background.is_some() && run.text == text;
+        Ok(holds.then_some(crate::native::Typed::InPrompt))
     }
     fn commands(&self, request: &CommandsRequest) -> Result<CommandList> {
         Ok(CommandList {
@@ -382,6 +419,7 @@ fn every_call_answers_over_the_socket_as_in_process() {
         path: Some("/t/a.jsonl".into()),
     }];
     let watched = [Watched {
+        shared: false,
         pid: 7,
         start: "8".into(),
         path: "/t/a.jsonl".into(),
@@ -465,6 +503,53 @@ fn every_call_answers_over_the_socket_as_in_process() {
             local.titles(&titles).unwrap()
         );
         harness.watch(&watched).unwrap();
+        let process = |pid: u32| crate::wire::Process {
+            pid,
+            start: format!("{pid}00"),
+        };
+        let run = crate::native::Run {
+            text: "› s1".into(),
+            background: Some("#203040".into()),
+            dim: true,
+        };
+        let screen = crate::native::Drawn {
+            rows: vec![Vec::new(), vec![run]],
+            cursor: Some((2, 1)),
+        };
+        use crate::native::Typed;
+        for (text, holds) in [("› s1", Some(Typed::InPrompt)), ("s2", None)] {
+            assert_eq!(harness.holds(&screen, text).unwrap(), holds);
+        }
+        let viewer = |pid, title: Option<&str>| crate::wire::Viewer {
+            process: process(pid),
+            title: title.map(str::to_owned),
+            known: title.map(str::to_owned),
+            screen: Some(screen.clone()),
+        };
+        let clients = crate::wire::ClientsQuery {
+            server: process(1),
+            clients: vec![viewer(2, Some("s1")), viewer(3, None)],
+        };
+        let shown = harness.clients(&clients).unwrap();
+        assert_eq!(shown, local.clients(&clients).unwrap());
+        assert!(shown.clients[0].shows.is_some() && shown.clients[1].shows.is_none());
+        let turn = |id: &str| crate::wire::SharedTurn {
+            server: process(1),
+            session_id: id.into(),
+            all: true,
+        };
+        harness.end_turn(&turn("s1")).unwrap();
+        let error = harness.end_turn(&turn("s2")).unwrap_err();
+        for (id, text) in [("s1", "hi"), ("s2", "hi"), ("s1", "/new")] {
+            let prompt = crate::wire::SharedPrompt {
+                server: process(1),
+                session_id: id.into(),
+                text: text.into(),
+            };
+            let took = harness.prompt(&prompt).unwrap();
+            assert_eq!(took, local.prompt(&prompt).unwrap());
+        }
+        assert_eq!(error_text(error), "It does not run it");
         assert_eq!(
             harness.launch(&launch).unwrap(),
             local.launch(&launch).unwrap()
@@ -598,6 +683,26 @@ fn requests_past_their_caps_are_refused_on_both_sides() {
     ];
     let error = remote.titles(&many).unwrap_err();
     assert!(error_text(error).starts_with("invalid: more than 512 titles"));
+
+    let process = crate::wire::Process {
+        pid: 1,
+        start: "100".into(),
+    };
+    let error = remote
+        .clients(&crate::wire::ClientsQuery {
+            server: process.clone(),
+            clients: vec![
+                crate::wire::Viewer {
+                    process,
+                    title: None,
+                    known: None,
+                    screen: None,
+                };
+                MAX_WATCHED + 1
+            ],
+        })
+        .unwrap_err();
+    assert!(error_text(error).starts_with("invalid: more than 256 terminals"));
 
     let long_hint = format!(
         "{{\"method\":\"locate\",\"params\":{{\"session_id\":\"s\",\"hint\":\"/{}\"}}}}\n",

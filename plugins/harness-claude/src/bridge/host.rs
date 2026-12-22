@@ -309,6 +309,7 @@ impl Host {
             provider: ID.to_string(),
             pid: self.identity.pid,
             process_start: self.identity.process_start.clone(),
+            shared: false,
             session_id: self.identity.session_id.clone(),
             state,
             activity: None,

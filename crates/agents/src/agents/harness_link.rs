@@ -102,6 +102,19 @@ pub fn later(job: impl FnOnce() + Send + 'static) -> bool {
     sender.try_send(Box::new(job)).is_ok()
 }
 
+/// Runs `job`, which calls one harness and may wait on what is not the
+/// harness's own, such as a server of the owner's, on a thread `name` of its
+/// own, so that no other call waits behind it. `false` when none started.
+pub fn aside(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
+    vendetta_instance::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let _watch = vendetta_protocol_rt::Heartbeat::new("harness call", CALL_LIMIT);
+            job();
+        })
+        .is_ok()
+}
+
 /// What `call` gives, run on the `harness-calls` thread, when it answers
 /// within `wait`; nothing otherwise. The waiting thread makes no call itself.
 pub fn within<T: Send + 'static>(

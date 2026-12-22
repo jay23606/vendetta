@@ -2,8 +2,9 @@
 //! building a plan ([`Deletion`]) from the worker's own state and carrying out
 //! one the owner confirmed.
 use crate::{
-    agents::discovery::Monitor,
+    agents::discovery::{Monitor, State},
     agents::history::Recorded as _,
+    agents::stopping,
     terminals::terminal::{Terminal, Terminals},
 };
 use anyhow::Result;
@@ -11,6 +12,7 @@ use std::{
     collections::HashSet,
     time::{Duration, Instant},
 };
+use vendetta_harness::wire::Process;
 pub use vendetta_protocol::deletion::{Deletion, Kind};
 
 /// What the worker does once conversations are deleted, past their own
@@ -282,8 +284,13 @@ impl Carry for Deletion {
 }
 
 /// Rebuilds a confirmed plan from the current state and carries it out
-/// only if it is unchanged.
-pub fn carry_out(confirmed: &Deletion, terminals: &Terminals, chooser: u32) -> Result<()> {
+/// only if it is unchanged. Why what one of its conversations was doing goes
+/// on, when it does.
+pub fn carry_out(
+    confirmed: &Deletion,
+    terminals: &Terminals,
+    chooser: u32,
+) -> Result<Option<String>> {
     let server = terminals.server_key()?;
     let mut panes = terminals.panes()?;
     Monitor::default().refresh(&mut panes);
@@ -304,7 +311,35 @@ pub fn carry_out(confirmed: &Deletion, terminals: &Terminals, chooser: u32) -> R
         "Selected panes changed; review a fresh confirmation"
     );
     vendetta_protocol_rt::deletion::validate_members(&fresh, &panes)?;
-    fresh.execute(terminals, chooser)?;
+    // Before anything ends: one refused leaves every agent at its work.
+    fresh.validate(terminals, chooser)?;
+    let stopped: Vec<(String, Process, &crate::agents::history::Entry)> = fresh
+        .entries
+        .iter()
+        .filter(|(entry, _)| !entry.exited && !entry.process_exited())
+        .map(|(entry, _)| {
+            let process = Process {
+                pid: entry.pid,
+                start: entry.process_start.clone(),
+            };
+            (crate::agents::lifecycle::process(entry), process, entry)
+        })
+        .collect();
+    let begun: Vec<(&str, &str, &Process)> = stopped
+        .iter()
+        .map(|(key, process, entry)| (key.as_str(), entry.provider.as_str(), process))
+        .collect();
+    let mut continues = None;
+    for (ended, (_, _, entry)) in stopping::begin_all(&begun, terminals).iter().zip(&stopped) {
+        let idle = matches!(entry.state, State::Idle | State::Input | State::Limited);
+        let its = ended.and_then(|ended| ended.continues(idle));
+        continues = continues.or(its.map(str::to_owned));
+    }
+    fresh.execute(terminals, chooser).inspect_err(|_| {
+        for (key, ..) in &stopped {
+            stopping::forget(key);
+        }
+    })?;
     let gone: Vec<String> = fresh
         .entries
         .iter()
@@ -319,7 +354,7 @@ pub fn carry_out(confirmed: &Deletion, terminals: &Terminals, chooser: u32) -> R
     if let Some(hook) = DELETED.get() {
         hook(&gone);
     }
-    Ok(())
+    Ok(continues)
 }
 
 /// Forgets what Vendetta holds of deleted conversations `gone`, run by

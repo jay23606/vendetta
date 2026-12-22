@@ -91,6 +91,30 @@ pub enum InterruptStep {
     Stuck { reason: String },
 }
 
+/// A terminal's screen by its cells, and the column and row of its cursor
+/// while that shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Drawn {
+    /// Each row's text, without the blanks at its end that show nothing.
+    pub rows: Vec<Vec<Run>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<(u16, u16)>,
+}
+
+/// Text of a row on one background, dim or not.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Run {
+    pub text: String,
+    /// `0` to `15`, the terminal's own palette, or `#rrggbb`; absent, the
+    /// terminal's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dim: bool,
+}
+
 /// Where text typed into an agent's prompt is, read off its screen.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]

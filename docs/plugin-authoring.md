@@ -481,8 +481,27 @@ agents' status is their transcript declares `transcript_status` and
 `open_transcript_prefix` and gives `status_records`: the worker sends it each agent's
 open transcript (`watch`), whole set each time and again after a restart, and the harness
 writes the agent's status from the transcript's tail at once, then as it grows. A harness
-that declares `completes` gives `complete_command`: the command that answers one prompt
-headless and prints the answer as plain text as it is written; narration runs it. One
+whose terminals share a background server that runs their conversations declares it as
+`detect.shared_server`, with the variable that names a tool's conversation: it is never
+listed as an agent. The worker asks `clients` what each of a server's terminals shows,
+giving their titles: when a title or the folder named in `watch` changed, and again right
+before it types. One whose title does not settle it, since any program can write a title,
+is answered with `look` and asked about again with its `screen`: its cells and, while it
+shows, its cursor. One not known
+for certain is answered with none, shown with none, and typed nothing. An agent that
+started too lately to tell whether it is a client goes in `starting`: until it tells, a
+terminal that closes leaves its turn running. A hook under the server records the
+conversation as the server's (`HookRecord::shared`), for whichever terminals show it.
+`prompt` gives a message to a conversation there, makes the request a command stands for,
+or answers that only a terminal takes the text, which is then typed. `holds` reads that
+terminal's cells and cursor before that, where only `Absent`, an empty prompt, has it
+pasted, and again before Enter, where only `InPrompt`, the prompt holding that text alone,
+has it sent. `end_turn` ends a
+turn there, and with `all` everything the conversation runs, as when its terminal is
+stopped.
+A harness that declares `completes` gives `complete_command`:
+the command that answers one prompt headless and prints the answer as plain text as it is
+written; narration runs it. One
 that declares `talks` gives `talk_command`: a voice call's model process, warm for the
 call, that reads turns and writes text and ends as JSON lines (`wire::TalkCommand`); the
 voice brain runs it. One

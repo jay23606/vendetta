@@ -541,6 +541,25 @@ fn queued_now(typed: &Typed, was: &Typed) -> bool {
     rows(typed) > rows(was)
 }
 
+/// What the prompt of `agent`'s terminal holds of `text`, as its harness reads
+/// the screen now; none when the prompt does not show or holds anything else.
+/// An error, with its `InputBlockReason`, when that is not known.
+pub fn holds(
+    agent: &Agent,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+    text: &str,
+) -> Result<Option<Typed>> {
+    let pane = crate::agents::dialogs::live(pane).context(InputBlockReason::NoTerminal)?;
+    let screen = host.screen(pane).context(InputBlockReason::ScreenUnread)?;
+    crate::agents::harness_link::link(agent.provider.as_str())
+        .and_then(|link| {
+            let screen = crate::terminals::screen::drawn(&screen);
+            link.get().holds(&screen, text)
+        })
+        .context(InputBlockReason::HarnessUnavailable)
+}
+
 /// Where a typed prompt was before it was typed, for [`confirm`] to tell
 /// an identical earlier one from it; `None` for a harness that cannot tell.
 /// An error, with its `InputBlockReason`, when that is not known: nothing may
@@ -837,6 +856,7 @@ mod tests {
             pid: 42,
             command: "agy".into(),
             title: "agy".into(),
+            title_fixed: false,
             cwd: "/tmp".into(),
             dead: false,
             program: None,
