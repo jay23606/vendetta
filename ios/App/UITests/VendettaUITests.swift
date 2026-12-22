@@ -610,23 +610,23 @@ final class VendettaUITests: XCTestCase {
         screenshot(app, "tasks-edited")
     }
 
-    func testUncertainScheduleRunsWaitForAcknowledgement() {
+    func testUncertainScheduleRunsWaitForACheck() {
         let app = launch()
         goTo(app, "more-schedules")
         let weekly = app.buttons["schedule-weekly-report"]
         XCTAssertTrue(weekly.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Needs attention"].exists)
+        XCTAssertTrue(app.staticTexts["Paused"].exists)
         weekly.tap()
-        XCTAssertFalse(app.buttons["Run Now"].isEnabled, "blocked until acknowledged")
-        app.buttons["I Checked. Acknowledge…"].tap()
-        app.buttons["Acknowledge and Enable"].tap()
+        XCTAssertFalse(app.buttons["Run Now"].isEnabled, "blocked until its last run is checked")
+        app.buttons["I Checked It"].tap()
+        app.buttons["Start Again"].tap()
         let run = app.buttons["Run Now"]
         XCTAssertTrue(run.waitForExistence(timeout: 5))
         XCTAssertTrue(run.isEnabled)
         run.tap()
         app.sheets.buttons["Run Now"].tap()
         // The mock's run outcome is uncertain: the schedule pauses again.
-        XCTAssertTrue(app.staticTexts["Paused for your check"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Paused: check the last run"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Started, outcome unknown"].waitForExistence(timeout: 5))
         screenshot(app, "schedule-uncertain")
     }

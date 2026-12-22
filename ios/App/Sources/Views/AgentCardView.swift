@@ -75,6 +75,7 @@ struct DashboardCardView: View {
         let feed = chat.map { model.feed($0.id) }
         CardBody(
             agent: agent, ended: ended, now: now,
+            active: chat.map { model.listing.lastActive($0) } ?? agent.updated_ms,
             place: feed?.place ?? PlacePart.of(sandbox: agent.sandbox, project: agent.project),
             words: feed?.words ?? RowWords(),
             doing: feed?.strip.flatMap { $0.state == .running && $0.text != AgentState.running.label ? $0.text : nil },
@@ -219,6 +220,8 @@ struct CardBody: View, Equatable {
     var agent: WireOverviewAgent
     var ended: Bool
     var now: Date
+    /// When it was last active, as the chat list counts it.
+    var active: Int64
     /// Where it runs and on what, its manager last.
     var place: [PlacePart]
     /// What waits on the owner, its team, its subagents.
@@ -251,7 +254,7 @@ struct CardBody: View, Equatable {
             && a.replyExpanded == b.replyExpanded && a.team == b.team
     }
 
-    private var ago: String { Overview.ago(agent.updated_ms, now: now) }
+    private var ago: String { Overview.ago(active, now: now) }
     private var state: AgentState { restarting ? .starting : AgentState(agent.state) }
 
     var body: some View {

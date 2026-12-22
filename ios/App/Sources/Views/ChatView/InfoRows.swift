@@ -142,15 +142,14 @@ struct InfoLimits: View {
             let now = Int64(context.date.timeIntervalSince1970 * 1000)
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 14) {
-                    heading
+                    heading(shared(now))
                     ForEach(limits) { block($0, now) }
                 }
                 .padding(.vertical, 6)
             } else {
                 Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 0) {
                     GridRow(alignment: .firstTextBaseline) {
-                        heading.gridColumnAlignment(.leading)
-                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        heading(shared(now)).gridColumnAlignment(.leading).gridCellColumns(2)
                         Text("used").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                         Text("resets in").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                     }
@@ -162,11 +161,21 @@ struct InfoLimits: View {
         }
     }
 
-    private var heading: some View { Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.ink2).fixedSize() }
+    private func heading(_ age: String?) -> some View {
+        (Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.ink2)
+            + Text(age.map { " · \($0)" } ?? "").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted))
+            .lineLimit(1).minimumScaleFactor(0.8)
+    }
+
+    /// The age all the figures share, said once beside the plan's name.
+    private func shared(_ now: Int64) -> String? {
+        let ages = Set(limits.map { age($0, now) })
+        return ages.count == 1 ? ages.first ?? nil : nil
+    }
 
     @ViewBuilder private func line(_ limit: AgentInfo.Limit, _ now: Int64) -> some View {
         let used = limit.usedPercent.map { $0 / 100 }
-        let old = age(limit, now)
+        let old = shared(now) == nil ? age(limit, now) : nil
         GridRow(alignment: .center) {
             Text(name(limit)).lineLimit(1)
             InfoBar(used: used ?? 0).frame(minWidth: 40)
@@ -191,7 +200,7 @@ struct InfoLimits: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(name(limit)).secondLine(Quiet.ink)
             InfoBar(used: (limit.usedPercent ?? 0) / 100)
-            Text(words(limit, now).joined(separator: " · ")).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
+            Text(words(limit, now, aged: shared(now) == nil).joined(separator: " · ")).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken(limit, now))
@@ -203,10 +212,10 @@ struct InfoLimits: View {
         limit.asOfMs.flatMap { now - $0 > Self.fresh ? "as of \(wordsRecordedAgo(atMs: $0, nowMs: now))" : nil }
     }
 
-    private func words(_ limit: AgentInfo.Limit, _ now: Int64) -> [String] {
+    private func words(_ limit: AgentInfo.Limit, _ now: Int64, aged: Bool = true) -> [String] {
         [
             limit.usedPercent.map { "\(InfoBar.percent($0 / 100)) used" } ?? "Not known",
-            resets(limit).map { $0 == "now" ? "resets now" : "resets in \($0)" }, age(limit, now),
+            resets(limit).map { $0 == "now" ? "resets now" : "resets in \($0)" }, aged ? age(limit, now) : nil,
         ].compactMap { $0 }
     }
 

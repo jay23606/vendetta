@@ -257,7 +257,9 @@ struct UiSpanLine: View {
     /// Lines added and removed, as a plugin words them: "+12 −3".
     private static func stats(_ span: JSON) -> Text? {
         guard let match = span["text"].string?.wholeMatch(of: #/(\+\d+) (−\d+)/#) else { return nil }
-        return (Text(match.1).foregroundStyle(Quiet.liveInk) + Text(" ") + Text(match.2).foregroundStyle(Quiet.alarmInk)).monospacedDigit()
+        // Nothing added or nothing removed is not said.
+        let parts = [(match.1, Quiet.liveInk), (match.2, Quiet.alarmInk)].filter { $0.0.dropFirst() != "0" }
+        return parts.enumerated().reduce(Text("")) { $0 + Text(($1.offset > 0 ? " " : "") + $1.element.0).foregroundStyle($1.element.1) }.monospacedDigit()
     }
 }
 
@@ -289,11 +291,14 @@ struct UiSpans: View {
                         .font(Quiet.Fonts.time)
                         .foregroundStyle(UiTone.color(span["tone"].string) ?? (strip ? Quiet.ink2 : Quiet.muted))
                         .lineLimit(1)
+                        .fixedSize(horizontal: strip, vertical: false)
                 } else {
                     Text(span["text"].string ?? "")
                         .font(span["mono"] == true ? Quiet.Fonts.time : Quiet.Fonts.meta)
                         .foregroundStyle(UiTone.color(span["tone"].string) ?? (span["faint"] == true ? Quiet.faint : Quiet.ink2))
                         .lineLimit(1)
+                        // In a strip only a name, its plain words, gives way.
+                        .fixedSize(horizontal: strip && (span["tone"].string != nil || span["faint"] == true || span["mono"] == true), vertical: false)
                 }
             }
         }

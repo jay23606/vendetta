@@ -2,7 +2,7 @@ import VendettaKit
 import SwiftUI
 
 /// Vendetta's native schedules. Failed or uncertain runs block a schedule
-/// until the owner checks the agent and acknowledges; nothing is retried.
+/// until the owner checks the agent and starts it again; nothing is retried.
 /// Shown as a day agenda: what needs a check on top, then the coming runs by day.
 struct SchedulesView: View {
     @Environment(AppModel.self) private var model
@@ -18,8 +18,8 @@ struct SchedulesView: View {
                 if let status = model.schedules {
                     if !status.running { stopped }
                     let schedules = status.schedules.filter { project == nil || $0.tmuxSession == project }
-                    let attention = schedules.filter(\.recoveryNeeded)
-                    let active = schedules.filter { !$0.recoveryNeeded && $0.enabled && !$0.consumed }
+                    let paused = schedules.filter(\.recoveryNeeded)
+                    let active = schedules.filter(\.isOn)
                     let off = schedules.filter { !$0.recoveryNeeded && (!$0.enabled || $0.consumed) }
                     if schedules.isEmpty {
                         ContentUnavailableView {
@@ -31,10 +31,10 @@ struct SchedulesView: View {
                         }
                         .padding(.top, 40)
                     }
-                    if !attention.isEmpty {
-                        ListLabel("Needs attention", count: attention.count, tint: Quiet.askInk).padding(.top, Quiet.Metrics.labelAbove)
-                        Text("Paused until you check the last run.").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-                        ForEach(attention) { ScheduleLink(schedule: $0) }
+                    if !paused.isEmpty {
+                        ListLabel("Paused", count: paused.count, tint: Quiet.askInk).padding(.top, Quiet.Metrics.labelAbove)
+                        Text("Check the last run, then start it again.").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                        ForEach(paused) { ScheduleLink(schedule: $0) }
                     }
                     ForEach(ScheduleAgenda.days(active)) { day in
                         ListLabel(ScheduleText.day(day.date)).padding(.top, Quiet.Metrics.labelAbove)
@@ -288,13 +288,20 @@ struct ScheduleDetailView: View {
     @State private var confirm: Confirmation?
 
     enum Confirmation: String, Identifiable {
-        case run, delete, acknowledge
+        case run, delete, startAgain
         var id: String { rawValue }
     }
 
     private var schedule: Schedule? { model.schedules?.schedules.first { $0.id == id } }
     /// A file schedule by its id in the file.
     private var name: String { schedule?.title ?? id }
+    /// A one-time schedule that already ran: checking its run turns nothing on.
+    private var over: Bool { schedule?.consumed == true }
+    /// What starting it again does.
+    private var startsAgain: String {
+        if over { return "It already ran, so it stays off." }
+        return schedule?.onDemand == true ? "It runs again when you or a webhook run it." : "It runs again at its next time."
+    }
 
     var body: some View {
         Group {
@@ -339,9 +346,9 @@ struct ScheduleDetailView: View {
                 Button("Delete", role: .destructive) {
                     perform("delete", ["id": .string(id)], "Schedule deleted") { dismiss() }
                 }
-            case .acknowledge:
-                Button("Acknowledge and Enable") {
-                    perform("enable", ["id": .string(id), "acknowledge_uncertain": true], "Acknowledged")
+            case .startAgain:
+                Button(over ? "Mark as Checked" : "Start Again") {
+                    perform("enable", ["id": .string(id), "acknowledge_uncertain": true], over ? "Checked" : "Started again")
                 }
             case nil: EmptyView()
             }
@@ -351,8 +358,8 @@ struct ScheduleDetailView: View {
                 Text("Starts or resumes the agent and sends the prompt once now, even if the schedule is off. A sent prompt means the agent received it, not that the work is done.")
             case .delete:
                 Text("The schedule is removed. Its run history stays.")
-            case .acknowledge:
-                Text("Only do this after checking the agent: did the last prompt arrive? Acknowledging never sends the old prompt again, and the current minute is skipped. A one-time schedule that already ran stays off.")
+            case .startAgain:
+                Text("\(startsAgain) The last prompt is not sent again.")
             case nil: EmptyView()
             }
         }
@@ -366,7 +373,7 @@ struct ScheduleDetailView: View {
         switch kind {
         case .run: return "Run \(name) now?"
         case .delete: return "Delete \(name)?"
-        case .acknowledge: return "Did you check the last run?"
+        case .startAgain: return over ? "Mark \(name) as checked?" : "Start \(name) again?"
         case nil: return ""
         }
     }
@@ -376,14 +383,14 @@ struct ScheduleDetailView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if schedule.recoveryNeeded {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("Paused for your check", systemImage: "exclamationmark.triangle")
+                        Label("Paused: check the last run", systemImage: "exclamationmark.triangle")
                             .font(Quiet.Fonts.heading)
                             .foregroundStyle(Quiet.askInk)
                         Text(recoveryText(schedule))
                             .secondFont()
                             .foregroundStyle(Quiet.ink2)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("I Checked. Acknowledge…") { confirm = .acknowledge }
+                        Button("I Checked It") { confirm = .startAgain }
                             .buttonStyle(QuietButtonStyle())
                             .disabled(busy != nil)
                             .padding(.top, 2)
@@ -415,16 +422,19 @@ struct ScheduleDetailView: View {
                         RuledRow("Next run", "When run by hand or a webhook")
                     }
                     RuledRow(label: "Enabled", divider: false) {
-                        Toggle("Enabled", isOn: enabledBinding(schedule))
-                            .labelsHidden()
-                            .disabled(busy != nil || schedule.recoveryNeeded || schedule.consumed)
+                        HStack(spacing: 8) {
+                            if schedule.recoveryNeeded { Text("Paused").foregroundStyle(Quiet.askInk) }
+                            Toggle("Enabled", isOn: enabledBinding(schedule))
+                                .labelsHidden()
+                                .disabled(busy != nil || (schedule.consumed && !schedule.recoveryNeeded))
+                        }
                     }
                 }
                 ListLabel("Agent").padding(.top, Quiet.Metrics.labelAbove)
                 RuledTable {
                     RuledRow("Conversation", schedule.target == .session ? "Resumes one conversation" : schedule.target.label)
                     if schedule.target == .reuse { reused(schedule) }
-                    RuledRow(label: "Provider") {
+                    RuledRow(label: "Harness") {
                         if let provider = schedule.provider {
                             HStack(spacing: 5) {
                                 ProviderIcon(provider: provider).accessibilityHidden(true)
@@ -465,7 +475,7 @@ struct ScheduleDetailView: View {
                 }
                 .secondFont(.medium)
                 .padding(.top, 16)
-                if schedule.recoveryNeeded { note("Runs are blocked until the last one is acknowledged.") }
+                if schedule.recoveryNeeded { note("It runs again once you have checked the last run.") }
                 ListLabel("History").padding(.top, Quiet.Metrics.labelAbove)
                 history
             }
@@ -544,16 +554,17 @@ struct ScheduleDetailView: View {
         let when = HubTimeText.within(ScheduleText.when(outcome.at))
         switch outcome.status {
         case .failed:
-            return "The last run (\(when)) failed. Check the agent before acknowledging."
+            return "The last run (\(when)) failed. Check the agent before you go on."
         default:
-            return "The last run (\(when)) may or may not have reached the agent. Check the agent's conversation before acknowledging."
+            return "The last run (\(when)) may or may not have reached the agent. Check the agent's conversation before you go on."
         }
     }
 
     private func enabledBinding(_ schedule: Schedule) -> Binding<Bool> {
         Binding(
-            get: { schedule.enabled },
+            get: { schedule.enabled && !schedule.recoveryNeeded },
             set: { on in
+                if schedule.recoveryNeeded { return confirm = .startAgain }
                 perform(on ? "enable" : "disable", ["id": .string(id)], on ? "Enabled" : "Disabled")
             })
     }
@@ -767,7 +778,7 @@ struct ScheduleEditor: View {
                 ForEach(ScheduleTarget.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             .accessibilityIdentifier("schedule-conversation")
-            Picker("Provider", selection: $provider) {
+            Picker("Harness", selection: $provider) {
                 if target == .new { Text("Default").tag("") }
                 ForEach(target.providers, id: \.self) { ProviderIcon.item($0, in: model).tag($0) }
             }
@@ -813,7 +824,7 @@ struct ScheduleEditor: View {
                 // Panes and terminals only where the person has them.
                 let terminal = model.speaksTerminal(tmuxSession.isEmpty ? nil : tmuxSession)
                 Text(
-                    (forgetsAgent ? "Changing the provider or folder starts a new agent at the next run. " : "")
+                    (forgetsAgent ? "Changing the harness or folder starts a new agent at the next run. " : "")
                         + "The first run starts an agent; later runs prompt that same one, resuming it if it exited."
                         + (terminal ? " Approvals still need you at the terminal." : ""))
             } else if model.speaksTerminal(tmuxSession.isEmpty ? nil : tmuxSession) {
