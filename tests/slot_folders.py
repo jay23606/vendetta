@@ -152,12 +152,21 @@ def leaves(directory, number):
 
 
 def main():
-    checks()
-    if sys.platform == 'linux':
+    if sys.argv[1:] == ['--portable']:
         with tempfile.TemporaryDirectory(prefix='vt-path-') as directory:
             EXTRA.update(PATH=stub_path(Path(directory) / 'bin'), VENDETTA_PORTABLE='1', VENDETTA_MAX_LOAD='100000')
-            print('-- without /proc, flock or systemd')
             checks()
+        return
+    # Both passes at once: each has a runtime folder and locks of its own.
+    portable = subprocess.Popen([sys.executable, __file__, '--portable'], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True) if sys.platform == 'linux' else None
+    try:
+        checks()
+    finally:
+        if portable:
+            said, _ = portable.communicate()
+            print(f'-- without /proc, flock or systemd\n{said}', end='')
+    assert not portable or portable.returncode == 0, 'the pass without /proc, flock or systemd failed'
 
 
 def checks():
@@ -198,10 +207,7 @@ def checks():
         pytest_bin.write_text('#!/bin/sh\necho "$XDG_RUNTIME_DIR"\n')
         pytest_bin.chmod(0o755)
         stamp = 'python3 -c "import time; print(time.time())" > /dev/null'
-        for argv in ([sys.executable, str(script)], [str(script)], ['python', str(script)],
-                     [str(pytest_bin), 'tests/x_e2e_test.py'],
-                     ['bash', '-c', f'date +%s.%N > /dev/null; {sys.executable} {script}'],
-                     ['bash', '-c', f'{stamp}; {sys.executable} {script}']):
+        def named_e2e(argv):
             if argv[0] == 'python' and not shutil.which('python'):
                 argv = ['/usr/bin/env', sys.executable, *argv[1:]]
             named = subprocess.run([str(ROOT / 'tests/slot'), '--integration', *argv],
@@ -210,6 +216,12 @@ def checks():
             assert named.stdout.strip() not in ('', str(real)), (argv, named.stdout, named.stderr)
             if argv[-1] == str(script) and argv[0] == sys.executable:
                 assert len(named.stdout.split()) == 2, ('no harness home', argv, named.stdout, named.stderr)
+
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(named_e2e, ([sys.executable, str(script)], [str(script)], ['python', str(script)],
+                     [str(pytest_bin), 'tests/x_e2e_test.py'],
+                     ['bash', '-c', f'date +%s.%N > /dev/null; {sys.executable} {script}'],
+                     ['bash', '-c', f'{stamp}; {sys.executable} {script}'])))
         print('PASS a Python check named e2e gets its own folders, however it is run, behind run.py\'s stamp too')
 
         # A web check stays a web check behind macOS's stamp, which runs python3: its lock gives
