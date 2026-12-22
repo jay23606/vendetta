@@ -315,10 +315,10 @@ final class SessionTests: XCTestCase {
         let pings = { (count: Int) in
             await eventually { factory.sent[0].filter { $0 == #"{"type":"ping"}"# }.count == count }
         }
-        let first = Task { await session.sendChecked(["type": "first"], staleAfter: 0, pingWait: 60) }
+        let first = Task { await session.sendChecked(["type": "first"], staleAfter: -1, pingWait: 60) }
         let firstWaits = await pings(1)
         XCTAssertTrue(firstWaits)
-        let second = Task { await session.sendChecked(["type": "second"], staleAfter: 0, pingWait: 60) }
+        let second = Task { await session.sendChecked(["type": "second"], staleAfter: -1, pingWait: 60) }
         let secondWaits = await pings(2)
         XCTAssertTrue(secondWaits, "each checks the link at once, not after the one before")
         // On a link that spoke lately, a message checks nothing.
@@ -341,18 +341,24 @@ final class SessionTests: XCTestCase {
         let welcome = #"{"type":"welcome","epoch":"e","seq":0}"#
         let factory = ScriptedFactory([[welcome], [welcome]])
         let session = await online(factory)
-        let message = Task { await session.sendChecked(["type": "message"], staleAfter: 0, pingWait: 60) }
+        let message = Task { await session.sendChecked(["type": "message"], staleAfter: -1, pingWait: 60) }
         let pinged = await eventually { factory.sent[0].contains(#"{"type":"ping"}"#) }
         XCTAssertTrue(pinged)
         let before = await session.last
         let request = Task { await session.send(["type": "stop"]) }
         let inLine = await eventually { await session.last != before }
         XCTAssertTrue(inLine)
+        let stop = await session.last
+        let press = Task { await session.send(["type": "press"], saysLost: true) }
+        let pressInLine = await eventually { await session.last != stop }
+        XCTAssertTrue(pressInLine)
         await session.reconnect()
         let delivery = await message.value
         XCTAssertEqual(delivery, .written)
         let taken = await request.value
         XCTAssertTrue(taken)
+        let pressed = await press.value
+        XCTAssertFalse(pressed, "an answer nothing sends again says it was not sent")
         let types = try factory.sent.map { try $0.map { try JSON.parse($0)["type"].string } }
         XCTAssertEqual(types, [["hello", "ping"], ["hello", "message"]])
         await session.stop()
@@ -365,7 +371,7 @@ final class SessionTests: XCTestCase {
         let session = await online(factory)
         let silent = factory.connections[0]
         silent.lock.withLock { silent.held = "ping" }
-        let sending = Task { await session.sendChecked(["type": "message"], staleAfter: 0, pingWait: 0, reconnectWait: 60) }
+        let sending = Task { await session.sendChecked(["type": "message"], staleAfter: -1, pingWait: 0, reconnectWait: 60) }
         let pinged = await eventually { silent.lock.withLock { silent.asked == 2 } }
         XCTAssertTrue(pinged)
         await session.reconnect()
@@ -386,7 +392,7 @@ final class SessionTests: XCTestCase {
     func testASilentLinkThatAnswersItsPingTakesTheSend() async throws {
         let factory = ScriptedFactory([[#"{"type":"welcome","epoch":"e","seq":0}"#]])
         let session = await online(factory)
-        let sending = Task { await session.sendChecked(["type": "send", "client_id": "c1", "text": "hi"], staleAfter: 0) }
+        let sending = Task { await session.sendChecked(["type": "send", "client_id": "c1", "text": "hi"], staleAfter: -1) }
         let pinged = await eventually { factory.sent[0].contains(#"{"type":"ping"}"#) }
         XCTAssertTrue(pinged)
         factory.connections[0].reply(#"{"type":"pong"}"#)
@@ -421,7 +427,7 @@ final class SessionTests: XCTestCase {
         let factory = ScriptedFactory([[welcome], [welcome]])
         let session = await online(factory)
         let delivery = await session.sendChecked(
-            ["type": "send", "client_id": "c1", "text": "hi"], staleAfter: 0, pingWait: 0.3, reconnectWait: 3)
+            ["type": "send", "client_id": "c1", "text": "hi"], staleAfter: -1, pingWait: 0.3, reconnectWait: 3)
         XCTAssertEqual(delivery, .written)
         XCTAssertTrue(factory.firstClosed)
         XCTAssertEqual(factory.connections.count, 2)

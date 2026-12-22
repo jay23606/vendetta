@@ -192,11 +192,16 @@ public actor Session {
     }
 
     /// Send a request on the live connection; false when offline. One whose connection ends while it waits
-    /// its turn is lost with it, as one just written to it: the caller hears of both as the link changes.
+    /// its turn is lost with it. That is true as for one just written to it, which is lost too: whoever asks
+    /// again once the link is back must not hear of the first by then. With `saysLost`, it is false.
     @discardableResult
-    public func send(_ frame: JSON) async -> Bool {
+    public func send(_ frame: JSON, saysLost: Bool = false) async -> Bool {
         guard state == .online, let socket else { return false }
-        return await write(frame, on: socket) != .unconfirmed
+        switch await write(frame, on: socket) {
+        case .written: return true
+        case .notSent: return !saysLost
+        case .unconfirmed: return false
+        }
     }
 
     /// Sends a message the owner wrote, checking the link first when it has

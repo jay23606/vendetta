@@ -766,10 +766,11 @@ extension AppModel {
     }
 
     /// Frames go out in the order they are sent, all at one priority so none passes another on its way to the session.
+    /// `saysLost`: false also when its link ended before it was written, for what nothing sends again.
     @discardableResult
-    func send(_ frame: JSON) -> Task<Bool, Never> {
+    func send(_ frame: JSON, saysLost: Bool = false) -> Task<Bool, Never> {
         let session = session
-        return Task(priority: .userInitiated) { await session?.send(frame) ?? false }
+        return Task(priority: .userInitiated) { await session?.send(frame, saysLost: saysLost) ?? false }
     }
 
     /// Sends a message the owner wrote, checking a silent link first.
