@@ -83,8 +83,8 @@ export function useChatScroll({
   const followed = useRef(-1);
   /** Where the chat was scrolled to when last drawn or scrolled. */
   const stood = useRef(0);
-  /** The newest request in sight to answer: how far down the chat its answers end, and how much of the chat shows. */
-  const asked = useRef<{ box: Element; foot: number; height: number } | undefined>(undefined);
+  /** The newest request in sight to answer: how far down the chat its answers end, how much of the chat shows, and from where. */
+  const asked = useRef<{ box: Element; foot: number; height: number; from: number } | undefined>(undefined);
   /** The requests that stood when the end was last followed: another one is new, and shown. A row is laid out in full only
    * once on screen, so the newest counts as shown when all its answers are. */
   const met = useRef<ReadonlySet<string>>(new Set());
@@ -99,7 +99,7 @@ export function useChatScroll({
     for (const { box, request } of open) {
       const { top, bottom: foot } = box.getBoundingClientRect();
       if (reader || foot < view.bottom + 1) seen.add(request);
-      if (foot > view.top && top < view.bottom) asked.current = { box, foot: foot - view.top + el.scrollTop, height: el.clientHeight };
+      if (foot > view.top && top < view.bottom) asked.current = { box, foot: foot - view.top + el.scrollTop, height: el.clientHeight, from: el.scrollTop };
     }
     met.current = seen;
   }, []);
@@ -128,10 +128,13 @@ export function useChatScroll({
     const foot = kept.box.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop;
     const moved = foot - kept.foot - (el.clientHeight - kept.height);
     if (Math.abs(moved) >= 1) {
-      Object.assign(kept, { foot, height: el.clientHeight });
-      scrollOurselves(el, () => (el.scrollTop += moved));
+      // From where it was kept: the browser may have scrolled for the same change already.
+      const to = kept.from + moved;
+      scrollOurselves(el, () => (el.scrollTop = to));
       followed.current = stood.current = el.scrollTop;
+      Object.assign(kept, { foot, height: el.clientHeight });
     }
+    kept.from = el.scrollTop;
     setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
   }, [keep, scrollToBottom]);
 

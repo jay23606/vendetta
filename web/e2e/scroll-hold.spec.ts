@@ -167,6 +167,10 @@ test("a request in sight stays where it is as text grows below it; a new one is 
   await expect(jump).toHaveCount(0);
   await tap(second);
   await expect(cards).toHaveCount(1);
+  // Its agent goes on and ends its turn: the line that says so comes and goes, and moves the card.
+  const working = page.locator(".strip__text", { hasText: "Working" });
+  await expect(working).toBeVisible();
+  await expect(working).toHaveCount(0);
 
   // Grown past the last one, answering it follows the end again.
   const more = await live({ message: { topic: "t4", text: "Line 0 again." } });
