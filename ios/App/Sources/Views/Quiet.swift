@@ -569,7 +569,7 @@ extension View {
 
     /// A list's own separator run on to the screen's edge, as `rowRule`'s does.
     func rowSeparatorToEdge() -> some View {
-        alignmentGuide(.listRowSeparatorTrailing) { $0.width + Quiet.Metrics.side }
+        frame(maxWidth: .infinity, alignment: .leading).alignmentGuide(.listRowSeparatorTrailing) { $0.width + Quiet.Metrics.side }
     }
 
     /// The hairline under a list row, from where its words start to the screen's edge.
