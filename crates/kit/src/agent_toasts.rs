@@ -231,8 +231,11 @@ mod tests {
     #[test]
     fn toasts_say_what_the_fixture_says() {
         for case in fixture().toasts {
-            let got = agent_toast(&case.action, case.outcome, &case.message, &case.subject)
-                .map(|t| (t.text, t.tone));
+            let got = agent_toast(&case.action, case.outcome, &case.message, &case.subject);
+            if let Some(toast) = &got {
+                assert_eq!(toast.stays, toast.tone == "warning", "{}", toast.text);
+            }
+            let got = got.map(|t| (t.text, t.tone));
             assert_eq!(got, case.toast, "{} {:?}", case.action, case.outcome);
         }
     }
