@@ -63,7 +63,7 @@ test("the Changes action shows its count, and the list filters and searches", as
   await expect(file(page, "web/src/model/backoff.ts")).toContainText("web/src/model/retry.ts");
 });
 
-test("deleted chats' open changes are listed from the header and closed together", async ({ page }) => {
+test("deleted chats' open changes are listed and closed together", async ({ page }) => {
   await open(page, "#/p/diff/changes");
   await expect(changeRows(page)).toHaveCount(5);
   const listed = list(page).getByRole("button", { name: /from deleted chats$/ });

@@ -292,7 +292,7 @@ fn the_owner_closes_the_open_changes_of_deleted_chats_together() {
     let mut rig = rig.restarted(Some(&[]));
     assert!(rig.close_button().is_none());
     let page = rig.page("changes");
-    assert!(page["nodes"]["head"].get("trailing").is_none());
+    assert!(page["nodes"].get("deleted").is_none());
     assert_eq!(
         page["nodes"]["filters"]["facets"].as_array().unwrap().len(),
         3
@@ -304,9 +304,10 @@ fn the_owner_closes_the_open_changes_of_deleted_chats_together() {
     rig.journal(&[receipt(KEY, "deleted")]);
     rig.deletions();
     let page = rig.page("changes");
-    // The header's button lists them: the filter picks their rows, and the
+    // A button lists them: the filter picks their rows, and the
     // button that closes them.
-    let list = &page["nodes"][page["nodes"]["head"]["trailing"][0].as_str().unwrap()];
+    assert_eq!(page["nodes"]["top"]["children"][2], "deleted");
+    let list = &page["nodes"]["deleted-list"];
     assert_eq!(list["label"], "3 from deleted chats");
     assert_eq!(
         list["on"]["filter"],
@@ -319,7 +320,10 @@ fn the_owner_closes_the_open_changes_of_deleted_chats_together() {
         .collect();
     assert_eq!(shown, [&*gone1, &*gone2, &*there].into());
     let (key, button) = rig.close_button().unwrap();
-    assert_eq!(page["nodes"]["top"]["children"][2], key);
+    assert_eq!(
+        page["nodes"]["deleted"]["children"],
+        json!(["deleted-list", key])
+    );
     assert_eq!(button["only"], json!({"chat": ["gone", "there"]}));
     let ask = &button["ask"];
     assert_eq!(

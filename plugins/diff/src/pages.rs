@@ -140,13 +140,14 @@ impl<'a> OfDeleted<'a> {
         digest[..6].iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    /// The header's button that lists them, and the one over that list that
-    /// closes them, saying how many of each first.
-    fn nodes(&self) -> [(String, Value); 2] {
+    /// The button that lists them, and beside it, over that list, the one that
+    /// closes them, saying how many of each first. In the page, not its
+    /// header, whose buttons on a phone set no filter.
+    fn nodes(&self) -> [(String, Value); 3] {
         let (gone, there, all) = (self.gone.len(), self.there.len(), self.count());
         let changes = |count| plural(count, "change", "changes");
         let list = json!({"kind": "button", "label": format!("{all} from deleted chats"),
-            "style": "ghost", "on": {"filter": {"state": ["open"], (CHAT): [GONE, THERE],
+            "style": "secondary", "on": {"filter": {"state": ["open"], (CHAT): [GONE, THERE],
                 "project": [], "agent": []}}});
         let set = self.set();
         let mut text = Vec::new();
@@ -182,7 +183,13 @@ impl<'a> OfDeleted<'a> {
                 "note": "This counts every project. No branch, work tree or commit is deleted, and closed changes stay listed under Closed.",
                 "cancel": "Cancel", "choices": choices}});
         // Keyed by what it closes: another set is another button.
-        [("deleted".into(), list), (format!("close:{set}"), close)]
+        let (list_key, close_key) = ("deleted-list", format!("close:{set}"));
+        let row = json!({"kind": "stack", "axis": "row", "children": [list_key, close_key]});
+        [
+            ("deleted".into(), row),
+            (list_key.into(), list),
+            (close_key, close),
+        ]
     }
 }
 
@@ -244,18 +251,17 @@ pub fn changes(all: &BTreeMap<String, Change>, context: &Context) -> Value {
     if commented > 0 {
         subtitle.push_str(&format!(" · {commented} with open comments"));
     }
-    let mut head = json!({"kind": "header", "title": "Changes", "subtitle": subtitle,
-        "search": true, "search_label": "Search changes"});
+    nodes.insert(
+        "head".into(),
+        json!({"kind": "header", "title": "Changes", "subtitle": subtitle, "search": true,
+            "search_label": "Search changes"}),
+    );
     let deleted = OfDeleted::read(all, context);
     let mut top = vec![json!("head"), json!("filters")];
     if deleted.count() > 0 {
-        let [(list, lists), (close, closes)] = deleted.nodes();
-        head["trailing"] = json!([list]);
-        top.push(json!(close));
-        nodes.insert(list, lists);
-        nodes.insert(close, closes);
+        top.push(json!("deleted"));
+        nodes.extend(deleted.nodes());
     }
-    nodes.insert("head".into(), head);
     // The projects and agents of the most recently active changes first, as many as
     // the worker's node bound holds; the rest are found by searching their names.
     let mut seen = HashSet::new();

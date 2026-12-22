@@ -789,14 +789,14 @@ export const changesBadge = () => world.filter((c) => !c.hidden && c.state === "
 /** A change's row: its title over branch, state, counts, open comments, and age, as the plugin's. */
 const ofDeleted = (c: Change) => !c.hidden && c.state === "open" && c.deleted !== undefined;
 
-/** The header's button listing deleted chats' open changes, and the one that closes them, as the plugin publishes them (`pages.rs`, `OfDeleted`). */
+/** The button listing deleted chats' open changes, and the one that closes them, as the plugin publishes them (`pages.rs`, `OfDeleted`). */
 function deletedNodes(gone: number, there: number): { list: J; close: J } {
   const all = gone + there;
   const only = { chat: ["gone", "there"] };
   const choice = (label: string, close: string) => ({ label, on: { action: "close_deleted", args: { close } } });
   const text = [...(gone ? [`Branch gone: ${plural(gone, "change")}.`] : []), ...(there ? [`Branch still there: ${plural(there, "change")}, which may hold work that is not merged.`] : [])];
   return {
-    list: { kind: "button", label: `${all} from deleted chats`, style: "ghost", on: { filter: { state: ["open"], ...only, project: [], agent: [] } } },
+    list: { kind: "button", label: `${all} from deleted chats`, style: "secondary", on: { filter: { state: ["open"], ...only, project: [], agent: [] } } },
     close: {
       kind: "button",
       label: `Close ${plural(all, "change")}…`,
@@ -850,10 +850,10 @@ function listPage(): J {
   if (gone + there) {
     const { list, close } = deletedNodes(gone, there);
     const key = `close:${gone}:${there}`;
-    nodes.deleted = list;
+    nodes.deleted = { kind: "stack", axis: "row", children: ["deleted-list", key] };
+    nodes["deleted-list"] = list;
     nodes[key] = close;
-    nodes.head.trailing = ["deleted"];
-    nodes.top.children.splice(2, 0, key);
+    nodes.top.children.splice(2, 0, "deleted");
     nodes.filters.facets.push({ id: "chat", label: "Deleted chat", style: "menu", options: [{ value: "gone", label: "Branch gone" }, { value: "there", label: "Branch still there" }] });
   }
   return { title: "Changes", root: "top", nodes };
