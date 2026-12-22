@@ -365,9 +365,10 @@ struct ForwardSheet: View {
     @Environment(\.dismiss) private var dismiss
     let draft: String
     @State private var query = ""
+    /// Those that match; nil before the first look.
+    @State private var live: [Topic]?
 
     var body: some View {
-        let live = model.listing.tree(filter: query, exited: false).sections.flatMap(\.topics).filter { $0.state != .exited }
         NavigationStack {
             List {
                 Group {
@@ -380,9 +381,9 @@ struct ForwardSheet: View {
                     } footer: {
                         Text("It goes in the chat's message box, after anything already there. Nothing is sent until you send it.")
                     }
-                    if !live.isEmpty {
+                    if let live, !live.isEmpty {
                         Section(label: "Agents") { ForEach(live) { row($0) } }
-                    } else {
+                    } else if live != nil {
                         EmptyState(
                             query.isEmpty ? "No live agents" : "No matches",
                             query.isEmpty ? "Start an agent, or use New agent on the page." : "No live agent matches “\(query)”.", among: true)
@@ -397,6 +398,9 @@ struct ForwardSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+        }
+        .onChange(of: ChatsAsked(listing: model.listing, query: query), initial: true) { _, asked in
+            live = asked.agents(exited: false).filter { $0.state != .exited }
         }
     }
 

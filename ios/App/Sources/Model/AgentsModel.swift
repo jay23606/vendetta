@@ -9,7 +9,7 @@ extension AppModel {
     // MARK: Agents
 
     /// The project lists title `title`: one another person shares names its sharer (`ProjectGroup.title`).
-    func projectGroup(_ title: String) -> ProjectGroup? { listing.groups.values.first { $0.title == title } }
+    func projectGroup(_ title: String) -> ProjectGroup? { listing.roll.groups[title] }
 
     /// Whether New agent starts one in the project titled `title`: at its sharer's only while they answer.
     func startsAgents(in title: String) -> Bool { projectGroup(title)?.startsAgents ?? true }
@@ -17,7 +17,7 @@ extension AppModel {
     /// Whether a project runs in a sandbox, as its group or its record says.
     func isSandboxProject(_ name: String) -> Bool {
         // By its chats' sandbox, or with none yet, by its record starting in one.
-        listing.groups.values.contains { $0.title == name && $0.sandbox != nil }
+        projectGroup(name)?.sandbox != nil
             || record(name).map { record in record.places.first { $0.place == record.defaultPlace }?.kind == .sandbox } ?? false
     }
 

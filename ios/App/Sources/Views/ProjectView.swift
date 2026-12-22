@@ -16,30 +16,51 @@ struct ProjectView: View {
     @State private var query = ""
     /// How its agents stand, whatever is searched for: worked out as chats change, never while drawing.
     @State private var standing = ""
+    /// Its agents and ended conversations that match, likewise; nil before the first look.
+    @State private var found: Found?
 
-    private struct Standing: Equatable {
-        var listing: Listing, groups: [StateGroup], resuming: Set<String>, placed: TreeSection?
+    private struct Asked: Equatable {
+        var project: String, listing: Listing, groups: [StateGroup], resuming: Set<String>, placed: TreeSection?
+        var history: [HistoryEntry], query: String
+
+        /// Declared agents with no chat yet show from the project's file, in their teams.
+        var whole: TreeSection? {
+            placed ?? listing.tree(starting: resuming, project: project).sections.first { $0.title == project }
+        }
     }
 
-    /// Declared agents with no chat yet show from the project's file, in their teams.
-    private var whole: TreeSection? {
-        model.placed[project]
-            ?? model.listing.tree(starting: model.resumingTopics, project: project).sections.first { $0.title == project }
+    private struct Found {
+        var section: TreeSection?
+        /// Its chats, each once, by id.
+        var chats: [String]
+        /// Exited conversations without a chat here, ready to resume.
+        var ended: [HistoryEntry]
+
+        init(_ asked: Asked, whole: TreeSection?) {
+            section = whole.map { $0.matching(asked.query) }
+            chats = section?.topics.map(\.id) ?? []
+            let held = Set(chats)
+            ended = asked.history.filter { entry in
+                entry.exited && entry.projectTitle == asked.project && !(entry.topic.map(held.contains) ?? false)
+                    && TreeSection.matches(entry.title, asked.query)
+            }
+        }
+    }
+
+    private var asked: Asked {
+        Asked(
+            project: project, listing: model.listing, groups: model.liveGroups, resuming: model.resumingTopics,
+            placed: model.placed[project], history: model.history, query: query)
     }
     /// Managers whose teams are folded, as the chat list keeps them.
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
 
     var body: some View {
-        let section = whole.map { $0.matching(query) }
+        let section = found?.section
         let files = model.projectFiles.files(in: project)
-        let topics = section?.topics ?? []
+        let chats = found?.chats ?? []
         let allRows = section?.rows ?? []
-        let chats = Set(topics.map(\.id))
-        // Exited conversations without a chat here, ready to resume.
-        let resumable = model.history.filter { entry in
-            entry.exited && entry.projectTitle == project && !(entry.topic.map(chats.contains) ?? false)
-                && TreeSection.matches(entry.title, query)
-        }
+        let resumable = found?.ended ?? []
         let pinned = model.pins.pinned(project: project)
         List {
             // The head: who shares it, straight under the search field.
@@ -74,7 +95,7 @@ struct ProjectView: View {
                             } : nil)
                         }
                     } header: {
-                        let label = ListLabel("Agents", count: allRows.flatMap { [$0.topic] + $0.members }.once.count)
+                        let label = ListLabel("Agents", count: chats.count)
                         let said = Text(standing).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
                             .accessibilityIdentifier("project-standing")
                         ViewThatFits(in: .horizontal) {
@@ -105,9 +126,11 @@ struct ProjectView: View {
                 }
             }
             .quietListRows()
-            if topics.isEmpty && resumable.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            if found == nil {
+                EmptyView()
+            } else if chats.isEmpty && resumable.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 EmptyState("No matches", "No agent here matches “\(query)”.", among: true).quietListRows()
-            } else if topics.isEmpty && resumable.isEmpty {
+            } else if chats.isEmpty && resumable.isEmpty {
                 EmptyState("No agents in \(name)", among: true) {
                     if startsAgents { Button("New agent") { newAgent = true }.buttonStyle(QuietButtonStyle(primary: true)) }
                 }
@@ -196,14 +219,14 @@ struct ProjectView: View {
         } message: {
             Text(model.resumeWording(project))
         }
-        .onChange(
-            of: Standing(listing: model.listing, groups: model.liveGroups, resuming: model.resumingTopics, placed: model.placed[project]), initial: true
-        ) {
-            standing = model.standing(Set((whole?.rows ?? []).flatMap { [$0.topic.id] + $0.members.map(\.id) }))
+        .onChange(of: asked, initial: true) { _, asked in
+            let whole = asked.whole
+            found = Found(asked, whole: whole)
+            standing = model.standing(Set(whole?.topics.map(\.id) ?? []))
         }
         .refreshable { await model.refreshHistory() }
         .task { await model.refreshHistory() }
-        .animation(.quietMotion, value: topics.map(\.id))
+        .animation(.quietMotion, value: chats)
         .modifier(ChatModalHost())
         // A container: on iOS 27 an identifier on a group replaces its parts' own.
         .accessibilityElement(children: .contain)
@@ -247,9 +270,7 @@ struct ProjectView: View {
     /// Who shares this project with this person, or whom its chats are shared with.
     private var sharedLine: String? {
         if let by = group?.sharedBy { return "Shared by \(by)" }
-        let chats = model.listing.topics.values.filter { model.listing.projectName($0) == project }
-        var seen = Set<String>()
-        return sharedWith(chats.flatMap(\.shares).filter { seen.insert($0.id).inserted })
+        return sharedWith(model.listing.roll.shares[project] ?? [])
     }
 
     /// The project's own tasks and schedules, each a row with how many it has; `more` rows follow.

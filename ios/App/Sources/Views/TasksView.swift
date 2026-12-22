@@ -563,6 +563,8 @@ struct TaskEditor: View {
     @State private var deadline = DateChoice()
     /// The project it's filed under; empty is personal.
     @State private var project = ""
+    /// The projects to file it under, worked out as they change and never while drawing.
+    @State private var projectChoices: [String] = []
     @State private var saving = false
     @FocusState private var titleFocused: Bool
 
@@ -681,6 +683,11 @@ struct TaskEditor: View {
             }
             .interactiveDismissDisabled(saving)
             .onAppear(perform: load)
+            .onChange(
+                of: Asked(listing: model.listing, projects: model.projects, tasks: model.tasks?.tasks ?? [], project: project), initial: true
+            ) { _, asked in
+                projectChoices = Self.choices(asked)
+            }
             .keepsDraft(draftName) { opened.flatMap { $0 == draft ? nil : draft } }
         }
     }
@@ -706,10 +713,14 @@ struct TaskEditor: View {
     private var trimmed: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedNotes: String { notes.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private struct Asked: Equatable {
+        var listing: Listing, projects: [ProjectSession], tasks: [PersonalTask], project: String
+    }
+
     /// Projects with agents or sessions, and any a task already names.
-    private var projectChoices: [String] {
-        let names = model.listing.tree().sections.map(\.title) + model.projects.map(\.name)
-            + (model.tasks?.tasks.flatMap(\.projectIds) ?? []) + [project]
+    private static func choices(_ asked: Asked) -> [String] {
+        let names = asked.listing.tree().sections.map(\.title) + asked.projects.map(\.name)
+            + asked.tasks.flatMap(\.projectIds) + [asked.project]
         return Set(names.filter { !$0.isEmpty && $0 != "Master" }).sorted {
             $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
         }

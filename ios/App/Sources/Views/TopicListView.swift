@@ -77,7 +77,7 @@ struct TopicListView: View {
             }
         }
         .refreshable { model.reconnectNow() }
-        .animation(.quietMotion, value: HomeLayoutKey(model.homeListing))
+        .animation(.quietMotion, value: model.homeLayout)
         .modifier(ChatModalHost())
     }
 
@@ -280,15 +280,13 @@ private struct ChatsTabView: View, Equatable {
         selected.compactMap { model.listing.topics[$0] }.filter { !$0.master }
     }
 
-    private var colorProjects: [String] {
-        Array(Set(model.homeListing.topics.values.filter { !$0.master }.map(model.homeListing.projectName))).sorted()
-    }
+    private var colorProjects: [String] { model.homeListing.roll.projects }
 
     @ViewBuilder
     private var rows: some View {
         // The listing, not the state: the list redraws only when it would look different.
         let listing = model.homeListing
-        let master = listing.topics.values.first { $0.master }
+        let master = listing.tree().master
         if let master {
             RouteLink(route: .topic(master.id), highlight: false, button: true) {
                 TopicRow(topic: master, title: "Master", rule: false).equatable()
@@ -450,7 +448,8 @@ private struct ChatsTabView: View, Equatable {
 /// Structural equality key for Home `List` insert/delete/reorder animations.
 /// Excludes volatile streaming fields (title, state, activity, tools) so streaming ticks
 /// never rebuild `listing.tree()` or trigger whole-list implicit animations.
-private struct HomeLayoutKey: Equatable {
+/// The model works it out as the chats change (`AppModel.homeLayout`).
+struct HomeLayoutKey: Equatable {
     struct Row: Equatable {
         var id: String
         var group: String?

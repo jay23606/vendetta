@@ -32,6 +32,23 @@ final class ListingTests: XCTestCase {
         return state
     }
 
+    /// What screens ask of all the chats, from one pass over them.
+    func testARollSaysWhoWorksWhereAndForWhom() {
+        var state = self.state()
+        state.topics["b"]?.shares = [WireShareTo(id: "p2", name: "Ben"), WireShareTo(id: "p1", name: "Ana")]
+        state.topics["c"]?.shares = [WireShareTo(id: "p1", name: "Ana")]
+        state.topics["c"]?.managers = ["b"]
+        let roll = Listing(state).roll
+        XCTAssertEqual(roll.members, ["a": ["b"], "b": ["c"]])
+        XCTAssertEqual(roll.live, ["vendetta": 2, "shop": 2], "neither the Master nor an ended one")
+        XCTAssertEqual(roll.projects, ["shop", "vendetta"])
+        XCTAssertEqual(roll.own, ["shop", "vendetta"])
+        XCTAssertEqual(roll.groups["shop"]?.id, "g2")
+        XCTAssertEqual(roll.shares.mapValues { $0.map(\.name) }, ["shop": ["Ana", "Ben"]])
+        XCTAssertEqual(roll.beneath(["a"]), ["b", "c"])
+        XCTAssertEqual(roll.beneath(["c"]), [])
+    }
+
     /// A listing is made for every topic event: once warm, making one asks the
     /// kit nothing however many chats there are, working with tools or not.
     func testListingsOverTopicEventsAskTheKitNothingOnceWarm() {

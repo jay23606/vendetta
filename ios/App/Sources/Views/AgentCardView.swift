@@ -20,18 +20,8 @@ struct CardAction: Equatable {
 }
 
 /// The agent's newest completed reply text from chat history, falling back to `overview`'s `peek`.
-private func latestFullReply(messages: [Message], agent: WireOverviewAgent) -> (text: String, fromMessagesOrPeek: Bool) {
-    for message in messages.reversed() where message.from == .agent && message.kind == .text {
-        let body: String
-        if let responses = message.responses {
-            let thinking = Set(message.thinking ?? [])
-            body = responses.enumerated().compactMap { thinking.contains($0.offset) ? nil : $0.element }
-                .joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        } else {
-            body = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if !body.isEmpty { return (body, true) }
-    }
+private func latestFullReply(_ feed: ChatFeed?, agent: WireOverviewAgent) -> (text: String, fromMessagesOrPeek: Bool) {
+    if let reply = feed?.lastReply { return (reply, true) }
     if let peek = agent.peek?.last(where: { !$0.owner && !$0.response && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
         return (peek.text.trimmingCharacters(in: .whitespacesAndNewlines), true)
     }
@@ -68,11 +58,10 @@ struct DashboardCardView: View {
         let team = pluginActions.first
         let pinned = agent.topic.map { model.pins.pinned(agent: $0) } ?? false
         let muted = chat?.muted == true || agent.muted == true
-        let feedMessages = agent.topic.map { model.feed($0).messages } ?? []
         let feed = chat.map { model.feed($0.id) }
         let away = feed?.look.state == .unknown
         let replyInfo = away || ![WireTopicState.question, .approval, .limited, .running, .starting].contains(agent.state)
-            ? latestFullReply(messages: feedMessages, agent: agent) : (text: "", fromMessagesOrPeek: false)
+            ? latestFullReply(agent.topic.map { model.feed($0) }, agent: agent) : (text: "", fromMessagesOrPeek: false)
         let deletion = chat.map { AgentDeletion.chat($0.id, title: agent.title) } ?? model.endedEntry(agent).map(AgentDeletion.init)
         CardBody(
             agent: agent, ended: ended, now: now,

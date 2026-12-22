@@ -487,9 +487,7 @@ struct NewAgentSheet: View {
     @ViewBuilder
     private var projectSection: some View {
         let managing = kind == .manager
-        let state = model.listing
-        let live = Dictionary(grouping: state.topics.values.filter { !$0.master && $0.state != .exited }, by: state.projectName)
-            .mapValues(\.count)
+        let live = model.listing.roll.live
         let found: [ProjectSession] = {
             let found = search.found
             // From a project: that one alone, unless the owner looks further.
@@ -934,6 +932,17 @@ struct TeamChoicesSheet: View {
     }
 }
 
+/// What a searchable list of agents is worked out from, as either changes and never while drawing.
+struct ChatsAsked: Equatable {
+    var listing: Listing
+    var query: String
+
+    /// The agents that match, as the chat list orders them, but `left`.
+    func agents(exited: Bool = true, but left: Set<String> = []) -> [Topic] {
+        listing.tree(filter: query, exited: exited).sections.flatMap(\.topics).filter { !left.contains($0.id) }
+    }
+}
+
 /// Chooses the agent to manage the chosen ones: any but the Master, one of
 /// them, or one in their teams at any depth, which would make a cycle. The
 /// one chosen becomes a manager if it is not one; a member becomes a sub-manager.
@@ -945,14 +954,12 @@ struct ManagerPicker: View {
     var done: () -> Void
     @State private var query = ""
     @State private var assigning: String?
+    /// Those who can, managers and others; nil before the first look.
+    @State private var found: (managers: [Topic], others: [Topic])?
 
     var body: some View {
         let state = model.listing
-        let joining = Set(members)
-        let candidates = state.tree(filter: query).sections.flatMap(\.topics)
-            .filter { candidate in !joining.contains(candidate.id) && !joining.contains { state.under(candidate.id, $0) } }
-        let managers = candidates.filter(\.manager)
-        let others = candidates.filter { !$0.manager }
+        let (managers, others) = found ?? ([], [])
         let searched = !query.trimmingCharacters(in: .whitespaces).isEmpty
         NavigationStack {
             List {
@@ -973,7 +980,7 @@ struct ManagerPicker: View {
                     }
                     .quietFormRows()
                 }
-                if candidates.isEmpty {
+                if found != nil, managers.isEmpty, others.isEmpty {
                     EmptyState(
                         searched ? "No matches" : "No agent can manage them",
                         searched ? "No agent that can manage them matches “\(query)”." : "The Master and agents in their teams can't manage them.",
@@ -991,11 +998,14 @@ struct ManagerPicker: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
+        .onChange(of: ChatsAsked(listing: state, query: query), initial: true) { _, asked in
+            let candidates = asked.agents(but: asked.listing.roll.beneath(members).union(members))
+            found = (candidates.filter(\.manager), candidates.filter { !$0.manager })
+        }
     }
 
     private func row(_ topic: Topic) -> some View {
-        let state = model.listing
-        let team = state.topics.values.filter { $0.managers.contains(topic.id) }.count
+        let team = model.listing.roll.members[topic.id]?.count ?? 0
         return Button {
             assigning = topic.id
             Task {
@@ -1060,21 +1070,24 @@ struct ManagersSheet: View {
     @State private var chosen: [String]?
     @State private var query = ""
     @State private var saving = false
+    /// The other agents that can manage it; nil before the first look.
+    @State private var found: [Topic]?
 
     var body: some View {
         let state = model.listing
         let current = state.topics[topic]?.managers ?? []
         let picked = chosen ?? current
         let theirs = current.compactMap { state.topics[$0] }
-        let others = state.tree(filter: query).sections.flatMap(\.topics)
-            .filter { $0.id != topic && !$0.master && !current.contains($0.id) && !state.under($0.id, topic) }
+        let others = found ?? []
         let searched = !query.trimmingCharacters(in: .whitespaces).isEmpty
         NavigationStack {
             List {
                 if !theirs.isEmpty {
                     Section(label: "Its managers") { ForEach(theirs) { row($0, picked: picked) } }.quietFormRows()
                 }
-                if others.isEmpty {
+                if found == nil {
+                    EmptyView()
+                } else if others.isEmpty {
                     EmptyState(
                         searched ? "No matches" : "No other agent can manage it",
                         searched ? "No other agent that can manage it matches “\(query)”." : "The Master and agents in its team can't manage it.",
@@ -1109,6 +1122,11 @@ struct ManagersSheet: View {
                     }
                 }
             }
+        }
+        .onChange(of: ChatsAsked(listing: state, query: query), initial: true) { _, asked in
+            let listing = asked.listing
+            found = asked.agents(but: listing.roll.beneath([topic]).union([topic]).union(listing.topics[topic]?.managers ?? []))
+                .filter { !$0.master }
         }
     }
 

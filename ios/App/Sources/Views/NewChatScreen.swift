@@ -83,7 +83,7 @@ struct NewChatScreen: View {
 
     /// The Master the chat list heads with: the most recently active, as an
     /// earlier, exited Master's chat may still be listed.
-    private var master: Topic? { model.listing.tree(exited: true, starting: model.resumingTopics).master }
+    private var master: Topic? { model.listing.tree().master }
 
     var body: some View {
         FullEditor(

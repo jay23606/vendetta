@@ -155,13 +155,9 @@ final class AppModel {
     @ObservationIgnored var heldList: KitChatList?
     @ObservationIgnored var holding = 0
 
-    /// Who works directly for each manager, read from the listing once until it changes.
-    @ObservationIgnored var members: [String: [String]]?
-
     var listing = Listing() {
         didSet {
             lateListing = nil
-            members = nil
             if homeCovered { regroup() } else if homeListing != listing { homeListing = listing }
             placeDeclared()
             if listing.groups != oldValue.groups { offerProjects() }
@@ -176,10 +172,17 @@ final class AppModel {
     /// for pushed screens (`ProjectView`, `ChatTitle`).
     var homeListing = Listing() {
         didSet {
+            let layout = HomeLayoutKey(homeListing)
+            if homeLayout != layout { homeLayout = layout }
+            findUnread()
             summarize()
             regroup()
         }
     }
+    /// What moves the home list's rows, worked out as its chats change.
+    var homeLayout = HomeLayoutKey(Listing())
+    /// A chat of the home list can be marked read.
+    var hasHomeUnreadChats = false
     /// The By state sections as they are now, for the Inbox tab's number and a project's screen: worked out when
     /// the chats, their states, unread or newest messages change, never while drawing.
     var liveGroups: [StateGroup] = []
@@ -216,6 +219,7 @@ final class AppModel {
             }
             if homeListing != listing { homeListing = listing }
             for feed in feeds.values { feed.showHome() }
+            findUnread()
             refreshLooks(feeds.keys)
         }
     }

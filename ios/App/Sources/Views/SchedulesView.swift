@@ -678,6 +678,8 @@ struct ScheduleEditor: View {
     @State private var filled = false
     @State private var prompt = ""
     @State private var saving = false
+    /// The projects to run it in, by name, worked out as they change and never while drawing.
+    @State private var projects: [String] = []
     /// The scheduler's reading of the draft's cron and zone.
     @State private var preview: Result<TimingPreview, AppModel.PreviewProblem>?
 
@@ -782,6 +784,7 @@ struct ScheduleEditor: View {
                 }
             }
             .onChange(of: model.projects) { fillFolder() }
+            .onChange(of: ownProjects + model.projects.map(\.name), initial: true) { _, names in projects = Set(names).sorted() }
         }
     }
 
@@ -854,7 +857,6 @@ struct ScheduleEditor: View {
                 TextField("Project (tmux session)", text: $tmuxSession)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                let projects = Set(ownProjects + model.projects.map(\.name)).sorted()
                 if !projects.isEmpty && !pinned {
                     Menu {
                         ForEach(projects, id: \.self) { name in Button(name) { tmuxSession = name } }
@@ -993,7 +995,7 @@ struct ScheduleEditor: View {
     }
 
     /// Another person's shared projects run no schedules of this one's.
-    private var ownProjects: [String] { model.listing.groups.values.filter { $0.sharedBy == nil }.map(\.name) }
+    private var ownProjects: [String] { model.listing.roll.own }
 
     /// The chosen project's folder, while the folder is one the form filled in.
     private func fillFolder() {
@@ -1005,7 +1007,7 @@ struct ScheduleEditor: View {
     private func load() {
         guard let original else {
             filled = true
-            if tmuxSession.isEmpty, let first = project ?? ownProjects.sorted().first {
+            if tmuxSession.isEmpty, let first = project ?? ownProjects.first {
                 tmuxSession = first
             }
             if model.projects.isEmpty {
