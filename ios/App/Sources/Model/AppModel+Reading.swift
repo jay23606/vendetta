@@ -400,40 +400,44 @@ extension AppModel {
         whenReady { [weak self] in self?.enterCommand(input: input) }
     }
 
-    /// Starts what a link or Siri asked for once the server has said what it offers and the app is on screen, as at
-    /// launch or while reconnecting: within as long as a tapped push waits.
+    /// Starts what a link or Siri asked for. What listens now ends at once: what is said next is meant for another.
+    /// The new one starts once the server has said what it offers and the app's own screen is in sight: not at launch
+    /// or while reconnecting, nor beneath a sheet or a picture, where nobody would see the microphone start. Within as
+    /// long as a tapped push waits, or not at all.
     private func whenReady(_ run: @escaping () -> Void) {
-        forgetAsked()
-        let expiry = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.pushWaitLimit)
+        leaveCommand()
+        endVoiceMode()
+        let until = Date(timeIntervalSinceNow: Double(Self.pushWaitLimit) / 1_000_000_000)
+        let looking = Task { [weak self] in
+            // A sheet says nothing as it closes: looked at again meanwhile.
+            while !Task.isCancelled, until > Date() {
+                self?.runAsked()
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
             guard !Task.isCancelled, let self, self.asked != nil else { return }
             self.asked = nil
             // A chat that did not open says so itself.
-            guard self.foreground, self.pendingPush == nil, self.toast == nil else { return }
+            guard self.foreground, !self.offersKnown, self.pendingPush == nil, self.toast == nil else { return }
             self.toast = Toast(text: "Couldn't reach Vendetta to start listening", isError: true)
         }
-        asked = (run, Date(timeIntervalSinceNow: Double(Self.pushWaitLimit) / 1_000_000_000), expiry)
+        asked = (run, until, looking)
         runAsked()
     }
 
-    /// The server has said what it offers, or the app is on screen again: what waited for both starts.
+    /// The server has said what it offers, the app is on screen again, or what stood over it closed: what waited for
+    /// all three starts.
     func runAsked() {
         guard foreground, let asked else { return }
         // A suspended app's clock runs late.
         guard asked.until > Date() else { return forgetAsked() }
-        guard offersKnown else { return }
+        guard offersKnown, !UIApplication.shared.covered else { return }
         forgetAsked()
-        // Beneath a sheet or a picture nobody would see the microphone start; an open line's own screen is in sight.
-        guard command != nil || !UIApplication.shared.covered else {
-            toast = Toast(text: "Listening didn't start: another screen was open", isError: true)
-            return
-        }
         asked.run()
     }
 
     /// What was asked for starts no more: it did, or the owner started or ended something themselves.
     func forgetAsked() {
-        asked?.expiry.cancel()
+        asked?.looking.cancel()
         asked = nil
     }
 

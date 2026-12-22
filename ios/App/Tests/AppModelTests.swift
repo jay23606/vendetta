@@ -919,33 +919,73 @@ final class AppModelTests: XCTestCase {
         }
     }
 
-    /// Beneath a sheet nobody would see the microphone start: what waits as one opens is dropped, and said.
+    /// Beneath a sheet nobody would see the microphone start: what was asked for starts once it closes, or not at all
+    /// when that takes too long.
     func testNothingStartsToListenBeneathASheet() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let screen = UIViewController()
         window.rootViewController = screen
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        let limit = AppModel.pushWaitLimit
+        defer {
+            AppModel.pushWaitLimit = limit
+            window.isHidden = true
+        }
         MockSocket.commandFrames = []
         let asks: [(AppModel) -> Void] = [{ $0.openVoice(topic: nil) }, { $0.openCommand(input: FakeWordInput()) }]
         for (index, ask) in asks.enumerated() {
-            let model = model()
-            ask(model)
-            screen.present(UIViewController(), animated: false)
-            model.start()
-            let dropped = await wait { model.offersKnown && model.synced && model.asked == nil }
-            XCTAssertTrue(dropped, "\(index)")
-            XCTAssertNil(model.voiceMode, "\(index)")
-            XCTAssertNil(model.command, "\(index)")
-            XCTAssertEqual(model.toast?.text, "Listening didn't start: another screen was open", "\(index)")
-            screen.dismiss(animated: false)
-            let closed = await wait { screen.presentedViewController == nil }
-            XCTAssertTrue(closed, "\(index)")
-            ask(model)
-            XCTAssertTrue(model.voiceMode != nil || model.command != nil, "\(index)")
-            if model.command == nil { model.endVoiceMode() } else { await endLine(model) }
+            for inTime in [true, false] {
+                AppModel.pushWaitLimit = inTime ? limit : 400_000_000
+                let model = model()
+                model.start()
+                let known = await wait { model.offersKnown && model.synced }
+                XCTAssertTrue(known)
+                let listens = { model.voiceMode != nil || model.command != nil }
+                screen.present(UIViewController(), animated: false)
+                ask(model)
+                XCTAssertNotNil(model.asked, "\(index)")
+                if !inTime {
+                    let over = await wait { model.asked == nil }
+                    XCTAssertTrue(over, "\(index)")
+                }
+                XCTAssertFalse(listens(), "\(index)")
+                screen.dismiss(animated: false)
+                let closed = await wait { screen.presentedViewController == nil }
+                XCTAssertTrue(closed, "\(index)")
+                if inTime {
+                    let starts = await wait { listens() }
+                    XCTAssertTrue(starts, "\(index)")
+                } else {
+                    XCTAssertFalse(listens(), "\(index)")
+                }
+                XCTAssertNil(model.toast, "\(index)")
+                if model.command == nil { model.endVoiceMode() } else { await endLine(model) }
+            }
         }
+    }
+
+    /// What listens ends as something else is asked for, though the server does not answer yet: what is said next is
+    /// meant for another.
+    func testWhatListensEndsAsSomethingElseIsAskedFor() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.offersKnown && model.synced }
+        MockSocket.commandFrames = []
+        model.startVoiceMode(topic: "t-coach", input: FakeVoiceInput())
+        XCTAssertEqual(model.voiceMode?.topic, "t-coach")
+        // Reconnecting.
+        model.offersKnown = false
+        model.openCommand(input: FakeWordInput())
+        XCTAssertNotNil(model.asked)
+        XCTAssertNil(model.voiceMode)
+        model.enterCommand(input: FakeWordInput())
+        XCTAssertNotNil(model.command)
+        model.openVoice(topic: nil)
+        XCTAssertNotNil(model.asked)
+        XCTAssertNil(model.command)
+        await endLine(model)
+        model.forgetAsked()
     }
 
     /// A server that does not answer in time is said, on screen alone, and nothing starts once it does.

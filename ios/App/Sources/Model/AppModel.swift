@@ -648,7 +648,7 @@ final class AppModel {
     /// The server has said on this connection what it offers.
     @ObservationIgnored var offersKnown = false
     /// Voice or command mode a link or Siri asked for, until it can start, and until when it still may.
-    @ObservationIgnored var asked: (run: () -> Void, until: Date, expiry: Task<Void, Never>)?
+    @ObservationIgnored var asked: (run: () -> Void, until: Date, looking: Task<Void, Never>)?
 
     struct Toast: Equatable, Identifiable {
         let id = UUID()
