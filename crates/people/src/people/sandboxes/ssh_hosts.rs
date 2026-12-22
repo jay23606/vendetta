@@ -28,7 +28,7 @@ const MAX_SYNC: u64 = 16 << 20;
 /// How a command ended: its exit code (-1 for a signal) and the last line it said.
 pub(super) struct Ended {
     pub code: i32,
-    said: String,
+    pub said: String,
 }
 
 impl Ended {
@@ -84,14 +84,43 @@ pub(super) fn run(
 }
 
 /// [`run`], an error unless it ended well.
-pub(super) fn checked(
-    command: Command,
-    stdin: Stdio,
-    stdout: Stdio,
-    deadline: Duration,
-    what: &str,
-) -> Result<()> {
-    run(command, stdin, stdout, deadline, what)?.checked(what)
+fn checked(command: Command, stdin: Stdio, deadline: Duration, what: &str) -> Result<()> {
+    run(command, stdin, Stdio::null(), deadline, what)?.checked(what)
+}
+
+/// Goes before each script that is sent something: puts its input, `$1` bytes,
+/// in the file `$f`. Inside, a lost connection reads as the input's end, so
+/// one shorter than was said ends here, whatever the script would make of it.
+/// It is read before the script takes a lock, as a run whose connection is
+/// gone may wait for its input for good.
+pub(super) const TAKE: &str = r#"n=$1; shift
+f=$(mktemp) || exit 1
+trap "rm -f $f" EXIT
+head -c "$n" > "$f" || exit 1
+got=$(wc -c < "$f")
+[ "$got" -eq "$n" ] || { echo "what was sent came cut short: $got of $n bytes" >&2; exit 1; }
+"#;
+
+/// A script run inside on a file sent there.
+pub(super) struct Sent<'a> {
+    /// The file, whole in the script's `$f`.
+    pub input: &'a Path,
+    pub script: &'a str,
+    pub args: &'a [&'a str],
+    pub root: bool,
+    pub deadline: Duration,
+    pub what: &'a str,
+}
+
+/// Runs `sent` in the running sandbox.
+pub(super) fn send(runtime: &Runtime, sandbox: &Sandbox, sent: Sent<'_>) -> Result<()> {
+    let input = File::open(sent.input)?;
+    let length = input.metadata()?.len().to_string();
+    let script = format!("{TAKE}{}", sent.script);
+    let mut command = vec!["/bin/sh", "-c", &script, "sh", &length];
+    command.extend(sent.args);
+    let command = runtime.pipe_command(&sandbox.container, sent.root, &command)?;
+    checked(command, input.into(), sent.deadline, sent.what)
 }
 
 /// The image's id, as either runtime writes it.
@@ -346,9 +375,11 @@ pub fn fingerprint(sandbox: &Sandbox) -> String {
 }
 
 /// Unpacks the copied folders beside the ones there, then puts each in its
-/// place: a copy cut off changes nothing.
-const COPY_IN: &str = r#"for d in "$@"; do rm -rf "$d.new"; done
-tar -x --no-same-owner --no-same-permissions -C / || exit 1
+/// place: a copy cut off changes nothing. A lock inside holds against an
+/// earlier one that runs on with its connection gone.
+const COPY_IN: &str = r#"exec 9</etc && flock 9 || exit 1
+for d in "$@"; do rm -rf "$d.new"; done
+tar -x --no-same-owner --no-same-permissions -C / -f "$f" || exit 1
 for d in "$@"; do chown -R root:root "$d.new" && chmod -R u=rwX,go=rX "$d.new" || exit 1; done
 for d in "$@"; do rm -rf "$d" && mv -T "$d.new" "$d" || exit 1; done"#;
 
@@ -398,36 +429,28 @@ pub fn sync(runtime: &Runtime, sandbox: &Sandbox) -> Result<()> {
             mounts.push(mount);
         }
         // Only the copied folders: the folders above them, `/` itself, stay as they are.
+        let packed = stage.join("tar");
         let mut tar = vendetta_instance::command("tar");
-        tar.arg("-c").arg("-C").arg(&stage).arg("--");
+        tar.arg("-c").arg("-f").arg(&packed);
+        tar.arg("-C").arg(&stage).arg("--");
         tar.args(
             mounts
                 .iter()
                 .map(|mount| format!("{}.new", mount.trim_start_matches('/'))),
         );
-        let mut tar = tar
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .context("Packing the sandbox's files")?;
-        let stream = tar.stdout.take().context("No tar stream")?;
-        let mut arguments = vec!["/bin/sh", "-c", COPY_IN, "sh"];
-        arguments.extend(mounts.iter().copied());
-        let copied = runtime
-            .pipe_command(&sandbox.container, true, &arguments)
-            .and_then(|command| {
-                checked(
-                    command,
-                    stream.into(),
-                    Stdio::null(),
-                    SYNC_TIME,
-                    "Copying the sandbox's files",
-                )
-            });
-        let _ = tar.kill();
-        let _ = tar.wait();
-        copied
+        checked(tar, Stdio::null(), SYNC_TIME, "Packing the sandbox's files")?;
+        send(
+            runtime,
+            sandbox,
+            Sent {
+                input: &packed,
+                script: COPY_IN,
+                args: &mounts,
+                root: true,
+                deadline: SYNC_TIME,
+                what: "Copying the sandbox's files",
+            },
+        )
     })();
     let _ = std::fs::remove_dir_all(&stage);
     result

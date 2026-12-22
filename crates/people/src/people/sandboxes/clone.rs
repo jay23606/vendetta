@@ -7,7 +7,7 @@
 use super::{
     Sandbox,
     provisioner::{RunOnce, Runtime},
-    ssh_hosts::{BUNDLE_TIME, checked, run},
+    ssh_hosts::{BUNDLE_TIME, Sent, run, send},
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::{fs::File, path::Path, process::Command, process::Stdio, time::Duration};
@@ -21,9 +21,9 @@ const LOOK: &str = r#"PATH=/usr/bin:/bin
 cd "$1" 2>/dev/null && [ -e .git ] && ! [ -e .vendetta-clone.whole ] && echo made
 exit 0"#;
 
-/// Makes the clone in `$1`, its origin `$2`, from the bundle on stdin. One at
-/// a time, by a lock on the folder, and a clone already there is left as it
-/// is. It is made whole aside, its origin set, then moved in, `.git` last: a
+/// Makes the clone in `$1`, its origin `$2`, from the bundle `$f`. One at a
+/// time, by a lock on the folder that a run whose connection is gone holds
+/// too, and a clone already there is left as it is. It is made whole aside, its origin set, then moved in, `.git` last: a
 /// folder with a `.git` holds a finished clone, and the sandbox's worker never
 /// sees one naming the bundle, which it would file as a local project. A try
 /// cut off while cloning is made again; one cut off while moving goes on. A
@@ -33,9 +33,7 @@ cd "$1" && exec 9<. && flock 9 || exit 1
 p=.vendetta-clone t=.vendetta-clone.whole
 if [ -e .git ] || [ -L .git ]; then rm -rf "$p" "$t"; exit; fi
 if ! [ -e "$t" ]; then
-  f=$(mktemp) || exit 1
-  trap "rm -f $f" EXIT
-  cat > "$f" && rm -rf "$p" && git clone --quiet --no-tags "$f" "$p" \
+  rm -rf "$p" && git clone --quiet --no-tags "$f" "$p" \
     && git -C "$p" remote set-url origin "$2" && mv -T "$p" "$t" || exit 1
 fi
 for e in "$t"/* "$t"/.[!.]* "$t"/..?*; do
@@ -69,22 +67,20 @@ git for-each-ref --format="%(objectname)%09%(refname)" refs/heads/ || exit 1
 s=$(git --no-optional-locks status --porcelain --untracked-files=all) || exit 1
 echo "changes $(printf %s "$s" | grep -c "")""#;
 
-/// The bundle of its branches on stdout; exit 3, alone, says it has none.
+/// The bundle of its branches on stdout, its length last on stderr; exit 3,
+/// alone, says it has none.
 const BUNDLE: &str = r#"PATH=/usr/bin:/bin
 cd "$1" || exit 1
 any=$(git for-each-ref --count=1 --format=x refs/heads/) || exit 1
 [ -n "$any" ] || exit 3
 f=$(mktemp) || exit 1
 trap "rm -f $f" EXIT
-git bundle create --quiet "$f" --branches && cat "$f" || exit 1"#;
+git bundle create --quiet "$f" --branches && cat "$f" && wc -c < "$f" >&2 || exit 1"#;
 const NO_BRANCHES: i32 = 3;
 
-/// Fetches `$2` from the bundle on stdin.
+/// Fetches `$2` from the bundle `$f`.
 const FETCH: &str = r#"PATH=/usr/bin:/bin
-cd "$1" || exit 1
-f=$(mktemp) || exit 1
-trap "rm -f $f" EXIT
-cat > "$f" && git fetch --quiet --no-tags "$f" "$2" || exit 1"#;
+cd "$1" && git fetch --quiet --no-tags "$f" "$2""#;
 
 /// Where the clone is read.
 #[derive(Clone, Copy)]
@@ -141,17 +137,17 @@ pub(crate) fn make(runtime: &Runtime, sandbox: &Sandbox, origin: Option<&str>) -
         let origin = origin
             .map(str::to_owned)
             .unwrap_or_else(|| sandbox.repo.display().to_string());
-        let command = runtime.pipe_command(
-            container,
-            false,
-            &["/bin/sh", "-c", MAKE, "sh", &clone, &origin],
-        )?;
-        checked(
-            command,
-            File::open(&bundle)?.into(),
-            Stdio::null(),
-            BUNDLE_TIME,
-            "Cloning inside the sandbox",
+        send(
+            runtime,
+            sandbox,
+            Sent {
+                input: &bundle,
+                script: MAKE,
+                args: &[&clone, &origin],
+                root: false,
+                deadline: BUNDLE_TIME,
+                what: "Cloning inside the sandbox",
+            },
         )
     })();
     let _ = std::fs::remove_file(&bundle);
@@ -235,10 +231,13 @@ pub(crate) fn bundle_out(runtime: &Runtime, sandbox: &Sandbox, into: &Path) -> R
         BUNDLE_TIME,
         what,
     )?;
-    if ended.code == NO_BRANCHES && std::fs::metadata(into)?.len() == 0 {
+    let came = std::fs::metadata(into)?.len();
+    if ended.code == NO_BRANCHES && came == 0 {
         return Ok(false);
     }
+    let sent = ended.said.trim().parse();
     ended.checked(what)?;
+    ensure!(sent == Ok(came), "{what} failed: they came cut short");
     Ok(true)
 }
 
@@ -250,17 +249,17 @@ pub(crate) fn bundle_in(
     refspec: &str,
 ) -> Result<()> {
     let clone = sandbox.clone.display().to_string();
-    let command = runtime.pipe_command(
-        &sandbox.container,
-        false,
-        &["/bin/sh", "-c", FETCH, "sh", &clone, refspec],
-    )?;
-    checked(
-        command,
-        File::open(bundle)?.into(),
-        Stdio::null(),
-        BUNDLE_TIME,
-        "The sandbox's fetch",
+    send(
+        runtime,
+        sandbox,
+        Sent {
+            input: bundle,
+            script: FETCH,
+            args: &[&clone, refspec],
+            root: false,
+            deadline: BUNDLE_TIME,
+            what: "The sandbox's fetch",
+        },
     )
 }
 

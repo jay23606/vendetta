@@ -2,6 +2,7 @@
 //! is read from their answers.
 
 use super::*;
+use crate::people::sandboxes::ssh_hosts::TAKE;
 use std::{io::Write, path::PathBuf, process::Output};
 
 /// Runs `script` as the sandbox does, `stdin` piped in.
@@ -17,6 +18,14 @@ fn sh(script: &str, args: &[&str], stdin: &[u8]) -> Output {
     // A script that needs no bundle may end before it is all written.
     let _ = child.stdin.take().unwrap().write_all(stdin);
     child.wait_with_output().unwrap()
+}
+
+/// Runs `script` as [`send`] does: told `length` bytes, given `input`.
+fn sent(script: &str, args: &[&str], length: usize, input: &[u8]) -> Output {
+    let length = length.to_string();
+    let mut all = vec![length.as_str()];
+    all.extend(args);
+    sh(&format!("{TAKE}{script}"), &all, input)
 }
 
 fn git(repo: &Path, args: &[&str]) -> String {
@@ -67,13 +76,15 @@ impl World {
         }
     }
 
-    fn make_with(&self, bundle: &[u8]) -> Output {
+    /// A make whose bundle ends after `bytes`.
+    fn make_cut(&self, bytes: usize) -> Output {
         let clone = self.clone.display().to_string();
-        sh(MAKE, &[&clone, "https://example.com/r.git"], bundle)
+        let args = [clone.as_str(), "https://example.com/r.git"];
+        sent(MAKE, &args, self.bundle.len(), &self.bundle[..bytes])
     }
 
     fn make(&self) {
-        let output = self.make_with(&self.bundle);
+        let output = self.make_cut(self.bundle.len());
         assert!(output.status.success(), "{output:?}");
     }
 
@@ -180,13 +191,13 @@ fn a_make_cut_off_is_finished_by_the_next() {
     world.assert_finished();
     // The bundle's stream itself cut.
     let world = World::new();
-    let cut = world.make_with(&world.bundle[..world.bundle.len() / 2]);
-    assert!(!cut.status.success(), "{cut:?}");
-    assert!(!world.clone.join(".git").exists());
-    assert_eq!(world.read(true).unwrap(), None);
+    for bytes in [0, world.bundle.len() / 2, world.bundle.len() - 1] {
+        assert_cut_short(&world.make_cut(bytes));
+        assert!(world.names().is_empty(), "{:?}", world.names());
+    }
     world.make();
     world.assert_finished();
-    // While moving, at each step: it goes on, with no bundle.
+    // While moving, at each step: it goes on.
     for moved in [
         &[][..],
         &["a.txt"],
@@ -200,10 +211,94 @@ fn a_make_cut_off_is_finished_by_the_next() {
         if !moved.contains(&".git") {
             assert_eq!(world.read(true).unwrap(), None, "{moved:?}");
         }
-        let output = world.make_with(b"");
-        assert!(output.status.success(), "{moved:?}: {output:?}");
+        world.make();
         world.assert_finished();
     }
+}
+
+fn assert_cut_short(output: &Output) {
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && said.contains("cut short"),
+        "{output:?}"
+    );
+}
+
+/// A command inside reads a lost connection as its input's end: the script
+/// never sees what came of it.
+#[test]
+fn what_is_sent_is_used_whole_or_not_at_all() {
+    let input = b"0123456789";
+    let whole = sent(r#"cat "$f"; echo "$1""#, &["arg"], input.len(), input);
+    assert!(whole.status.success(), "{whole:?}");
+    assert_eq!(whole.stdout, b"0123456789arg\n");
+    for bytes in 0..input.len() {
+        let cut = sent(r#"cat "$f""#, &[], input.len(), &input[..bytes]);
+        assert_cut_short(&cut);
+        assert!(cut.stdout.is_empty(), "{cut:?}");
+    }
+}
+
+#[test]
+fn a_fetch_cut_short_changes_nothing() {
+    let world = World::new();
+    world.make();
+    git(
+        &world.repo,
+        &["commit", "--quiet", "--allow-empty", "-m", "two"],
+    );
+    let file = world.repo.join("../update").display().to_string();
+    git(
+        &world.repo,
+        &["bundle", "create", "--quiet", &file, "refs/heads/main"],
+    );
+    let bundle = std::fs::read(&file).unwrap();
+    let clone = world.clone.display().to_string();
+    let args = [clone.as_str(), "+refs/heads/main:refs/remotes/owner/main"];
+    let owners = || git(&world.clone, &["for-each-ref", "refs/remotes/owner/"]);
+    assert_cut_short(&sent(FETCH, &args, bundle.len(), &bundle[..60]));
+    assert_eq!(owners(), "");
+    let output = sent(FETCH, &args, bundle.len(), &bundle);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        owners().ends_with("refs/remotes/owner/main"),
+        "{}",
+        owners()
+    );
+}
+
+/// A run may go on inside with its connection gone.
+#[test]
+fn a_make_waits_for_one_still_going_and_leaves_what_it_made() {
+    let world = World::new();
+    // One that waits for the rest of its input, for good, holds nobody up.
+    let clone = world.clone.display().to_string();
+    let mut hung = Command::new("/bin/sh")
+        .args(["-c", &format!("{TAKE}{MAKE}"), "sh", "1000", &clone, "x"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Another is past that, the lock its own.
+    let lock = File::open(&world.clone).unwrap();
+    lock.lock().unwrap();
+    std::thread::scope(|scope| {
+        let second = scope.spawn(|| world.make());
+        // The first ends its work before the second may start: agents work in it already.
+        let made = World::new();
+        made.make();
+        std::fs::write(made.clone.join("a.txt"), "changed\n").unwrap();
+        assert!(!world.clone.join(".vendetta-clone").exists());
+        for name in made.names() {
+            std::fs::rename(made.clone.join(&name), world.clone.join(&name)).unwrap();
+        }
+        lock.unlock().unwrap();
+        second.join().unwrap();
+    });
+    assert_eq!(world.text("a.txt"), "changed\n");
+    assert_eq!(git(&world.clone, &["status", "--porcelain"]), "M a.txt");
+    drop(hung.stdin.take());
+    assert!(!hung.wait().unwrap().success());
+    assert_eq!(world.names(), [".git", ".hidden", "a.txt", "src"]);
 }
 
 #[test]
@@ -320,6 +415,11 @@ fn only_the_clone_itself_says_it_has_no_branches() {
     assert!(bundled.status.success(), "{bundled:?}");
     let file = world.repo.join("../out");
     std::fs::write(&file, bundled.stdout).unwrap();
+    let said = String::from_utf8(bundled.stderr).unwrap();
+    assert_eq!(
+        said.trim().parse(),
+        Ok(std::fs::metadata(&file).unwrap().len())
+    );
     let heads = git(
         &world.repo,
         &["bundle", "list-heads", &file.display().to_string()],

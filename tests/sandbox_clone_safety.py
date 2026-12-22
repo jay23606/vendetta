@@ -4,7 +4,8 @@
 The sandboxes are the fake provisioner's behind an owned sshd on 127.0.0.1, as
 tests/sandbox_ssh_logic.py's, but only the CLI runs: no worker, no agent. The remote's shell makes
 chosen calls fail the way a remote does: the runtime cannot run the command (`gone`), the
-connection drops before it (`drop`), once it is done (`after`), or while it reads (`cut`). Each check has a project of its
+connection drops before it (`drop`), once it is done (`after`), while it reads (`cut`), or while
+it answers (`short`), which neither end is told. Each check has a project of its
 own, so they run at the same time, all of them, whichever fail.
 
 Usage: tests/sandbox_clone_safety.py [--keep] [CHECK...]
@@ -49,8 +50,9 @@ for name in os.listdir(root + '/faults'):
     if fault['how'] == 'gone':
         command = command.replace(name, name + '-gone')
         break
-    if fault['how'] == 'cut':
-        command = 'head -c 700 | ' + command
+    if fault['how'] in ('cut', 'short'):
+        # Its input or its output ends early, and it ends as if that were all.
+        command = f'head -c 100 | {{command}}' if fault['how'] == 'cut' else f'{{command}} | head -c 100'
         break
     if fault['how'] == 'after':
         subprocess.run(['/bin/sh', '-c', command], stdout=subprocess.DEVNULL)
@@ -217,6 +219,10 @@ def a_cut_clone_is_finished(world):
     with demo.fault('drop', 'git clone', but=CALLS):
         demo.add('--memory', '512m', check=False)
     assert demo.made()['memory'] == '512m', demo.made()
+    with demo.fault('cut', 'git clone', but=CALLS):
+        cut = demo.add('--memory', '256m', check=False)
+    assert demo.made()['memory'] == '256m', demo.made()
+    assert 'cut short' in cut.stderr, cut.stderr
     demo.add('--memory', '2g')
     assert demo.made()['memory'] == '2g', f'started as it was: {demo.made()["memory"]}'
     assert demo.inside('git log --format=%s; git status --porcelain') == 'init'
@@ -310,10 +316,17 @@ def a_cut_fetch_is_an_error(world):
     demo.work()
     with demo.fault('drop', 'bundle create --quiet', but=CALLS):
         world.refused('fetch', demo.name)
+    with demo.fault('short', 'bundle create --quiet', but=CALLS):
+        cut = world.refused('fetch', demo.name)
+    assert 'cut short' in cut, cut
     world.sandbox('fetch', demo.name)
     assert demo.git('log', '-1', '--format=%s', 'refs/remotes/sandbox/work') == 'work'
     with demo.fault('drop', 'fetch --quiet', but=CALLS):
         world.refused('update', demo.name, 'main')
+    with demo.fault('cut', 'fetch --quiet', but=CALLS):
+        cut = world.refused('update', demo.name, 'main')
+    assert 'cut short' in cut, cut
+    assert not demo.inside('git for-each-ref refs/remotes/owner/'), 'part of an update was used'
     world.sandbox('update', demo.name, 'main')
 
 
@@ -325,7 +338,8 @@ def a_cut_copy_changes_nothing(world):
     assert instructions, 'no instructions were copied in'
     world.sandbox('stop', demo.name)
     with demo.fault('cut', 'tar -x', but=CALLS):
-        world.refused('start', demo.name)
+        cut = world.refused('start', demo.name)
+    assert 'cut short' in cut, cut
     assert demo.inside('cat /etc/claude-code/CLAUDE.md', check=False) == instructions, 'they went'
     world.sandbox('start', demo.name)
     assert demo.inside('cat /etc/claude-code/CLAUDE.md; ls -d /etc/claude-code*') \
