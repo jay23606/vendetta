@@ -168,13 +168,18 @@ pane's shell takes the contract's name as `$0`, the argument the core finds pane
 ### 9. Time
 
 `setup` runs before anything is made and names each missing permission. A start waits 60 s at
-most; a pod not up by then goes on starting, and the call is refused, certain. A schedule's run
-then goes back to due and is tried on later ticks for 30 minutes: the scheduler never waits in a
-dispatch, where it holds every other schedule. Declared agents count a starting sandbox as not up
-and wait for it, as for one unreachable today. Clients' lists of refusals (app wire, chat router)
-know the word. Creates and pulls get 30 minutes, their job more, with progress; what a killed job
-started
-is stopped with it.
+most; a pod not up by then goes on starting, and the call is refused, certain:
+
+- A timed schedule's run goes back to due and is tried on later ticks for 30 minutes: the
+  scheduler never waits in a dispatch, where it holds every other schedule.
+- A run asked for now, or by a webhook, has no tick to go back to: it ends as `starting`, which
+  leaves its schedule on, as nothing ran. Whoever asked reads the reason; the webhooks plugin,
+  which holds the data in memory only, asks again for 30 minutes.
+- Declared agents count a starting sandbox as not up and wait for it, as for one unreachable today.
+- Clients' lists of refusals (app wire, chat router) know the word.
+
+Creates and pulls get 30 minutes, their job more, with progress; what a killed job started is
+stopped with it.
 
 ### 10. Never lost
 
