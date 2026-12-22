@@ -389,7 +389,7 @@ struct ForwardSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(topic.state.label)
+        .accessibilityValue(model.headState(topic).label)
         .accessibilityIdentifier("forward-\(topic.id)")
     }
 }

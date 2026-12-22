@@ -166,7 +166,7 @@ struct CommandAgentRow: View {
     let row: CommandMode.Row
 
     var body: some View {
-        let state = model.listing.topics[row.topic]?.state ?? .unknown
+        let state = model.listing.topics[row.topic].map { model.headState($0) } ?? .unknown
         Button {
             Haptics.select()
             command.look(at: .init(topic: row.topic, hash: row.hash))

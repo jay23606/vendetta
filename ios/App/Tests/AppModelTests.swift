@@ -505,12 +505,12 @@ final class AppModelTests: XCTestCase {
         let runningRow = Redraws {
             _ = running.latest
             _ = running.unread
-            _ = model.rowPreview("t-running", state: .idle)
+            _ = running.words
         }
         let masterRow = Redraws {
             _ = master.latest
             _ = master.unread
-            _ = model.rowPreview("t-master", state: .idle)
+            _ = master.words
         }
         func chat(_ feed: ChatFeed) -> Redraws {
             Redraws {

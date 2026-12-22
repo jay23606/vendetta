@@ -36,13 +36,16 @@ struct UiDocumentView: View {
     var scope: UiScope
     /// Side by side: the screen is wide enough.
     var split: Bool
+    /// The bar has the page's title, search and icons.
+    var barred: Bool
     @State private var doc: DiffDocument
 
     static let noteBox = "page-note-box"
 
-    init(scope: UiScope, split: Bool) {
+    init(scope: UiScope, split: Bool, barred: Bool) {
         self.scope = scope
         self.split = split
+        self.barred = barred
         _doc = State(initialValue: DiffDocument(plugin: scope.plugin, pageID: scope.pageID, page: scope.page))
     }
 
@@ -76,7 +79,7 @@ struct UiDocumentView: View {
                         case .lead(let key):
                             PhoneHeader(
                                 data: scope.page, header: scope.node(key), plugin: scope.plugin, page: scope.pageID,
-                                query: Binding(
+                                query: barred ? nil : Binding(
                                     get: { scope.filter.query },
                                     set: { query in
                                         var filter = scope.filter
@@ -132,7 +135,7 @@ struct UiDocumentView: View {
             let node = scope.node(key)
             switch node["kind"].string {
             case "header", "usage":
-                // The header sits in the navigation bar; a phone's has no room for its subtitle and buttons: they lead the page.
+                // The header sits in the navigation bar; what a phone's has no room for leads the page.
                 if node["kind"] == "header", !wide { out.append(.lead(key)) }
             case "diff_file":
                 out.append(.file(key))

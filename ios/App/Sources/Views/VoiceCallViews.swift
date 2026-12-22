@@ -262,7 +262,7 @@ private struct VoiceCallFocusMenu: View {
                     call.focus(topic.master ? nil : topic.id)
                 } label: {
                     Text(topic.master ? "Master" : model.listing.displayName(topic.id))
-                    Text(topic.state.label)
+                    Text(model.headState(topic).label)
                 }
                 .disabled(model.callTalks(to: topic.id))
             }

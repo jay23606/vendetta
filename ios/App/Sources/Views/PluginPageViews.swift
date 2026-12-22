@@ -131,14 +131,13 @@ struct PluginPageScreen: View {
     private var filter: Binding<UiFilter> {
         Binding(get: { model.uiFilter(plugin, page) }, set: { model.setUiFilter(plugin, page, $0) })
     }
-    // A phone's page without lanes leads with its own title, whole, as a document does: the bar would cut it.
-    private var navigationTitleText: String {
-        let data = held?.data
-        let header = laid(layout.header)
-        if (wide && header != nil) || (!wide && data != nil && layout.lanes == nil) {
-            return ""
-        }
-        return header?.node["title"].string ?? data?.title ?? ""
+    private var title: String { laid(layout.header)?.node["title"].string ?? held?.data?.title ?? "" }
+    /// A phone's page has its title in the bar, as every screen does, with its search and its icons; a title
+    /// the bar would cut, as a change's, leads the page whole, with the rest under it.
+    private var barred: Bool {
+        guard !wide, let data = held?.data, layout.lanes == nil else { return !wide }
+        let icons = laid(layout.header).map { PhoneHeader.icons(data, $0.node).count } ?? 0
+        return PhoneHeader.fits(title, icons: icons, width: width > 0 ? width : UIScreen.main.bounds.width)
     }
 
     var body: some View {
@@ -149,13 +148,12 @@ struct PluginPageScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Quiet.paper)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .navigationTitle(navigationTitleText)
+            .navigationTitle(barred || laid(layout.header) == nil && wide ? title : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent(data: data, header: header, bar: bar) }
             .modifier(
                 PhoneSearch(
-                    // A page without lanes has the field under its own title.
-                    on: !wide && header?.node["search"] == true && layout.lanes != nil,
+                    on: barred && header?.node["search"] == true,
                     prompt: header?.node["search_label"].string ?? "Search",
                     query: filter.query)
             )
@@ -206,10 +204,9 @@ struct PluginPageScreen: View {
             ToolbarItem(placement: .topBarLeading) { WideTitle(header: header.node) }
             ToolbarItem(placement: .topBarTrailing) { trailing(data, header.node) }
         }
-        // A phone's page of lanes has no header of its own: its buttons meant for a phone
-        // (the Overview's Projects) sit in the bar, as icons where they have one.
-        if let data, let header, !wide, layout.lanes != nil {
-            let keys = PhoneHeader.buttons(data, header.node)
+        // A page of lanes has no header of its own, so all its buttons sit in the bar (the Overview's Projects).
+        if let data, let header, barred {
+            let keys = layout.lanes == nil ? PhoneHeader.icons(data, header.node) : PhoneHeader.buttons(data, header.node)
             if !keys.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     ForEach(keys, id: \.self) { key in
@@ -254,7 +251,7 @@ struct PluginPageScreen: View {
                         UiNodeView(key: data.root, scope: scope)
                     } else {
                         // Any other page is a document that draws only what nears the screen, such as a diff.
-                        UiDocumentView(scope: scope, split: width >= 700).id(page)
+                        UiDocumentView(scope: scope, split: width >= 700, barred: barred).id(page)
                     }
                 }
             }
@@ -288,14 +285,14 @@ struct PluginPageScreen: View {
     }
 }
 
-/// A phone's lane-less page leads with its header's subtitle and the buttons
-/// meant for a phone (Reload, say), as the bar has room for neither.
+/// What of a page's header a phone's bar has no room for, leading the page: its subtitle and its buttons in
+/// words, and, where the title is too long for the bar, that, the search and every button.
 struct PhoneHeader: View {
     var data: UiPage
     var header: JSON
     var plugin: String
     var page: String
-    /// The page's query, where the header has a search field and the bar has none.
+    /// The page's query, where the title and the search stand here; nil while the bar has them.
     var query: Binding<String>? = nil
     /// The page's margin.
     var edge: CGFloat = Quiet.Metrics.side
@@ -308,21 +305,33 @@ struct PhoneHeader: View {
         }
     }
 
+    /// Those the bar holds beside a title: with an icon, and doing something here, unlike a link out.
+    static func icons(_ data: UiPage, _ header: JSON) -> [String] {
+        buttons(data, header).filter { key in
+            if case .url = data.read(key).on { return false }
+            return data.nodes[key]?["icon"]["symbol"].string != nil
+        }
+    }
+
+    /// Whether the bar shows `title` whole: centred, it has what the wider side leaves, the way back or the icons.
+    static func fits(_ title: String, icons: Int, width: CGFloat) -> Bool {
+        let needs = (title as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 17, weight: .semibold)]).width
+        return needs.rounded(.up) <= width - 2 * (24 + 44 * CGFloat(max(1, icons)))
+    }
+
     var body: some View {
         let title = query == nil ? "" : (header["title"].string ?? data.title)
         let subtitle = header["subtitle"].string ?? ""
-        let buttons = Self.buttons(data, header)
+        let icons = query == nil ? Self.icons(data, header) : []
+        let buttons = Self.buttons(data, header).filter { !icons.contains($0) }
         let search = header["search"] == true ? query : nil
         // One quiet button, as Refresh, ends the subtitle's line; others take a row of their own.
         let beside = !subtitle.isEmpty && buttons.count == 1 && data.nodes[buttons[0]]?["style"].string == "ghost"
         if !title.isEmpty || !subtitle.isEmpty || !buttons.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 if !title.isEmpty {
-                    // A page's name at the size of every screen's; a longer one, as a change's, over as many lines as it takes.
-                    ViewThatFits(in: .horizontal) {
-                        Text(title).screenTitle().lineLimit(1).fixedSize()
-                        Text(title).font(.title3.weight(.bold)).foregroundStyle(Quiet.ink).fixedSize(horizontal: false, vertical: true)
-                    }
+                    Text(title).font(.title3.weight(.bold)).foregroundStyle(Quiet.ink)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("plugin-page-title")
                         .padding(.bottom, subtitle.isEmpty ? 0 : -6)

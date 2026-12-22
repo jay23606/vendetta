@@ -180,8 +180,8 @@ struct ChatPeek: View {
     var open: () -> Void
 
     var body: some View {
-        let info = model.listing.topics[topic]
-        let line = info.flatMap { info in model.feed(topic).latest.flatMap { _ in model.rowPreview(topic, state: info.state) } }
+        let feed = model.feed(topic)
+        let line = feed.topic == nil || feed.latest == nil ? nil : feed.lines.subtitle
         Button(action: open) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {

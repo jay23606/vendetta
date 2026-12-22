@@ -69,10 +69,11 @@ struct DashboardCardView: View {
         let pinned = agent.topic.map { model.pins.pinned(agent: $0) } ?? false
         let muted = chat?.muted == true || agent.muted == true
         let feedMessages = agent.topic.map { model.feed($0).messages } ?? []
-        let replyInfo = ![WireTopicState.question, .approval, .limited, .running, .starting].contains(agent.state)
+        let feed = chat.map { model.feed($0.id) }
+        let away = feed?.look.state == .unknown
+        let replyInfo = away || ![WireTopicState.question, .approval, .limited, .running, .starting].contains(agent.state)
             ? latestFullReply(messages: feedMessages, agent: agent) : (text: "", fromMessagesOrPeek: false)
         let deletion = chat.map { AgentDeletion.chat($0.id, title: agent.title) } ?? model.endedEntry(agent).map(AgentDeletion.init)
-        let feed = chat.map { model.feed($0.id) }
         CardBody(
             agent: agent, ended: ended, now: now,
             active: chat.map { model.listing.lastActive($0) } ?? agent.updated_ms,
@@ -84,6 +85,7 @@ struct DashboardCardView: View {
             answer: answers ? AnswerShown(answer) : nil,
             error: model.answerErrors[agent.cardKey],
             restarting: ended && model.resumingConversations.contains(agent.conversation_key),
+            away: away,
             pinned: pinned,
             muted: muted,
             fullReply: replyInfo.text,
@@ -136,14 +138,15 @@ struct DashboardCardView: View {
 
     /// The card's own items, then its chat's menu as the kit gives a chat row's, then its project's: as web's card.
     @ViewBuilder private func menu(chat: Topic?, canExpand: Bool, deletion: AgentDeletion?) -> some View {
-        let away = chat.map { model.unreachableWorker($0) != nil } ?? false
         if let chat {
             Button { model.push(.topic(chat.id)) } label: { Label(ChatAction.open.title, systemImage: ChatAction.open.symbol) }
-            if chat.state != .exited && chat.access.drives && !away {
+            let state = model.headState(chat)
+            // Nothing reaches one out of reach.
+            if chat.state != .exited && chat.access.drives && state != .unknown {
                 Button { replying = true } label: { Label("Reply…", systemImage: "arrowshape.turn.up.left") }
             }
             // Its turn, interrupted from the card: a card's own item, as the chat row's menu has none.
-            if chat.state == .running && chat.access.drives && !away {
+            if state == .running && chat.access.drives {
                 Button { Task { await model.interrupt(topic: chat.id) } } label: {
                     Label(ChatAction.interrupt.title, systemImage: ChatAction.interrupt.symbol)
                 }
@@ -233,6 +236,8 @@ struct CardBody: View, Equatable {
     var answer: AnswerShown?
     var error: String?
     var restarting: Bool
+    /// Its host, sandbox or share is out of reach: nobody knows what it does now.
+    var away = false
     var pinned = false
     var muted = false
     var fullReply = ""
@@ -249,13 +254,13 @@ struct CardBody: View, Equatable {
     static func == (a: CardBody, b: CardBody) -> Bool {
         a.agent == b.agent && a.ended == b.ended && a.ago == b.ago && a.place == b.place && a.words == b.words
             && a.doing == b.doing && a.picture == b.picture && a.unread == b.unread
-            && a.answer == b.answer && a.error == b.error && a.restarting == b.restarting && a.pinned == b.pinned
+            && a.answer == b.answer && a.error == b.error && a.restarting == b.restarting && a.away == b.away && a.pinned == b.pinned
             && a.muted == b.muted && a.fullReply == b.fullReply && a.hasReplyPeek == b.hasReplyPeek
             && a.replyExpanded == b.replyExpanded && a.team == b.team
     }
 
     private var ago: String { Overview.ago(active, now: now) }
-    private var state: AgentState { restarting ? .starting : AgentState(agent.state) }
+    private var state: AgentState { restarting ? .starting : away ? .unknown : AgentState(agent.state) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {

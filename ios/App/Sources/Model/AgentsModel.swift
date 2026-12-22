@@ -1006,8 +1006,10 @@ extension AppModel {
         entry.topic.flatMap { listing.topics[$0] != nil ? $0 : nil } ?? entry.conversationKey
     }
 
+    /// A conversation's state in history: its chat's while that is live, newer than the history read.
     func shownState(_ entry: HistoryEntry) -> AgentState {
-        entry.exited && resumingConversations.contains(entry.conversationKey) ? .starting : entry.state
+        if let chat = entry.topic.flatMap({ listing.topics[$0] }), chat.state != .exited { return headState(chat) }
+        return entry.exited && resumingConversations.contains(entry.conversationKey) ? .starting : entry.state
     }
 }
 

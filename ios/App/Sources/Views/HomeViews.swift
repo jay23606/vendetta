@@ -1105,7 +1105,7 @@ struct ManagerPicker: View {
                 }
             }
         } label: {
-            AgentRow(topic: topic, title: topic.title, state: topic.state) {
+            AgentRow(topic: topic, title: topic.title) {
                 if assigning == topic.id { ProgressView().controlSize(.small) }
             } detail: {
                 if topic.manager { Text(team == 1 ? "1 member" : "\(team) members") }
@@ -1114,7 +1114,7 @@ struct ManagerPicker: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(topic.state.label)
+        .accessibilityValue(model.headState(topic).label)
         .accessibilityIdentifier("manager-\(topic.id)")
     }
 }

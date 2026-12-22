@@ -133,13 +133,6 @@ extension AppModel {
         chat.rowCount(topic, from: index, options)
     }
 
-    /// A chat's row preview: its newest message's words, or its state. It
-    /// changes only with the feed's `latest`, which the row reads, so reading
-    /// it never redraws the row for another chat's change.
-    func rowPreview(_ topic: String?, state: AgentState) -> String? {
-        chat.rowPreview(topic, state: state)
-    }
-
     func feed(_ topic: String?) -> ChatFeed {
         let key = ChatState.key(topic)
         if let feed = feeds[key] { return feed }

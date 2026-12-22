@@ -188,7 +188,8 @@ struct AgentRow<Marks: View, Trailing: View, Detail: View>: View {
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 21
     var topic: Topic?
     var title: String
-    var state: AgentState
+    /// Where the list knows better than its chat's row.
+    var state: AgentState?
     /// For a conversation with no chat here: its picture, where it ran and its harness.
     var picture: ChatPicture? = nil
     var place: [PlacePart] = []
@@ -205,7 +206,7 @@ struct AgentRow<Marks: View, Trailing: View, Detail: View>: View {
                 if topic?.master == true {
                     ColumnIcon("crown", size: 15, weight: .medium)
                 } else {
-                    StateGlyph(state: state, size: Quiet.Metrics.icon)
+                    StateGlyph(state: state ?? topic.map { model.headState($0) } ?? .unknown, size: Quiet.Metrics.icon)
                 }
             }
             .frame(minHeight: line)
@@ -238,7 +239,7 @@ struct AgentRow<Marks: View, Trailing: View, Detail: View>: View {
 
 extension AgentRow where Marks == EmptyView {
     init(
-        topic: Topic?, title: String, state: AgentState, provider: String? = nil, @ViewBuilder trailing: () -> Trailing,
+        topic: Topic?, title: String, state: AgentState? = nil, provider: String? = nil, @ViewBuilder trailing: () -> Trailing,
         @ViewBuilder detail: () -> Detail
     ) {
         self.init(topic: topic, title: title, state: state, provider: provider, marks: { EmptyView() }, trailing: trailing, detail: detail)
@@ -247,7 +248,7 @@ extension AgentRow where Marks == EmptyView {
 
 extension AgentRow where Marks == EmptyView, Detail == EmptyView {
     init(topic: Topic, title: String? = nil, state: AgentState? = nil, @ViewBuilder trailing: () -> Trailing) {
-        self.init(topic: topic, title: title ?? topic.title, state: state ?? topic.state, trailing: trailing) { EmptyView() }
+        self.init(topic: topic, title: title ?? topic.title, state: state, trailing: trailing) { EmptyView() }
     }
 }
 
