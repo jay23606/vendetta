@@ -93,7 +93,7 @@ export function useChatBarMenu({
     "chatActions",
     () => {
       if (menu.open) return menu.close();
-      const more = document.querySelector<HTMLElement>(".chat__head button[aria-label='More']");
+      const more = document.querySelector<HTMLElement>(".chat__head button[aria-label^='More']");
       if (!more) return false;
       menu.openAt(belowButton(more.getBoundingClientRect()));
     },
