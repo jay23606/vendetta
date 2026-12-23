@@ -123,11 +123,16 @@ const MAX_NAMED: usize = 4096;
 /// scan is older knows only its process while a newer one named its
 /// conversation, and the saved key follows a moment after that.
 pub fn keys(conversation: &str, process: &str) -> Vec<String> {
-    let mut keys = vec![conversation.to_owned()];
-    keys.extend(NAMED.lock().unwrap().get(process).cloned());
+    // Only for a listing that names none: after `/clear` the process's last
+    // known conversation is another one, with a team of its own.
+    let conversation = if conversation.is_empty() || conversation == process {
+        NAMED.lock().unwrap().get(process).cloned()
+    } else {
+        Some(conversation.to_owned())
+    };
+    let mut keys: Vec<String> = conversation.into_iter().collect();
     keys.push(process.to_owned());
     keys.retain(|key| !key.is_empty());
-    keys.dedup();
     keys
 }
 
@@ -230,6 +235,14 @@ pub fn sandbox_member(sandbox: &str, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_listing_without_a_conversation_takes_the_processs_last_known_one() {
+        rename(&[("cleared".to_owned(), "c1".to_owned())]);
+        assert_eq!(keys("cleared", "cleared"), ["c1", "cleared"]);
+        assert_eq!(keys("", "cleared"), ["c1", "cleared"]);
+        assert_eq!(keys("c2", "cleared"), ["c2", "cleared"]);
+    }
 
     // One test: the overlay is process-wide.
     #[test]

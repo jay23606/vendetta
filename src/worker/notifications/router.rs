@@ -422,11 +422,10 @@ impl Happened<'_> {
     }
 }
 
-/// The members an exited manager leaves in its team.
-fn members_left(happened: &Happened) -> usize {
+/// The members an exited manager leaves in its team, saved under any of `keys`.
+pub(super) fn members_left(keys: &[String]) -> usize {
     let teams = vendetta_agents::agents::teams::current();
-    [&happened.key, &happened.process]
-        .iter()
+    keys.iter()
         .map(|key| teams.members(key).len())
         .max()
         .unwrap_or(0)
@@ -567,7 +566,7 @@ impl Router<'_> {
         // A manager that exits with members left, in no team itself, tells
         // the owner: nobody else hears of them now.
         if exited && manager.is_none() && !muted && !master {
-            let left = members_left(&happened);
+            let left = members_left(&keys);
             if left > 0 {
                 self.alert_owner(manager_left(&happened, left, self.settings), awaiting);
             }
@@ -714,7 +713,7 @@ impl Router<'_> {
                         background: happened.background,
                         hold,
                         superseded: 0,
-                        members_left: if exited { members_left(&happened) } else { 0 },
+                        members_left: if exited { members_left(&keys) } else { 0 },
                         fallback: alert,
                     };
                     if let Some(alert) = relay.relay(event) {

@@ -97,7 +97,8 @@ impl Sandboxed {
                         Ok(mut result) => {
                             // Paged as a worker's feed is.
                             if method == "activity"
-                                && let Some(events) = result["events"].as_array_mut()
+                                && let Some(events) =
+                                    result.get_mut("events").and_then(Value::as_array_mut)
                             {
                                 events.retain(|entry| entry["seq"].as_u64() > Some(after));
                             }
