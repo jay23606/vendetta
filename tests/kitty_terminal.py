@@ -183,6 +183,13 @@ def kitty_only(kitty, host, env, socket, config, temp, project):
     kitty.run('scroll-window', '--match', f'id:{window}', 'start')
     wait_for(lambda: 'FIXTURE READY' not in kitty.text(window), 'The window did not scroll back')
     assert live() == shown, live()
+    # The owner's name for it hides the title its program set, which its screen still tells.
+    kitty.run('set-window-title', '--match', f'id:{window}', 'named by the owner')
+    named = wait_for(lambda: next((item for item in host.call('panes') if item['id'] == pane['id']
+                                   and item.get('title_fixed')), None), 'The window was not renamed')
+    assert named['title'] == 'named by the owner', named
+    assert live() == shown, live()
+    kitty.run('set-window-title', '--match', f'id:{window}')
     kitty.run('scroll-window', '--match', f'id:{window}', 'end')
     log = Path(env['FIXTURE_LOG'])
     sent = rpc.call('send_message', {'id': first['id'], 'text': 'typed-through-kitty'})

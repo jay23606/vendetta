@@ -106,8 +106,8 @@ pub struct Screen {
     pub cursor_x: u16,
     pub cursor_y: u16,
     pub cursor_visible: bool,
-    /// The pane's title as it is drawn, not as last listed; absent from a
-    /// terminal that does not tell it.
+    /// The title the pane's program set, as of this screen and whatever the
+    /// owner named the pane; absent from a terminal that does not tell it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
 }

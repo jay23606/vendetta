@@ -184,6 +184,8 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   Cancel (Esc), which for the agent's own question also ends its turn, or closes the notes
   open there. Pick an option, or reply with your own words where it takes them: Vendetta
   types them into Codex's field, in place of what is there. If Codex does not take them, a new card says why. Messages you send meanwhile wait.
+  Codex tells of an MCP server's question only in its terminal title: if you set
+  `tui.terminal_title` in Codex's config, keep `activity` in it.
   Codex's newest models can also ask without waiting: that question comes as the agent's
   message, and your next message answers it.
 - **Something open in Claude's, Codex's, or Antigravity's terminal** when your message arrives: a view

@@ -15,8 +15,10 @@
 //! the screen does, and is read every 5 s once its prompt keeps the keys, as
 //! under a question that can wait. One that never reported is read every 10 s,
 //! as it may ask whether to trust its folder first, and once a second while it
-//! asks. A pane that cannot be read keeps what it
-//! last showed, and is read again after 10 s. Reading types nothing.
+//! asks. One in a pane the owner named, whose listed title is that name, has
+//! its own read with its screen: every 5 s in a turn, else every 10 s, and once
+//! a second while it asks. A pane that cannot be read keeps what it last
+//! showed, and is read again after 10 s. Reading types nothing.
 
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{Pane, Terminal};
@@ -38,7 +40,7 @@ const EVERY: Duration = Duration::from_secs(1);
 /// not be read, as each try may wait out its terminal.
 const EVERY_IDLE: Duration = Duration::from_secs(10);
 /// How often one whose title asks is read once its prompt has kept the keys for
-/// [`SETTLED`] readings.
+/// [`SETTLED`] readings, and one in a turn whose title is not listed.
 const EVERY_LATER: Duration = Duration::from_secs(5);
 const SETTLED: u32 = 3;
 /// How long a reading is kept for an agent no longer asked about.
@@ -73,8 +75,8 @@ enum Pace {
     Every(Duration),
     /// Its title says that it asks.
     Titled,
-    /// It never reported anything.
-    New,
+    /// Nothing listed says whether it asks: this often until it does.
+    Untold(Duration),
 }
 
 impl Pace {
@@ -84,8 +86,8 @@ impl Pace {
             Self::Every(every) => every,
             Self::Titled if last.shown == Shown::Neither && last.times >= SETTLED => EVERY_LATER,
             Self::Titled => EVERY,
-            Self::New if last.shown == Shown::Neither => EVERY_IDLE,
-            Self::New => EVERY,
+            Self::Untold(every) if last.shown == Shown::Neither => every,
+            Self::Untold(_) => EVERY,
         }
     }
 }
@@ -119,7 +121,7 @@ pub fn apply(pane: &mut Pane, host: &dyn Terminal, unseen: &HashMap<u32, Dialog>
         }
         let its = crate::agents::harness::capabilities(agent.provider.as_str());
         if its.terminal_holds {
-            if let Some(pace) = may_ask(agent, &pane.title) {
+            if let Some(pace) = may_ask(agent, pane, now) {
                 let read = || asked(pane, agent, host);
                 match shown(&pane.id, agent, "", pace, read) {
                     Shown::Question => asks(&mut pane.agents[index], State::Input),
@@ -208,7 +210,7 @@ pub(crate) fn expire() {
 /// How often `agent`, whose harness tells what has its terminal's keys, is
 /// read for a question or an approval it reported nowhere: none while nothing
 /// says that it may ask one.
-fn may_ask(agent: &Agent, title: &str) -> Option<Pace> {
+fn may_ask(agent: &Agent, pane: &Pane, now_ms: i64) -> Option<Pace> {
     let told = agent.question_pending
         || !matches!(
             agent.state,
@@ -217,10 +219,18 @@ fn may_ask(agent: &Agent, title: &str) -> Option<Pace> {
     if told {
         return None;
     }
-    if titled_asking(agent, title)? {
+    if !pane.title_fixed && titled_asking(agent, &pane.title)? {
         return Some(Pace::Titled);
     }
-    (agent.session_id.is_empty() && agent.state == State::Idle).then_some(Pace::New)
+    if agent.session_id.is_empty() && agent.state == State::Idle {
+        return Some(Pace::Untold(EVERY_IDLE));
+    }
+    let every = if agent.state == State::Running {
+        EVERY_LATER
+    } else {
+        EVERY_IDLE
+    };
+    (pane.title_fixed && now_ms - agent.updated_ms >= QUIET_MS).then_some(Pace::Untold(every))
 }
 
 /// Whether `title`, of `agent`'s pane, says that it asks its owner; none for a
@@ -238,7 +248,9 @@ pub fn asks_now(agent: &Agent, pane: &Pane, host: &dyn Terminal) -> Option<bool>
 }
 
 fn asked(pane: &Pane, agent: &Agent, host: &dyn Terminal) -> Result<Shown> {
-    if pane.dead {
+    // Its first question, on its folder, comes before it sets any title.
+    let own = pane.title_fixed && !agent.session_id.is_empty();
+    if pane.dead || own && asks_now(agent, pane, host) == Some(false) {
         return Ok(Shown::Neither);
     }
     Ok(

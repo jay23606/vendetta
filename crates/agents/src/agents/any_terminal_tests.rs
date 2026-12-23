@@ -529,6 +529,29 @@ fn a_question_only_the_terminal_shows_reads_as_one_and_is_answered_there() {
     assert_eq!(read(&mut starts, &quiet), (State::Input, true));
 }
 
+/// The name the owner gave a pane hides the title its agent sets, which is read
+/// with its screen then.
+#[test]
+fn a_question_in_a_pane_the_owner_named_goes_by_the_agents_own_title() {
+    let read = |id: &str, state: &str, host: &Stub| {
+        let mut pane = keyed(id, state, "ASKS the owner named it so");
+        pane.title_fixed = true;
+        screen_prompts::apply(&mut pane, host, &HashMap::new());
+        pane.agents[0].state
+    };
+    let shown = |title| Stub::new(Some(DIALOG)).titled(title);
+    for state in ["running", "idle"] {
+        let was: State = serde_json::from_value(state.into()).unwrap();
+        // A menu a command opened.
+        let menu = shown("app");
+        assert_eq!(read(&format!("menu {state}"), state, &menu), was);
+        assert_eq!(read(&format!("menu {state}"), state, &menu), was);
+        assert_eq!(menu.captures(), 1, "not every pass");
+        let asks = shown("ASKS | app");
+        assert_eq!(read(&format!("asks {state}"), state, &asks), State::Input);
+    }
+}
+
 /// The answer is to the question the owner saw, whenever the terminal puts
 /// another in its place.
 #[test]
