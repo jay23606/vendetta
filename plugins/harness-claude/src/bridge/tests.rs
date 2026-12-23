@@ -1445,12 +1445,12 @@ fn poll_never_dispatches_an_expired_queued_command() {
 /// command then runs at once there, and outlasts what a prompt is given.
 #[test]
 fn a_slash_command_has_its_time_in_a_running_turn_too_and_says_how_long() {
-    let fixture = SocketFixture::new();
     for (state, text, time) in [
         (State::Idle, "/compact", SLASH_TIME),
         (State::Running, "/compact", SLASH_TIME),
         (State::Running, "synthetic", COMMAND_TIME),
     ] {
+        let fixture = SocketFixture::new();
         let mut host = host();
         host.hook = fixture.directory.join("native.json");
         host.snapshot.as_mut().unwrap().state = state;

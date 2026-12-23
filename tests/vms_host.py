@@ -222,10 +222,11 @@ listen = "{relay_socket}"
                   'and links as the parent\'s')
 
             # The coordinator's address inside is no network's, so it stays when this host moves.
+            # A connection only: it answers no plain HTTP request.
             reached = inside_host(vms, (
-                f'curl -s -m 5 -o /dev/null http://169.254.86.1:{port}/ && echo mapped; '
-                'gateway=$(ip -4 route show default | cut -d" " -f3 | head -1); '
-                f'curl -s -m 5 -o /dev/null "http://$gateway:{port}/" && echo gateway')).split()
+                f'opens() {{ timeout 5 bash -c "exec 3<>/dev/tcp/$1/{port}" 2>/dev/null && echo "$2"; }}; '
+                'opens 169.254.86.1 mapped; '
+                'opens "$(ip -4 route show default | cut -d" " -f3 | head -1)" gateway')).split()
             assert reached == ['mapped'], reached
             print('PASS the coordinator on this host\'s loopback is reached at its own address, not at the gateway')
 
