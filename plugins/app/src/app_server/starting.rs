@@ -655,7 +655,11 @@ fn deliver(
             }
             FirstOutcome::Refused => {
                 if manager {
-                    let why = delivered.reason.as_deref().unwrap_or("it did not take it");
+                    let why = delivered
+                        .reason
+                        .as_deref()
+                        .unwrap_or("it did not take it")
+                        .trim_end_matches('.');
                     shared.hub.lock().notice(
                         topic,
                         &format!(

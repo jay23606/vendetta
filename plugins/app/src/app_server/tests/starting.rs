@@ -679,7 +679,9 @@ fn a_manager_that_refused_its_brief_says_so_in_its_chat() {
     let _calls = fake_control(socket_path.clone(), move |method, params| match method {
         "create_agent" if params["check_only"] == true => Some(Ok(json!({"checked":true}))),
         "create_agent" => Some(Ok(json!({"process_key":"proc-m","provider":"omp"}))),
-        "deliver_first" => Some(Ok(json!({"outcome":"refused","reason":"a dialog is open"}))),
+        "deliver_first" => Some(Ok(
+            json!({"outcome":"refused","reason":"A dialog is open."}),
+        )),
         _ => None,
     });
     let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
@@ -696,8 +698,9 @@ fn a_manager_that_refused_its_brief_says_so_in_its_chat() {
     let state = fixture.hub.lock();
     let said = &state.messages[&Some(topic)];
     assert!(
-        said.iter()
-            .any(|message| message.text.contains("was not briefed: a dialog is open")),
+        said.iter().any(|message| message
+            .text
+            .contains("was not briefed: A dialog is open. Tell it")),
         "{said:?}"
     );
 }
