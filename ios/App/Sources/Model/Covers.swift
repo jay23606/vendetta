@@ -279,9 +279,10 @@ extension AppModel {
         }
     }
 
-    /// It, or one over it, comes up or goes.
+    /// It, or one over it, is on its way up or down.
     private static func moves(_ cover: UIViewController) -> Bool {
-        sequence(first: cover, next: \.presentedViewController).contains { $0.isBeingPresented || $0.isBeingDismissed }
+        sequence(first: cover, next: \.presentedViewController)
+            .contains { ($0.isBeingPresented || $0.isBeingDismissed) && $0.transitionCoordinator != nil }
     }
 
     private static func close(_ covers: [UIViewController]) {

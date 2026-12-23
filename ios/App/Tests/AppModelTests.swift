@@ -2522,6 +2522,37 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.shared)
     }
 
+    /// A link that waits for the server goes before what was shared, whose form comes once the link opened its
+    /// screen or gave up.
+    func testWhatIsSharedWaitsForALinkThatWaits() async throws {
+        let limit = AppModel.pushWaitLimit
+        defer { AppModel.pushWaitLimit = limit }
+        for (topic, waits, path) in [("t-coach", limit, [Route.topic("t-coach")]), ("t-nowhere", 200_000_000, [])] {
+            AppModel.pushWaitLimit = waits
+            let model = model()
+            model.openPush(["topic": topic, "message": "1"])
+            model.shared = []
+            model.openShared()
+            XCTAssertNil(model.newAgentAsk, topic)
+            XCTAssertNotNil(model.pendingPush, topic)
+            model.start()
+            let asked = await wait { model.newAgentAsk != nil }
+            XCTAssertTrue(asked, topic)
+            XCTAssertNil(model.pendingPush, topic)
+            XCTAssertEqual(model.path, path, topic)
+        }
+        AppModel.pushWaitLimit = limit
+        let model = model()
+        model.openVoice(topic: nil)
+        model.shared = []
+        model.forms.letStanding()
+        model.openShared()
+        XCTAssertNil(model.newAgentAsk)
+        model.forgetAsked()
+        let asked = await wait { model.newAgentAsk != nil }
+        XCTAssertTrue(asked)
+    }
+
     /// What another app shares opens the new agent form, unless one is being filled in: that takes it.
     func testWhatIsSharedOpensAFormUnlessOneStands() async throws {
         let model = model()

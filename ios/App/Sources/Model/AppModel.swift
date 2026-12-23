@@ -698,11 +698,15 @@ final class AppModel {
     @ObservationIgnored let alerts = AlertPlayer()
     /// A push for another chat while the app is open.
     var pushNotice: PushNotice?
-    @ObservationIgnored var pendingPush: (target: PushTarget, from: PushFrom, expiry: Task<Void, Never>)?
+    @ObservationIgnored var pendingPush: (target: PushTarget, from: PushFrom, expiry: Task<Void, Never>)? {
+        didSet { if pendingPush == nil, oldValue != nil { openSharedAfterLink() } }
+    }
     /// The server has said on this connection what it offers.
     @ObservationIgnored var offersKnown = false
     /// Voice or command mode a link or Siri asked for, until it can start, and until when it still may.
-    @ObservationIgnored var asked: (run: () -> Void, until: Date, looking: Task<Void, Never>)?
+    @ObservationIgnored var asked: (run: () -> Void, until: Date, looking: Task<Void, Never>)? {
+        didSet { if asked == nil, oldValue != nil { openSharedAfterLink() } }
+    }
 
     struct Toast: Equatable, Identifiable {
         let id = UUID()

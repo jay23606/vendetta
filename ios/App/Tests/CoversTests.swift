@@ -55,7 +55,7 @@ final class CoversTests: XCTestCase {
         throw CancellationError()
     }
 
-    private func wait(_ seconds: Double = isim ? 8 : 30, _ done: () -> Bool) async -> Bool {
+    private func wait(_ seconds: Double = 30, _ done: () -> Bool) async -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while !done() {
             guard Date() < end else { return false }
@@ -111,7 +111,7 @@ final class CoversTests: XCTestCase {
     /// A sheet's state goes back to closed as UIKit closes it, which isim does not do: there it comes up again.
     private func needsStateReset(_ nest: Nest) async throws {
         nest.first = true
-        _ = await wait { self.cover != nil && self.cover?.isBeingPresented == false }
+        _ = await wait(Self.isim ? 3 : 30) { self.cover != nil && self.cover?.isBeingPresented == false }
         window?.rootViewController?.dismiss(animated: true, completion: nil)
         try await wait(orSkipOnIsim: "isim leaves the state of a sheet UIKit closed") { !nest.first }
         _ = await wait { self.cover == nil }
@@ -316,8 +316,7 @@ final class CoversTests: XCTestCase {
         screen.present(UIViewController(), animated: true, completion: nil)
         model.closeCovers { opened.append("first") }
         model.closeCovers { opened.append("second") }
-        let done = await wait { !opened.isEmpty }
-        XCTAssertTrue(done)
+        try await wait(orSkipOnIsim: "isim does not say a sheet stands") { !opened.isEmpty }
         try? await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(opened, ["second"])
     }
