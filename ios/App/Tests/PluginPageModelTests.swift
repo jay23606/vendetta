@@ -298,7 +298,8 @@ extension AppModelTests {
                     ],
                 ])
             }
-            // The one before it is over.
+            // Answered, its card is put away, and comes back with the chat's word of the next alone.
+            model.answered["conv-t-x1"] = DashboardAnswer(message: first, at: .now)
             send(["tool": "Bash", "decision": "denied"], [], id: first)
             let terminal = name == "terminal"
             let answers: JSON = [[["text": "Allow once", "data": "a:part:allow"], ["text": "Deny", "data": "a:part:deny", "role": "cancel"]]]
@@ -307,9 +308,6 @@ extension AppModelTests {
             XCTAssertTrue(asked, name)
             XCTAssertNil(model.cardAnswer(card), name)
             XCTAssertEqual(AnswerShown(model.cardAnswer(card)), .open)
-            // A card put away for the answer before comes back at once for it.
-            model.answered["conv-t-x1"] = DashboardAnswer(message: first, at: .now)
-            model.settleAnswers()
             XCTAssertNil(model.answered["conv-t-x1"], name)
             send(["tool": "Bash", "decision": "denied"], [], id: id)
             let over = await wait { feed.asksText == nil }

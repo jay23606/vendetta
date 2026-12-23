@@ -1,6 +1,6 @@
 //! Card actions menu, agent prompt, project color picker, and worker-side agent calls.
 use super::{
-    AGAIN, Allowing, Answered, Answers, Chosen, Entry, Item, MENU, Menu, Outcome, Picker, Prompt,
+    Allowing, Answered, Answers, Chosen, Entry, Item, MENU, Menu, Outcome, Picker, Prompt,
     SWATCH_ROW, Screen, list, text, worker::Worker,
 };
 use crate::{
@@ -10,7 +10,6 @@ use crate::{
 };
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
-use std::time::Instant;
 use vendetta_protocol::relayed::Approval;
 
 /// The items for an agent in overview `state`: each with its label and
@@ -38,8 +37,8 @@ pub(crate) fn menu_items(state: &str) -> Vec<(Action, &'static str, bool)> {
 
 impl Screen {
     /// Reads the focused card's answers from its agent, when its node asks
-    /// for them and they are not read yet; its approvals again every [`AGAIN`],
-    /// while none is being answered.
+    /// for them and they are not read since the agent last changed: a question
+    /// or an approval may have been answered, or have opened, elsewhere.
     pub(super) fn read_answers(&mut self) {
         let Some(view) = &self.view else {
             return;
@@ -47,23 +46,31 @@ impl Screen {
         let Some(key) = view.focus.clone() else {
             return;
         };
-        let wants = view
+        let asking = view
             .node(&key)
-            .is_some_and(|node| node["answers"] == true && node["kind"] == "agent");
-        if !wants || self.reading.as_ref().is_some_and(|(at, _)| *at == key) {
+            .filter(|node| node["answers"] == true && node["kind"] == "agent")
+            .map(|node| {
+                (
+                    node["agent"]["state"].clone(),
+                    node["agent"]["updated_ms"].clone(),
+                )
+            });
+        let Some(asking) = asking else {
+            self.answers.take_if(|(at, _)| *at == key);
+            return;
+        };
+        if self.reading.as_ref().is_some_and(|(at, _)| *at == key) {
+            return;
+        }
+        let busy = self.answering.is_some() || self.allowing.is_some();
+        let held = self.answers.as_ref().is_some_and(|(at, _)| *at == key);
+        if held && (busy || self.read_as == asking) {
             return;
         }
         let Some(agent) = self.chosen() else {
             return;
         };
-        let stale = agent.state == "approval"
-            && self.read_at.elapsed() >= AGAIN
-            && self.answering.is_none()
-            && self.allowing.is_none();
-        if !stale && self.answers.as_ref().is_some_and(|(at, _)| *at == key) {
-            return;
-        }
-        self.read_at = Instant::now();
+        self.read_as = asking;
         let worker = self.worker.clone();
         let receiver = crate::background(move || read_answers(&worker, &agent));
         self.reading = Some((key, receiver));

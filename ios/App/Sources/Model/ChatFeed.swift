@@ -83,10 +83,13 @@ final class ChatFeed {
         return words
     }
 
-    func asks(_ request: Asking?) {
+    /// Whether that is another request than before.
+    func asks(_ request: Asking?) -> Bool {
+        let was = (asking, asksText)
         if asksText != request?.text { asksText = request?.text }
         if asking != request?.message { asking = request?.message }
         if asksWhole != (request?.whole ?? false) { asksWhole.toggle() }
+        return was != (asking, asksText)
     }
 
     /// The line on its message box's top edge; nil while its agent is simply ready.

@@ -46,7 +46,7 @@ pub(in crate::pages_ui) use actions::chat_agent;
 #[cfg(test)]
 pub(crate) use actions::menu_items;
 #[cfg(test)]
-pub(in crate::pages_ui) use secrets::{AGAIN, HOLD};
+pub(in crate::pages_ui) use secrets::HOLD;
 pub(in crate::pages_ui) use secrets::{RESTORE, requests_nav};
 #[cfg(test)]
 pub(in crate::pages_ui) use worker::page_from;
@@ -366,8 +366,8 @@ pub(crate) struct Screen {
     teams: team::Roster,
     /// The focused card's answers, read from its agent, by its node.
     answers: Option<(String, Result<Answers, String>)>,
-    /// When they were read last.
-    read_at: Instant,
+    /// Its agent's state and when it last changed, as they were read.
+    read_as: (Value, Value),
     reading: Option<(String, mpsc::Receiver<Result<Answers, String>>)>,
     answering: Option<mpsc::Receiver<Answered>>,
     allowing: Option<Allowing>,
@@ -484,7 +484,7 @@ impl Screen {
             colors: HashMap::new(),
             teams: team::Roster::default(),
             answers: None,
-            read_at: Instant::now(),
+            read_as: Default::default(),
             reading: None,
             answering: None,
             allowing: None,
@@ -765,16 +765,19 @@ impl Screen {
         None
     }
 
-    /// Takes what the focused card's agent was read to wait for. Where that is another approval
+    /// Takes what the focused card's agent was read to wait for. Where that is another request
     /// than the card showed, no key answers it until it can be read.
     fn take_answers(&mut self, key: String, answers: Result<Answers, String>) {
-        // One being read in full, or answered, stays what it is.
+        // One being read in full, or answered, stays what it is, and so does one that couldn't be
+        // read again: an answer to what closed meanwhile is refused.
         let shown = self.answers.as_ref().filter(|(at, _)| *at == key);
-        if shown.is_some() && (self.allowing.is_some() || self.answering.is_some()) {
+        let busy = self.allowing.is_some() || self.answering.is_some();
+        if shown.is_some_and(|(_, was)| busy || (was.is_ok() && answers.is_err())) {
             return;
         }
         let id = |answers: &Result<Answers, String>| match answers {
             Ok(Answers::Approval(request)) => Some(request.id.clone()),
+            Ok(Answers::Question { question, .. }) => Some(question.clone()),
             _ => None,
         };
         let another = shown.is_some_and(|(_, was)| id(was) != id(&answers));

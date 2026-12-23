@@ -1275,7 +1275,9 @@ fn a_focused_card_follows_an_approval_answered_elsewhere_and_holds_its_keys() {
     log.lock()
         .unwrap()
         .push(("answer_agent_approval".into(), answered));
-    screen.read_at = Instant::now() - AGAIN * 2;
+    changed(&mut screen, |node| {
+        node["agent"]["updated_ms"] = json!(9_000)
+    });
     until(&mut screen, |screen| {
         draw(screen, 140, 30).contains("Wants to run ls")
     });
@@ -1283,6 +1285,33 @@ fn a_focused_card_follows_an_approval_answered_elsewhere_and_holds_its_keys() {
     press(&mut screen, KeyCode::Char('1'));
     assert!(screen.answering.is_none());
     assert!(draw(&screen, 140, 30).contains("card just changed"));
+    // A read that fails takes nothing off the card.
+    let key = screen.answers.as_ref().unwrap().0.clone();
+    screen.take_answers(key, Err("The worker is slow".into()));
+    assert!(draw(&screen, 140, 30).contains("Wants to run ls"));
+    // The last one is answered there too, and the agent asks a question instead.
+    changed(&mut screen, |node| {
+        node["agent"]["state"] = json!("question")
+    });
+    until(&mut screen, |screen| {
+        draw(screen, 140, 30).contains("1 Yes")
+    });
+    assert!(!draw(&screen, 140, 30).contains("Approve Bash"));
+    // Then it runs on, with nothing to answer.
+    changed(&mut screen, |node| {
+        node["agent"]["state"] = json!("running");
+        node["answers"] = json!(false);
+    });
+    assert!(!draw(&screen, 140, 30).contains("1 Yes"));
+    assert!(screen.answers.is_none());
+}
+
+/// The asking card's node, changed as the dashboard's page tells it.
+fn changed(screen: &mut Screen, change: impl FnOnce(&mut Value)) {
+    let mut page = screen.view.as_ref().unwrap().page.clone();
+    change(page.nodes.get_mut("agent:ask").unwrap());
+    screen.view.as_mut().unwrap().set_page(page);
+    screen.poll();
 }
 
 #[test]
