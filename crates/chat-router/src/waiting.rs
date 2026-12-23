@@ -52,15 +52,43 @@ impl Router {
 
     /// Whether a restart is bringing the conversation of topic `index` back: its
     /// process is no longer listed, and the new one not yet. Resuming it here
-    /// would compete. Not one that was waited for in vain.
+    /// would compete. Not one looked for in vain for `lost_wait`.
     pub(super) fn restarting(&mut self, index: usize) -> bool {
         let topic = &self.state.topics[index];
         let (key, process) = (topic.conversation_key.clone(), topic.process_key.clone());
-        !self.failed_restarts.contains(&process)
-            && self.control.process_gone(&process).ended == Some(EndedBy::Restarted)
-            && !self
+        if self.control.process_gone(&process).ended != Some(EndedBy::Restarted)
+            || self
                 .discover()
                 .is_ok_and(|agents| agents.iter().any(|agent| agent.conversation_key == key))
+        {
+            return false;
+        }
+        let since = self
+            .restarts
+            .entry(process)
+            .or_insert_with(|| Some(Instant::now()));
+        since.is_some_and(|since| since.elapsed() < self.lost_wait)
+    }
+
+    /// An album bound to a process that a restart replaced since, bound to the
+    /// new one instead; none for any other input, or before that one is listed.
+    pub(super) fn over_restart(&mut self, update: &Incoming) -> Option<Incoming> {
+        let (key, process) = update.album_target.as_ref()?;
+        if self.control.process_gone(process).ended != Some(EndedBy::Restarted) {
+            return None;
+        }
+        let agents = self.discover().ok()?;
+        let agent = agents.iter().find(|agent| agent.conversation_key == *key)?;
+        if agent.process_key == *process || !unique(&agents, agent) {
+            return None;
+        }
+        let index = self.state.topics.iter().position(|topic| {
+            topic.conversation_key == *key && !topic.deleted && !topic.superseded
+        })?;
+        self.follow(index, agent).ok()?;
+        let mut update = update.clone();
+        update.album_target = Some((agent.conversation_key.clone(), agent.process_key.clone()));
+        Some(update)
     }
 
     /// Whether an earlier message to this chat is still being sent, for later
@@ -363,11 +391,12 @@ impl Router {
                 Ok(true)
             }
             Lost::Send => {
+                // Not waited for again.
                 let topics = &self.state.topics;
-                self.failed_restarts
-                    .retain(|process| topics.iter().any(|topic| topic.process_key == *process));
-                let process = topics[index].process_key.clone();
-                self.failed_restarts.insert(process);
+                self.restarts
+                    .retain(|process, _| topics.iter().any(|topic| topic.process_key == *process));
+                self.restarts
+                    .insert(topics[index].process_key.clone(), None);
                 self.unblock_resume(index);
                 self.save()?;
                 self.send_held(index)?;

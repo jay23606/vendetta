@@ -127,11 +127,20 @@ impl Router {
                     .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
                 && (update.voice.is_none() || self.transcriber.is_some())
             {
-                // The Master's own restart brings it back.
-                if let Some(index) = self.state.topics.iter().position(|topic| {
-                    topic.destination.as_ref() == Some(&update.destination) && !topic.deleted
-                }) && self.restarting(index)
+                // The Master's own restart brings it back: starting one competes.
+                let master = self.state.topics.iter().position(|topic| {
+                    self.last_master.as_ref() == Some(&topic.conversation_key) && !topic.deleted
+                });
+                if let Some(index) = master
+                    && self.restarting(index)
                 {
+                    if !self.holds_behind_approval(index, update) {
+                        return done(self.rejected_input(
+                            update,
+                            Refusal::NoMaster,
+                            "The Master is restarting. Nothing was sent; send it again shortly.",
+                        ));
+                    }
                     let topic = &self.state.topics[index];
                     let (key, process) =
                         (topic.conversation_key.clone(), topic.process_key.clone());

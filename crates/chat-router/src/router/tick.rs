@@ -360,7 +360,11 @@ impl Router {
         } else {
             None
         };
-        let master = self.master(agents).map(|agent| agent.id.clone());
+        let master = self.master(agents).cloned();
+        if let Some(master) = &master {
+            self.last_master = Some(master.conversation_key.clone());
+        }
+        let master = master.map(|agent| agent.id);
         self.unknown_since
             .retain(|key, _| agents.iter().any(|agent| &agent.process_key == key));
         self.answered_approvals

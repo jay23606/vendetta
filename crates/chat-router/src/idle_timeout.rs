@@ -867,7 +867,11 @@ impl Router {
             }
             let mut held = self.held_prompts.remove(&key).unwrap();
             held.after_exit = false;
-            let update = held.updates.pop_front().unwrap();
+            let mut update = held.updates.pop_front().unwrap();
+            // The agent it waited for is this one, whatever process it was then.
+            if let Some(target) = &mut update.album_target {
+                *target = (key.clone(), agent.process_key.clone());
+            }
             if let Some(receipt) = self
                 .state
                 .held_inputs

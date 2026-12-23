@@ -293,8 +293,11 @@ pub struct Router {
     pub(crate) lost_wait: std::time::Duration,
     /// Processes that outlived a stop, listed as such lately (`waiting.rs`).
     outlived: HashSet<String>,
-    /// Restarted processes whose new process was waited for in vain.
-    failed_restarts: HashSet<String>,
+    /// The conversation of the Master listed last.
+    last_master: Option<String>,
+    /// Since when the new process of each restarted one is missed; none once it
+    /// was waited for in vain.
+    restarts: HashMap<String, Option<Instant>>,
     /// Dialogs no card can show yet, by conversation: their id and when
     /// first seen, looked at each tick until drawn or told.
     young_dialogs: HashMap<String, (String, std::time::Instant)>,
@@ -504,7 +507,8 @@ impl Router {
             unread_wait: std::time::Duration::from_secs(15),
             lost_wait: waiting::LOST_WAIT,
             outlived: HashSet::new(),
-            failed_restarts: HashSet::new(),
+            last_master: None,
+            restarts: HashMap::new(),
             young_dialogs: HashMap::new(),
             dialog_drawn_wait: std::time::Duration::from_secs(3),
             answered: HashSet::new(),

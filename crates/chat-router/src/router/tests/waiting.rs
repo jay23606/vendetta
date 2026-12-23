@@ -247,6 +247,84 @@ fn a_message_between_the_two_processes_of_a_restart_waits_for_the_new_one() {
     }
 }
 
+/// An album waits for the restarted agent as a message does, whether the
+/// restart began before it or while it waited behind a voice note.
+#[test]
+fn an_album_sent_over_a_restart_goes_to_the_new_process() {
+    for behind_a_voice in [false, true] {
+        let (_directory, harness, mut router, gate) = transcribing();
+        if !behind_a_voice {
+            gate.store(true, Ordering::SeqCst);
+            settle_voice(&mut router).unwrap();
+            for _ in 0..3 {
+                router.tick().unwrap();
+            }
+            assert_eq!(sent_prompts(&harness), ["spoken", "behind it"]);
+            ending(&harness, "restarted");
+        }
+        let topic = &router.state.topics[0];
+        let mut album = rich_update(3, topic.destination.clone().unwrap());
+        album.text = Some("the album".into());
+        album.media_group_id = Some("album".into());
+        album.album_target = Some((topic.conversation_key.clone(), topic.process_key.clone()));
+        router.dispatch_collected_input(&album).unwrap();
+        ending(&harness, "restarted");
+        exited(&harness);
+        runs_again(&harness);
+        gate.store(true, Ordering::SeqCst);
+        settle_voice(&mut router).unwrap();
+        for _ in 0..4 {
+            router.tick().unwrap();
+        }
+        let sent = sent_prompts(&harness);
+        assert_eq!(sent.len(), 3, "{behind_a_voice} {sent:?}");
+        assert!(sent[2].contains("the album"), "{sent:?}");
+        assert!(resume_calls(&harness).is_empty());
+    }
+}
+
+/// The root chat starts no Master while the Master's restart brings it back.
+#[test]
+fn a_root_message_waits_for_a_restarting_master() {
+    for own_chat in [true, false] {
+        let (_directory, harness, mut router) = platform_fixture("running", true);
+        configure_master(&harness, &mut router);
+        router.configure_master_start(true);
+        router.tick().unwrap();
+        if own_chat {
+            router.state.topics[0].destination = Some(destination(None));
+        }
+        ending(&harness, "restarted");
+        router.tick().unwrap();
+        exited(&harness);
+        update(&mut router, &harness, 1, "in the gap", true);
+        router.tick().unwrap();
+        assert_eq!(master_launch_count(&harness), 0, "{own_chat}");
+        assert!(resume_calls(&harness).is_empty());
+        assert_eq!(router.held_prompts.len(), usize::from(own_chat));
+        assert_eq!(
+            said(&harness, "The Master is restarting."),
+            usize::from(!own_chat)
+        );
+        runs_again(&harness);
+        for _ in 0..3 {
+            router.tick().unwrap();
+        }
+        let sent = sent_prompts(&harness);
+        assert_eq!(sent.len(), usize::from(own_chat), "{sent:?}");
+        assert_eq!(master_launch_count(&harness), 0);
+        if own_chat {
+            continue;
+        }
+        // One that never comes back is started after a while.
+        harness.lock().agents.clear();
+        router.lost_wait = Duration::ZERO;
+        update(&mut router, &harness, 2, "much later", true);
+        let _ = router.tick();
+        assert_eq!(master_launch_count(&harness), 1);
+    }
+}
+
 /// An agent that outlived its stop, and that a listing misses or cannot name
 /// for a moment, keeps what waits for it.
 #[test]

@@ -423,6 +423,8 @@ impl Router {
             destination: update.destination.clone(),
         });
         self.save()?;
+        let followed = self.over_restart(update);
+        let update = followed.as_ref().unwrap_or(update);
         if let Err(error) = self.handle(update) {
             delivery_event(DeliveryEvent::HandlerFailed, update, Some(&error));
             self.active()?;
