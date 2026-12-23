@@ -746,8 +746,13 @@ fn a_chat_whose_history_failed_says_so_with_retry_never_empty() {
 
 #[test]
 fn a_chat_holding_none_of_its_messages_asks_for_them_as_it_opens() {
-    let snapshot = |older: Value| {
+    let snapshot = |older: Value, state: &str| {
         let mut snapshot = fixture("sync.json")[0].clone();
+        for topic in snapshot["topics"].as_array_mut().unwrap() {
+            if topic["id"] == "t1" {
+                topic["state"] = json!(state);
+            }
+        }
         snapshot["messages"]
             .as_array_mut()
             .unwrap()
@@ -759,7 +764,7 @@ fn a_chat_holding_none_of_its_messages_asks_for_them_as_it_opens() {
         let frames = view.model.outbox.iter();
         frames.filter(|f| f["type"] == "older").cloned().collect()
     };
-    let mut view = view(&[snapshot(json!(["t1"]))]);
+    let mut view = view(&[snapshot(json!(["t1"]), "idle")]);
     press(&mut view, KeyCode::Char('2'));
     assert_eq!(view.model.open.as_deref(), Some("t1"));
     let asks = asked(&view);
@@ -769,9 +774,15 @@ fn a_chat_holding_none_of_its_messages_asks_for_them_as_it_opens() {
         (&json!("t1"), &json!(""))
     );
     let screen = drawn(&mut view, 120, 30).join("\n");
-    assert!(screen.contains("Loading earlier messages…"), "{screen}");
+    assert!(screen.contains("Loading messages…"), "{screen}");
     assert!(!screen.contains("No messages"), "{screen}");
-    // The link drops before the page comes: the next one asks again, once.
+    // The link drops before the page comes: it still waits for them, and the next link asks again, once.
+    view.model.outbox.clear();
+    view.model.apply(Incoming::Link(Link::Waiting(3.0)));
+    assert_eq!(asked(&view), [] as [Value; 0]);
+    let screen = drawn(&mut view, 120, 30).join("\n");
+    assert!(screen.contains("Loading messages…"), "{screen}");
+    view.model.apply(Incoming::Link(Link::Online));
     view.model.outbox.clear();
     view.model.apply(Incoming::Frame(
         json!({"type": "welcome", "epoch": "e1", "seq": 10, "device": "d1", "features": {}}),
@@ -787,8 +798,16 @@ fn a_chat_holding_none_of_its_messages_asks_for_them_as_it_opens() {
     let screen = drawn(&mut view, 120, 30).join("\n");
     assert!(screen.contains("Asked for."), "{screen}");
     assert_eq!(asked(&view), [] as [Value; 0]);
+    // Opened offline, PgUp loads nothing: it says what it waits for, above a running turn too.
+    let mut view = self::view(&[snapshot(json!(["t1"]), "running")]);
+    view.model.apply(Incoming::Link(Link::Waiting(3.0)));
+    press(&mut view, KeyCode::Char('2'));
+    assert_eq!(asked(&view), [] as [Value; 0]);
+    let screen = drawn(&mut view, 120, 30).join("\n");
+    assert!(screen.contains("Loading messages…"), "{screen}");
+    assert!(!screen.contains("PgUp for earlier"), "{screen}");
     // One with none to ask for is empty, as it was.
-    let mut view = self::view(&[snapshot(json!([]))]);
+    let mut view = self::view(&[snapshot(json!([]), "idle")]);
     press(&mut view, KeyCode::Char('2'));
     assert_eq!(asked(&view), [] as [Value; 0]);
     let screen = drawn(&mut view, 120, 30).join("\n");
