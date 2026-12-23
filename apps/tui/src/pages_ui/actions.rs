@@ -1,6 +1,6 @@
 //! Card actions menu, agent prompt, project color picker, and worker-side agent calls.
 use super::{
-    Allowing, Answered, Answers, Chosen, Entry, Item, MENU, Menu, Outcome, Picker, Prompt, RETRY,
+    Allowing, Answered, Answers, Chosen, Entry, Item, MENU, Menu, Outcome, Picker, Prompt,
     SWATCH_ROW, Screen, list, text, worker::Worker,
 };
 use crate::{
@@ -64,7 +64,9 @@ impl Screen {
         }
         let busy = self.answering.is_some() || self.allowing.is_some();
         let held = self.answers.as_ref().is_some_and(|(at, _)| *at == key);
-        let failed = self.read_failed.is_some_and(|at| at.elapsed() < RETRY);
+        let failed = self
+            .read_failed
+            .is_some_and(|at| at.elapsed() < super::secrets::RETRY);
         if held && (busy || failed || self.read_as.as_ref() == Some(&asking)) {
             return;
         }

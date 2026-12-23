@@ -774,13 +774,16 @@ impl Screen {
     fn take_answers(&mut self, key: String, answers: Result<Answers, String>) {
         // One being read in full, or answered, stays what it is, and so does one that couldn't be
         // read again: an answer to what closed meanwhile is refused. Each is read once more, then
-        // or in a while.
+        // or in a while, and so is a first read that failed.
         let shown = self.answers.as_ref().filter(|(at, _)| *at == key);
-        let busy = self.allowing.is_some() || self.answering.is_some();
-        let failed = shown.is_some_and(|(_, was)| was.is_ok()) && answers.is_err();
-        if shown.is_some() && (busy || failed) {
+        let busy = shown.is_some() && (self.allowing.is_some() || self.answering.is_some());
+        let good = shown.is_some_and(|(_, was)| was.is_ok());
+        let failed = answers.is_err();
+        if failed || busy {
             self.read_as = None;
             self.read_failed = failed.then(Instant::now);
+        }
+        if busy || (failed && good) {
             return;
         }
         let id = |answers: &Result<Answers, String>| match answers {

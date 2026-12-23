@@ -22,7 +22,7 @@ pub(super) const RESTORE: Duration = Duration::from_secs(8);
 /// press meant for what was there never answers what just came.
 pub(super) const HOLD: Duration = Duration::from_secs(1);
 
-/// A card's request that couldn't be read again is tried after this.
+/// A card's request that couldn't be read is tried again after this.
 pub(super) const RETRY: Duration = Duration::from_secs(2);
 
 /// The notice that secret requests wait, as a tab after the others.
