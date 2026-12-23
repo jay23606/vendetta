@@ -20,6 +20,7 @@ given and every key a view gets, once in each form Codex draws its composer in
   lines. A tool server's field that does not take them says why, and takes the next.
 - A stop under a menu or a question types nothing; with the composer there it stops the turn. Over a
   draft it counts only once the turn ended, and the draft stays.
+- Messages a stopped turn had not read, back in the composer: said to be dropped, and taken out before the next.
 - The path of an image: sent as the text it is.
 - A draft: refused `terminal_draft`, neither sent nor added to.
 
@@ -53,6 +54,10 @@ sys.path.append(sys.argv[3])
 from codex_screen import Screen
 tty.setraw(0)
 screen = Screen()
+ROLLOUT = os.environ["CODEX_HOME"] + "/sessions/rollout-unblock-session.jsonl"
+def record(event, kind="event_msg", **more):
+    with open(ROLLOUT, "a") as out:
+        out.write(json.dumps({"type": kind, "payload": {"type": event, "turn_id": "turn", **more}}) + "\n")
 def hook(event):
     subprocess.run([HOOK, "hook"], input=json.dumps({"session_id": "unblock-session", "turn_id": "turn",
                    "hook_event_name": event}), text=True, timeout=30)
@@ -85,6 +90,8 @@ view, typed, at = "trust", "", 0
 # What the open field holds, none open, and what is wrong with it.
 field, wrong = None, ""
 told = running = False
+# What came during a turn, unread.
+waits = []
 
 def log(**entry):
     with open(LOG, "a") as out:
@@ -108,11 +115,22 @@ def draw():
     title = "[ ! ] Action Required | project" if view in ASKS else "project"
     screen.draw(HEAD + below, f"\x1b]0;{title}\x07")
 
+def stop():
+    """The turn ends, and what it had not read is back in the composer."""
+    global typed, running
+    log(stopped=True, typed=typed)
+    typed, running = "\n".join([*waits, *([typed] if typed else [])]), False
+    waits.clear()
+    record("turn_aborted")
+    hook("Stop")
+
 def closed(**entry):
     global view, field, at
     log(**entry, view=view)
     view, field, at = "composer", None, 0
 
+record(None, "session_meta", id="unblock-session", cwd=os.getcwd())
+sys.stdout.write("\x1b[?2004h")  # A paste comes as one, as Codex asks.
 draw()
 while True:
     data = os.read(0, 4096).decode(errors="replace")
@@ -157,11 +175,17 @@ while True:
                 field = "50" if view == "field" else None
             elif typed == "WORK":
                 typed, running = "", True
+                record("task_started")
                 hook("UserPromptSubmit")
             elif typed.endswith("\\"):
                 typed += "\n"
+            elif typed and running:
+                log(waits=typed.strip())
+                waits.append(typed.strip())
+                typed = ""
             elif typed:
                 log(prompt=typed.strip())  # Codex trims it
+                record("user_message", message=typed.strip())
                 typed = ""
                 if not told:
                     told = True
@@ -169,17 +193,14 @@ while True:
         elif key == "\x7f":
             typed = typed[:-1]
         elif key == "\x03":
-            log(stopped=True, typed=typed)
-            typed, running = "", False
-            hook("Stop")
+            typed = ""
+            stop()
         # In its insert mode Esc only leaves that.
         elif key == "\x1b" and running and not typed.startswith("INSERT"):
-            log(stopped=True, typed=typed)
-            running = False
-            hook("Stop")
+            stop()
         elif key == "\x15":
             typed = ""
-        elif key not in ("\x1b", "up", "down"):
+        elif key not in ("\x0b", "\x1b", "up", "down"):
             typed += key
     draw()
 '''
@@ -200,7 +221,9 @@ def wait_for(fn, message, timeout=20, every=.05):
 
 with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
     temp = Path(temporary)
-    ENV.update(XDG_STATE_HOME=str(temp / 'state'), XDG_RUNTIME_DIR=str(temp / 'runtime'))
+    ENV.update(XDG_STATE_HOME=str(temp / 'state'), XDG_RUNTIME_DIR=str(temp / 'runtime'),
+               CODEX_HOME=str(temp / 'codex'))
+    (temp / 'codex/sessions').mkdir(parents=True)
     (temp / 'runtime').mkdir(mode=0o700)
     project = temp / 'project'
     project.mkdir()
@@ -386,12 +409,16 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             goes('SENT AFTER THE APPROVAL')
             print('PASS an approval no event tells of reads as one, and nothing sent answers it')
 
+            def works():
+                wait_for(lambda: agent()['state'] != 'running', lambda: f'the last turn goes on: {agent()}')
+                tmux('send-keys', '-t', 'codex', '-l', 'WORK')
+                tmux('send-keys', '-t', 'codex', 'Enter')
+                reads('running')
+
             def stop():
                 return control.call('interrupt_agent', {'id': agent()['id']})
 
-            tmux('send-keys', '-t', 'codex', '-l', 'WORK')
-            tmux('send-keys', '-t', 'codex', 'Enter')
-            reads('running')
+            works()
             open_screen('/permissions', 'Update Model Permissions')
             stopped = stop()
             assert not stopped['interrupt_sent'] and stopped['reason'] == 'terminal_prompt', stopped
@@ -403,9 +430,7 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             print('PASS a stop under a menu is refused, and one over the composer stops the turn')
 
             for draft, stops in (('HALF A PLAN', True), ('INSERT A PLAN', False)):
-                tmux('send-keys', '-t', 'codex', '-l', 'WORK')
-                tmux('send-keys', '-t', 'codex', 'Enter')
-                reads('running')
+                works()
                 tmux('send-keys', '-t', 'codex', '-l', draft)
                 wait_for(lambda: draft in screen(), 'nothing was typed')
                 stopped = stop()
@@ -416,6 +441,21 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
                 wait_for(lambda: draft not in screen(), 'the draft stays')
             assert stop()['interrupt_sent'], agent()
             print('PASS a stop over a draft counts only once the turn ended')
+
+            works()
+            waiting = [send(text) for text in ('WAITS FIRST', 'WAITS\nSECOND')]
+            assert all(one.get('delivery') == 'waiting' for one in waiting), waiting
+            wait_for(lambda: {'waits': 'WAITS\nSECOND'} in logged(), lambda: f'it holds nothing: {logged()}')
+            assert stop()['interrupt_sent'], agent()
+            wait_for(lambda: 'WAITS FIRST' in screen(), lambda: f'not back in the composer:\n{screen()}')
+            goes('SENT AFTER THE STOP')
+
+            def fates():
+                known = {one['prompt']: one.get('delivery') for one in control.call('prompts')['prompts']}
+                return [known.get(one['prompt']) for one in waiting]
+            wait_for(lambda: fates() == ['dropped'] * 2, lambda: f'they still wait: {fates()}')
+            assert not any('WAITS' in entry.get('prompt', '') for entry in logged()), logged()
+            print('PASS what a stopped turn had not read is dropped, and what is sent next goes alone')
 
             reads('input')
             tmux('send-keys', '-t', 'codex', '-l', 'HALF A THOUGHT')
