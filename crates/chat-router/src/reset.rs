@@ -188,8 +188,8 @@ impl Router {
             && !topic.closing
             && !topic.closed
             && !topic.superseded
-            && !self.deletion_asked(index)
-            && !self.deletion_names(&agent.conversation_key, None)
+            && !self.local_deletions.contains(&topic.conversation_key)
+            && !self.local_deletions.contains(&agent.conversation_key)
             && !self
                 .state
                 .topics
@@ -440,18 +440,6 @@ impl Router {
         key == asked || topics::fleet_form(key, worker.or(here)) == topics::fleet_form(asked, here)
     }
 
-    /// Whether a deletion of topic `index`'s conversation was asked for elsewhere.
-    pub(super) fn deletion_asked(&self, index: usize) -> bool {
-        let topic = &self.state.topics[index];
-        self.deletion_names(&topic.conversation_key, topic.worker.as_deref())
-    }
-
-    /// Whether such a deletion names `key`, bound on fleet worker `worker`.
-    pub(super) fn deletion_names(&self, key: &str, worker: Option<&str>) -> bool {
-        let mut asked = self.local_deletions.iter();
-        asked.any(|asked| self.same_key(key, worker, asked))
-    }
-
     /// Whether `agent` runs what `request` deletes.
     fn names(&self, request: &Deletion, agent: &Agent) -> bool {
         self.same_key(&agent.conversation_key, None, &request.conversation_key)
@@ -576,9 +564,6 @@ impl Router {
         sequence: i64,
         stop: bool,
     ) -> Result<Terminated> {
-        if self.state.topics[index].pending.is_none() {
-            self.follow_relay(index)?;
-        }
         let destination = self.state.topics[index]
             .destination
             .clone()

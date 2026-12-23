@@ -369,7 +369,7 @@ impl Router {
         for step in 0..agents.len().min(TOPICS_PER_TICK) {
             let agent = &agents[(self.next_agent + step) % agents.len()];
             self.active()?;
-            if !unique(agents, agent) || self.deletion_names(&agent.conversation_key, None) {
+            if !unique(agents, agent) || self.local_deletions.contains(&agent.conversation_key) {
                 continue;
             }
             let key = agent.conversation_key.clone();
@@ -430,7 +430,9 @@ impl Router {
             if self.state.topics[index].pending.is_some()
                 || self.state.topics[index].superseded
                 || self.state.topics[index].deleted
-                || self.deletion_asked(index)
+                || self
+                    .local_deletions
+                    .contains(&self.state.topics[index].conversation_key)
                 || self.state.topics[index]
                     .destination
                     .as_ref()

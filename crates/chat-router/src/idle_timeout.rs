@@ -793,14 +793,6 @@ impl Router {
         }))
     }
 
-    /// What waits for conversation `old`, which goes by `key` and `process` now.
-    pub(super) fn rekey_held(&mut self, old: &str, key: &str, process: &str) {
-        if let Some(mut held) = self.held_prompts.remove(old) {
-            process.clone_into(&mut held.process_key);
-            self.held_prompts.insert(key.to_owned(), held);
-        }
-    }
-
     pub(super) fn recover_held_inputs(&mut self) -> Result<()> {
         for index in 0..self.state.held_inputs.len() {
             let receipt = &self.state.held_inputs[index];

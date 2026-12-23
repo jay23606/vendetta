@@ -758,42 +758,6 @@ impl Router {
         self.live_text.remove(&old);
     }
 
-    /// Topic `index` goes by its keys as the worker this endpoint is relayed
-    /// through now names them. Asked for by the plain key of the worker it was
-    /// bound on, another would answer from its own history and processes, and
-    /// say that an agent it never ran has exited.
-    pub(super) fn follow_relay(&mut self, index: usize) -> Result<()> {
-        if self.state.topics[index].worker.is_some() {
-            self.learn_fleet();
-        }
-        let Some(here) = self.fleet_id.clone() else {
-            return Ok(());
-        };
-        let topic = &self.state.topics[index];
-        let named = |key: &str| {
-            let full = fleet_form(key, topic.worker.as_deref());
-            match vendetta_protocol::worker_identity(&full) {
-                Some((worker, own)) if worker == here => own.to_owned(),
-                _ => full,
-            }
-        };
-        let (key, process) = (named(&topic.conversation_key), named(&topic.process_key));
-        if key == topic.conversation_key
-            || self
-                .state
-                .topics
-                .iter()
-                .any(|topic| topic.conversation_key == key)
-        {
-            return Ok(());
-        }
-        let old = topic.conversation_key.clone();
-        self.rekey(index, &key);
-        self.rekey_held(&old, &key, &process);
-        self.state.topics[index].process_key = process;
-        self.save()
-    }
-
     /// Topic `newer`, a second one of a conversation an older topic holds: its
     /// chat is deleted, and it keeps `keep`, a form of the key no listing names
     /// now, so it is never revived for the conversation. Once the
@@ -1458,7 +1422,6 @@ impl Router {
             index,
             crate::app_wire::Answerable::message(crate::app_wire::UnanswerableReason::Exited),
         )?;
-        self.follow_relay(index)?;
         let key = self.state.topics[index].conversation_key.clone();
         // Any other answer than that nothing has it starts the wait anew.
         let absent = self.absent.remove(&key);
