@@ -807,6 +807,7 @@ impl Router {
             key.clone_into(&mut send.key);
             send.agent.1 = topics::same_form(&send.agent.1, key);
             key.clone_into(&mut send.agent.2);
+            rebind(&mut send.update.album_target);
             for update in &mut send.held {
                 rebind(&mut update.album_target);
             }
@@ -815,6 +816,7 @@ impl Router {
             key.clone_into(&mut send.key);
             send.agent.process_key = topics::same_form(&send.agent.process_key, key);
             key.clone_into(&mut send.agent.conversation_key);
+            rebind(&mut send.update.album_target);
             for update in &mut send.held {
                 rebind(&mut update.album_target);
             }

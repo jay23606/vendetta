@@ -839,6 +839,46 @@ fn a_message_waiting_for_an_exit_stays_while_the_relay_is_unknown() {
     assert_eq!(live(&router).len(), 1);
 }
 
+/// The app is told of no chat that it can't continue on the word of a worker
+/// that never had its conversation, nor that its mute is gone.
+#[test]
+fn an_exited_chat_is_not_called_gone_by_another_worker() {
+    let (directory, harness, mut router) = fixture("idle");
+    let agent = bound_through_b(&mut router, &harness);
+    exits_on_b(&harness, &agent);
+    {
+        let mut h = harness.lock();
+        h.agents.clear();
+        for field in ["conversation_key", "process_key"] {
+            h.history[0][field] = agent[field].clone();
+        }
+        h.history[0]["muted"] = json!(true);
+    }
+    for _ in 0..2 {
+        router.tick().unwrap();
+    }
+    assert!(router.state.topics[0].closed);
+    let told = || harness.lock().chats.clone().unwrap();
+    assert_eq!((told()[0].ended.clone(), told()[0].muted), (None, true));
+    router.persist().unwrap();
+    drop(router);
+    relay_moves_to_a(&harness);
+    exits_on_b(&harness, &agent);
+    harness.lock().history[0]["muted"] = json!(true);
+    harness.lock().fail_fleet = true;
+    let mut router = reopen(&directory, &harness);
+    for _ in 0..2 {
+        let _ = router.tick();
+        assert_eq!((told()[0].ended.clone(), told()[0].muted), (None, true));
+    }
+    harness.lock().fail_fleet = false;
+    for _ in 0..2 {
+        let _ = router.tick();
+    }
+    assert_eq!(router.state.topics[0].conversation_key, on_b());
+    assert_eq!((told()[0].ended.clone(), told()[0].muted), (None, true));
+}
+
 /// What an agent asks stays open, and is answered, on the card it was sent as.
 #[test]
 fn an_open_approval_keeps_its_card_after_the_relay_moved() {
