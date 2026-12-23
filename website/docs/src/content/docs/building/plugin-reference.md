@@ -573,7 +573,7 @@ directory, with one JSON line per request and per response:
 
 ```json
 {"method":"screen","params":{"pane":{"server":"NAME:...","target":"s:w.p"},"viewer_tty":null}}
-{"ok":{"text":"...","width":80,"height":24,"cursor_x":0,"cursor_y":0,"cursor_visible":true}}
+{"ok":{"text":"...","width":80,"height":24,"cursor_x":0,"cursor_y":0,"cursor_visible":true,"title":"..."}}
 {"error":"That terminal has closed"}
 ```
 
