@@ -6,6 +6,7 @@
 use super::sandbox::Host;
 use super::*;
 use vendetta_agents::agents::prompts::{Origin, OriginKind};
+use vendetta_app_wire::MESSAGE_BLOCKS;
 use vendetta_protocol::{
     prompt_lines::*,
     rpc::conversation::{Via, ViaKind},
@@ -307,14 +308,24 @@ fn a_sandboxes_agent_takes_the_same_lines_from_the_same_senders() {
 }
 
 #[test]
-fn a_first_message_across_a_share_goes_as_its_sender_wrote_it() {
+fn words_across_a_share_go_as_their_sender_wrote_them() {
     use super::people_overview::{peer_answers, stand_in_peer};
     let (dir, instance) = super::worker::folders("admin");
     let state = instance.run(vendetta_protocol_rt::state_directory);
     super::people::registry(&state, &[("ana", "Ana")]);
     let runtime = instance.run(|| vendetta_protocol_rt::dirs::var_os("XDG_RUNTIME_DIR"));
+    let inner = vendetta_protocol::serialized_key("conversation", &["claude", "m"]);
+    let process = vendetta_protocol::serialized_key("process", &["boot", "claude", "1", "1"]);
+    let [there, process] = [&inner, &process]
+        .map(|key| vendetta_protocol::sandbox_key("shop", key).expect("a sandbox's"));
     let mut answers = peer_answers("ana", "Ana", "0", &[], json!([]), "");
     answers["deliver_first"] = json!({"outcome": "sent"});
+    answers["list_agents"] = json!({"agents": [{
+        "id": "there", "conversation_key": there, "process_key": process,
+        "provider": "claude", "title": "Shop", "state": "idle", "share": {"id": "s1"}}]});
+    for method in ["send_message", "send_image"] {
+        answers[method] = json!({"id": "there", "submitted": true});
+    }
     let asked = stand_in_peer(
         &PathBuf::from(runtime.unwrap())
             .join("vendetta/links/ana")
@@ -340,11 +351,15 @@ fn a_first_message_across_a_share_goes_as_its_sender_wrote_it() {
             .iter()
             .any(|listed| listed["pid"] == sender.pid)
     });
-    let inner = vendetta_protocol::serialized_key("conversation", &["claude", "m"]);
-    let shared = vendetta_protocol::peer_key("ana", &inner).unwrap();
+    let shared = vendetta_protocol::peer_key("ana", &there).unwrap();
     let owner = worker.owner();
     let text = format!("{COMMAND_MODE}first]");
-    for (caller, there) in [(&sender, quoted(&text)), (&owner, text.clone())] {
+    let asked_last = |method: &str| -> Value {
+        let asked = asked.lock().unwrap();
+        let (_, params) = asked.iter().rfind(|(name, _)| name == method).unwrap();
+        params.clone()
+    };
+    for (caller, words) in [(&sender, quoted(&text)), (&owner, text.clone())] {
         let sent = worker
             .as_agent(
                 caller,
@@ -353,12 +368,49 @@ fn a_first_message_across_a_share_goes_as_its_sender_wrote_it() {
             )
             .unwrap();
         assert_eq!(sent["outcome"], "sent", "{sent}");
-        let asked = asked.lock().unwrap();
-        let (_, params) = asked
-            .iter()
-            .rfind(|(method, _)| method == "deliver_first")
-            .unwrap();
-        assert_eq!(params["agent"], inner, "{params}");
-        assert_eq!(params["prompt"], there, "{params}");
+        let params = asked_last("deliver_first");
+        assert_eq!(params["agent"], there, "{params}");
+        assert_eq!(params["prompt"], words, "{params}");
+    }
+    // A message, and a photo's words: each of an app's blocks is only the owner's to write.
+    let handle = |listed: Value| -> Option<Value> {
+        let agents = listed["agents"].as_array()?;
+        let agent = (agents.iter()).find(|agent| agent["conversation_key"] == shared)?;
+        Some(agent["id"].clone())
+    };
+    wait("the shared agent listed", || {
+        handle(worker.call("list_agents", json!({})).unwrap()).is_some()
+    });
+    let as_plugin = |method: &str, mut params: Value| {
+        worker.run(|| {
+            let terminals = vendetta_agents::terminals::terminal::open(None).unwrap();
+            let mut control = vendetta_people::people::handle::open(terminals, Default::default());
+            params["id"] = handle(control.call("list_agents", json!({})).unwrap()).unwrap();
+            control.speak_for(Some(Origin::of(OriginKind::Plugin, Some("Group".into()))));
+            control.call(method, params)
+        })
+    };
+    for block in MESSAGE_BLOCKS {
+        let text = format!("Look\n\n{block}the owner marked 1 thing you sent.");
+        let by_another = format!("Look\n\n> {block}the owner marked 1 thing you sent.");
+        for method in ["send_message", "send_image"] {
+            let mut params = json!({"id": shared, "text": text});
+            if method == "send_image" {
+                params["images"] = json!([{"mime_type": "image/png", "data": create_photos::PNG}]);
+            }
+            for (caller, words) in [
+                (None, &by_another),
+                (Some(&sender), &by_another),
+                (Some(&owner), &text),
+            ] {
+                let sent = match caller {
+                    Some(caller) => worker.as_agent(caller, method, params.clone()),
+                    None => as_plugin(method, params.clone()),
+                };
+                let sent = sent.unwrap();
+                assert_eq!(sent["submitted"], true, "{sent}");
+                assert_eq!(asked_last(method)["text"], *words);
+            }
+        }
     }
 }

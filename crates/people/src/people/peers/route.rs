@@ -306,21 +306,15 @@ fn check_shared(peers: &Peers, person: &str, keys: &[&str], method: &str) -> Res
 }
 
 /// What of this person's sent a prompt, as the sharer's worker shows it.
-fn via(control: &mut dyn Handle, args: &Value) -> Result<Value> {
-    let claimed = args
-        .get("origin")
-        .filter(|origin| !origin.is_null())
-        .cloned();
-    let origin: vendetta_agents::agents::prompts::Origin =
-        serde_json::from_value(control.origin_for_sandbox(claimed)?)?;
+fn via(control: &dyn Handle, origin: &vendetta_agents::agents::prompts::Origin) -> Value {
     use vendetta_agents::agents::prompts::OriginKind;
-    Ok(match origin.kind {
+    match origin.kind {
         OriginKind::Agent => json!({"kind": "agent", "name": origin.name}),
         OriginKind::Schedule => json!({"kind": "schedule"}),
         OriginKind::Dictation => json!({"kind": "dictation"}),
         _ if control.supervised_caller() => json!({"kind": "app"}),
         _ => json!({"kind": "terminal"}),
-    })
+    }
 }
 
 fn forward(
@@ -347,7 +341,13 @@ fn forward(
     let link = link_of(peers, &target.person)?;
     let mut forwarded = args.clone();
     if matches!(method, "send_message" | "send_image") {
-        forwarded["via"] = via(control, args)?;
+        let origin = control.origin_for_sandbox(args.get("origin").cloned())?;
+        let origin = serde_json::from_value(origin)?;
+        forwarded["via"] = via(control, &origin);
+        // Written here, where the sender is known: `via` names no plugin.
+        if let Some(words) = args["text"].as_str() {
+            forwarded["text"] = vendetta_protocol::prompt_lines::written(&origin, words).into();
+        }
         if let Some(map) = forwarded.as_object_mut() {
             map.remove("origin");
         }
