@@ -390,6 +390,57 @@ fn an_answerable_permission_dialog_shows_allow_and_deny_in_the_app() {
     }));
 }
 
+#[test]
+fn each_open_approvals_card_comes_back_after_the_app_restarts_and_is_answered_there() {
+    let (directory, harness, hub, mut router) = app_fixture("idle");
+    router.tick().unwrap();
+    let topic = app_topic(&hub)["id"].as_str().unwrap().to_owned();
+    {
+        let mut harness = harness.lock();
+        harness.agents[0]["state"] = json!("approval");
+        harness.approvals = vec![
+            json!({"id": "a".repeat(32), "tool": "Bash",
+                "input": {"command": "mkdir -p exp"}, "full": {"command": "mkdir -p exp"},
+                "whole": true, "reason": null}),
+            json!({"id": "b".repeat(32), "tool": "Bash", "input": {"command": "make"},
+                "full": {"command": "make"}, "whole": true, "reason": null, "agent": "Review"}),
+        ];
+    }
+    router.tick().unwrap();
+    let cards = |hub: &crate::app::Hub| -> Vec<Value> {
+        app_messages(hub)
+            .into_iter()
+            .filter(|message| message.get("approval").is_some())
+            .collect()
+    };
+    assert_eq!(cards(&hub).len(), 2);
+    drop(router);
+    // The plugin restarts: its chats' messages are gone, the dialog is still open.
+    let hub = Arc::new(crate::app::Hub::open(directory.path().to_path_buf()).unwrap());
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut router = open_with(
+        directory.path().join("state.json"),
+        harness.clone(),
+        false,
+        stop.clone(),
+        Box::new(crate::app::App::with_hub(hub.clone(), stop)),
+    );
+    router.tick().unwrap();
+    router.tick().unwrap();
+    let shown = cards(&hub);
+    assert_eq!(shown.len(), 2, "{:?}", app_messages(&hub));
+    for (card, code) in shown.iter().zip(["mkdir -p exp", "make"]) {
+        assert_eq!(card["approval"]["code"], code);
+        assert_eq!(card["approval"]["answerable"]["by"], "now");
+    }
+    assert_eq!(app_topic(&hub)["state"], "approval");
+    assert!(app_press(&hub, &topic, "Allow once"));
+    router.tick().unwrap();
+    let shown = cards(&hub);
+    assert_eq!(shown[1]["approval"]["decision"], "allowed");
+    assert!(shown[0]["approval"].get("decision").is_none());
+}
+
 /// Each open dialog has its card: a subagent's says who asks, and is answered as the agent's own.
 /// One only the terminal answers offers no buttons until it can be answered here.
 #[test]
