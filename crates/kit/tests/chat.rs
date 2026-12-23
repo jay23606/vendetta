@@ -454,6 +454,25 @@ fn scrolling_up_loads_older_messages_until_the_server_has_no_more() {
 }
 
 #[test]
+fn a_new_connection_tells_the_chats_whose_requests_it_forgets() {
+    let welcome =
+        json!({"type": "welcome", "epoch": "e1", "seq": 1, "device": "d1", "features": {}});
+    for connected in [welcome, snapshot("e1", 380..400, true)] {
+        let mut chat = Chat::new();
+        chat.apply(&snapshot("e1", 380..400, true));
+        assert_eq!(chat.load_older(Some("t1")).as_deref(), Some("380"));
+        chat.take_changes();
+        chat.apply(&connected);
+        assert!(chat.has_older(Some("t1")) && !chat.loading_older(Some("t1")));
+        assert!(
+            chat.take_changes().messages["t1"].reordered,
+            "{}",
+            connected["type"]
+        );
+    }
+}
+
+#[test]
 fn a_stale_status_shows_while_live() {
     let mut chat = Chat::new();
     let mut frame = snapshot("e1", 0..1, false);
