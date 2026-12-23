@@ -63,14 +63,13 @@ extension AppModel {
     func show(_ next: Listing) {
         if next.differsOnlyInActivity(from: listing) {
             lateListing = next
-            guard !homeCovered else { return }
             let wait = listingShown.addingTimeInterval(Self.activityEvery).timeIntervalSinceNow
             if wait <= 0 { return showLateListing() }
             guard lateListingTask == nil else { return }
             lateListingTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
                 self?.lateListingTask = nil
-                if self?.homeCovered == false { self?.showLateListing() }
+                self?.showLateListing()
             }
             return
         }
@@ -84,24 +83,14 @@ extension AppModel {
         listing = late
         listingShown = .now
     }
-    /// The first full state has arrived from Vendetta, now or on an earlier launch.
 
     // MARK: Projections
 
-    /// A chat's part of the state, which its views read so they redraw only
-    /// when that chat changes.
     /// What a chat draws of its messages, from the state as it is: a view
     /// that calls it redraws with the chat's feed, not with every change.
     func rows(_ topic: String?, _ options: RowsOptions) -> ChatRows {
         chat.rows(topic, options)
     }
-
-    /// How many rows a chat's messages from `index` on draw.
-    /// Vendetta holds older messages of the chat than this device does.
-    func hasOlder(_ topic: String?) -> Bool { chat.hasOlder(topic) }
-
-    /// The chat's older messages are on their way.
-    func loadingOlder(_ topic: String?) -> Bool { chat.loadingOlder(topic) }
 
     /// Asks for the chat's messages before the oldest held, as the owner
     /// scrolls up to it; nothing while some are on their way.
@@ -129,10 +118,13 @@ extension AppModel {
         send(["type": "retry_history", "topic": .string(topic)])
     }
 
+    /// How many rows a chat's messages from `index` on draw.
     func rowCount(_ topic: String?, from index: Int, _ options: RowsOptions) -> Int {
         chat.rowCount(topic, from: index, options)
     }
 
+    /// A chat's part of the state, which its views read so they redraw only
+    /// when that chat changes.
     func feed(_ topic: String?) -> ChatFeed {
         let key = ChatState.key(topic)
         if let feed = feeds[key] { return feed }
@@ -237,7 +229,9 @@ extension AppModel {
             place.away = away != nil
             place.sandbox = topic.sandbox?.name
             place.sandboxDown = topic.sandbox?.stateLabel
-            place.project = topic.group.flatMap { listing.groups[$0]?.title }
+            let project = topic.group.flatMap { listing.groups[$0] }
+            place.project = project?.name
+            place.sharedBy = project?.sharedBy
             place.branch = topic.checkout?.branch
             // The Master manages everyone: it goes unsaid.
             place.manager = topic.managers.lazy.compactMap { [listing] in listing.topics[$0] }.first { !$0.master }?.title
@@ -462,8 +456,4 @@ extension AppModel {
         for topic in recent { messages += chat.rows(topic.id, Prerender.options).shown }
         Prerender.soon(messages)
     }
-
-    // MARK: Connection
-
-    /// The lock screen's answers run here, even when iOS started the app only for
 }

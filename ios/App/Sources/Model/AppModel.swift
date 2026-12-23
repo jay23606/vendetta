@@ -189,7 +189,7 @@ final class AppModel {
     /// The chat whose snooze time is being chosen.
     var snoozing: SnoozePick?
     @ObservationIgnored var snoozeWake: Task<Void, Never>?
-    /// One tick each minute for the rows' times, while the home list shows.
+    /// One tick each minute for the rows' times, while a screen listing chats shows (`minuteTimes`).
     let minute = MinuteClock()
     /// The tab the phone shows.
     var tab: HomeTabID = .inbox
@@ -198,8 +198,8 @@ final class AppModel {
     /// What the More tab asks of the home list once it shows.
     var homeAction: HomeAction?
     /// A listing that differs from the one shown only in when chats were last active,
-    /// as with every new message: shown at most once a second, and not while a chat
-    /// covers the home list (`homeCovered`), which alone orders chats by it.
+    /// as with every new message: shown at most once a second. A home list a chat covers
+    /// stays as it is (`homeListing`).
     @ObservationIgnored var lateListing: Listing?
     @ObservationIgnored var lateListingTask: Task<Void, Never>?
     @ObservationIgnored var listingShown = Date.distantPast
@@ -219,6 +219,7 @@ final class AppModel {
         }
     }
 
+    /// The first full state has arrived from Vendetta, now or on an earlier launch.
     var synced = false
     /// Each chat's part of the state, by chat key.
     @ObservationIgnored var feeds: [String: ChatFeed] = [:]
@@ -495,6 +496,8 @@ final class AppModel {
     /// The owner's pinned chats and projects, as the server keeps them for every device.
     var pins: Pins { listing.pins }
     var schedules: SchedulerStatus?
+    /// How many times that list was asked for and answered: an open schedule then reads its runs.
+    var schedulesRead = 0
     var schedulesError: String?
     var schedulesLoading = false
     var lastIncoming: Message?
@@ -685,8 +688,12 @@ final class AppModel {
         let id = UUID()
         var text: String
         var isError = false
-        /// It worked, with something the owner should know; shown longer.
+        /// It worked, with something the owner should know.
         var isWarning = false
+        /// It says more than how it went, as an error that also says whose work goes on.
+        var stays = false
+        /// Seconds it shows: a warning, or one with a reason to read, longer.
+        var shownFor: Double { isWarning || stays ? 6 : 2.6 }
     }
 
     init(

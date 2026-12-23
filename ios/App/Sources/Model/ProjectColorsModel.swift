@@ -53,7 +53,7 @@ extension AppModel {
             "type": "press", "topic": message.topic.map(JSON.string) ?? .null,
             "message": .string(message.id), "data": .string(button.data), "request": .string(UUID().uuidString),
         ]
-        guard await send(frame).value else {
+        guard await send(frame, saysLost: true).value else {
             Haptics.error()
             answerErrors[key] = "Offline. Choice not sent."
             return
@@ -132,8 +132,8 @@ extension AppModel {
 
     /// What `canvas_color` names for a project as a list shows it: its own
     /// name, or nil for one another person shares.
-    func colorTarget(_ project: String, group: String?) -> (project: String, person: String?)? {
-        guard group.flatMap({ listing.groups[$0] })?.sharedBy == nil else { return nil }
+    func colorTarget(_ project: String, group: String?, in shown: Listing? = nil) -> (project: String, person: String?)? {
+        guard group.flatMap({ (shown ?? listing).groups[$0] })?.sharedBy == nil else { return nil }
         return (project, nil)
     }
 
