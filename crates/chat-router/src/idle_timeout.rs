@@ -93,6 +93,7 @@ impl State {
         for stop in &mut self.idle_stops {
             if stop.conversation_key == old && stop.destination == *destination {
                 new.clone_into(&mut stop.conversation_key);
+                stop.process_key = topics::same_form(&stop.process_key, new);
             }
         }
         for receipt in &mut self.held_inputs {
@@ -791,6 +792,39 @@ impl Router {
             1 => "The message that waited for the agent was dropped.".to_owned(),
             count => format!("The {count} messages that waited for the agent were dropped."),
         }))
+    }
+
+    /// All that waits in memory for conversation `old`, which goes by `key` now:
+    /// held messages, and those behind a voice note, a send or an album.
+    pub(super) fn rekey_waiting(&mut self, old: &str, key: &str) {
+        let rebind = |target: &mut Option<(String, String)>| {
+            if let Some((conversation, process)) = target
+                && conversation == old
+            {
+                key.clone_into(conversation);
+                *process = topics::same_form(process, key);
+            }
+        };
+        if let Some(mut held) = self.held_prompts.remove(old) {
+            held.process_key = topics::same_form(&held.process_key, key);
+            for update in &mut held.updates {
+                rebind(&mut update.album_target);
+            }
+            self.held_prompts.insert(key.to_owned(), held);
+        }
+        for send in self.spoken.iter_mut().filter(|send| send.key == old) {
+            key.clone_into(&mut send.key);
+            for update in &mut send.held {
+                rebind(&mut update.album_target);
+            }
+        }
+        for send in self.sending.iter_mut().filter(|send| send.key == old) {
+            key.clone_into(&mut send.key);
+            for update in &mut send.held {
+                rebind(&mut update.album_target);
+            }
+        }
+        self.album_targets().for_each(rebind);
     }
 
     pub(super) fn recover_held_inputs(&mut self) -> Result<()> {

@@ -1,6 +1,8 @@
 //! One topic per conversation across the fleet: the coordinator's app sees
 //! the worker it is relayed through unwrapped and every other wrapped, so as
 //! the relay moves a conversation comes under the other form of its key.
+use super::delivery_timeouts::age_pending_delivery;
+use super::question_menus::sent_prompts;
 use super::*;
 
 const A: &str = "00112233aabbccdd";
@@ -281,4 +283,327 @@ fn a_deletion_by_the_wrapped_key_never_takes_the_chat_of_an_agent_still_running(
     router.tick().unwrap();
     assert_eq!(harness.lock().deletions[0].state, DeletionState::Blocked);
     assert!(harness.lock().deleted_topics.is_empty());
+}
+
+/// B's agent in a chat bound while relayed through B.
+fn bound_through_b(router: &mut Router, harness: &Arc<Mutex<Harness>>) -> Value {
+    harness.lock().fleet_id = Some(B.into());
+    listed_as(harness, &inner());
+    own_process(harness);
+    router.tick().unwrap();
+    assert_eq!(router.state.topics[0].conversation_key, inner());
+    harness.lock().agents[0].clone()
+}
+
+/// The relay is A now, B is not listed for the moment, and A, which never ran
+/// B's process, finds it gone.
+fn relay_moves_to_a(harness: &Arc<Mutex<Harness>>) {
+    let mut h = harness.lock();
+    h.fleet_id = Some(A.into());
+    h.agents.clear();
+    h.gone.0 = true;
+}
+
+/// `agent` as A sees B's.
+fn seen_from_a(agent: &Value) -> Value {
+    let mut agent = agent.clone();
+    for field in ["conversation_key", "process_key"] {
+        let key = agent[field].as_str().unwrap().to_owned();
+        agent[field] = json!(vendetta_protocol::worker_key(B, &key).unwrap());
+    }
+    agent
+}
+
+/// B's history as A hands it on: the agent exited.
+fn exits_on_b(harness: &Arc<Mutex<Harness>>, agent: &Value) {
+    let mut entry = seen_from_a(agent);
+    entry["id"] = json!("archive-b");
+    entry["cwd"] = json!("/owned");
+    entry["resumed"] = json!(false);
+    entry["exited"] = json!(true);
+    harness.lock().history = vec![entry];
+}
+
+fn times(harness: &Arc<Mutex<Harness>>, words: &str) -> usize {
+    let sent = sent_text(harness);
+    sent.iter().filter(|text| text.contains(words)).count()
+}
+
+#[test]
+fn an_agent_that_exits_as_the_relay_moves_leaves_its_last_answer() {
+    let (directory, harness, mut router) = fixture("idle");
+    let agent = bound_through_b(&mut router, &harness);
+    drop(router);
+    let mut router = reopen(&directory, &harness);
+    relay_moves_to_a(&harness);
+    exits_on_b(&harness, &agent);
+    harness.lock().batches.insert(
+        Some("baseline".into()),
+        batch("end", &[("last", "LAST")], false),
+    );
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert_eq!(replies(&harness), ["LAST"]);
+    assert!(router.state.topics[0].closed);
+}
+
+#[test]
+fn a_stop_is_not_said_to_be_done_by_a_worker_that_never_ran_the_agent() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    let agent = bound_through_b(&mut router, &harness);
+    harness.lock().close_stopping = true;
+    update(&mut router, &harness, 10, "/stop", false);
+    router.tick().unwrap();
+    relay_moves_to_a(&harness);
+    for _ in 0..2 {
+        let _ = router.tick();
+    }
+    assert_eq!(
+        times(&harness, "Agent exit confirmed"),
+        0,
+        "it still runs on B"
+    );
+    exits_on_b(&harness, &agent);
+    for _ in 0..2 {
+        let _ = router.tick();
+    }
+    assert_eq!(times(&harness, "Agent exit confirmed"), 1);
+}
+
+#[test]
+fn a_chat_is_not_deleted_while_its_agent_still_runs_on_its_worker() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    bound_through_b(&mut router, &harness);
+    harness.lock().close_stopping = true;
+    update(&mut router, &harness, 10, "/delete", false);
+    router.tick().unwrap();
+    router.handle(&delete_click(&router, true)).unwrap();
+    relay_moves_to_a(&harness);
+    for _ in 0..2 {
+        let _ = router.tick();
+    }
+    assert!(
+        harness.lock().deleted_topics.is_empty(),
+        "it still runs on B"
+    );
+}
+
+#[test]
+fn a_deletion_in_the_other_form_of_the_key_goes_once_the_stop_it_waited_for_ends() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    // With the worker's events, only what changed is looked at again.
+    let inbox = Arc::new(crate::inbox::Inbox::default());
+    router.set_inbox(inbox.clone());
+    bound_through_b(&mut router, &harness);
+    let chat = router.state.topics[0].destination.clone().unwrap();
+    harness.lock().close_stopping = true;
+    update(&mut router, &harness, 10, "/stop", false);
+    router.tick().unwrap();
+    deleted_as(&mut router, &harness, B);
+    router.deletions_settled(false);
+    harness.lock().agents.clear();
+    harness.lock().history.clear();
+    inbox.push(vendetta_protocol::Event::Agents);
+    for _ in 0..2 {
+        let _ = router.tick();
+    }
+    assert!(harness.lock().deleted_topics.is_empty());
+    harness.lock().gone.0 = true;
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert_eq!(harness.lock().deleted_topics, [chat]);
+}
+
+/// B's agent resumes as another process, as A sees it, once a prompt restores it.
+fn resumes_on_b(harness: &Arc<Mutex<Harness>>, agent: &Value) {
+    let mut resumed = agent.clone();
+    let process = vendetta_protocol::serialized_key("process", &["boot", "omp", "8", "2"]);
+    resumed["id"] = json!("resumed");
+    resumed["process_key"] = json!(process);
+    resumed["state"] = json!("idle");
+    harness.lock().resumed_agents = Some(vec![seen_from_a(&resumed)]);
+}
+
+/// A chat whose agent on B was told to stop, with two messages waiting, the
+/// second sent to an album's exact agent.
+fn waiting_for_a_stop(router: &mut Router, harness: &Arc<Mutex<Harness>>) -> Value {
+    let agent = bound_through_b(router, harness);
+    harness.lock().close_stopping = true;
+    for (sequence, text) in [(10, "/stop"), (11, "first"), (12, "second")] {
+        update(router, harness, sequence, text, false);
+        router.tick().unwrap();
+    }
+    let process = router.state.topics[0].process_key.clone();
+    let held = router.held_prompts.get_mut(&inner()).unwrap();
+    assert_eq!(held.len(), 2);
+    held.updates[1].album_target = Some((inner(), process));
+    agent
+}
+
+#[test]
+fn what_waits_for_a_stop_goes_after_the_relay_moved() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    let agent = waiting_for_a_stop(&mut router, &harness);
+    relay_moves_to_a(&harness);
+    let _ = router.tick();
+    assert!(sent_prompts(&harness).is_empty());
+    exits_on_b(&harness, &agent);
+    resumes_on_b(&harness, &agent);
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert_eq!(sent_prompts(&harness), ["first", "second"]);
+    assert!(router.state.held_inputs.is_empty());
+    assert_eq!(times(&harness, "Nothing was submitted"), 0);
+    assert_eq!(live(&router).len(), 1);
+}
+
+#[test]
+fn a_relay_that_moves_back_finds_the_chat_and_what_waits_again() {
+    let (directory, harness, mut router) = platform_fixture("running", true);
+    let agent = waiting_for_a_stop(&mut router, &harness);
+    relay_moves_to_a(&harness);
+    let _ = router.tick();
+    assert_eq!(router.state.topics[0].conversation_key, on_b());
+    {
+        let mut h = harness.lock();
+        h.fleet_id = Some(B.into());
+        h.gone.0 = false;
+        h.agents = vec![agent];
+    }
+    for _ in 0..2 {
+        let _ = router.tick();
+    }
+    assert_eq!(live(&router).len(), 1, "a second chat for one conversation");
+    assert_eq!(router.state.topics[0].conversation_key, inner());
+    assert_eq!(router.held_prompts[&inner()].len(), 2);
+    assert_eq!(times(&harness, "Agent exit confirmed"), 0);
+    router.persist().unwrap();
+    drop(router);
+    let router = reopen(&directory, &harness);
+    assert_eq!(router.state.topics[0].conversation_key, inner());
+}
+
+/// A conversation that once had two chats keeps the retired one's record,
+/// under the form of the key no listing named then.
+#[test]
+fn a_retired_twin_does_not_keep_a_chat_from_following_the_relay() {
+    let (directory, harness, mut router) = fixture("idle");
+    let agent = bound_through_b(&mut router, &harness);
+    let mut twin: Topic =
+        serde_json::from_value(serde_json::to_value(&router.state.topics[0]).unwrap()).unwrap();
+    twin.conversation_key = on_b();
+    twin.worker = None;
+    twin.destination.as_mut().unwrap().thread = Some("retired".into());
+    twin.deleted = true;
+    twin.superseded = true;
+    twin.closed = true;
+    router.state.topics.insert(0, twin);
+    router.persist().unwrap();
+    drop(router);
+    let mut router = reopen(&directory, &harness);
+    relay_moves_to_a(&harness);
+    exits_on_b(&harness, &agent);
+    harness.lock().batches.insert(
+        Some("baseline".into()),
+        batch("end", &[("last", "LAST")], false),
+    );
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert_eq!(replies(&harness), ["LAST"]);
+    router.persist().unwrap();
+    drop(router);
+    let router = reopen(&directory, &harness);
+    assert_eq!(router.state.topics.len(), 1);
+    assert_eq!(router.state.topics[0].conversation_key, on_b());
+}
+
+#[test]
+fn an_inactivity_stop_is_confirmed_after_the_relay_moved() {
+    for restarted in [false, true] {
+        let (directory, harness, mut router) = platform_fixture("idle", true);
+        harness.lock().idle_eligible = true;
+        harness.lock().agents[0]["cwd"] = json!("/owned");
+        router.configure_idle_timeout(crate::IdleTimeoutSettings {
+            enabled: true,
+            timeout_secs: 10,
+        });
+        let agent = bound_through_b(&mut router, &harness);
+        let observed = router.state.idle_observations.get_mut(&inner()).unwrap();
+        observed.since_ms = chrono::Utc::now().timestamp_millis() - 11_000;
+        // Signaled, and its answer lost: only its history says that it exited.
+        harness.lock().fail_close = true;
+        assert!(router.check_idle_timeouts().is_err());
+        let process = router.state.topics[0].process_key.clone();
+        assert!(router.idle_exit_unconfirmed(&inner(), &process));
+        if restarted {
+            drop(router);
+            router = reopen(&directory, &harness);
+        }
+        relay_moves_to_a(&harness);
+        let _ = router.tick();
+        assert!(!router.state.topics[0].closed, "its exit is not confirmed");
+        exits_on_b(&harness, &agent);
+        harness.lock().batches.insert(
+            Some("baseline".into()),
+            batch("end", &[("last", "LAST")], false),
+        );
+        for _ in 0..3 {
+            let _ = router.tick();
+        }
+        let process = router.state.topics[0].process_key.clone();
+        assert!(!router.idle_exit_unconfirmed(&on_b(), &process));
+        assert!(router.idle_stop_requested(&on_b(), &process));
+        assert_eq!(replies(&harness), ["LAST"]);
+        assert!(router.state.topics[0].closed);
+    }
+}
+
+/// The exited agent's last answer is uncertain and a message waits behind it;
+/// the relay moves, and its conversation is resumed elsewhere.
+#[test]
+fn a_message_behind_an_uncertain_answer_goes_after_the_relay_moved() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    let agent = bound_through_b(&mut router, &harness);
+    harness.lock().close_stopping = true;
+    for (sequence, text) in [(10, "/stop"), (11, "waiting")] {
+        update(&mut router, &harness, sequence, text, false);
+        router.tick().unwrap();
+    }
+    {
+        let mut h = harness.lock();
+        let mut entry = agent.clone();
+        entry["id"] = json!("archive-b");
+        entry["exited"] = json!(true);
+        h.agents.clear();
+        h.history = vec![entry];
+        h.batches.insert(
+            Some("baseline".into()),
+            batch("end", &[("last", "LAST")], false),
+        );
+        h.fail_send_at = Some(h.send_attempts + 1);
+    }
+    let _ = router.tick();
+    assert!(matches!(
+        router.state.topics[0].pending,
+        Some(Pending::Reply { .. })
+    ));
+    relay_moves_to_a(&harness);
+    resumes_on_b(&harness, &agent);
+    {
+        let mut h = harness.lock();
+        h.agents = h.resumed_agents.take().unwrap();
+        h.history.clear();
+    }
+    let _ = router.tick();
+    age_pending_delivery(&mut router);
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert_eq!(sent_prompts(&harness), ["waiting"]);
+    assert_eq!(times(&harness, "unsent prompt"), 0);
+    assert_eq!(live(&router).len(), 1);
 }

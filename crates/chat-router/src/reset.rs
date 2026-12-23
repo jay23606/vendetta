@@ -188,8 +188,8 @@ impl Router {
             && !topic.closing
             && !topic.closed
             && !topic.superseded
-            && !self.local_deletions.contains(&topic.conversation_key)
-            && !self.local_deletions.contains(&agent.conversation_key)
+            && !self.deletion_asked(index)
+            && !self.deletion_names(&agent.conversation_key, None)
             && !self
                 .state
                 .topics
@@ -438,6 +438,18 @@ impl Router {
     fn same_key(&self, key: &str, worker: Option<&str>, asked: &str) -> bool {
         let here = self.fleet_id.as_deref();
         key == asked || topics::fleet_form(key, worker.or(here)) == topics::fleet_form(asked, here)
+    }
+
+    /// Whether a deletion of topic `index`'s conversation was asked for elsewhere.
+    pub(super) fn deletion_asked(&self, index: usize) -> bool {
+        let topic = &self.state.topics[index];
+        self.deletion_names(&topic.conversation_key, topic.worker.as_deref())
+    }
+
+    /// Whether such a deletion names `key`, bound on fleet worker `worker`.
+    pub(super) fn deletion_names(&self, key: &str, worker: Option<&str>) -> bool {
+        let mut asked = self.local_deletions.iter();
+        asked.any(|asked| self.same_key(key, worker, asked))
     }
 
     /// Whether `agent` runs what `request` deletes.

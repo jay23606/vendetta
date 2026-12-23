@@ -733,17 +733,68 @@ impl Router {
                 == fleet_form(&agent.conversation_key, self.fleet_id.as_deref())
     }
 
-    /// Topic `index` now goes by `key`: what it keeps by its key follows, and
-    /// what was kept in memory by its old key goes.
+    /// Each topic goes by its keys as the worker this endpoint is relayed
+    /// through names them now. Asked by the plain key of the worker a topic was
+    /// bound on, another would answer from its own history and processes: that
+    /// an agent it never ran has exited, or that nothing is known of it.
+    pub(super) fn follow_relay(&mut self, agents: &[Agent]) -> Result<()> {
+        let open = |topic: &Topic| !topic.deleted && !topic.superseded;
+        // A listing holds the relay's own agents plainly, so a topic it names
+        // needs no question; one bound plainly that it does not name may be
+        // another worker's by now.
+        let unsure = self.state.topics.iter().any(|topic| {
+            open(topic)
+                && topic.worker.is_some()
+                && (!topic.closed || topic.pending.is_some())
+                && !agents
+                    .iter()
+                    .any(|agent| agent.conversation_key == topic.conversation_key)
+        });
+        if unsure {
+            self.learn_fleet();
+        }
+        let Some(here) = self.fleet_id.clone() else {
+            return Ok(());
+        };
+        let mut moved = false;
+        for index in 0..self.state.topics.len() {
+            let topic = &self.state.topics[index];
+            if !open(topic) {
+                continue;
+            }
+            let full = fleet_form(&topic.conversation_key, topic.worker.as_deref());
+            let key = match vendetta_protocol::worker_identity(&full) {
+                Some((worker, own)) if worker == here => own.to_owned(),
+                _ => full,
+            };
+            // Two topics of one conversation become one as it is adopted.
+            if key == topic.conversation_key
+                || self
+                    .state
+                    .topics
+                    .iter()
+                    .any(|other| open(other) && other.conversation_key == key)
+            {
+                continue;
+            }
+            self.rekey(index, &key);
+            moved = true;
+        }
+        if moved {
+            self.state.drop_retired_twins();
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    /// Topic `index` now goes by `key`: what it keeps by its keys follows, what
+    /// waits in memory too, and what was read by its old key goes.
     fn rekey(&mut self, index: usize, key: &str) {
         let worker = self.own_worker(key);
         let topic = &mut self.state.topics[index];
         let old = std::mem::replace(&mut topic.conversation_key, key.to_owned());
         topic.worker = worker;
-        // A provisional identity's conversation is its process.
-        if !topic.session_known {
-            key.clone_into(&mut topic.process_key);
-        }
+        topic.process_key = same_form(&topic.process_key, key);
         topic.final_reference = topic
             .final_reference
             .take()
@@ -752,6 +803,7 @@ impl Router {
             self.state.rekey_idle_records(&destination, &old, key);
             self.state.rekey_launch(&destination, &old, key);
         }
+        self.rekey_waiting(&old, key);
         self.handles.remove(&old);
         self.synced_titles.remove(&old);
         self.archived_names.remove(&old);
@@ -1475,6 +1527,14 @@ impl Router {
         self.live_text.remove(&key);
         Ok(true)
     }
+}
+
+/// `process`, a process key, in the form its conversation's key `key` has:
+/// wrapped with the worker that one names, or plain.
+pub(super) fn same_form(process: &str, key: &str) -> String {
+    let own = vendetta_protocol::worker_identity(process).map_or(process, |(_, own)| own);
+    let worker = vendetta_protocol::worker_identity(key).map(|(worker, _)| worker);
+    fleet_form(own, worker)
 }
 
 /// `key` as every endpoint of the fleet names it: wrapped with `worker`, the
