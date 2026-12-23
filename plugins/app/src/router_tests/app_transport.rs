@@ -4311,6 +4311,38 @@ fn a_shared_chat_shows_the_other_persons_prompt_even_in_the_same_words() {
 }
 
 #[test]
+fn this_persons_message_in_a_chat_shared_with_them_shows_once() {
+    let (_directory, harness, hub, mut router) = app_fixture("idle");
+    router.tick().unwrap();
+    let topic = app_topic(&hub)["id"].as_str().unwrap().to_owned();
+    let asked = "Vendetta: make the header smaller";
+    app_text(&hub, &topic, asked);
+    router.tick().unwrap();
+    {
+        let mut h = harness.lock();
+        // As the sharer's worker writes a person's prompt.
+        h.transcript_history = vec![
+            json!({"owner":true,"text":format!("Vendetta: from \"Ana\".\n> {asked}"),
+                "ts_ms":1_700_000_000_000_i64,"key":7}),
+            json!({"owner":false,"text":"Done","ts_ms":1_700_000_000_500_i64,"key":8}),
+        ];
+        h.batches.insert(
+            Some("baseline".into()),
+            batch("next", &[("m1", "Smaller")], false),
+        );
+    }
+    for _ in 0..3 {
+        router.tick().unwrap();
+    }
+    let owner: Vec<Value> = app_messages(&hub)
+        .into_iter()
+        .filter(|message| message["from"] == "owner")
+        .collect();
+    assert_eq!(owner.len(), 1, "{owner:?}");
+    assert_eq!(owner[0]["text"], asked);
+}
+
+#[test]
 fn a_prompt_with_a_sender_line_takes_the_rest_of_its_sender_from_the_worker() {
     let (_directory, harness, hub, mut router) = app_fixture("idle");
     router.tick().unwrap();
