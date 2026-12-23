@@ -117,7 +117,7 @@ Discord layout and behavior:
 | `/stop` | Telegram and app: SIGTERM the agent once; its conversation and topic stay restorable. Discord: interrupt the turn; with the agent idle, drop what waits on its terminal or is being transcribed. |
 | `/delete` | Delete the agent and its topic: after Yes/No confirmation on Telegram and in the app, at once on Discord |
 | `/photo <path>` | Send an image file from the agent's host or sandbox; a relative path starts at its directory |
-| `/new` | Reset an idle omp conversation in the same topic, on Telegram and in the app. For Claude, use `/clear` locally. |
+| `/new` | Reset an idle omp conversation in the same topic, on Telegram and in the app. While its last answer is still on its way, nothing is reset and the chat asks to send it again. For Claude, use `/clear` locally. |
 | `/mute`, `/unmute` | Mute the topic's agent, or unmute it (see below) |
 | `/keep`, `/unkeep` | Keep the topic's conversation from auto-delete, or stop keeping it |
 
@@ -275,9 +275,10 @@ max_seconds = 900  # 60–1800: one voice note, or all of an app send's voice
 - `/stop`, crashes, and the [idle timeout](agents.md#idle-timeout) keep the conversation
   and topic. A new message restores the conversation. An agent that `/stop` does not end
   at once is said to be still stopping: what you send meanwhile waits, and restores the
-  conversation once the agent has exited. `/queue`, and messages in the root
-  chat, are refused until then. An agent that still runs after 15 minutes gets what
-  waited, and the chat says so; `/stop` then tells it again.
+  conversation once the agent has exited, or up to 15 minutes later when its last answer
+  may not have arrived. `/queue`, and messages in the root chat, are refused until then.
+  An agent that still runs after 15 minutes gets what waited, and the chat says so;
+  `/stop` then tells it again.
 - `/stop`, and Stop in the apps, drop what still waits for the agent, a voice note being
   transcribed included, and the chat says how many messages that was. A restart keeps
   them for the restarted agent. If the agent exits by itself, the chat says what did not go.

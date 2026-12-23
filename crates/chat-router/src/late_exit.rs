@@ -149,9 +149,24 @@ impl Router {
             .context("Agent topic is unbound")?;
         let dropped = self.drop_held_before(&key, sequence)?;
         let archived = if runs { Ok(true) } else { self.archive(index) };
-        let waiting = self.held_prompts.get(&key).map_or(0, |held| held.len());
+        // The chat takes no input while its last answer may or may not have come.
+        let unsettled = matches!(
+            self.state.topics[index].pending,
+            Some(Pending::Reply { .. })
+        );
+        let waiting = match self.held_prompts.get_mut(&key) {
+            Some(held) => {
+                held.behind_last_answer = unsettled;
+                held.len()
+            }
+            None => 0,
+        };
         let then = match (runs, waiting) {
             (false, 0) => self.preserved(index).to_owned(),
+            (false, count) if unsettled => format!(
+                "Its last answer may not have arrived. {} to its restored conversation once that is settled, within 15 minutes.",
+                messages(count)
+            ),
             (false, count) => format!("{} to its restored conversation now.", messages(count)),
             (true, 0) => "Its conversation already runs again.".to_owned(),
             (true, count) => format!(
@@ -167,13 +182,19 @@ impl Router {
         if let Some(agent) = running {
             self.follow(index, agent)?;
         }
-        self.send_held(index)?;
+        if !unsettled {
+            self.send_held(index)?;
+        }
         archived.map(|_| ()).and(said)
     }
 
-    /// What a stopped agent's chat keeps, for that chat.
+    /// What a stopped agent's chat keeps, for that chat, once it was archived
+    /// as far as it could be.
     pub(super) fn preserved(&self, index: usize) -> &'static str {
-        if self.state.topics[index].session_known {
+        let topic = &self.state.topics[index];
+        if topic.session_known && matches!(topic.pending, Some(Pending::Reply { .. })) {
+            "The conversation and topic are preserved. Its last answer may not have arrived: once that is settled, within 15 minutes, a new prompt here restores the conversation."
+        } else if topic.session_known {
             "The conversation and topic are preserved; send a new prompt here to restore it."
         } else {
             "The topic is preserved. Its conversation was never identified, so a prompt here cannot restore it."

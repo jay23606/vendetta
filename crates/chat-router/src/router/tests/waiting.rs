@@ -1,5 +1,6 @@
 //! What waits for an agent that ends elsewhere: the app's Stop, a restart, or an exit of its own.
 
+use super::delivery_timeouts::age_pending_delivery;
 use super::question_menus::sent_prompts;
 use super::voice_notes::gated;
 use super::*;
@@ -136,6 +137,45 @@ fn a_message_after_a_stop_from_elsewhere_restores_the_conversation() {
         assert_eq!(resume_calls(&harness).len(), 1, "slow={slow}");
         assert_eq!(said(&harness, "was dropped"), 1, "slow={slow}");
     }
+}
+
+/// The stopped agent's last answer is left uncertain on its way: a message sent
+/// after the stop waits until that settles, and restores the conversation then.
+#[test]
+fn a_message_after_a_stop_from_elsewhere_waits_for_an_uncertain_last_answer() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    router.tick().unwrap();
+    ending(&harness, "stopped");
+    say(&harness, &router, 1, "after");
+    router.tick().unwrap();
+    assert_eq!(router.held_prompts["conversation-a"].len(), 1);
+    {
+        let mut h = harness.lock();
+        h.batches.insert(
+            Some("baseline".into()),
+            batch("finished", &[("last", "LAST ANSWER")], false),
+        );
+        h.fail_send_at = Some(h.send_attempts + 1);
+    }
+    let _ = router.tick();
+    assert!(matches!(
+        router.state.topics[0].pending,
+        Some(Pending::Reply { .. })
+    ));
+    exited(&harness);
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert!(resume_calls(&harness).is_empty());
+    assert_eq!(router.held_prompts["conversation-a"].len(), 1);
+    age_pending_delivery(&mut router);
+    for _ in 0..4 {
+        router.tick().unwrap();
+    }
+    assert_eq!(resume_calls(&harness).len(), 1);
+    assert_eq!(sent_prompts(&harness), ["after"]);
+    assert_eq!(said(&harness, "Nothing was sent"), 0);
+    assert_eq!(said(&harness, "dropped"), 0);
 }
 
 /// This chat's /stop or /delete of an agent a Stop is already ending signals

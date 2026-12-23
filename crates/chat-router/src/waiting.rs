@@ -399,7 +399,15 @@ impl Router {
                     .insert(topics[index].process_key.clone(), None);
                 self.unblock_resume(index);
                 self.save()?;
-                self.send_held(index)?;
+                // The chat takes no input while its last answer may or may not have come.
+                if matches!(
+                    self.state.topics[index].pending,
+                    Some(Pending::Reply { .. })
+                ) {
+                    self.held_prompts.get_mut(key).unwrap().behind_last_answer = true;
+                } else {
+                    self.send_held(index)?;
+                }
                 Ok(false)
             }
             Lost::Drop(why) => {
