@@ -33,9 +33,9 @@ merging (none today), Deploy's, and nightly's. Only main saves caches.
 
 The gate fails on a new slow test: a Rust test of 2 s or more, or a light check over 20 s or its map
 entry's `budget = SECONDS`. Each runs again first and is judged by its own time
-(`tests/fixtures/own_time.py`), wall time less waits for a CPU or the disk, so load never fails it,
-but can hide a slow wait: `not judged` names the test. Without cgroups (macOS, a container: GitHub's
-gate) wall time counts.
+(`tests/fixtures/own_time.py`), a Rust test failing only at 3 s or more: wall time less waits for a CPU
+or the disk, so load never fails it, but can hide a slow wait: `not judged` names the test. Without
+cgroups (macOS, a container: GitHub's gate) wall time counts.
 
 Make it faster: wait on the event, not a fixed sleep; shorten the timer it waits out
 (`VENDETTA_TEST_<NAME>_MS`); in the World, let `TIME_SCALE` pace it. Or mark it slow, moving it to
