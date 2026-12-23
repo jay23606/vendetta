@@ -979,6 +979,23 @@ fn agent_info_reads_an_exact_listed_conversation() {
 }
 
 #[test]
+fn an_exited_agents_process_start_is_known_within_its_boot() {
+    let (dir, mut control) = plugin_control(false);
+    let mut entry = crate::test_support::exited_entry(dir.path());
+    entry.boot = vendetta_ui_common::process::boot_id().into();
+    entry.process_start = vendetta_agents::agents::discovery::process_start(std::process::id());
+    let start = vendetta_protocol_rt::process::started_ms(&entry.process_start);
+    assert!(start.is_some());
+    let mut earlier = entry.clone();
+    earlier.boot = "earlier".into();
+    control.archives.insert("now".into(), Arc::new(entry));
+    control.archives.insert("earlier".into(), Arc::new(earlier));
+    assert_eq!(control.process_started_ms("now"), start);
+    assert_eq!(control.process_started_ms("earlier"), None);
+    assert_eq!(control.process_started_ms("unknown"), None);
+}
+
+#[test]
 fn an_exited_agents_relative_images_are_read_in_its_folder() {
     vendetta_layers_testing::serve();
     let (dir, mut control) = plugin_control(false);

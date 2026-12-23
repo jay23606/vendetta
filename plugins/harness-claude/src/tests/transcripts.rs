@@ -114,8 +114,11 @@ both! {
             notification("elsewhere", Some("toolu_elsewhere")),
             reply("elsewhere-reply", "Another job finished."),
             claude_record(dir.path(), "second", "user", "", json!("next")),
-            // Follows a call of an earlier turn.
+            // Follows a call of an earlier turn, before any work on the prompt.
             notification("late", Some("toolu_job")),
+            reply("next-reply", "Next."),
+            // And after it.
+            notification("later", Some("toolu_job")),
             reply("late-reply", "Late."),
             // Names no call.
             notification("event", None),
@@ -162,6 +165,7 @@ both! {
                 "hidden",
                 "Another job finished.",
                 "prompt next",
+                "Next.",
                 "hidden",
                 "Late.",
                 "hidden",
@@ -201,7 +205,7 @@ both! {
 }
 
 both! {
-    fn a_task_notification_after_a_slash_command_is_hidden_input() {
+    fn a_task_notification_after_a_slash_command_joins_its_turn() {
         let dir = tempdir();
         let (path, mut file) = claude_file(dir.path());
         let records = [
@@ -267,14 +271,13 @@ both! {
                 (false, _) => entry.text.clone(),
             })
             .collect();
-        // After the file's own first prompt: the command, then the notification, each a turn
-        // of its own.
+        // After the file's own first prompt: the job's reply is to the command, which nothing
+        // was done for yet, and not to the first prompt.
         assert_eq!(
             order[1..],
             [
                 "prompt start the job",
                 "Started.",
-                "hidden",
                 "hidden",
                 "The job finished.",
             ]

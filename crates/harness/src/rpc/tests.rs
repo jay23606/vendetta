@@ -417,6 +417,7 @@ fn every_call_answers_over_the_socket_as_in_process() {
             reasoning: false,
             hidden: false,
         },
+        started_ms: Some(1),
     };
     let titles = [TitleQuery {
         session_id: "s1".into(),
@@ -728,6 +729,7 @@ fn answers_past_their_caps_are_refused_on_both_sides() {
         session: session("huge"),
         limit: 1,
         content: HistoryContent::default(),
+        started_ms: None,
     };
     let error = error_text(remote.history(&read).unwrap_err());
     assert!(error.starts_with("invalid: history's answer of"), "{error}");

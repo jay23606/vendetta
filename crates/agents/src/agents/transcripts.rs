@@ -175,16 +175,18 @@ pub fn history(
             reasoning: false,
             hidden: false,
         },
+        None,
     )
 }
 
-/// [`history`] with the chosen content.
+/// [`history`] with the chosen content, of an agent whose process started at `started_ms`.
 pub fn history_of(
     provider: &str,
     session_id: &str,
     hint: Option<&Path>,
     limit: usize,
     content: HistoryContent,
+    started_ms: Option<i64>,
 ) -> Result<Option<Vec<HistoryEntry>>> {
     if !keeps_transcripts(provider) {
         return Ok(None);
@@ -193,6 +195,7 @@ pub fn history_of(
         session: session(session_id, hint),
         limit,
         content,
+        started_ms,
     })?;
     Ok(entries.map(|entries| entries.into_iter().map(HistoryEntry::from).collect()))
 }

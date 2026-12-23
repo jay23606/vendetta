@@ -28,6 +28,7 @@ pub(crate) fn history_of(
     hint: Option<&Path>,
     limit: usize,
     content: HistoryContent,
+    started_ms: Option<i64>,
 ) -> Result<Option<Vec<HistoryEntry>>> {
     history_within(
         provider,
@@ -35,6 +36,7 @@ pub(crate) fn history_of(
         hint,
         limit,
         content,
+        started_ms,
         &HISTORY_SCAN_BYTES,
     )
 }
@@ -45,6 +47,7 @@ fn history_within(
     hint: Option<&Path>,
     limit: usize,
     content: HistoryContent,
+    started_ms: Option<i64>,
     windows: &[u64],
 ) -> Result<Option<Vec<HistoryEntry>>> {
     if !provider.capabilities.transcripts {
@@ -76,6 +79,7 @@ fn history_within(
             start,
             end,
             blob_root: blob_root.as_deref(),
+            started_ms,
         };
         entries = scan_history(&mut file, provider, session_id, window, limit, content)?;
         if entries.len() >= limit || start == 0 {
@@ -130,6 +134,7 @@ pub(crate) fn peek(
             reasoning: false,
             hidden: false,
         },
+        None,
         &PEEK_SCAN_BYTES,
     )?
     .unwrap_or_default();
@@ -141,11 +146,13 @@ pub(crate) fn peek(
     }))
 }
 
-/// The part of a transcript one scan reads, and where its images are.
+/// The part of a transcript one scan reads, where its images are, and when the agent's process
+/// started.
 struct Window<'a> {
     start: u64,
     end: u64,
     blob_root: Option<&'a Path>,
+    started_ms: Option<i64>,
 }
 
 /// Where the turn a transcript shows is.
@@ -170,6 +177,7 @@ fn scan_history(
         mut start,
         end,
         blob_root,
+        mut started_ms,
     } = window;
     file.seek(SeekFrom::Start(start))?;
     let mut reader = BufReader::new(file.take(end - start));
@@ -184,6 +192,8 @@ fn scan_history(
     // Input that came since: shown once the agent works on it, dropped if a prompt comes first.
     let mut woken: Option<HistoryEntry> = None;
     let mut stage = Stage::Prompted;
+    // Its process ended, and nothing came since: it stopped its work itself.
+    let mut exited = false;
     // Tool calls made since the last prompt shown, and their jobs: a follow-up of one continues
     // its turn.
     let mut calls_since_prompt = std::collections::HashSet::new();
@@ -207,12 +217,24 @@ fn scan_history(
             .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
             .map_or(0, |stamp| stamp.timestamp_millis());
         let key = hash_bytes(&line);
+        // The first record of the agent's process, or the last of one before it.
+        let starts = started_ms.take_if(|started| ts_ms >= *started).is_some();
+        let exits = provider.is_exit(&value);
+        if starts || exits {
+            stage = Stage::Over;
+            calls_since_prompt.clear();
+            exited = exits;
+        }
         let works = works_on(provider, &value);
-        let is_error = provider.is_error(&value);
-        let input = content
+        let mut input = content
             .hidden
             .then(|| provider.hidden_input(&value))
             .flatten();
+        let left = exited && input == Some(HiddenInput::Interrupt);
+        if left {
+            input = None;
+        }
+        let is_error = left || provider.is_error(&value);
         let ends = is_error || input == Some(HiddenInput::Interrupt);
         let mut shown: Vec<HistoryEntry> = Vec::new();
         if works || ends {
@@ -271,7 +293,7 @@ fn scan_history(
                     let continues = ended.is_none()
                         && !calls.is_empty()
                         && calls.iter().all(|call| calls_since_prompt.contains(call));
-                    (stage != Stage::Working && !continues).then_some(entry)
+                    (stage == Stage::Over && !continues).then_some(entry)
                 }
                 HiddenInput::Wake => {
                     let opens = matches!(
@@ -360,11 +382,8 @@ fn scan_history(
             woken = None;
             calls_since_prompt.clear();
         }
-        let exits = provider.is_exit(&value);
-        if exits {
-            calls_since_prompt.clear();
-        }
-        if ends || exits || provider.is_final_record(&value) {
+        exited &= !works && !prompted;
+        if ends || provider.is_final_record(&value) {
             stage = Stage::Over;
         } else if works {
             stage = Stage::Working;

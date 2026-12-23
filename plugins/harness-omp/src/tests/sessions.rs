@@ -67,6 +67,18 @@ fn an_interrupted_turn_is_marked_where_hidden_input_is_asked_for() {
 /// What the history of a session with `records` shows: with `hidden`, each entry's text, whether
 /// it is an error, and whether it names a reply's record.
 fn shown(records: &[serde_json::Value], hidden: bool) -> Vec<(String, bool, bool)> {
+    let entries = entries(records, hidden, None).into_iter();
+    entries
+        .map(|entry| (entry.text, entry.error, entry.record.is_some()))
+        .collect()
+}
+
+/// The history of an agent whose process started then.
+fn entries(
+    records: &[serde_json::Value],
+    hidden: bool,
+    started_ms: Option<i64>,
+) -> Vec<vendetta_harness::wire::HistoryEntry> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("shown.jsonl");
     let header = serde_json::json!({"type":"session","id":"shown","cwd":dir.path()});
@@ -79,12 +91,9 @@ fn shown(records: &[serde_json::Value], hidden: bool) -> Vec<(String, bool, bool
         hidden,
     };
     let harness = vendetta_harness::testing::harness(&Omp);
-    vendetta_harness::testing::history_of(harness, "shown", Some(&path), 10, content)
+    vendetta_harness::testing::history_since(harness, "shown", Some(&path), 10, content, started_ms)
         .unwrap()
         .unwrap()
-        .iter()
-        .map(|entry| (entry.text.clone(), entry.error, entry.record.is_some()))
-        .collect()
 }
 
 #[test]
@@ -155,6 +164,8 @@ fn what_opens_a_turn_without_a_prompt_is_hidden_input_and_what_joins_one_is_not(
         done("Done"),
     ];
     assert_eq!(texts(&joined), ["Do it", "Done"]);
+    let before_work = [prompt.clone(), jobs(&["other"]), mail.clone(), done("Done")];
+    assert_eq!(texts(&before_work), ["Do it", "Done"]);
     // The turn's own job, and a stop handler's block, go on with it.
     let own = [
         prompt.clone(),
@@ -211,4 +222,56 @@ fn what_opens_a_turn_without_a_prompt_is_hidden_input_and_what_joins_one_is_not(
         done("Seen"),
     ];
     assert_eq!(texts(&context), ["Done", "Do it", "Seen"]);
+}
+
+#[test]
+fn what_a_process_was_at_is_over_once_it_ended() {
+    use serde_json::{Value, json};
+    let at = |second: u32, mut record: Value| {
+        record["timestamp"] = json!(format!("2026-12-14T14:00:{second:02}Z"));
+        record
+    };
+    let prompt = json!({"type":"message","id":"p","message":{"role":"user",
+        "content":[{"type":"text","text":"Do it"}]}});
+    let step = json!({"type":"message","id":"c","message":{"role":"assistant","stopReason":"toolUse",
+        "content":[{"type":"toolCall","id":"c","name":"bash","arguments":{}}]}});
+    let mail = json!({"type":"custom_message","customType":"irc:incoming","content":"PRIVATE"});
+    let done = json!({"type":"message","id":"d","message":{"role":"assistant","stopReason":"stop",
+        "content":[{"type":"text","text":"Done"}]}});
+    // Killed: only the next process's start tells.
+    let killed = [
+        at(1, prompt.clone()),
+        at(2, step.clone()),
+        at(20, mail),
+        at(21, done),
+    ];
+    let texts = |started_ms: Option<i64>| {
+        let shown = entries(&killed, true, started_ms).into_iter();
+        shown.map(|entry| entry.text).collect::<Vec<_>>()
+    };
+    let start = chrono::DateTime::parse_from_rfc3339("2026-12-14T14:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    assert_eq!(texts(Some(start)), ["Do it", "Done"]);
+    assert_eq!(texts(Some(start + 10_000)), ["Do it", "", "Done"]);
+    // Told to end, omp stops its work itself; after another prompt the owner does.
+    let exit = json!({"type":"custom","customType":"session_exit","data":{}});
+    let result = json!({"type":"message","id":"r","message":{"role":"toolResult",
+        "toolCallId":"c","content":[]}});
+    let aborted = json!({"type":"message","id":"a","message":{"role":"assistant","content":[],
+        "stopReason":"aborted"}});
+    let marks = |records: &[Value]| {
+        let last = entries(records, true, None).pop().unwrap();
+        (last.interrupted, last.error)
+    };
+    let ended = [
+        prompt.clone(),
+        step.clone(),
+        exit.clone(),
+        result,
+        aborted.clone(),
+    ];
+    assert_eq!(marks(&ended), (false, true));
+    let stopped = [prompt.clone(), exit, prompt, step, aborted];
+    assert_eq!(marks(&stopped), (true, false));
 }

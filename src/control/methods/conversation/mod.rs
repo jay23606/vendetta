@@ -65,6 +65,7 @@ fn read_agent_history(control: &mut Control, _name: &str, arguments: Value) -> R
             reasoning: args.reasoning,
             hidden: args.hidden,
         },
+        control.process_started_ms(&args.id),
     )?;
     control.read_by_manager(
         &conversation,

@@ -869,6 +869,12 @@ fn a_system_message_opens_a_turn_unless_it_ends_a_task_of_the_same_one() {
         replies("PRIVATE_TASK"),
         told("[Message] sender=another content=PRIVATE_MAIL"),
         replies("PRIVATE_REPLY"),
+        // Another's task, before any work on the prompt.
+        asks("And this"),
+        ended(901),
+        replies("Not yet"),
+        told("Stop hook blocked termination: go on"),
+        replies("Whole"),
         // A request tried again, and one given up.
         asks("Go on"),
         failed(),
@@ -888,6 +894,9 @@ fn a_system_message_opens_a_turn_unless_it_ends_a_task_of_the_same_one() {
             "PRIVATE_TASK",
             "",
             "PRIVATE_REPLY",
+            "And this",
+            "Not yet",
+            "Whole",
             "Go on",
             "Went on",
             "Once more",

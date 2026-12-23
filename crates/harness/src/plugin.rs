@@ -661,7 +661,7 @@ pub trait Plugin: Send + Sync {
     }
 
     /// A record it writes as its process ends, whatever it was at: a later one goes on with
-    /// nothing by itself.
+    /// nothing by itself. A stop it writes after that is its own, not the owner's.
     fn is_exit(&self, _value: &Value) -> bool {
         false
     }

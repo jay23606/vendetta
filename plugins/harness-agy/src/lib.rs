@@ -114,6 +114,13 @@ static MODELS: cached::Cached = cached::Cached::new(&["models"], Duration::from_
 
 pub struct Agy;
 
+/// A Stop hook's block, as agy tells the agent of it.
+fn stop_hook(value: &Value) -> Option<&str> {
+    let text = value["content"].as_str()?;
+    (value["type"] == "SYSTEM_MESSAGE" && text.contains("Stop hook blocked termination:"))
+        .then_some(text)
+}
+
 impl Plugin for Agy {
     fn id(&self) -> &'static str {
         "agy"
@@ -417,6 +424,10 @@ impl Plugin for Agy {
 
     fn hidden_input(&self, value: &Value) -> Option<HiddenInput> {
         if value["type"] == "SYSTEM_MESSAGE" {
+            // The turn goes on with it.
+            if stop_hook(value).is_some() {
+                return None;
+            }
             let ended: Vec<String> = hook::tasks_ended(value).map(str::to_owned).collect();
             return Some(if ended.is_empty() {
                 HiddenInput::Wake
@@ -536,11 +547,7 @@ impl Plugin for Agy {
 
     /// A Stop hook's block is a system message naming the hook.
     fn is_links_continuation(&self, value: &Value) -> bool {
-        value["type"] == "SYSTEM_MESSAGE"
-            && value["content"].as_str().is_some_and(|text| {
-                text.contains("Stop hook blocked termination:")
-                    && vendetta_harness::native::sends_back(text)
-            })
+        stop_hook(value).is_some_and(vendetta_harness::native::sends_back)
     }
 
     fn parse_final(&self, value: &Value, context: &ParseContext<'_>) -> Result<Option<Message>> {
