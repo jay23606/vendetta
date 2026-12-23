@@ -229,6 +229,8 @@ fn a_photo_and_a_voice_note_wait_for_the_terminal() {
         let (_directory, harness, mut router) = voice_fixture("idle", "spoken sentinel");
         {
             let mut h = harness.lock();
+            // Nor does its agent take messages another way, as omp does.
+            h.readiness_block = (card > 0).then(|| "terminal_prompt".into());
             h.question_cards = true;
             h.holds_behind_questions = true;
             h.terminal_held = held.map(Into::into);
@@ -253,7 +255,7 @@ fn a_photo_and_a_voice_note_wait_for_the_terminal() {
         settle_voice(&mut router).unwrap();
         ticks(&mut router, 1);
         let sent = || {
-            let calls = mutations(&harness);
+            let calls = harness.lock().calls.clone();
             let tried =
                 |(name, _): &&(String, Value)| name == "send_message" || name == "send_image";
             calls.iter().filter(tried).count()
@@ -264,6 +266,7 @@ fn a_photo_and_a_voice_note_wait_for_the_terminal() {
         {
             let mut h = harness.lock();
             h.terminal_held = None;
+            h.readiness_block = None;
             h.dialog = None;
         }
         ticks(&mut router, 3);
@@ -433,6 +436,37 @@ fn a_message_goes_past_a_card_where_the_agent_takes_it_another_way() {
     ticks(&mut router, 2);
     assert_eq!(texts(&harness), ["/model", "go on"]);
     assert_eq!(router.held_prompts.len(), 1);
+}
+
+/// One that opens as what waited is tried again holds it once more.
+#[test]
+fn a_question_that_opens_as_a_message_is_tried_again_keeps_it_waiting() {
+    let ((_directory, harness, mut router, destination), _inbox) = chat(true);
+    harness.lock().terminal_held = Some("terminal_draft".into());
+    say(&harness, 1, &destination, "first");
+    ticks(&mut router, 2);
+    assert_eq!(router.held_prompts.len(), 1);
+    {
+        let mut h = harness.lock();
+        h.terminal_held = None;
+        let mut asking = h.agents.clone();
+        asking[0]["state"] = json!("input");
+        asking[0]["question_pending"] = json!(true);
+        h.after_read = Some(asking);
+    }
+    ticks(&mut router, 1);
+    harness.lock().after_read = None;
+    assert_eq!(router.held_prompts.len(), 1);
+    assert_eq!(told(&harness, "was not submitted"), 0);
+    {
+        let mut h = harness.lock();
+        h.agents[0]["state"] = json!("idle");
+        h.agents[0]["question_pending"] = json!(false);
+        h.agents[0]["updated_ms"] = json!(9);
+    }
+    ticks(&mut router, 3);
+    assert_eq!(texts(&harness), ["first", "first"]);
+    assert!(router.held_prompts.is_empty());
 }
 
 fn cancel_all(router: &mut Router) {

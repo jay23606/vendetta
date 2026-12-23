@@ -524,7 +524,7 @@ impl Router {
     }
 
     /// Whether `update` is one that waited, tried again: its chat was told.
-    fn retries(&self, key: &str, update: &Incoming) -> bool {
+    pub(super) fn retries(&self, key: &str, update: &Incoming) -> bool {
         let tried = self.retried.get(key);
         tried.is_some_and(|(sequence, _)| *sequence == update.sequence)
     }

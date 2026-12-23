@@ -283,7 +283,8 @@ pub struct Router {
     /// Those of them no card can show, and why: a draft half written in the
     /// message box, or a screen its harness does not know.
     uncarded: HashMap<String, vendetta_protocol::InputBlockReason>,
-    /// The message each conversation last tried again after it waited.
+    /// The message each conversation last tried again after it waited, and how
+    /// often in a row since a terminal refused it that then read as free.
     retried: HashMap<String, (i64, u32)>,
     /// When each terminal was last read for its card or for what waits on it.
     terminal_read: HashMap<String, std::time::Instant>,
