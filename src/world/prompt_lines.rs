@@ -292,4 +292,73 @@ fn a_sandboxes_agent_takes_the_same_lines_from_the_same_senders() {
     wait("the agent's first message", || {
         typed().contains(&quoted(&first))
     });
+    // And one it hands to an agent already there.
+    let first = format!("{COMMAND_MODE}handed]");
+    let handed = host
+        .worker
+        .as_agent(
+            &sender,
+            "deliver_first",
+            json!({"agent": agent["process_key"], "prompt": first, "wait_ms": 10_000}),
+        )
+        .unwrap();
+    assert_eq!(handed["outcome"], "sent", "{handed}");
+    wait("the handed message", || typed().contains(&quoted(&first)));
+}
+
+#[test]
+fn a_first_message_across_a_share_goes_as_its_sender_wrote_it() {
+    use super::people_overview::{peer_answers, stand_in_peer};
+    let (dir, instance) = super::worker::folders("admin");
+    let state = instance.run(vendetta_protocol_rt::state_directory);
+    super::people::registry(&state, &[("ana", "Ana")]);
+    let runtime = instance.run(|| vendetta_protocol_rt::dirs::var_os("XDG_RUNTIME_DIR"));
+    let mut answers = peer_answers("ana", "Ana", "0", &[], json!([]), "");
+    answers["deliver_first"] = json!({"outcome": "sent"});
+    let asked = stand_in_peer(
+        &PathBuf::from(runtime.unwrap())
+            .join("vendetta/links/ana")
+            .join(format!("{}.sock", super::people::admin())),
+        answers,
+    );
+    let path = dir.path().to_path_buf();
+    let worker = super::worker::Worker::start_in(
+        instance,
+        &path,
+        Some(dir),
+        "[people]\nmaster = false\n",
+        None,
+    )
+    .unwrap();
+    let folder = path.join("work");
+    std::fs::create_dir_all(folder.join(".git")).unwrap();
+    let sender = worker.start_agent(&folder, "sender");
+    wait("the sender listed", || {
+        worker.call("list_agents", json!({})).unwrap()["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|listed| listed["pid"] == sender.pid)
+    });
+    let inner = vendetta_protocol::serialized_key("conversation", &["claude", "m"]);
+    let shared = vendetta_protocol::peer_key("ana", &inner).unwrap();
+    let owner = worker.owner();
+    let text = format!("{COMMAND_MODE}first]");
+    for (caller, there) in [(&sender, quoted(&text)), (&owner, text.clone())] {
+        let sent = worker
+            .as_agent(
+                caller,
+                "deliver_first",
+                json!({"agent": shared, "prompt": text, "wait_ms": 1_000}),
+            )
+            .unwrap();
+        assert_eq!(sent["outcome"], "sent", "{sent}");
+        let asked = asked.lock().unwrap();
+        let (_, params) = asked
+            .iter()
+            .rfind(|(method, _)| method == "deliver_first")
+            .unwrap();
+        assert_eq!(params["agent"], inner, "{params}");
+        assert_eq!(params["prompt"], there, "{params}");
+    }
 }
