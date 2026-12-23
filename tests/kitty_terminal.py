@@ -178,6 +178,7 @@ def kitty_only(kitty, host, env, socket, config, temp, project):
     lines = shown['text'].splitlines()
     ready = next(at for at, line in enumerate(lines) if 'FIXTURE READY' in line)
     assert '48:5:24' in shown['text'].replace(';', ':'), shown
+    assert shown['title'] == pane['title'], (shown['title'], pane)
     assert (shown['cursor_x'], shown['cursor_y'], shown['cursor_visible']) == (0, ready + 1, True), shown
     kitty.run('scroll-window', '--match', f'id:{window}', 'start')
     wait_for(lambda: 'FIXTURE READY' not in kitty.text(window), 'The window did not scroll back')

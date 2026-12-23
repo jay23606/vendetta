@@ -298,7 +298,7 @@ class StandIn:
             text, cursor = self.shown()
             column, row = cursor or (0, 0)
             return {'text': text, 'width': 80, 'height': 24, 'cursor_x': column, 'cursor_y': row,
-                    'cursor_visible': bool(cursor)}
+                    'cursor_visible': bool(cursor), 'title': 'codex'}
         if method == 'input':
             assert params['pin']['pid'] == self.pid, params
             (kind, value), = params['input'].items()

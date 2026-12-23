@@ -29,6 +29,8 @@ struct Shown {
     again: Option<&'static str>,
     captures: usize,
     typed: Vec<String>,
+    /// The title drawn with the screen, which the listing may not have yet.
+    title: Option<&'static str>,
 }
 
 impl Stub {
@@ -40,10 +42,15 @@ impl Stub {
             again: None,
             captures: 0,
             typed: Vec::new(),
+            title: None,
         })))
     }
     fn then(self, then: Option<&'static str>) -> Self {
         self.0.lock().unwrap().then = then;
+        self
+    }
+    fn titled(self, title: &'static str) -> Self {
+        self.0.lock().unwrap().title = Some(title);
         self
     }
     fn typed(&self) -> Vec<String> {
@@ -97,6 +104,7 @@ impl Terminal for Stub {
     }
     fn screen(&self, pane: &Pane) -> Result<Screen> {
         Ok(Screen {
+            title: self.0.lock().unwrap().title.map(str::to_owned),
             text: self.capture(pane, 0)?,
             width: 80,
             height: 24,
@@ -460,16 +468,19 @@ fn a_stop_is_typed_only_where_it_stops_the_turn() {
     assert_eq!(key(None), Err(InputBlockReason::ScreenUnread));
 }
 
+/// An agent of the harness that tells what has its terminal's keys, in a pane
+/// listed with `title`.
+fn keyed(id: &str, state: &str, title: &str) -> Pane {
+    let mut pane = shown_of(vendetta_layers_testing::KEYED, id, state);
+    pane.title = title.into();
+    pane.agents[0].session_id = "s1".into();
+    pane
+}
+
 /// A question with no event of its own shows by the pane's title, which alone
 /// proves none, and is answered off the screen.
 #[test]
 fn a_question_only_the_terminal_shows_reads_as_one_and_is_answered_there() {
-    let keyed = |id: &str, state: &str, title: &str| {
-        let mut pane = shown_of(vendetta_layers_testing::KEYED, id, state);
-        pane.title = title.into();
-        pane.agents[0].session_id = "s1".into();
-        pane
-    };
     let read = |pane: &mut Pane, host: &Stub| {
         screen_prompts::apply(pane, host, &HashMap::new());
         let agent = &pane.agents[0];
@@ -651,4 +662,16 @@ fn a_typed_prompt_is_looked_for_and_an_interrupt_goes_by_the_screen() {
     assert!(screen_input::runs_on_screen(agent, Some(&pane), &working));
     assert_eq!(stop(&working), screen_input::Stop::Sent);
     assert_eq!(working.typed(), ["escape"]);
+}
+
+#[test]
+fn whether_it_asks_goes_by_the_title_drawn_with_the_screen() {
+    // As listed before the key that made it ask.
+    let pane = keyed("now", "running", "app");
+    let asks = |host: &Stub| screen_prompts::asks_now(&pane.agents[0], &pane, host);
+    let shown = || Stub::new(Some("> \n"));
+    assert_eq!(asks(&shown().titled("ASKS | app")), Some(true));
+    assert_eq!(asks(&shown().titled("app")), Some(false));
+    assert_eq!(asks(&shown()), None, "the terminal tells no title");
+    assert_eq!(asks(&Stub::new(None).titled("app")), None, "unread");
 }

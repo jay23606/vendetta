@@ -106,6 +106,10 @@ pub struct Screen {
     pub cursor_x: u16,
     pub cursor_y: u16,
     pub cursor_visible: bool,
+    /// The pane's title as it is drawn, not as last listed; absent from a
+    /// terminal that does not tell it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// One place the owner can be looking in a terminal: a tmux client, a Kitty window.

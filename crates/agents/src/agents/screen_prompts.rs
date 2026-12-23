@@ -231,12 +231,10 @@ fn titled_asking(agent: &Agent, title: &str) -> Option<bool> {
     Some(asks.asks(crate::agents::titles::terminal(title)))
 }
 
-/// Whether the title of `pane` now says that `agent` asks its owner, as no menu
-/// a command opened does; none when that cannot be read.
+/// Whether the title of `pane`, read with its screen, says that `agent` asks
+/// its owner, as no menu a command opened does; none when that is not known.
 pub fn asks_now(agent: &Agent, pane: &Pane, host: &dyn Terminal) -> Option<bool> {
-    let panes = host.panes().ok()?;
-    let now = panes.iter().find(|now| now.id == pane.id)?;
-    titled_asking(agent, &now.title)
+    titled_asking(agent, &host.screen(pane).ok()?.title?)
 }
 
 fn asked(pane: &Pane, agent: &Agent, host: &dyn Terminal) -> Result<Shown> {
