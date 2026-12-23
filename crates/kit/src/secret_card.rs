@@ -131,19 +131,22 @@ pub fn isolated(text: &str) -> String {
     format!("\u{2068}{}\u{2069}", plain(text))
 }
 
-/// Text in quotes, isolated, its own double quotes (and the marks that
-/// read as them) made single so the quotes around it stay the only ones.
+/// Text in quotes, isolated, its own double quotes made single.
 pub fn quoted(text: &str) -> String {
-    let single: String = text
-        .chars()
+    format!("“{}”", isolated(&single_quotes(text)))
+}
+
+/// Text with its double quotes, and the marks that read as them, made single, so the quotes put
+/// around it stay the only ones.
+pub fn single_quotes(text: &str) -> String {
+    text.chars()
         .map(|c| match c {
             '“' | '„' | '‟' | '«' | '\u{301D}' => '‘',
             '”' | '»' | '\u{301E}' | '\u{301F}' => '’',
             '"' | '\u{FF02}' | '″' => '\'',
             other => other,
         })
-        .collect();
-    format!("“{}”", isolated(&single))
+        .collect()
 }
 
 fn scope(scope: SecretScope) -> &'static str {

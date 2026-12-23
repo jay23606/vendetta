@@ -78,7 +78,7 @@ struct DashboardCardView: View {
             agent: agent, ended: ended, now: now,
             active: chat.map { model.listing.lastActive($0) } ?? agent.updated_ms,
             place: feed?.place ?? PlacePart.of(sandbox: agent.sandbox, project: agent.project, shared: agent.shared),
-            words: feed?.words ?? RowWords(),
+            words: feed?.cardWords ?? RowWords(),
             doing: feed?.strip.flatMap { $0.state == .running && $0.text != AgentState.running.label ? $0.text : nil },
             picture: chat?.picture,
             unread: feed.flatMap { $0.look.unread ? $0.look.count ?? "1" : nil },

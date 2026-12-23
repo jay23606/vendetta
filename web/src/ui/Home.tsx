@@ -17,7 +17,7 @@ import { useStrip } from "./chat/strip";
 import { Button, type Confirmation, ConfirmDialog, SectionLabel, cx, useShown } from "./common";
 import { useMinute } from "./minute";
 import { useMasterUsage } from "./plugin/UsagePart";
-import { standing, useRowWords } from "./rowWords";
+import { standing, useCardWords } from "./rowWords";
 import { sectionOf, useSections } from "./sections";
 import { TopicRow } from "./TopicRow";
 import { Limits, limitsTitle } from "./Usage";
@@ -149,7 +149,7 @@ function Waiting({ topic }: { topic: string }) {
   const info = useApp((s) => s.state.topics[topic]);
   const since = useApp((s) => chat.activity(s.state, s.state.topics[topic]));
   const { state } = useShown(info);
-  const words = useRowWords(info, state);
+  const words = useCardWords(info, state);
   // Out of reach, it says why, as its chat does.
   const strip = useStrip(topic);
   useMinute();
@@ -260,8 +260,6 @@ export function Home() {
     return (sectionOf(sections, "needs_you")?.rows ?? []).map((row) => ({ topic: row.topic, cards: cards.filter((card) => card.topic === row.topic) }));
   }, [state, away, sections]);
   const unread = useMemo(() => (sectionOf(sections, "review")?.rows ?? []).flatMap((row) => (state.topics[row.topic] && !state.topics[row.topic].master && chat.unread(state, row.topic) > 0 ? [state.topics[row.topic]] : [])), [sections, state]);
-  // The head counts chats, as the Inbox does; the part its cards, of which one chat may have several.
-  const asks = needs.reduce((sum, { cards }) => sum + Math.max(1, cards.length), 0);
   const stands = standing(needs.length, sectionOf(sections, "working")?.count ?? 0);
   return (
     <main className="screen screen--home" aria-label="Home">
@@ -274,7 +272,7 @@ export function Home() {
           <Notices />
           {needs.length + unread.length === 0 && <h2 className="home__caught">All caught up</h2>}
           {needs.length > 0 && (
-            <Part title="Needs you" count={asks}>
+            <Part title="Needs you" count={needs.length}>
               <div className="home__cards">{needs.map(({ topic, cards }) => (cards.length ? cards.map((card) => <Asking key={card.message} card={card} />) : <Waiting key={topic} topic={topic} />))}</div>
             </Part>
           )}

@@ -18,7 +18,7 @@ import { Button, ChatPicture, type Confirmation, Menu, type MenuItem, MutedMark,
 import { useStrip } from "../chat/strip";
 import { useSharedStart } from "../Sharing";
 import { Markdown } from "../Markdown";
-import { useRowWords } from "../rowWords";
+import { useCardWords } from "../rowWords";
 import { Age } from "./motion";
 import { UiIcon } from "./icons";
 
@@ -278,7 +278,7 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
   const active = useApp((s) => (topic ? chat.activity(s.state, topic) : 0));
   const shown = useShown(topic, agent.state);
   const state: AgentState = resuming ? "starting" : topic ? shown.state : agent.state;
-  const words = useRowWords(topic, state);
+  const words = useCardWords(topic, state);
   const asked = useApp((s) => (answers ? askedOf(s.state, agent.topic, state) : undefined));
   const runsAt = usePlace(topic, UNDER);
   const place = topic ? runsAt : entryPlace(agent);

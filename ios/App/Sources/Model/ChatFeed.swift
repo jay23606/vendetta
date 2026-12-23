@@ -68,13 +68,23 @@ final class ChatFeed {
     private(set) var place: [PlacePart] = []
     /// What its row says beneath the title: what waits on the owner, its team, its subagents.
     private(set) var words = RowWords()
-    /// The message that asks what `words` says it waits for, whose buttons its card shows; nil while it asks
+    /// All of what it waits for, as its card says it: `words` leave a subagent's name out.
+    private(set) var asksText: String?
+    /// The message that asks it, whose buttons its card shows; nil while it asks
     /// nothing that is answered here (`ChatState.asking`).
     private(set) var asking: String?
-    /// Whether `words` say all of it, so it may be allowed beside them alone.
+    /// Whether `asksText` says all of it, so it may be allowed beside that alone.
     private(set) var asksWhole = false
 
+    /// `words` with all of what it asks.
+    var cardWords: RowWords {
+        var words = words
+        if words.ask != nil, let asksText { words.ask = asksText }
+        return words
+    }
+
     func asks(_ request: Asking?) {
+        if asksText != request?.text { asksText = request?.text }
         if asking != request?.message { asking = request?.message }
         if asksWhole != (request?.whole ?? false) { asksWhole.toggle() }
     }

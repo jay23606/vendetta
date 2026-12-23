@@ -91,7 +91,7 @@ test("two subagents' dialogs open at once each have a card naming its subagent, 
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-subagents-answered.png` });
 });
 
-test("Home shows each of one agent's approvals as a card naming its subagent, and counts them", async ({ page }) => {
+test("Home shows each of one agent's approvals as a card naming its subagent, and counts the agent once", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "#/");
   const home = page.getByRole("main", { name: "Home" });
@@ -100,7 +100,7 @@ test("Home shows each of one agent's approvals as a card naming its subagent, an
   for (const call of ["review", "links"]) await fetch(`${MOCK}/command-approval?topic=t4&call=${call}`);
   const cards = home.locator(".ask-card", { hasText: "Checkout copy" });
   await expect(cards.getByTestId("approval-agent")).toHaveText(["Subagent: Release notes review", "Subagent: Link check"]);
-  await expect(needs).toHaveText("Needs you 5");
+  await expect(needs).toHaveText("Needs you 4");
   await expect(home.locator(".screen__sub")).toContainText("4 need you");
   if (SHOTS) {
     await cards.last().scrollIntoViewIfNeeded();
