@@ -366,12 +366,15 @@ fn orphaned_from(
         .collect())
 }
 
-/// Whose `key` is: `server` as an entry of that worker or sandbox has it
-/// (empty: this worker's own), and the key there.
+/// Whose `key` is: `server` as an entry of that worker or sandbox, or of
+/// another worker's sandbox, has it (empty: this worker's own), and the key there.
 fn origin(key: &str) -> (String, &str) {
     use vendetta_protocol::history::{SANDBOX_SERVER, WORKER_SERVER};
     if let Some((worker, inner)) = vendetta_protocol::worker_identity(key) {
-        return (format!("{WORKER_SERVER}{worker}"), inner);
+        return match origin(inner) {
+            (sandbox, own) if sandbox.is_empty() => (format!("{WORKER_SERVER}{worker}"), own),
+            (sandbox, own) => (format!("{WORKER_SERVER}{worker}/{sandbox}"), own),
+        };
     }
     match vendetta_protocol::sandbox_identity(key) {
         Some((sandbox, inner)) => (format!("{SANDBOX_SERVER}{sandbox}"), inner),
@@ -439,6 +442,9 @@ fn ask_services_for(conversation: &str, process: Option<&str>) -> Result<Vec<Bou
     let mut args = serde_json::json!({"conversation_key": conversation});
     if let Some(process) = process {
         args["process_key"] = process.into();
+    }
+    if let Some(worker) = vendetta_base::enrollment::worker_id() {
+        args["worker"] = worker.into();
     }
     let parse = |service: &str, answer: serde_json::Value| -> Result<Vec<BoundTopic>> {
         serde_json::from_value(answer["topics"].clone())
@@ -793,6 +799,36 @@ mod tests {
         let requests = prepare_from(&directory, &[(found[0].clone(), confirmed)], &keyed).unwrap();
         assert_eq!(requests[0].conversation_key, conversation);
         assert!(processes_exited(&requests)[0]);
+    }
+
+    #[test]
+    fn chats_of_another_workers_sandboxs_conversation_become_its_exited_entries() {
+        let theirs = entry();
+        let wrap = |key: String| {
+            let inside = vendetta_protocol::sandbox_key("shop", &key).unwrap();
+            vendetta_protocol::worker_key("00112233aabbccdd", &inside).unwrap()
+        };
+        let conversation = wrap(conversation(&theirs));
+        let bound = |process_key: String, thread: &str| BoundTopic {
+            process_key,
+            ..topic(thread, "app", "Owned")
+        };
+        let found = orphaned_from(&conversation, &|asked| {
+            assert_eq!(asked, conversation);
+            // The second is that worker's own, in no sandbox.
+            let outside = vendetta_protocol::worker_key("00112233aabbccdd", &process(&theirs));
+            Ok(vec![
+                bound(wrap(process(&theirs)), "a"),
+                bound(outside.unwrap(), "b"),
+            ])
+        })
+        .unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].exited && found[0].process_exited());
+        assert_eq!(found[0].worker(), Some("00112233aabbccdd"));
+        assert_eq!(found[0].sandbox(), None, "no sandbox of this worker's");
+        assert_eq!(super::conversation(&found[0]), conversation);
+        assert_eq!(super::process(&found[0]), wrap(process(&theirs)));
     }
 
     #[test]

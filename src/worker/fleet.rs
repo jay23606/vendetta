@@ -22,6 +22,7 @@ use vendetta_base::link::{Link, SCHEDULE_TIME, ask, link};
 use vendetta_people::people::remote::{
     SECTIONS, extend, restore_id, sort_history, sort_overview, text,
 };
+use vendetta_protocol::rpc::deletions::DeletedConversation;
 use vendetta_protocol::{Event, worker_identity};
 
 /// What the coordinator's link needs of the control server.
@@ -531,6 +532,53 @@ pub(crate) fn enrolled() -> Vec<(String, String)> {
     workers.sort();
     workers.dedup_by(|a, b| a.0 == b.0);
     workers
+}
+
+/// What every other worker's agents run, as each lists them.
+pub(crate) struct OthersRunning {
+    /// By worker, each conversation with its process, in that worker's own keys.
+    listed: std::collections::HashMap<String, Vec<(String, String)>>,
+    silent: Vec<String>,
+}
+
+impl OthersRunning {
+    /// What `worker` runs; `None` while it is enrolled and does not answer. One
+    /// that left the fleet runs nothing here.
+    pub(crate) fn of(&self, worker: &str) -> Option<&[(String, String)]> {
+        (!self.silent.iter().any(|silent| silent == worker))
+            .then(|| self.listed.get(worker).map_or(&[][..], Vec::as_slice))
+    }
+}
+
+/// The conversations `listing`'s agents run, each with its process.
+pub(crate) fn running(listing: &Value) -> Vec<(String, String)> {
+    let key = |agent: &Value, name: &str| agent[name].as_str().map(str::to_owned);
+    listing["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|agent| Some((key(agent, "conversation_key")?, key(agent, "process_key")?)))
+        .collect()
+}
+
+pub(crate) fn others_running() -> OthersRunning {
+    let Asked {
+        answered,
+        unanswered,
+    } = match link() {
+        Some(link) => asked(&link, "list_agents", &json!({})),
+        None => Asked {
+            answered: Vec::new(),
+            unanswered: unlinked(),
+        },
+    };
+    OthersRunning {
+        listed: answered
+            .into_iter()
+            .map(|(id, _, listing)| (id, running(&listing)))
+            .collect(),
+        silent: unanswered.into_iter().map(|worker| worker.id).collect(),
+    }
 }
 
 /// Every enrolled worker as unanswered, for a worker whose link to the
@@ -1237,7 +1285,7 @@ pub fn deleted_elsewhere() {
 /// so no deletion waits on the link. Another worker's or person's are theirs to
 /// tell. Keys not yet told wait, across a restart too, for the next deletion or
 /// link ([`retell_deleted`]).
-pub fn tell_deleted(gone: &[String]) {
+pub fn tell_deleted(gone: &[DeletedConversation]) {
     // Without a coordinator there is none to tell.
     if vendetta_base::enrollment::worker_id().is_none() {
         return;
@@ -1246,10 +1294,11 @@ pub fn tell_deleted(gone: &[String]) {
     retell_deleted();
 }
 
-fn keep_untold(gone: &[String]) {
-    let own: Vec<String> = gone
+fn keep_untold(gone: &[DeletedConversation]) {
+    let own: Vec<DeletedConversation> = gone
         .iter()
-        .filter(|key| {
+        .filter(|deleted| {
+            let key = &deleted.conversation;
             worker_identity(key).is_none() && vendetta_protocol::peer_identity(key).is_none()
         })
         .cloned()
@@ -1265,7 +1314,7 @@ fn keep_untold(gone: &[String]) {
 }
 
 /// Runs `change` on the keys not yet told, as saved, and saves what it changed.
-fn untold<T>(change: impl FnOnce(&mut std::collections::VecDeque<String>) -> T) -> T {
+fn untold<T>(change: impl FnOnce(&mut std::collections::VecDeque<DeletedConversation>) -> T) -> T {
     let path = vendetta_base::enrollment::directory().join("deleted-untold.json");
     let mut kept = UNTOLD.lock().unwrap_or_else(|p| p.into_inner());
     let pending = kept.get_or_insert_with(|| {
@@ -1304,11 +1353,11 @@ pub fn retell_deleted() {
         .name("fleet chats deleted".into())
         .spawn(move || {
             loop {
-                let told = tell_untold(|keys| {
+                let told = tell_untold(|deleted| {
                     ask(
                         &link,
                         "fleet_chats_deleted",
-                        json!({"keys": keys}),
+                        json!({"deleted": deleted}),
                         CALL_TIME,
                     )
                     .map(drop)
@@ -1335,9 +1384,9 @@ pub fn retell_deleted() {
 
 /// Sends the untold keys, oldest first, [`TELL_CHUNK`] at a time, each
 /// chunk forgotten once told; the first failure keeps it and the rest.
-fn tell_untold(mut send: impl FnMut(&[String]) -> Result<()>) -> Result<()> {
+fn tell_untold(mut send: impl FnMut(&[DeletedConversation]) -> Result<()>) -> Result<()> {
     loop {
-        let chunk: Vec<String> =
+        let chunk: Vec<DeletedConversation> =
             untold(|pending| pending.iter().take(TELL_CHUNK).cloned().collect());
         if chunk.is_empty() {
             return Ok(());
@@ -1358,7 +1407,8 @@ vendetta_instance::instance_local! {
     /// This worker's deleted conversations the coordinator has not heard of,
     /// oldest first, once read from their file; at most [`UNTOLD_MAX`], the
     /// oldest dropped past it.
-    static UNTOLD: Mutex<Option<std::collections::VecDeque<String>>> = Mutex::new(None);
+    static UNTOLD: Mutex<Option<std::collections::VecDeque<DeletedConversation>>> =
+        Mutex::new(None);
 }
 vendetta_instance::instance_local! {
     /// A thread is telling the coordinator of them.
@@ -1479,10 +1529,16 @@ mod tests {
 
     #[test]
     fn deletions_are_told_in_chunks_and_what_failed_is_kept_for_the_next_link() {
-        let keys: Vec<String> = (0..600).map(|n| format!("claude:{n}")).collect();
+        let deleted = |key: String| DeletedConversation {
+            conversation: key,
+            processes: vec!["p".into()],
+        };
+        let keys: Vec<DeletedConversation> =
+            (0..600).map(|n| deleted(format!("claude:{n}"))).collect();
         let mut gone = keys.clone();
         let session = vendetta_protocol::conversation_key("boot", "claude", 1, "1", "s");
-        gone.push(vendetta_protocol::worker_key("00112233aabbccdd", &session).unwrap());
+        let theirs = vendetta_protocol::worker_key("00112233aabbccdd", &session).unwrap();
+        gone.push(deleted(theirs));
         // Of no coordinator: there is none to tell.
         tell_deleted(&gone);
         assert_eq!(untold(|pending| pending.len()), 0);
@@ -1514,11 +1570,13 @@ mod tests {
         assert_eq!(sent.concat(), keys[256..]);
         assert!(untold(|pending| pending.is_empty()));
         // Unanswered for long, the oldest are dropped past the cap.
-        let many: Vec<String> = (0..UNTOLD_MAX + 5).map(|n| format!("claude:{n}")).collect();
+        let many: Vec<DeletedConversation> = (0..UNTOLD_MAX + 5)
+            .map(|n| deleted(format!("claude:{n}")))
+            .collect();
         keep_untold(&many);
         let pending = untold(|pending| pending.clone());
         assert_eq!(pending.len(), UNTOLD_MAX);
-        assert_eq!(pending.front().map(String::as_str), Some("claude:5"));
+        assert_eq!(pending.front(), Some(&deleted("claude:5".into())));
     }
 
     #[test]

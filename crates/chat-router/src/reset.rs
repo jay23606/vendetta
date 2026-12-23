@@ -297,6 +297,13 @@ impl Router {
             return Ok(());
         }
         let requests = self.deletions()?;
+        if requests
+            .iter()
+            .any(|request| vendetta_protocol::worker_identity(&request.conversation_key).is_some())
+        {
+            // Which of the agents listed plainly it names.
+            self.learn_fleet();
+        }
         // Requests that only wait for an exit or exit proof resume on events.
         let mut settled = true;
         self.local_deletions = withheld(&requests);
@@ -409,9 +416,7 @@ impl Router {
     /// `asked`, in whichever form either has.
     fn same_key(&self, key: &str, worker: Option<&str>, asked: &str) -> bool {
         let here = self.fleet_id.as_deref();
-        key == asked
-            || crate::topics::fleet_form(key, worker.or(here))
-                == crate::topics::fleet_form(asked, here)
+        key == asked || topics::fleet_form(key, worker.or(here)) == topics::fleet_form(asked, here)
     }
 
     /// Whether `agent` runs what `request` deletes.

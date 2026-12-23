@@ -133,7 +133,7 @@ pub mod status;
 #[path = "../targets.rs"]
 mod targets;
 #[path = "../topics.rs"]
-mod topics;
+pub(crate) mod topics;
 #[path = "../usage.rs"]
 mod usage;
 #[path = "../voice.rs"]

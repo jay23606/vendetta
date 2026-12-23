@@ -275,10 +275,7 @@ impl Control {
                         .filter_map(|agent| agent["process_key"].as_str())
                         .map(str::to_owned)
                         .collect();
-                    vendetta_agents::agents::deletion::forget(
-                        &[conversation.to_owned()],
-                        &processes,
-                    );
+                    vendetta_agents::agents::deletion::forgotten(conversation, processes);
                     return Ok(Ok((0, continues)));
                 }
                 if recorded.iter().all(|entry| entry.exited) {
@@ -324,7 +321,16 @@ impl Control {
             return Ok(None);
         }
         let topics = plan.entries.iter().map(|(_, bound)| bound.len()).sum();
-        vendetta_agents::agents::deletion::carry_out(&plan, &self.terminals, self.caller())?;
+        if self.is_coordinator_link() {
+            // Told by the coordinator: never told back.
+            vendetta_agents::agents::deletion::carry_out_told(
+                &plan,
+                &self.terminals,
+                self.caller(),
+            )?;
+        } else {
+            vendetta_agents::agents::deletion::carry_out(&plan, &self.terminals, self.caller())?;
+        }
         Ok(Some(topics))
     }
 

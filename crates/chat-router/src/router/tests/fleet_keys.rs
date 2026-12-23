@@ -267,12 +267,15 @@ fn a_chat_bound_while_relayed_through_its_own_worker_goes_when_another_deletes_i
 
 #[test]
 fn a_deletion_by_the_wrapped_key_never_takes_the_chat_of_an_agent_still_running() {
-    let (_directory, harness, mut router) = platform_fixture("idle", true);
+    let (directory, harness, mut router) = platform_fixture("idle", true);
     harness.lock().fleet_id = Some(B.into());
     listed_as(&harness, &inner());
     own_process(&harness);
     router.tick().unwrap();
-    // Listed unwrapped still, by the worker it runs on.
+    // Listed unwrapped still, by the worker it runs on, to an app that restarted
+    // and has met no wrapped key yet.
+    drop(router);
+    let mut router = reopen(&directory, &harness);
     deleted_as(&mut router, &harness, B);
     router.deletions_settled(false);
     router.tick().unwrap();

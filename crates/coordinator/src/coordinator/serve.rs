@@ -141,6 +141,8 @@ pub struct Coordinator {
     pub deleted_chats: super::deleted_chats::DeletedChats,
     /// Whether it runs an app of its own.
     pub runs_app: bool,
+    /// Where that app is relayed to, while it is connected.
+    pub app_relay: std::sync::Mutex<Option<super::plugins::AppRelay>>,
     pub projects: super::projects::Projects,
     pub schedules: super::schedules::Schedules,
     /// The proxies `coordinator.toml` runs, told each worker at its welcome.
@@ -251,6 +253,7 @@ pub fn serve() -> Result<()> {
         deleted_chats: super::deleted_chats::DeletedChats::open(state.join("deleted-chats.json"))?,
         runs_app: vendetta_plugins::enabled_plugins(&super::plugins::plugins(&config)?)
             .any(|(name, _)| name == vendetta_plugins::APP),
+        app_relay: Default::default(),
         schedules: super::schedules::Schedules::open(state.join("schedules.json"))?,
         proxies: super::proxies::offered(&config.plugins),
         proxy_targets: Default::default(),
