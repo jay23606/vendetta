@@ -84,17 +84,15 @@ pub(crate) fn record_fresh(path: &Path, hook: &HookRecord) -> Option<bool> {
         let (helper, helper_start) = suffix.split_once('-').context("Missing helper lifetime")?;
         let helper: u32 = helper.parse()?;
         ensure!(!helper_start.is_empty(), "Missing helper lifetime");
-        if process_start(helper) == helper_start {
-            verify_helper(id, helper, hook.pid, &hook.process_start)?;
-            ensure!(
-                process_start(helper) == helper_start,
-                "Helper lifetime changed"
-            );
-        } else {
+        let runs = || process_start(helper) == helper_start;
+        if !(runs() && verify_helper(id, helper, hook.pid, &hook.process_start).is_ok() && runs()) {
+            // Replaced, it writes its last record and exits at any point of this
+            // read: `hook` may be the record before, and a helper its root has
+            // not reaped yet still has its start.
             let now = chrono::Utc::now().timestamp_millis();
             ensure!(
                 NativeRecord::read(path).is_some_and(|record| {
-                    record.hook.heartbeat_ms == hook.heartbeat_ms && record.handing_over(now)
+                    record.hook.heartbeat_ms >= hook.heartbeat_ms && record.handing_over(now)
                 }),
                 "Stale helper lifetime"
             );
