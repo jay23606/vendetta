@@ -23,6 +23,7 @@ given and every key a view gets, once in each form Codex draws its composer in
 - Messages a stopped turn had not read, back in the composer: said to be dropped, and taken out before the next.
   Sent on by Esc as one message, each is read; a stop over a draft stops their turn too.
 - The path of an image: sent as the text it is.
+- A pane its owner scrolled back: a message goes all the same, its lines as one.
 - A draft: refused `terminal_draft`, neither sent nor added to.
 
 After cargo build --profile itest --locked:
@@ -323,6 +324,9 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             wait_for(lambda: (agent() or {}).get('state') == 'idle', 'it still asks for trust', timeout=8)
             assert dialog() is None, 'a dialog read over the composer'
             goes('SENT AFTER THE TRUST')
+            tmux('copy-mode', '-t', 'codex')
+            goes('SENT WHILE\nSCROLLED BACK')
+            print('PASS a message reaches a terminal its owner scrolled back')
 
             open_screen('/model', 'Select Model and Effort')
             refused = send('SENT AFTER THE PICK')
