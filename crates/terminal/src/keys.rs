@@ -116,6 +116,9 @@ pub struct Applied {
     /// What the terminal was last given; first, what the file already held,
     /// which a terminal that includes the file has read.
     loaded: Option<String>,
+    /// A load is due whatever `loaded` says: one was asked for, or failed, and
+    /// none has succeeded since.
+    owed: bool,
 }
 
 impl Applied {
@@ -128,6 +131,7 @@ impl Applied {
             checked: None,
             wanted: None,
             loaded,
+            owed: false,
         }
     }
 
@@ -145,21 +149,24 @@ impl Applied {
     /// them if the terminal does not have them yet, or always with `again`, as
     /// after the terminal restarted. `load` gets what the terminal had before,
     /// to undo bindings that are gone. A config that does not render leaves the
-    /// bindings as they were; a load that fails is tried again on the next call.
+    /// bindings as they were. A load stays owed until one succeeds: also when it
+    /// was asked for while the config did not render.
     pub fn refresh(
         &mut self,
         again: bool,
         render: impl FnOnce() -> Result<String>,
         load: impl FnOnce(Option<&str>, &str) -> Result<()>,
     ) -> Result<()> {
+        self.owed |= again;
         let shared = vendetta_protocol::config::shared_path(&self.config);
         let now = [stamp(&self.config), stamp(&shared)];
         if self.checked != Some(now) {
             self.checked = Some(now);
             let text = render()?;
             if self.wanted.as_ref() != Some(&text) {
-                if self.loaded.as_ref() != Some(&text) {
-                    write(&self.path, &text)?;
+                // A text wanted since is in the file, loaded or not.
+                if self.wanted.is_some() || self.loaded.as_ref() != Some(&text) {
+                    write(&self.path, &text).inspect_err(|_| self.checked = None)?;
                 }
                 self.wanted = Some(text);
             }
@@ -167,10 +174,12 @@ impl Applied {
         let Some(wanted) = &self.wanted else {
             return Ok(());
         };
-        if !again && self.loaded.as_ref() == Some(wanted) {
+        if !self.owed && self.loaded.as_ref() == Some(wanted) {
             return Ok(());
         }
+        self.owed = true;
         load(self.loaded.as_deref(), wanted)?;
+        self.owed = false;
         self.loaded = Some(wanted.clone());
         Ok(())
     }
@@ -682,6 +691,103 @@ mod tests {
             })
             .unwrap();
         assert_eq!(loads, 1);
+    }
+
+    /// One refresh that renders the config file, refusing "broken"; whether it
+    /// loaded, and what.
+    fn refreshed(applied: &mut Applied, again: bool, answers: bool) -> Option<String> {
+        let config = applied.config.clone();
+        let mut given = None;
+        let _ = applied.refresh(
+            again,
+            || {
+                let text = fs::read_to_string(&config)?;
+                ensure!(text != "broken", "does not render");
+                Ok(text)
+            },
+            |_, text| {
+                given = Some(text.to_owned());
+                ensure!(answers, "no answer");
+                Ok(())
+            },
+        );
+        given
+    }
+
+    #[test]
+    fn a_load_asked_for_stays_owed_until_one_succeeds() {
+        let directory = tempfile::tempdir().unwrap();
+        let (config, path) = (directory.path().join("c"), directory.path().join("k"));
+        fs::write(&config, "alt+s").unwrap();
+        let mut applied = Applied::new(path, config.clone());
+        let keys = Some("alt+s".to_owned());
+        assert_eq!(refreshed(&mut applied, true, true), keys);
+        assert_eq!(refreshed(&mut applied, false, true), None);
+
+        // A second server does not answer the first time.
+        assert_eq!(refreshed(&mut applied, true, false), keys);
+        assert_eq!(refreshed(&mut applied, false, false), keys);
+        assert_eq!(refreshed(&mut applied, false, true), keys);
+        assert_eq!(refreshed(&mut applied, false, true), None);
+
+        // A third is seen while the config does not render.
+        fs::write(&config, "broken").unwrap();
+        assert_eq!(refreshed(&mut applied, true, true), None);
+        assert_eq!(refreshed(&mut applied, false, true), keys);
+        assert_eq!(refreshed(&mut applied, false, true), None);
+    }
+
+    #[test]
+    fn a_load_owed_at_the_start_does_not_count_on_the_saved_file() {
+        let keys = Some("alt+s".to_owned());
+        let start = || {
+            let directory = tempfile::tempdir().unwrap();
+            let (config, path) = (directory.path().join("c"), directory.path().join("k"));
+            fs::write(&config, "alt+s").unwrap();
+            fs::write(&path, "alt+s").unwrap();
+            (directory, Applied::new(path, config.clone()), config)
+        };
+        let (_kept, mut applied, _) = start();
+        assert_eq!(refreshed(&mut applied, true, false), keys);
+        assert_eq!(refreshed(&mut applied, false, true), keys);
+        assert_eq!(refreshed(&mut applied, false, true), None);
+
+        let (_kept, mut applied, config) = start();
+        fs::write(&config, "broken").unwrap();
+        assert_eq!(refreshed(&mut applied, true, true), None);
+        fs::write(&config, "alt+s").unwrap();
+        assert_eq!(refreshed(&mut applied, false, true), keys);
+        assert_eq!(refreshed(&mut applied, false, true), None);
+    }
+
+    #[test]
+    fn bindings_taken_back_after_a_failed_load_are_written_and_loaded() {
+        let directory = tempfile::tempdir().unwrap();
+        let (config, path) = (directory.path().join("c"), directory.path().join("k"));
+        fs::write(&config, "alt+s").unwrap();
+        let mut applied = Applied::new(path.clone(), config.clone());
+        refreshed(&mut applied, false, true);
+        fs::write(&config, "alt+shift+t").unwrap();
+        refreshed(&mut applied, false, false);
+        fs::write(&config, "alt+s").unwrap();
+        // The failed load may have taken some of it.
+        let given = refreshed(&mut applied, false, true);
+        assert_eq!(given.as_deref(), Some("alt+s"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "alt+s");
+    }
+
+    #[test]
+    fn bindings_that_could_not_be_written_are_written_later() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("c");
+        let place = directory.path().join("terminal");
+        fs::write(&config, "alt+s").unwrap();
+        fs::write(&place, "a file where the directory goes").unwrap();
+        let mut applied = Applied::new(place.join("k"), config);
+        assert_eq!(refreshed(&mut applied, false, true), None);
+        fs::remove_file(&place).unwrap();
+        let given = refreshed(&mut applied, false, true);
+        assert_eq!(given.as_deref(), Some("alt+s"));
     }
 
     #[test]
