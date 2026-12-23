@@ -282,3 +282,139 @@ fn a_deletion_by_the_wrapped_key_never_takes_the_chat_of_an_agent_still_running(
     assert_eq!(harness.lock().deletions[0].state, DeletionState::Blocked);
     assert!(harness.lock().deleted_topics.is_empty());
 }
+
+/// B's agent, its chat bound while relayed through B, is listed no more once
+/// the relay is A, and B's history cannot be asked for now.
+fn relay_moved_to_a(router: &mut Router, harness: &Arc<Mutex<Harness>>) {
+    assert_eq!(router.state.topics[0].conversation_key, inner());
+    let mut h = harness.lock();
+    h.fleet_id = Some(A.into());
+    h.agents.clear();
+    h.history_answers = Some(0);
+    h.calls.clear();
+}
+
+/// B answers again: its agent exited, as its history says.
+fn exited_on_b(router: &Router, harness: &Arc<Mutex<Harness>>, mut entry: Value) {
+    entry["id"] = json!("archive-b");
+    entry["conversation_key"] = json!(on_b());
+    entry["process_key"] = json!(router.state.topics[0].process_key);
+    entry["exited"] = json!(true);
+    let mut h = harness.lock();
+    h.history_answers = None;
+    h.history = vec![entry];
+}
+
+/// Every question about the exited agent named it as A does: by B's key.
+fn asked_by_its_wrapped_key(harness: &Arc<Mutex<Harness>>) {
+    let h = harness.lock();
+    let asked = |name: &str, field: &str| -> Vec<Value> {
+        let calls = h.calls.iter().filter(|(call, _)| call == name);
+        calls.map(|(_, args)| args[field].clone()).collect()
+    };
+    let history = asked("list_history", "conversation_key");
+    assert!(history.contains(&json!(on_b())), "{history:?}");
+    assert!(!history.contains(&json!(inner())), "{history:?}");
+    let gone = asked("process_gone", "process_key");
+    let wrapped = |key: &Value| vendetta_protocol::worker_identity(key.as_str().unwrap()).is_some();
+    assert!(gone.iter().all(wrapped), "{gone:?}");
+}
+
+#[test]
+fn an_exited_agents_last_answer_is_read_on_its_worker_after_the_relay_moved() {
+    for restarted in [false, true] {
+        let (directory, harness, mut router) = fixture("idle");
+        harness.lock().fleet_id = Some(B.into());
+        listed_as(&harness, &inner());
+        own_process(&harness);
+        router.tick().unwrap();
+        let entry = harness.lock().agents[0].clone();
+        if restarted {
+            drop(router);
+            router = reopen(&directory, &harness);
+        }
+        relay_moved_to_a(&mut router, &harness);
+        let _ = router.tick();
+        assert!(!router.state.topics[0].closed, "B was not heard");
+        asked_by_its_wrapped_key(&harness);
+        exited_on_b(&router, &harness, entry);
+        harness.lock().batches.insert(
+            Some("baseline".into()),
+            batch("end", &[("last", "LAST")], false),
+        );
+        router.tick().unwrap();
+        assert_eq!(replies(&harness), ["LAST"]);
+        assert!(router.state.topics[0].closed);
+        assert_eq!(live(&router).len(), 1);
+        drop(router);
+        let mut router = reopen(&directory, &harness);
+        router.tick().unwrap();
+        assert_eq!(replies(&harness), ["LAST"]);
+    }
+}
+
+#[test]
+fn a_stop_under_way_is_settled_by_the_agents_own_worker_after_the_relay_moved() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    harness.lock().fleet_id = Some(B.into());
+    listed_as(&harness, &inner());
+    own_process(&harness);
+    router.tick().unwrap();
+    let entry = harness.lock().agents[0].clone();
+    harness.lock().close_stopping = true;
+    update(&mut router, &harness, 10, "/stop", false);
+    router.tick().unwrap();
+    update(&mut router, &harness, 11, "waiting", false);
+    router.tick().unwrap();
+    relay_moved_to_a(&mut router, &harness);
+    // What A says of a process it does not know.
+    harness.lock().gone.0 = true;
+    let _ = router.tick();
+    assert!(matches!(
+        router.state.topics[0].pending,
+        Some(Pending::Terminate { .. })
+    ));
+    asked_by_its_wrapped_key(&harness);
+    assert_eq!(router.held_prompts[&on_b()].len(), 1);
+    exited_on_b(&router, &harness, entry);
+    let _ = router.tick();
+    let said = sent_text(&harness);
+    let confirmed = said
+        .iter()
+        .filter(|said| said.contains("Agent exit confirmed"));
+    assert_eq!(confirmed.count(), 1, "{said:?}");
+}
+
+#[test]
+fn a_deletion_by_the_wrapped_key_that_waited_for_a_stop_goes_once_the_agent_exits() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    // With the worker's events, only what changed is looked at again.
+    let inbox = Arc::new(crate::inbox::Inbox::default());
+    router.set_inbox(inbox.clone());
+    harness.lock().fleet_id = Some(B.into());
+    listed_as(&harness, &inner());
+    own_process(&harness);
+    router.tick().unwrap();
+    let chat = router.state.topics[0].destination.clone().unwrap();
+    harness.lock().close_stopping = true;
+    update(&mut router, &harness, 10, "/stop", false);
+    router.tick().unwrap();
+    deleted_as(&mut router, &harness, B);
+    router.deletions_settled(false);
+    let _ = router.tick();
+    assert!(harness.lock().deleted_topics.is_empty());
+    // Gone from the listing, its exit is not proven yet: the request settles
+    // as blocked by the stop, and nothing looks at it again on its own.
+    harness.lock().agents.clear();
+    harness.lock().history.clear();
+    inbox.push(vendetta_protocol::Event::Agents);
+    for _ in 0..2 {
+        let _ = router.tick();
+    }
+    assert!(harness.lock().deleted_topics.is_empty());
+    harness.lock().gone.0 = true;
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert_eq!(harness.lock().deleted_topics, [chat]);
+}

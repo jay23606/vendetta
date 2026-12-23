@@ -90,6 +90,8 @@ impl Router {
             let Some(Pending::Terminate { sequence, delete }) = topic.pending else {
                 continue;
             };
+            self.follow_relay(index)?;
+            let topic = &self.state.topics[index];
             let listed = agents
                 .iter()
                 .any(|agent| agent.process_key == topic.process_key);
@@ -107,7 +109,7 @@ impl Router {
             self.active()?;
             let key = self.state.topics[index].conversation_key.clone();
             // The stop held back the deletion asked for elsewhere: look again.
-            if self.local_deletions.contains(&key) {
+            if self.deletion_asked(index) {
                 self.deletions_settled(false);
             }
             // Resumed elsewhere meanwhile: nothing here may touch the new run.
@@ -214,8 +216,7 @@ impl Router {
     /// that is tried again at the next look, and what fails after is said.
     fn finish_deletion(&mut self, index: usize, sequence: i64, runs: bool) -> Result<()> {
         // Deleted from elsewhere meanwhile: that request takes the topic.
-        let key = &self.state.topics[index].conversation_key;
-        if self.local_deletions.contains(key) {
+        if self.deletion_asked(index) {
             self.state.topics[index].pending = None;
             return self.save();
         }
