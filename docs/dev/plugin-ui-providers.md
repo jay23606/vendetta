@@ -8,7 +8,7 @@ What a person connects, and what the admin shares, as [plugin UI](plugin-ui.md).
 |---|---|---|
 | `connections` | `vendetta providers`: each page's (`on: {page}`) `provider` node | `{secret}` from a secret flow's `submit` |
 | `new_project` | `vendetta providers items`, a source each; `on: {action}` replies `{items: [{id, title, subtitle?, private?, updated_ms?, clone_url}], cursor?}` | `{query?, cursor?}` |
-| `people` | The admin's People: per person (and `_sandboxes`), page `PREFIX-NAME` of `on: {page: PREFIX}`, built on request; `inline: true` draws it in the card (nothing when childless), else a row opening it | none |
+| `people` | Per person (and `_sandboxes`), page `PREFIX-NAME` of `on: {page: PREFIX}`, built on request; no command or app shows it | none |
 
 ## Elements
 
