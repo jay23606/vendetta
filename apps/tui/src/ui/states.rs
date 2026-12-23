@@ -128,6 +128,8 @@ pub(super) struct Approving {
     pending: Vec<Pending>,
     /// The agents whose approval no line says all of: each is opened to answer it.
     left: Vec<String>,
+    /// The agents with one only their terminal answers.
+    terminal: Vec<String>,
     /// Every line has been on screen.
     read: bool,
 }
@@ -956,15 +958,18 @@ impl App {
             self.error = "None of the selected agents waits on an approval; select them with the select key.".into();
             return;
         }
-        let (mut pending, mut left) = (Vec::new(), Vec::new());
+        let (mut pending, mut left, mut terminal) = (Vec::new(), Vec::new(), Vec::new());
         for agent in &agents {
             let who = self.who(agent);
             let title = who.title.clone();
             match read_pending(socket, who) {
-                Ok((said, all)) => {
-                    pending.extend(said);
-                    if !all {
-                        left.push(title);
+                Ok(read) => {
+                    pending.extend(read.said);
+                    if read.unsaid {
+                        left.push(title.clone());
+                    }
+                    if read.terminal {
+                        terminal.push(title);
                     }
                 }
                 Err(error) => {
@@ -974,15 +979,13 @@ impl App {
             }
         }
         if pending.is_empty() {
-            self.error = format!(
-                "Open {} to answer: one line can't say all of what is asked.",
-                left.join(", ")
-            );
+            self.error = left_out(&left, &terminal).join(" ");
             return;
         }
         self.mode = Mode::Approve(Box::new(Approving {
             pending,
             left,
+            terminal,
             read: false,
         }));
     }
@@ -1022,12 +1025,10 @@ impl App {
         let mut approving = approving.clone();
         let mut lines = Vec::new();
         let muted = Style::default().fg(MUTED);
-        if !approving.left.is_empty() {
-            let left = approving.left.join(", ");
-            lines.push(Line::styled(
-                format!("Open {left} to answer: one line can't say all of what is asked."),
-                muted,
-            ));
+        for line in left_out(&approving.left, &approving.terminal) {
+            lines.push(Line::styled(line, muted));
+        }
+        if !lines.is_empty() {
             lines.push(Line::raw(""));
         }
         for item in &approving.pending {
@@ -1097,7 +1098,8 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
         };
         let request = Request::of(approval);
         let mut lines = vec![format!("Approve {}?", request.call.tool)];
-        if let Some(more) = waiting_too(open.len() - 1) {
+        if let Some(more) = approvals::more_wait(open.iter().filter(|open| open.id != approval.id))
+        {
             lines.push(more);
         }
         let answers = match &request.call.partial {
@@ -1159,18 +1161,35 @@ fn read_peek(socket: &std::path::Path, who: Who, asks: bool) -> Result<Peek, Str
     })
 }
 
-/// How many approvals of an agent wait beside the one shown.
-fn waiting_too(more: usize) -> Option<String> {
-    match more {
-        0 => None,
-        1 => Some("1 more approval waits after it.".into()),
-        n => Some(format!("{n} more approvals wait after it.")),
+/// What to do about the approvals `B` can't allow, a line for each kind.
+fn left_out(unsaid: &[String], terminal: &[String]) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !unsaid.is_empty() {
+        lines.push(format!(
+            "Open {} to answer: one line can't say all of what is asked.",
+            unsaid.join(", ")
+        ));
     }
+    lines.extend(
+        terminal
+            .iter()
+            .map(|title| format!("Answer {title}'s in its terminal.")),
+    );
+    lines
 }
 
-/// The approvals `who` waits on, to be allowed with others, and whether these
-/// are all: one a line can't say all of, or only its terminal answers, is left out.
-fn read_pending(socket: &std::path::Path, who: Who) -> Result<(Vec<Pending>, bool), String> {
+/// An agent's open approvals as `B` takes them.
+struct Read {
+    /// To be allowed with others.
+    said: Vec<Pending>,
+    /// Another one is open that no line says all of.
+    unsaid: bool,
+    /// Another one is open that only its terminal answers.
+    terminal: bool,
+}
+
+/// The approvals `who` waits on.
+fn read_pending(socket: &std::path::Path, who: Who) -> Result<Read, String> {
     let handle = App::handle_for(socket, &who)?;
     let open = open_approvals(socket, &handle)?;
     if open.is_empty() {
@@ -1179,9 +1198,10 @@ fn read_pending(socket: &std::path::Path, who: Who) -> Result<(Vec<Pending>, boo
             who.title
         ));
     }
-    let said: Vec<Pending> = open
+    let here: Vec<&Approval> = open.iter().filter(|open| !open.terminal).collect();
+    let said: Vec<Pending> = here
         .iter()
-        .filter(|open| !open.terminal)
+        .copied()
         .map(Request::of)
         .filter_map(|request| {
             Some(Pending {
@@ -1192,8 +1212,11 @@ fn read_pending(socket: &std::path::Path, who: Who) -> Result<(Vec<Pending>, boo
             })
         })
         .collect();
-    let all = said.len() == open.len();
-    Ok((said, all))
+    Ok(Read {
+        unsaid: said.len() < here.len(),
+        terminal: here.len() < open.len(),
+        said,
+    })
 }
 
 /// Sends the `n`th answer of a peek, once; never again when unconfirmed.
@@ -1248,10 +1271,9 @@ fn send_answer(socket: &std::path::Path, peek: &Peek, n: usize) -> Result<String
             };
             // Another is never shown under a key that may be pressed twice.
             let left = open_approvals(socket, &peek.handle).unwrap_or_default();
-            match left.iter().filter(|open| open.id != *approval).count() {
-                0 => {}
-                1 => done.push_str(" 1 more approval waits."),
-                n => done.push_str(&format!(" {n} more approvals wait.")),
+            let left = left.iter().filter(|open| open.id != *approval);
+            if let Some(more) = approvals::more_wait(left) {
+                done.push_str(&format!(" {more}"));
             }
             Ok(done)
         }

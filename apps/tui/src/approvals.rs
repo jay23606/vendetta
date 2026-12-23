@@ -16,24 +16,59 @@ use vendetta_protocol::relayed::Approval;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Request {
     pub id: String,
-    /// All it asks, when a line can say it.
+    /// All it asks, when a line can say it, and whose subagent asks it.
     pub line: Option<String>,
+    /// That line under the subagent's name, which stands over it.
+    pub under: Option<String>,
     /// Its call; where that is `partial`, not all is known here and its terminal answers it.
     pub call: ApprovalCard,
+    /// How many others its agent has open.
+    pub more: usize,
 }
 
 impl Request {
     pub fn of(open: &Approval) -> Request {
         let wire = open.card();
-        let said = chat_row::asks(&wire).filter(|_| chat_row::says_all(&wire));
+        let whole = chat_row::says_all(&wire);
         Request {
             id: open.id.clone(),
-            line: said.map(|said| match &wire.agent {
-                Some(agent) => format!("Subagent {agent}: {said}"),
-                None => said,
-            }),
+            line: chat_row::asks(&wire).filter(|_| whole),
+            under: chat_row::request(&wire).filter(|_| whole),
             call: approval::card(&wire),
+            more: 0,
         }
+    }
+
+    /// What stands over its call on a card: whose subagent asks, and how many more wait.
+    pub fn over(&self) -> Option<String> {
+        let maker = self.call.agent.as_ref();
+        let more = match self.more {
+            0 => None,
+            1 => Some("1 more waits".to_owned()),
+            more => Some(format!("{more} more wait")),
+        };
+        let parts: Vec<_> = maker
+            .map(|agent| format!("Subagent: {agent}"))
+            .into_iter()
+            .chain(more)
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+    }
+}
+
+/// How many of an agent's approvals wait beside the one shown or answered, `left` those.
+pub(crate) fn more_wait<'a>(left: impl Iterator<Item = &'a Approval>) -> Option<String> {
+    let (there, here): (Vec<_>, Vec<_>) = left.partition(|open| open.terminal);
+    let waits = |n: usize| if n == 1 { "waits" } else { "wait" };
+    let all = here.len() + there.len();
+    let approvals = if all == 1 { "approval" } else { "approvals" };
+    match (here.len(), there.len()) {
+        (0, 0) => None,
+        (0, n) => Some(format!("{n} more {} in its terminal.", waits(n))),
+        (_, 0) => Some(format!("{all} more {approvals} {}.", waits(all))),
+        (_, n) => Some(format!(
+            "{all} more {approvals} wait, {n} of them in its terminal."
+        )),
     }
 }
 
@@ -104,7 +139,12 @@ pub(crate) fn rows(call: &ApprovalCard, opened: bool, width: usize) -> Vec<Line<
 pub(crate) fn text(call: &ApprovalCard) -> String {
     let changed = call.diff.iter().map(|l| format!("{} {}", l.sign, l.text));
     let changed = changed.collect::<Vec<_>>().join("\n");
+    let maker = call
+        .agent
+        .as_ref()
+        .map(|agent| format!("Subagent: {agent}"));
     let parts = [
+        maker.as_ref(),
         Some(&call.title),
         call.path.as_ref(),
         call.code.as_ref(),

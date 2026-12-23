@@ -1051,7 +1051,7 @@ fn a_peek_shows_one_subagents_approval_at_a_time_and_says_how_many_wait() {
         "Approve Bash?",
         "Subagent: Clean up",
         "rm -rf out",
-        "2 more approvals wait after it.",
+        "2 more approvals wait, 1 of them in its terminal.",
     ] {
         assert!(screen.contains(part), "{part}: {screen}");
     }
@@ -1063,7 +1063,8 @@ fn a_peek_shows_one_subagents_approval_at_a_time_and_says_how_many_wait() {
     // Closed: a second press answers nothing unread.
     assert!(matches!(app.mode, Mode::Normal));
     assert!(
-        app.notice.contains("2 more approvals wait"),
+        app.notice
+            .ends_with("2 more approvals wait, 1 of them in its terminal."),
         "{}",
         app.notice
     );
@@ -1084,9 +1085,9 @@ fn b_lists_each_subagents_approval_and_leaves_the_terminals() {
     let screen = rendered(&mut app, 100, 24);
     for part in [
         "Allow 2 approvals once",
-        "Subagent Clean up: Wants to run rm -rf out",
-        "Subagent Review: Wants to run ls",
-        "Open Agent 0 to answer",
+        "Subagent “Clean up” wants to run rm -rf out",
+        "Subagent “Review” wants to run ls",
+        "Answer Agent 0's in its terminal.",
     ] {
         assert!(screen.contains(part), "{part}: {screen}");
     }

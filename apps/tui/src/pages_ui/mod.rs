@@ -236,7 +236,7 @@ struct Answered {
     key: String,
     conversation: String,
     result: Result<String, String>,
-    /// The approval its agent waits on after the one answered.
+    /// What its card takes next while the agent waits on another approval.
     next: Option<Answers>,
 }
 
@@ -900,7 +900,7 @@ impl Screen {
             _ => None,
         };
         let request = match answers {
-            Some(Answers::Approval(request)) => request.line.as_deref(),
+            Some(Answers::Approval(request)) => Some(&**request),
             _ => None,
         };
         Look {

@@ -4,7 +4,7 @@ use super::{
     SWATCH_ROW, Screen, list, text, worker::Worker,
 };
 use crate::{
-    approvals::{Reading, Request},
+    approvals::{self, Reading, Request},
     keys::Action,
     plugin_page::{self, Act},
 };
@@ -111,14 +111,19 @@ impl Screen {
     fn send_picked(&mut self, agent: Chosen, answers: Answers, n: usize) {
         let worker = self.worker.clone();
         let receiver = crate::background(move || {
-            let result = send_answer(&worker, &agent, &answers, n);
-            // An agent may wait on another approval, a subagent's say.
-            let next = match &answers {
-                Answers::Approval(answered) => read_answers(&worker, &agent).ok().filter(
-                    |next| matches!(next, Answers::Approval(next) if next.id != answered.id),
-                ),
-                _ => None,
-            };
+            let mut result = send_answer(&worker, &agent, &answers, n);
+            // An agent may wait on another approval, a subagent's say; its card stays for it,
+            // also where only the chat or the terminal answers it.
+            let mut next = None;
+            if let Answers::Approval(answered) = &answers
+                && let Ok(mut open) = open_approvals(&worker, &agent)
+            {
+                open.retain(|open| open.id != answered.id);
+                next = (!open.is_empty()).then(|| takes(&open));
+                if let (Ok(said), Some(more)) = (&mut result, approvals::more_wait(open.iter())) {
+                    said.push_str(&format!(" {more}"));
+                }
+            }
             Answered {
                 key: agent.key,
                 conversation: agent.conversation_key,
@@ -516,23 +521,33 @@ pub(super) fn handle(worker: &Worker, process: &str, pid: u32) -> Result<String,
         .ok_or_else(|| "That agent is gone.".to_owned())
 }
 
+/// The approvals `agent` has open, its subagents' too, oldest first.
+fn open_approvals(worker: &Worker, agent: &Chosen) -> Result<Vec<Approval>, String> {
+    let id = handle(worker, &agent.process_key, agent.pid)?;
+    let read = worker.call("read_agent_approval", json!({"id": id}))?;
+    serde_json::from_value(read["approvals"].clone())
+        .map_err(|error| format!("Its approval could not be read: {error}"))
+}
+
+/// What a card takes for these: the two answers of the oldest all known here.
+fn takes(open: &[Approval]) -> Answers {
+    open.iter()
+        .filter(|approval| !approval.terminal)
+        .map(Request::of)
+        .find(|request| request.call.partial.is_none())
+        .map_or(Answers::Elsewhere, |mut request| {
+            request.more = open.len() - 1;
+            Answers::Approval(Box::new(request))
+        })
+}
+
 /// What the focused card can be answered with here: one question's
 /// options, picked at once, or the two answers of the oldest approval all known.
 pub(super) fn read_answers(worker: &Worker, agent: &Chosen) -> Result<Answers, String> {
-    let id = handle(worker, &agent.process_key, agent.pid)?;
     if agent.state == "approval" {
-        let read = worker.call("read_agent_approval", json!({"id": id}))?;
-        let open: Vec<Approval> = serde_json::from_value(read["approvals"].clone())
-            .map_err(|error| format!("Its approval could not be read: {error}"))?;
-        let request = open
-            .iter()
-            .filter(|approval| !approval.terminal)
-            .map(Request::of)
-            .find(|request| request.call.partial.is_none());
-        return Ok(request.map_or(Answers::Elsewhere, |request| {
-            Answers::Approval(Box::new(request))
-        }));
+        return Ok(takes(&open_approvals(worker, agent)?));
     }
+    let id = handle(worker, &agent.process_key, agent.pid)?;
     let read = worker.call("read_agent_question", json!({"id": id}))?;
     let question = &read["question"];
     let items = list(&question["questions"]);

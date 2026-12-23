@@ -1231,9 +1231,20 @@ fn a_card_takes_the_next_subagents_approval_and_no_key_before_it_is_read() {
         one("a1", "Clean up", "rm -rf out"),
         one("a2", "Review", "ls"),
     ]);
-    assert!(draw(&screen, 140, 30).contains("Subagent Clean up: "));
+    let shown = draw(&screen, 140, 30);
+    for part in [
+        "Subagent: Clean up · 1 more waits",
+        "Wants to run rm -rf out",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
     press(&mut screen, KeyCode::Char('1'));
     until(&mut screen, |screen| screen.answering.is_none());
+    let (said, failed) = screen.status.clone().unwrap();
+    assert!(
+        !failed && said.ends_with("1 more approval waits."),
+        "{said}"
+    );
     // A second press just after answers nothing.
     press(&mut screen, KeyCode::Char('1'));
     let shown = draw(&screen, 140, 30);
@@ -1252,6 +1263,22 @@ fn a_card_takes_the_next_subagents_approval_and_no_key_before_it_is_read() {
         answered,
         [(json!("a1"), json!(true)), (json!("a2"), json!(false))]
     );
+}
+
+#[test]
+fn a_card_stays_while_an_approval_is_left_that_only_the_terminal_answers() {
+    let one = |id: &str, terminal: bool| {
+        json!({"id": id, "tool": "Bash", "input": {"command": "ls"}, "full": {"command": "ls"},
+            "whole": true, "reason": null, "terminal": terminal})
+    };
+    let (mut screen, _log) = approving_several(vec![one("a1", false), one("a2", true)]);
+    press(&mut screen, KeyCode::Char('2'));
+    until(&mut screen, |screen| screen.answering.is_none());
+    let (said, _) = screen.status.clone().unwrap();
+    assert!(said.ends_with("1 more waits in its terminal."), "{said}");
+    assert!(screen.answered.is_empty());
+    assert_eq!(screen.focus().as_deref(), Some("agent:ask"));
+    assert!(!draw(&screen, 140, 30).contains("Approve Bash"));
 }
 
 #[test]
