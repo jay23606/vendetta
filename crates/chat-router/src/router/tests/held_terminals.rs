@@ -319,6 +319,28 @@ fn a_question_left_open_has_its_card_again_with_the_next_message() {
     }
 }
 
+/// Esc over a question's open notes goes back to its options: nothing was
+/// submitted, and the card of what is asked now comes.
+#[test]
+fn cancel_is_never_told_as_an_answer() {
+    let ((_directory, harness, mut router, destination), _inbox) =
+        asking(screen_dialog(&"e".repeat(32)));
+    harness.lock().next_dialog = Some(screen_dialog(&"f".repeat(32)));
+    click(&harness, 1, destination, &button(&harness, "3"));
+    ticks(&mut router, 3);
+    let answered = {
+        let h = harness.lock();
+        let calls = h.calls.iter();
+        let answers = calls.filter(|(name, _)| name == "answer_agent_dialog");
+        answers
+            .map(|(_, args)| args["option"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(answered, [json!(2)]);
+    assert_eq!(told(&harness, "Question cancelled"), 1);
+    assert_eq!(cards(&harness).len(), 2);
+}
+
 /// One typed has no press to answer: the chat says why nothing was answered.
 #[test]
 fn a_typed_answer_that_was_refused_is_told_in_the_chat() {

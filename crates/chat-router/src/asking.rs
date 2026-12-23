@@ -1510,16 +1510,16 @@ impl Router {
                 .map(|()| true);
         }
         let mut arguments = json!({"id": agent.id, "dialog_id": dialog.id});
+        let mut cancels = false;
         match answers {
             [answer] => match (answer.selected_options.as_slice(), &answer.custom_input) {
                 ([label], None) => {
-                    arguments["option"] = json!(
-                        dialog
-                            .options
-                            .iter()
-                            .position(|option| &option.label == label)
-                            .context("Unknown dialog option")?
-                    );
+                    let mut options = dialog.options.iter();
+                    let option = options
+                        .position(|option| &option.label == label)
+                        .context("Unknown dialog option")?;
+                    cancels = dialog.cancels(&vendetta_protocol::DialogChoice::Option(option));
+                    arguments["option"] = json!(option);
                 }
                 ([], Some(text)) => arguments["text"] = json!(text),
                 _ => bail!("A dialog takes one answer"),
@@ -1532,7 +1532,7 @@ impl Router {
             "Dialog answer receipt target changed"
         );
         if receipt["answered"] == true {
-            self.question_answered(index, &key, update, false)?;
+            self.question_answered(index, &key, update, cancels)?;
             // It may ask the next one, which changes nothing in its state.
             self.unannounced.insert(key);
             return Ok(true);

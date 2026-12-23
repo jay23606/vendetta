@@ -181,9 +181,9 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   meanwhile wait.
 - **Codex's questions** in its terminal, one the agent or an MCP server asks, come to
   every chat as a question card when Codex runs in tmux or Kitty, with their options and
-  Cancel (Esc), which for the agent's own question also ends its turn. Pick an option, or
-  reply with your own words where it takes them: Vendetta types them into Codex's field.
-  If Codex does not take them, a new card says why. Messages you send meanwhile wait.
+  Cancel (Esc), which for the agent's own question also ends its turn, or closes the notes
+  open there. Pick an option, or reply with your own words where it takes them: Vendetta
+  types them into Codex's field, in place of what is there. If Codex does not take them, a new card says why. Messages you send meanwhile wait.
   Codex's newest models can also ask without waiting: that question comes as the agent's
   message, and your next message answers it.
 - **Something open in Claude's, Codex's, or Antigravity's terminal** when your message arrives: a view
@@ -191,10 +191,11 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   with Esc and your message sent, with one line saying so. A picker or dialog with
   numbered options becomes a card with those options and Cancel (Esc). Anything else
   Claude reports, and Codex's lists and longer menus, shows its text with Dismiss
-  (Esc) and Leave it. Your message waits until it closes; nothing is typed into it. A
+  (Esc, or in Codex's transcript the key that closes it) and Leave it. Your message waits until it closes; nothing is typed into it. A
   screen Vendetta does not recognise holds nothing, except in Codex, where a message is typed
   only into its empty message box: while a draft or anything else is there, it waits, and
-  the chat says why.
+  the chat says why. A form an MCP server opens in the instant a message is entered may take
+  its Enter; the chat then tells you to look at the terminal.
   A message to a Codex conversation its background server runs goes past an open menu, its
   card showing or not; a slash command waits. If Vendetta cannot read the terminal, a
   message it has to type is not sent and the chat says why; send it again, or type it there.
