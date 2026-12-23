@@ -266,13 +266,15 @@ pub fn prepare_input(
             conversation: conversation.to_owned(),
             cursor: None,
             since_ms: None,
+            ended: false,
         })?
         .0)
 }
 
 /// The completed replies past `supplied_cursor`; with none, a baseline at the
 /// end, or for a provider that defers its baseline and `since_ms`, one reading
-/// on from the first owner input at or after then.
+/// on from the first owner input at or after then. Those of an agent whose
+/// process has `ended` are never held back.
 pub fn read(
     provider: &str,
     session_id: &str,
@@ -280,6 +282,7 @@ pub fn read(
     hint: Option<&Path>,
     supplied_cursor: Option<&str>,
     since_ms: Option<i64>,
+    ended: bool,
 ) -> Result<ReadResult> {
     if !keeps_transcripts(provider) {
         return Ok(ReadResult {
@@ -300,6 +303,7 @@ pub fn read(
             conversation: conversation.to_owned(),
             cursor: supplied_cursor.map(|cursor| Cursor(cursor.to_owned())),
             since_ms,
+            ended,
         })?;
     Ok(ReadResult {
         cursor: read.cursor.0,
@@ -363,6 +367,7 @@ pub fn read_progress(
                 conversation: conversation.to_owned(),
                 cursor: supplied_cursor.map(|cursor| Cursor(cursor.to_owned())),
                 since_ms: None,
+                ended: false,
             },
             from_turn_start,
             content,

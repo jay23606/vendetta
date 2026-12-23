@@ -1026,6 +1026,7 @@ fn an_exited_agents_relative_images_are_read_in_its_folder() {
     entry.session_id = id.into();
     entry.session_file = transcript.to_string_lossy().into_owned();
     entry.cwd = dir.path().to_string_lossy().into_owned();
+    vendetta_agents::agents::history::save_before_idle_stop(&entry).unwrap();
     control.archives.insert("history-1".into(), Arc::new(entry));
     let start = control
         .call("read_agent_messages", json!({"id":"history-1"}))
