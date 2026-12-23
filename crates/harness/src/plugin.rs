@@ -660,6 +660,12 @@ pub trait Plugin: Send + Sync {
         false
     }
 
+    /// A record it writes as its process ends, whatever it was at: a later one goes on with
+    /// nothing by itself.
+    fn is_exit(&self, _value: &Value) -> bool {
+        false
+    }
+
     fn turn_event(&self, _value: &Value, _offset: u64) -> TurnEvent {
         TurnEvent::None
     }

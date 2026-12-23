@@ -154,7 +154,7 @@ enum Stage {
     /// Nothing done since its prompt.
     Prompted,
     Working,
-    /// Answered, stopped, or failed.
+    /// Answered, stopped, failed, or left by a process that ended.
     Over,
 }
 
@@ -360,7 +360,11 @@ fn scan_history(
             woken = None;
             calls_since_prompt.clear();
         }
-        if ends || provider.is_final_record(&value) {
+        let exits = provider.is_exit(&value);
+        if exits {
+            calls_since_prompt.clear();
+        }
+        if ends || exits || provider.is_final_record(&value) {
             stage = Stage::Over;
         } else if works {
             stage = Stage::Working;

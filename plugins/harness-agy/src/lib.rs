@@ -427,6 +427,11 @@ impl Plugin for Agy {
             .then_some(HiddenInput::Interrupt)
     }
 
+    /// agy tries most failed requests again itself.
+    fn is_error(&self, value: &Value) -> bool {
+        value["type"] == "ERROR_MESSAGE"
+    }
+
     fn jobs(&self, value: &Value) -> Vec<String> {
         let started = hook::task_started(value).filter(|_| value["source"] == "MODEL");
         started.map(str::to_owned).into_iter().collect()

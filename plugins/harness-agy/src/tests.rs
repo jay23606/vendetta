@@ -857,6 +857,7 @@ fn a_system_message_opens_a_turn_unless_it_ends_a_task_of_the_same_one() {
             "[Message] sender={CONV}/task-{step} content=Task id \"{CONV}/task-{step}\" finished"
         ))
     };
+    let failed = || ("SYSTEM", "ERROR_MESSAGE", "DONE", String::new());
     let records = [
         asks("Run it"),
         started(1),
@@ -868,6 +869,14 @@ fn a_system_message_opens_a_turn_unless_it_ends_a_task_of_the_same_one() {
         replies("PRIVATE_TASK"),
         told("[Message] sender=another content=PRIVATE_MAIL"),
         replies("PRIVATE_REPLY"),
+        // A request tried again, and one given up.
+        asks("Go on"),
+        failed(),
+        replies("Went on"),
+        asks("Once more"),
+        failed(),
+        told("[Message] sender=another content=PRIVATE_MAIL"),
+        replies("PRIVATE_REPLY"),
     ];
     assert_eq!(
         history_texts(CONV, &records, 20, true),
@@ -877,6 +886,12 @@ fn a_system_message_opens_a_turn_unless_it_ends_a_task_of_the_same_one() {
             "Finished",
             "",
             "PRIVATE_TASK",
+            "",
+            "PRIVATE_REPLY",
+            "Go on",
+            "Went on",
+            "Once more",
+            "",
             "",
             "PRIVATE_REPLY"
         ]

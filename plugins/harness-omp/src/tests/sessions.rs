@@ -193,6 +193,16 @@ fn what_opens_a_turn_without_a_prompt_is_hidden_input_and_what_joins_one_is_not(
             done("PRIVATE"),
         ];
         assert_eq!(texts(&turn), ["Do it", "", "", "PRIVATE"], "{opens}");
+        // And once its process ended at work: another goes on with nothing by itself.
+        let turn = [
+            prompt.clone(),
+            step.clone(),
+            started.clone(),
+            json!({"type":"custom","customType":"session_exit","data":{}}),
+            opens.clone(),
+            done("PRIVATE"),
+        ];
+        assert_eq!(texts(&turn), ["Do it", "", "PRIVATE"], "{opens}");
     }
     let context = [
         done("Done"),

@@ -365,6 +365,9 @@ impl Plugin for Omp {
     fn is_final_record(&self, value: &Value) -> bool {
         records::is_final(value)
     }
+    fn is_exit(&self, value: &Value) -> bool {
+        value["type"] == "custom" && value["customType"] == "session_exit"
+    }
     fn checks_links(&self) -> bool {
         true
     }
