@@ -21,6 +21,7 @@ given and every key a view gets, once in each form Codex draws its composer in
 - A stop under a menu or a question types nothing; with the composer there it stops the turn. Over a
   draft it counts only once the turn ended, and the draft stays.
 - Messages a stopped turn had not read, back in the composer: said to be dropped, and taken out before the next.
+  Sent on by Esc as one message, each is read; a stop over a draft stops their turn too.
 - The path of an image: sent as the text it is.
 - A draft: refused `terminal_draft`, neither sent nor added to.
 
@@ -195,6 +196,15 @@ while True:
         elif key == "\x03":
             typed = ""
             stop()
+        # What waited goes at once, as one message in a turn of its own.
+        elif key == "\x1b" and running and waits and not typed.startswith("INSERT"):
+            joined = "\n".join(waits)
+            waits.clear()
+            record("turn_aborted")
+            log(prompt=joined)
+            record("task_started")
+            hook("UserPromptSubmit")
+            record("user_message", message=joined)
         # In its insert mode Esc only leaves that.
         elif key == "\x1b" and running and not typed.startswith("INSERT"):
             stop()
@@ -456,6 +466,26 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             wait_for(lambda: fates() == ['dropped'] * 2, lambda: f'they still wait: {fates()}')
             assert not any('WAITS' in entry.get('prompt', '') for entry in logged()), logged()
             print('PASS what a stopped turn had not read is dropped, and what is sent next goes alone')
+
+            # Esc has Codex send all that waited as one message: pressed there, or by a stop over a draft.
+            for draft in ('', 'HALF AN IDEA'):
+                works()
+                waiting = [send(text) for text in (f'JOINED ONE{draft}', f'JOINED\nTWO{draft}')]
+                joined = {'prompt': f'JOINED ONE{draft}\nJOINED\nTWO{draft}'}
+                wait_for(lambda: logged()[-1] == {'waits': f'JOINED\nTWO{draft}'}, lambda: f'not held: {logged()}')
+                if draft:
+                    tmux('send-keys', '-t', 'codex', '-l', draft)
+                    wait_for(lambda: draft in screen(), 'nothing was typed')
+                    assert stop()['interrupt_sent'], agent()
+                    assert logged()[-2:] == [joined, {'stopped': True, 'typed': draft}] and draft in screen(), logged()
+                    tmux('send-keys', '-t', 'codex', 'C-u')
+                else:
+                    tmux('send-keys', '-t', 'codex', 'Escape')
+                    wait_for(lambda: logged()[-1] == joined, lambda: f'it did not go: {logged()}')
+                wait_for(lambda: fates() == ['read'] * 2, lambda: f'they were read: {fates()}')
+                if not draft:
+                    assert stop()['interrupt_sent'], agent()
+            print('PASS messages Codex sends as one are read, and a stop over a draft stops the turn they started')
 
             reads('input')
             tmux('send-keys', '-t', 'codex', '-l', 'HALF A THOUGHT')
