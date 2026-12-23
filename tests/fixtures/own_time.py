@@ -95,6 +95,8 @@ def measure(command, cgroup):
         began = last = window = time.monotonic()
         cpu = cpu_time(cgroup)
         process = subprocess.Popen(command, preexec_fn=join)
+        import relay  # Beside this script.
+        relay.listen()  # The command, in the same group, gets a signal too: this waits for it to clean up.
         ended = False
         while not ended:
             time.sleep(STEP)
@@ -123,8 +125,6 @@ def main():
     # The runner of a test binary that only lists its tests, or where nothing can be measured.
     if '--list' in command or (cgroup := new_cgroup()) is None:
         os.execvp(command[0], command)
-    import relay  # Beside this script.
-    relay.listen()  # The command, in the same group, gets a signal too: this waits for it to clean up.
     code, seconds, wall = measure(command, cgroup)
     test = command[command.index('--exact') + 1] if '--exact' in command[:-1] else None
     (folder / f'{uuid.uuid4().hex}.json').write_text(json.dumps({
