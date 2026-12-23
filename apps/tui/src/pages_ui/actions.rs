@@ -1,6 +1,6 @@
 //! Card actions menu, agent prompt, project color picker, and worker-side agent calls.
 use super::{
-    Allowing, Answered, Answers, Chosen, Entry, Item, MENU, Menu, Outcome, Picker, Prompt,
+    Allowing, Answered, Answers, Chosen, Entry, Item, MENU, Menu, Outcome, Picker, Prompt, RETRY,
     SWATCH_ROW, Screen, list, text, worker::Worker,
 };
 use crate::{
@@ -64,13 +64,15 @@ impl Screen {
         }
         let busy = self.answering.is_some() || self.allowing.is_some();
         let held = self.answers.as_ref().is_some_and(|(at, _)| *at == key);
-        if held && (busy || self.read_as == asking) {
+        let failed = self.read_failed.is_some_and(|at| at.elapsed() < RETRY);
+        if held && (busy || failed || self.read_as.as_ref() == Some(&asking)) {
             return;
         }
         let Some(agent) = self.chosen() else {
             return;
         };
-        self.read_as = asking;
+        self.read_as = Some(asking);
+        self.read_failed = None;
         let worker = self.worker.clone();
         let receiver = crate::background(move || read_answers(&worker, &agent));
         self.reading = Some((key, receiver));
@@ -126,6 +128,7 @@ impl Screen {
     fn send_picked(&mut self, agent: Chosen, answers: Answers, n: usize) {
         // What was read before this answer is no longer so.
         self.reading = None;
+        self.read_as = None;
         let worker = self.worker.clone();
         let receiver = crate::background(move || {
             let mut result = send_answer(&worker, &agent, &answers, n);

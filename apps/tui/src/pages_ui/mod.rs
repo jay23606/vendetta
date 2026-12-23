@@ -46,7 +46,7 @@ pub(in crate::pages_ui) use actions::chat_agent;
 #[cfg(test)]
 pub(crate) use actions::menu_items;
 #[cfg(test)]
-pub(in crate::pages_ui) use secrets::HOLD;
+pub(in crate::pages_ui) use secrets::{HOLD, RETRY};
 pub(in crate::pages_ui) use secrets::{RESTORE, requests_nav};
 #[cfg(test)]
 pub(in crate::pages_ui) use worker::page_from;
@@ -366,8 +366,11 @@ pub(crate) struct Screen {
     teams: team::Roster,
     /// The focused card's answers, read from its agent, by its node.
     answers: Option<(String, Result<Answers, String>)>,
-    /// Its agent's state and when it last changed, as they were read.
-    read_as: (Value, Value),
+    /// Its agent's state and when it last changed, as they were read; none
+    /// where what was read was not taken.
+    read_as: Option<(Value, Value)>,
+    /// When its request last couldn't be read again.
+    read_failed: Option<Instant>,
     reading: Option<(String, mpsc::Receiver<Result<Answers, String>>)>,
     answering: Option<mpsc::Receiver<Answered>>,
     allowing: Option<Allowing>,
@@ -484,7 +487,8 @@ impl Screen {
             colors: HashMap::new(),
             teams: team::Roster::default(),
             answers: None,
-            read_as: Default::default(),
+            read_as: None,
+            read_failed: None,
             reading: None,
             answering: None,
             allowing: None,
@@ -769,10 +773,14 @@ impl Screen {
     /// than the card showed, no key answers it until it can be read.
     fn take_answers(&mut self, key: String, answers: Result<Answers, String>) {
         // One being read in full, or answered, stays what it is, and so does one that couldn't be
-        // read again: an answer to what closed meanwhile is refused.
+        // read again: an answer to what closed meanwhile is refused. Each is read once more, then
+        // or in a while.
         let shown = self.answers.as_ref().filter(|(at, _)| *at == key);
         let busy = self.allowing.is_some() || self.answering.is_some();
-        if shown.is_some_and(|(_, was)| busy || (was.is_ok() && answers.is_err())) {
+        let failed = shown.is_some_and(|(_, was)| was.is_ok()) && answers.is_err();
+        if shown.is_some() && (busy || failed) {
+            self.read_as = None;
+            self.read_failed = failed.then(Instant::now);
             return;
         }
         let id = |answers: &Result<Answers, String>| match answers {

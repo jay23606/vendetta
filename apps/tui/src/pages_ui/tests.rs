@@ -1285,10 +1285,43 @@ fn a_focused_card_follows_an_approval_answered_elsewhere_and_holds_its_keys() {
     press(&mut screen, KeyCode::Char('1'));
     assert!(screen.answering.is_none());
     assert!(draw(&screen, 140, 30).contains("card just changed"));
-    // A read that fails takes nothing off the card.
-    let key = screen.answers.as_ref().unwrap().0.clone();
-    screen.take_answers(key, Err("The worker is slow".into()));
+    // A read that fails takes nothing off the card, and is tried again in a while.
+    let reads = || {
+        let log = log.lock().unwrap();
+        log.iter()
+            .filter(|(method, _)| method == "read_agent_approval")
+            .count()
+    };
+    let (key, before) = (screen.answers.as_ref().unwrap().0.clone(), reads());
+    screen.take_answers(key.clone(), Err("The worker is slow".into()));
+    screen.poll();
     assert!(draw(&screen, 140, 30).contains("Wants to run ls"));
+    assert!(screen.reading.is_none());
+    screen.read_failed = Some(Instant::now() - RETRY * 2);
+    until(&mut screen, |screen| {
+        screen.reading.is_none() && reads() > before
+    });
+    // So is one that came while the card's request was read in full, once it is closed.
+    let Some((_, Ok(Answers::Approval(request)))) = &screen.answers else {
+        panic!("{:?}", screen.answers);
+    };
+    screen.allowing = Some(Allowing {
+        agent: screen.chosen().unwrap(),
+        reading: crate::approvals::Reading::new(&request.call),
+        request: crate::approvals::Request::clone(request),
+    });
+    let before = reads();
+    screen.take_answers(key, Ok(Answers::Elsewhere));
+    screen.poll();
+    assert!(matches!(
+        screen.answers,
+        Some((_, Ok(Answers::Approval(_))))
+    ));
+    assert!(screen.reading.is_none());
+    screen.allowing = None;
+    until(&mut screen, |screen| {
+        screen.reading.is_none() && reads() > before
+    });
     // The last one is answered there too, and the agent asks a question instead.
     changed(&mut screen, |node| {
         node["agent"]["state"] = json!("question")
