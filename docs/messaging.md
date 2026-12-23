@@ -130,7 +130,7 @@ Other slash commands go to the provider literally. Claude's built-ins that open 
   normal prompt and never an interrupt. In the root chat it goes to the Master.
   Telegram reacts 👍 when the agent accepts a message and 👎 when it rejects one.
   A message the agent accepted but will never read, as when Claude drops it after
-  Escape in its terminal, turns 👎 with a "Not delivered" notice (Discord gives
+  Escape in its terminal or Codex's turn is stopped before it, turns 👎 with a "Not delivered" notice (Discord gives
   the notice alone); send it again to retry. Nothing is resent for you.
 - **Replies** from omp, Codex, Claude, and Antigravity come from their transcripts,
   formatted. OpenCode sends labelled terminal snapshots instead.

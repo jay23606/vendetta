@@ -292,8 +292,8 @@ a name.
 `send_message {id, text, require_idle?, origin?}`'s receipt for an accepted prompt adds
 `prompt`, an id, and `delivery`: `waiting` until the prompt is in the agent's
 input, then `read`, or `dropped` when the agent will never read it, as when
-Claude refuses a held prompt after Escape in its terminal or the agent exits
-first, or `cancelled` once the owner withdrew it (`cancel_prompt`). Each change
+Claude refuses a held prompt after Escape in its terminal, Codex's turn is stopped
+before it read one, or the agent exits first, or `cancelled` once the owner withdrew it (`cancel_prompt`). Each change
 publishes `prompts`. Claude's Mod reports it, also for a slash command it holds
 behind a running turn; Codex, omp, and agy are read when their transcript shows the
 prompt as user input (agy's prompts queued behind a turn as a run of lines in the one

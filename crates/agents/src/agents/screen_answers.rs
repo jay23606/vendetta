@@ -14,7 +14,7 @@ const STEP: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(50);
 /// How many readings in a row that tell nothing are a screen without it, not
 /// one being drawn.
-const BLANK: u32 = 4;
+pub(super) const BLANK: u32 = 4;
 
 /// What came of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

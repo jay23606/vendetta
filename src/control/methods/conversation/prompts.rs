@@ -273,6 +273,12 @@ fn still_shown(
 const DRAWN: Duration = Duration::from_secs(3);
 const NAMED: Duration = Duration::from_secs(2);
 const LOOKS: Duration = Duration::from_millis(50);
+/// How long a turn stopped over a draft may take to end, how often it is
+/// looked at, a scan each, and how many looks in a row it stays ended while
+/// something waited behind it. `VENDETTA_TEST_STOPPED_MS` in a test.
+const STOPPED: Duration = Duration::from_secs(5);
+const STOP_LOOKS: Duration = Duration::from_millis(250);
+const SETTLED: u32 = 6;
 /// How long an empty prompt is looked for: one being drawn may not show as one.
 const EMPTY: Duration = Duration::from_millis(300);
 /// How long after the paste its Enter may still go: a harness holds its
@@ -296,13 +302,20 @@ pub(in crate::control::methods) fn submit_guarded(
     typing_lock: Option<&vendetta_agents::agents::screen_input::TypingLock>,
     (runs, switches): (&discovery::Runs, bool),
 ) -> std::result::Result<Result<()>, InputBlockReason> {
-    use vendetta_agents::agents::{dialogs, screen_input};
+    use vendetta_agents::agents::{
+        dialogs,
+        screen_input::{self, TakenBack, Unsent},
+    };
     let capabilities = vendetta_agents::agents::harness::capabilities(agent.provider.as_str());
     if capabilities.terminal_holds {
         let holds = |text: &str| screen_input::holds(agent, pane, host, text);
         // What an earlier one left there goes first.
-        if let Some(left) = pane.and_then(screen_input::unsent) {
-            screen_input::take_back(target, holds, &left);
+        if let Some(pane) = pane
+            && let Some(left) = screen_input::unsent(agent, pane, host)
+            && screen_input::take_back(target, holds, &left) == TakenBack::Part
+        {
+            screen_input::left_unsent(pane, Unsent { cut: true, ..left });
+            return Err(InputBlockReason::TerminalUnknown);
         }
         let took = if matches!(runs, discovery::Runs::Itself) {
             submit_seen(target, text, typing_lock, holds, || true, true)
@@ -312,9 +325,10 @@ pub(in crate::control::methods) fn submit_guarded(
             submit_seen(target, text, typing_lock, holds, shows, switches)
         };
         if let (Ok(Err(error)), Some(pane)) = (&took, pane)
-            && error.is::<Unsent>()
+            && let Some(left) = error.downcast_ref::<Left>()
         {
-            screen_input::left_unsent(pane, pasted(text));
+            let (text, cut) = (pasted(text), left.cut);
+            screen_input::left_unsent(pane, Unsent { text, cut });
         }
         return took;
     }
@@ -333,24 +347,30 @@ pub(in crate::control::methods) fn submit_guarded(
     )
 }
 
-/// Why what was pasted may stand in the prompt still, unsent.
+/// Why what was pasted may stand in the prompt still, unsent; `cut` when only
+/// its start may.
 #[derive(Debug)]
-struct Unsent(&'static str);
+struct Left {
+    why: &'static str,
+    cut: bool,
+}
 
-const NOT_ENTERED: Unsent = Unsent(
-    "Not sent: something opened in the terminal as this was typed, or it was too slow to tell or could not be read; where it stands unsent in the terminal's prompt, the next message replaces it",
-);
-const NOT_TAKEN: Unsent = Unsent(
-    "The terminal did not take what was typed, or could not be read since, so whether it runs is not known; look at the terminal",
-);
+const NOT_ENTERED: Left = Left {
+    why: "Not sent: something opened in the terminal as this was typed, or it was too slow to tell or could not be read; where it stands unsent in the terminal's prompt, the next message replaces it",
+    cut: false,
+};
+const NOT_TAKEN: Left = Left {
+    why: "The terminal did not take what was typed, or could not be read since, so whether it runs is not known; look at the terminal",
+    cut: false,
+};
 
-impl std::fmt::Display for Unsent {
+impl std::fmt::Display for Left {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0)
+        f.write_str(self.why)
     }
 }
 
-impl std::error::Error for Unsent {}
+impl std::error::Error for Left {}
 
 /// `text` as it is pasted.
 fn pasted(text: &str) -> String {
@@ -392,7 +412,7 @@ pub(in crate::control::methods) fn submit_seen(
     shows: impl Fn() -> bool,
     switches: bool,
 ) -> std::result::Result<Result<()>, InputBlockReason> {
-    use vendetta_agents::agents::screen_input::{self, TypingLock, blocks};
+    use vendetta_agents::agents::screen_input::{self, TakenBack, TypingLock, Unsent, blocks};
     use vendetta_agents::terminals::terminal::KeyPress;
     use vendetta_harness::native::Holds;
     let text = pasted(text);
@@ -429,8 +449,10 @@ pub(in crate::control::methods) fn submit_seen(
     let entered = vendetta_protocol::deadline("ENTERED", ENTERED);
     let by = std::time::Instant::now() + entered;
     for part in pastes(&text) {
+        // It may have gone in all the same, or the part before it did.
         if let Err(error) = target.paste(part) {
-            return Ok(Err(error));
+            let cut = true;
+            return Ok(Err(error.context(Left { cut, ..NOT_ENTERED })));
         }
     }
     let seen = within(entered, there) && shows() && there();
@@ -438,13 +460,20 @@ pub(in crate::control::methods) fn submit_seen(
         let held = held
             .get()
             .filter(|held| *held != InputBlockReason::TerminalDraft);
-        if shows() && screen_input::take_back(target, &holds, &text) {
+        let unsent = Unsent { text, cut: false };
+        let back = if shows() {
+            screen_input::take_back(target, &holds, &unsent)
+        } else {
+            TakenBack::No
+        };
+        if back == TakenBack::Yes {
             return Err(held.unwrap_or(InputBlockReason::TerminalUnknown));
         }
-        return Ok(Err(NOT_ENTERED.into()));
+        let cut = back == TakenBack::Part;
+        return Ok(Err(Left { cut, ..NOT_ENTERED }.into()));
     }
     if let Err(error) = target.key(KeyPress::plain("enter")) {
-        return Ok(Err(error));
+        return Ok(Err(error.context(NOT_TAKEN)));
     }
     drop(typing);
     // A terminal still switching draws nothing of it until it has.
@@ -469,13 +498,17 @@ pub(in crate::control::methods) fn submit_seen(
 }
 
 /// Whether `done` comes true by `limit`.
-fn within(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+fn within(limit: Duration, done: impl FnMut() -> bool) -> bool {
+    within_every(limit, LOOKS, done)
+}
+
+fn within_every(limit: Duration, every: Duration, mut done: impl FnMut() -> bool) -> bool {
     let end = std::time::Instant::now() + limit;
     while !done() {
         if std::time::Instant::now() >= end {
             return false;
         }
-        std::thread::sleep(LOOKS);
+        std::thread::sleep(every);
     }
     true
 }
@@ -917,15 +950,34 @@ pub(super) fn interrupt_agent(
                 if agent.state == State::Running && now.state != State::Running {
                     return reject(InputBlockReason::NotRunning);
                 }
-                match type_stop(control, &args.id, &agent, pane)? {
+                let waits = |control: &Control| {
+                    let prompts = control.prompts.as_ref();
+                    prompts.is_some_and(|prompts| prompts.lock().unwrap().waits(agent.pid))
+                };
+                let waited = waits(control);
+                match type_stop(control, &args.id, &agent, pane.clone())? {
                     Ok(true) => {}
-                    // Over a draft, whose Esc may have done something else.
+                    // Over a draft, whose Esc may have done something else, or
+                    // have sent what waited behind the turn, in one of its own
+                    // that is to be stopped too.
                     Ok(false) => {
+                        let mut again = waited;
+                        let mut quiet = 0;
                         let ended = || {
                             let now = control.writable(&args.id, true);
-                            now.is_ok_and(|(_, now)| now.state != State::Running)
+                            if now.is_ok_and(|(_, now)| now.state != State::Running) {
+                                quiet += 1;
+                            } else {
+                                quiet = 0;
+                                if again && !waits(control) {
+                                    again = false;
+                                    let _ = type_stop(control, &args.id, &agent, pane.clone());
+                                }
+                            }
+                            quiet > if again { SETTLED } else { 0 }
                         };
-                        if !within(vendetta_protocol::deadline("STOPPED", DRAWN), ended) {
+                        let limit = vendetta_protocol::deadline("STOPPED", STOPPED);
+                        if !within_every(limit, STOP_LOOKS, ended) {
                             return reject(InputBlockReason::TerminalDraft);
                         }
                     }

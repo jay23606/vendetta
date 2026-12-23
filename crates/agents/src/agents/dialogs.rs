@@ -751,9 +751,16 @@ pub fn answer(
         Ok(())
     })?;
     // Closed once a reading shows it gone, or its process ended with it
-    // (Codex's "No, quit"), when there may be no screen left to read.
-    if closes(|| match current() {
-        Ok(open) => open.is_none_or(|(open, _)| open.id != dialog.id),
+    // (Codex's "No, quit"), when there may be no screen left to read. One its
+    // harness does not know may be half drawn.
+    let mut unknown = 0;
+    if closes(|| match look(agent, start, Some(pane), host) {
+        Ok(Ok(open)) => open.dialog.id != dialog.id,
+        Ok(Err(Some(InputBlockReason::TerminalUnknown))) => {
+            unknown += 1;
+            unknown >= screen_answers::BLANK
+        }
+        Ok(Err(_)) => true,
         Err(_) => crate::agents::discovery::process_start(agent.pid) != start,
     }) {
         return Ok(Outcome::Answered);

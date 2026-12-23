@@ -25,6 +25,8 @@ struct Shown {
     then: Option<&'static str>,
     /// What it shows from its nth reading on.
     turns: Option<(usize, &'static str)>,
+    /// What it shows from the second reading after a key.
+    again: Option<&'static str>,
     captures: usize,
     typed: Vec<String>,
 }
@@ -35,6 +37,7 @@ impl Stub {
             screen,
             then: Some(PROMPT),
             turns: None,
+            again: None,
             captures: 0,
             typed: Vec::new(),
         })))
@@ -60,6 +63,9 @@ impl Input for Stub {
         let mut shown = self.0.lock().unwrap();
         shown.typed.push(key.key);
         shown.screen = shown.then;
+        if let Some(again) = shown.again {
+            shown.turns = Some((shown.captures + 2, again));
+        }
         Ok(())
     }
     fn paste(&self, _: &str) -> Result<()> {
@@ -289,13 +295,133 @@ fn an_unsent_paste_is_no_draft_until_the_prompt_was_empty() {
     };
     let draft = Some(InputBlockReason::TerminalDraft);
     assert_eq!(held("> sent by us\n"), draft);
-    screen_input::left_unsent(&pane, "sent by us".into());
+    let ours = |cut| {
+        let text = "sent by us".into();
+        screen_input::left_unsent(&pane, screen_input::Unsent { text, cut });
+    };
+    ours(false);
     assert_eq!(held("> sent by us\n"), None);
     assert_eq!(held("> sent by us, and more\n"), draft);
     assert_eq!(held(DIALOG), Some(InputBlockReason::TerminalPrompt));
     assert_eq!(held("> sent by us\n"), None);
     assert_eq!(held(">\n"), None);
     assert_eq!(held("> sent by us\n"), draft, "typed since");
+    ours(false);
+    assert_eq!(held("> sent\n"), draft);
+    ours(true);
+    assert_eq!(held("> sent\n"), None, "what is left of it");
+    assert_eq!(held("> set\n"), draft);
+}
+
+/// A prompt of lines, which each Ctrl+U takes the last of; its looks and keys
+/// fail at some counts.
+struct Lines {
+    lines: Mutex<Vec<&'static str>>,
+    looks: Mutex<usize>,
+    keys: Mutex<usize>,
+    unread: std::ops::Range<usize>,
+    lost: std::ops::Range<usize>,
+}
+
+impl Lines {
+    fn new(lines: &[&'static str]) -> Self {
+        Self {
+            lines: Mutex::new(lines.to_vec()),
+            looks: Mutex::new(0),
+            keys: Mutex::new(0),
+            unread: 0..0,
+            lost: 0..0,
+        }
+    }
+    fn holds(&self, text: &str) -> Result<Option<vendetta_harness::native::Holds>> {
+        use vendetta_harness::native::Holds;
+        let mut looks = self.looks.lock().unwrap();
+        *looks += 1;
+        anyhow::ensure!(!self.unread.contains(&*looks), "cannot be read");
+        let own = self.lines.lock().unwrap().join("\n");
+        Ok(Some(match own.as_str() {
+            "" => Holds::Empty,
+            own if own == text => Holds::Text,
+            own => Holds::Draft {
+                command: false,
+                starts: text.starts_with(own),
+            },
+        }))
+    }
+}
+
+struct Killing<'a>(&'a Lines);
+
+impl Input for Killing<'_> {
+    fn submit(&self, _: &str) -> Result<()> {
+        unreachable!()
+    }
+    fn key(&self, key: KeyPress) -> Result<()> {
+        let mut keys = self.0.keys.lock().unwrap();
+        *keys += 1;
+        anyhow::ensure!(!self.0.lost.contains(&*keys), "lost");
+        assert!(key.ctrl);
+        if key.key == "u" {
+            self.0.lines.lock().unwrap().pop();
+        }
+        Ok(())
+    }
+    fn paste(&self, _: &str) -> Result<()> {
+        unreachable!()
+    }
+}
+
+/// A look or a key that fails is tried again, and what is left at the end is
+/// known by its start, so the next send takes that back.
+#[test]
+fn a_paste_is_taken_back_past_a_look_or_a_key_that_fails() {
+    use screen_input::{TakenBack, Unsent, take_back};
+    let instance = vendetta_instance::Instance::new("take-back");
+    instance.set_var("VENDETTA_TEST_TAKE_BACK_MS", "400");
+    let _entered = instance.enter();
+    let text: Vec<&str> = "a b c d e f g h i j k l m n o p q r s t"
+        .split(' ')
+        .collect();
+    let ours = |cut| Unsent {
+        text: text.join("\n"),
+        cut,
+    };
+    let back = |its: &Lines, cut| take_back(&Killing(its), |text| its.holds(text), &ours(cut));
+    for (unread, lost) in [(2..4, 0..0), (0..0, 2..5), (3..4, 9..11)] {
+        let mut its = Lines::new(&text);
+        (its.unread, its.lost) = (unread, lost);
+        assert_eq!(back(&its, false), TakenBack::Yes);
+        assert!(its.lines.lock().unwrap().is_empty());
+    }
+    let mut its = Lines::new(&text);
+    its.lost = 5..usize::MAX;
+    assert_eq!(back(&its, false), TakenBack::Part);
+    assert_eq!(its.lines.lock().unwrap().len(), text.len() - 4);
+    its.lost = 0..0;
+    assert_eq!(back(&its, false), TakenBack::No);
+    assert_eq!(back(&its, true), TakenBack::Yes);
+    // The owner's own.
+    let its = Lines::new(&["a", "word"]);
+    assert_eq!(back(&its, true), TakenBack::No);
+    assert_eq!(*its.keys.lock().unwrap(), 0);
+}
+
+/// One reading of a screen half drawn does not say that Esc closed it.
+#[test]
+fn a_view_that_shows_again_after_esc_was_not_closed() {
+    let instance = vendetta_instance::Instance::new("half-drawn");
+    instance.set_var("VENDETTA_TEST_DIALOG_CLOSE_MS", "500");
+    let _entered = instance.enter();
+    let pane = shown_of(vendetta_layers_testing::KEYED, "half-drawn", "idle");
+    let agent = &pane.agents[0];
+    let id = asked(agent, "1", &pane, &Stub::new(Some(DIALOG))).id;
+    let answer = |host: &Stub| {
+        let esc = DialogChoice::Option(2);
+        dialogs::answer(agent, "1", Some(&pane), host, &id, &esc).unwrap()
+    };
+    let host = Stub::new(Some(DIALOG)).then(Some("\n"));
+    host.0.lock().unwrap().again = Some(DIALOG);
+    assert!(matches!(answer(&host), dialogs::Outcome::NotClosed));
 }
 
 /// Ctrl+C would close a menu and leave the turn running, and clear a draft.

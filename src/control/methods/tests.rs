@@ -2090,6 +2090,8 @@ struct Prompting {
     unread: std::ops::Range<usize>,
     prompt: String,
     did: Vec<String>,
+    /// What fails when it is typed.
+    fails: &'static str,
 }
 
 fn menu() -> vendetta_harness::native::Blocker {
@@ -2106,11 +2108,17 @@ impl Asking {
             unread: 0..0,
             prompt: prompt.into(),
             did: Vec::new(),
+            fails: "",
         })))
     }
 
     fn unread(self, looks: std::ops::Range<usize>) -> Self {
         self.0.lock().unwrap().unread = looks;
+        self
+    }
+
+    fn fails(self, typed: &'static str) -> Self {
+        self.0.lock().unwrap().fails = typed;
         self
     }
 
@@ -2130,7 +2138,10 @@ impl Asking {
         Ok(Some(if its.prompt == text {
             Holds::Text
         } else {
-            Holds::Draft { command: false }
+            Holds::Draft {
+                command: false,
+                starts: text.starts_with(&its.prompt),
+            }
         }))
     }
 
@@ -2154,12 +2165,14 @@ impl vendetta_agents::terminals::terminal::Input for Asking {
     fn key(&self, key: vendetta_agents::terminals::terminal::KeyPress) -> Result<()> {
         let mut its = self.0.lock().unwrap();
         its.did.push(key.key);
+        ensure!(its.did.last().unwrap() != its.fails, "lost");
         its.prompt.clear();
         Ok(())
     }
     fn paste(&self, text: &str) -> Result<()> {
         let mut its = self.0.lock().unwrap();
         its.did.push(text.into());
+        ensure!(text != its.fails, "lost");
         if its.looks < its.opens {
             its.prompt.push_str(text);
         }
@@ -2239,6 +2252,21 @@ fn enter_never_goes_to_a_question_that_opened_as_a_command_was_typed() {
     for text in ["see @src", "@src", "/review it", "over\\"] {
         let (said, did) = Asking::new(9, "").takes(text, shows);
         assert_eq!((said.as_str(), &did[0]), ("sent", &format!("{text} ")));
+    }
+}
+
+/// A paste or an Enter that fails may have reached the terminal: it says so, and
+/// the next send looks for what is left.
+#[test]
+fn typing_that_fails_never_passes_for_nothing_typed() {
+    let _entered = typing_quickly();
+    for (text, fails, says) in [
+        ("/status", "enter", "The terminal did not take"),
+        ("/status", "/status", "Not sent"),
+        ("/tmp/shot.png", "g", "Not sent"),
+    ] {
+        let (said, _) = Asking::new(99, "").fails(fails).takes(text, || true);
+        assert!(said.starts_with(says), "{text} {fails}: {said}");
     }
 }
 
