@@ -100,4 +100,5 @@ kinds and fields are additions within a version.
 ## Validation
 
 Web: the page's test in `web/`; chooser: `cargo nextest run -p vendetta-tui page`; iOS:
-`ios/scripts/kit-test.sh`; the kit's model: `cargo nextest run -p vendetta-kit ui::`.
+`ios/scripts/kit-test.sh`; the kit's model: `cargo nextest run -p vendetta-kit ui::`; the worker's
+side: `tests/plugin_ui.py`.

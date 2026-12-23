@@ -32,4 +32,4 @@ guide: docs/plugins.md, "Proton Pass".
 
 ## Validation
 
-`cargo test -p vendetta-proton-pass`.
+`cargo test -p vendetta-proton-pass`; `tests/proton_pass_e2e.py`.

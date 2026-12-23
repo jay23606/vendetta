@@ -20,3 +20,7 @@ The owner's rules: change them only when asked; add new ones here.
 - Funnel publishes a whole port: a public path goes on 8443 only while that port serves
   nothing the plugin didn't add, and only for a plugin `[plugins.tailscale] public` names.
   Never port 443.
+
+## Validation
+
+`tests/tailscale.py`, on stand-ins: never test on the real tailnet.

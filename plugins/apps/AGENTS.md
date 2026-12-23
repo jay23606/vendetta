@@ -20,4 +20,5 @@ owner's guide: `docs/marketplace.md`. `marketplace/index.json` is written by
 
 ## Validation
 
-`cargo nextest run -p vendetta-apps`. Page changes also run the web's `e2e/apps.spec.ts`.
+`cargo nextest run -p vendetta-apps`; `tests/apps_device.py`. Page changes also run the web's
+`e2e/apps.spec.ts`.
