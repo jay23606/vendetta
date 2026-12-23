@@ -13,6 +13,7 @@ It signals only the tests/slot it started.
 Run: python3 tests/slot_order.py
 """
 
+import faulthandler
 import fcntl
 import os
 import signal
@@ -25,6 +26,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SLOT = str(ROOT / 'tests/slot')
+sys.path.insert(0, str(ROOT / 'tests/fixtures'))
+import reaper  # noqa: E402
+
+# A guard no case comes near but on a very busy machine.
+PATIENCE = 240
 
 
 def environment(locks, slots=1):
@@ -117,7 +123,7 @@ def integration(temp):
             assert line.next() == ['alone']
         assert line.next() == ['desk']
         for process in line.started:
-            assert process.wait(timeout=30) == 0
+            assert process.wait(timeout=PATIENCE) == 0
         assert not list(line.locks.glob('line-*/*')), 'left in the line'
 
 
@@ -127,11 +133,14 @@ def nested(temp):
     with holding(locks / 'slot1'):
         inner = f'"{SLOT}" --integration --exclusive echo check && "{SLOT}" echo build'
         done = subprocess.run([SLOT, '--integration', 'sh', '-c', inner], cwd=temp, env=environment(locks),
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=PATIENCE)
     assert done.returncode == 0 and done.stdout.split() == ['check', 'build'], done
 
 
 def main():
+    # Whatever it waits for, it ends: with every thread's stack, and the reaper ends what it started.
+    reaper.start()
+    faulthandler.dump_traceback_later(PATIENCE, exit=True)
     with tempfile.TemporaryDirectory(prefix='vt-order-') as directory, ThreadPoolExecutor() as pool:
         for case in [pool.submit(check, Path(directory)) for check in (builds, counts, integration, nested)]:
             case.result()

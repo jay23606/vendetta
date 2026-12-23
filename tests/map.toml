@@ -89,7 +89,7 @@ note = "tests/slot --integration: each check's own XDG folders, the desktop link
 
 [[test]]
 run = "python3 tests/slot_order.py"
-paths = ["tests/slot", "tests/fixtures/slot_hold.py", "tests/fixtures/slot_queue.py", "tests/fixtures/procs.py", "tests/slot_order.py"]
+paths = ["tests/slot", "tests/fixtures/slot_hold.py", "tests/fixtures/slot_queue.py", "tests/fixtures/procs.py", "tests/fixtures/reaper.py", "tests/slot_order.py"]
 note = "A free slot goes to whoever waited longest, past waiters killed, stopped or waiting for a resource of their own, whatever slot count each came with; nested checks never wait."
 
 [[test]]
