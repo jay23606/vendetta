@@ -145,6 +145,34 @@ fn an_uncertain_last_answer_keeps_what_waited_until_it_settles() {
     assert!(router.state.held_inputs.is_empty());
 }
 
+/// With nothing waiting, the chat says when a prompt restores the conversation:
+/// one before that is refused, and one after it goes.
+#[test]
+fn an_uncertain_last_answer_says_when_a_prompt_restores_the_conversation() {
+    let (_directory, harness, mut router) = stopping("/stop");
+    exit(&harness);
+    {
+        let mut h = harness.lock();
+        h.batches.insert(
+            Some("baseline".into()),
+            batch("finished", &[("last", "LAST ANSWER")], false),
+        );
+        h.fail_send_at = Some(h.send_attempts + 1);
+    }
+    let _ = router.tick();
+    assert_eq!(said(&harness, "once that is settled, within 15 minutes"), 1);
+    assert_eq!(said(&harness, "send a new prompt here"), 0);
+    say(&mut router, &harness, 11, "too early");
+    assert_eq!(said(&harness, "Nothing was sent"), 1);
+    age_pending_delivery(&mut router);
+    say(&mut router, &harness, 12, "after it");
+    for _ in 0..2 {
+        router.tick().unwrap();
+    }
+    assert_eq!(resume_calls(&harness).len(), 1);
+    assert_eq!(sent_prompts(&harness), ["after it"]);
+}
+
 #[test]
 fn a_restored_terminal_not_ready_keeps_the_rest_waiting_in_order() {
     let (_directory, harness, mut router) = stopping("/stop");

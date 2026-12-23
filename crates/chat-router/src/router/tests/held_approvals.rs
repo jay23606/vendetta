@@ -173,6 +173,8 @@ fn a_stop_says_what_it_did_though_the_last_answer_is_uncertain() {
     let times = |text: &str| said.iter().filter(|said| said.contains(text)).count();
     assert_eq!(times("dropped"), 1, "{said:?}");
     assert_eq!(times("Agent exit confirmed"), 1, "{said:?}");
+    assert_eq!(times("once that is settled"), 1, "{said:?}");
+    assert_eq!(times("send a new prompt here"), 0, "{said:?}");
 }
 
 /// An answer to a question that is gone stays one: refused, never held to go

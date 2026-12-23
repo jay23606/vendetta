@@ -197,9 +197,13 @@ impl Router {
         archived.map(|_| ()).and(said)
     }
 
-    /// What a stopped agent's chat keeps, for that chat.
+    /// What a stopped agent's chat keeps, for that chat, once it was archived
+    /// as far as it could be.
     pub(super) fn preserved(&self, index: usize) -> &'static str {
-        if self.state.topics[index].session_known {
+        let topic = &self.state.topics[index];
+        if topic.session_known && matches!(topic.pending, Some(Pending::Reply { .. })) {
+            "The conversation and topic are preserved. Its last answer may not have arrived: once that is settled, within 15 minutes, a new prompt here restores the conversation."
+        } else if topic.session_known {
             "The conversation and topic are preserved; send a new prompt here to restore it."
         } else {
             "The topic is preserved. Its conversation was never identified, so a prompt here cannot restore it."
