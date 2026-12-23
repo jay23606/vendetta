@@ -809,10 +809,12 @@ impl Router {
             }
             // Held prompts wait behind a marked send being transcribed or a send
             // currently confirming off-thread.
-            if self.spoken_pending(&update.destination) || self.sending_pending(&update.destination)
-            {
+            let destination = update.destination.clone();
+            if self.spoken_pending(&destination) || self.sending_ahead(&destination)?.is_some() {
                 continue;
             }
+            let held = &self.held_prompts[&key];
+            let update = held.updates.front().context("Empty held prompt queue")?;
             let bound = self.state.topics.iter().position(|topic| {
                 topic.conversation_key == key
                     && !topic.deleted
@@ -830,11 +832,15 @@ impl Router {
             };
             let agent = listed.unwrap();
             // It is ending: `settle_lost` sees what becomes of what waits.
-            if agent.stopping_ms.is_some() {
+            if waiting::stopping(agent) {
                 continue;
             }
             let held = self.held_prompts.get_mut(&key).unwrap();
             held.lost = None;
+            if std::mem::take(&mut held.after_exit) && agent.stopping_ms.is_some() {
+                self.notice(&destination, "The agent was told to stop 15 minutes ago and still runs. What waited here goes to it now.")?;
+            }
+            let held = &self.held_prompts[&key];
             let update = held.updates.front().context("Empty held prompt queue")?;
             let resuming = match self.state.topics[index].pending {
                 None => false,

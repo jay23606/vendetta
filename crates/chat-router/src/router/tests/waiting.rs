@@ -36,7 +36,7 @@ fn waiting(telegram: bool, texts: &[&str]) -> (TempDir, Arc<Mutex<Harness>>, Rou
 fn ending(harness: &Arc<Mutex<Harness>>, ended: &'static str) {
     let mut h = harness.lock();
     h.ended.insert("process-a".into(), ended);
-    h.agents[0]["stopping_ms"] = json!(1000);
+    h.agents[0]["stopping_ms"] = json!(vendetta_protocol::now_ms_i64());
     h.agents[0]["state"] = json!("running");
 }
 
@@ -191,6 +191,78 @@ fn what_waits_goes_to_the_restarted_agent() {
     assert!(resume_calls(&harness).is_empty());
     assert!(cancelled(&harness).is_empty());
     assert_eq!(said(&harness, "dropped"), 0);
+}
+
+/// The first message of its chat, sent while the agent restarts, leaves the
+/// resume to that restart.
+#[test]
+fn a_message_sent_during_a_restart_does_not_resume_the_conversation_itself() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    router.tick().unwrap();
+    ending(&harness, "restarted");
+    say(&harness, &router, 1, "meanwhile");
+    // The process a restart brings takes it as it is.
+    say(&harness, &router, 2, "/queue later");
+    router.tick().unwrap();
+    assert_eq!(router.held_prompts["conversation-a"].len(), 2);
+    exited(&harness);
+    for _ in 0..3 {
+        router.tick().unwrap();
+    }
+    assert!(resume_calls(&harness).is_empty());
+    assert!(sent_prompts(&harness).is_empty());
+    runs_again(&harness);
+    for _ in 0..3 {
+        router.tick().unwrap();
+    }
+    assert_eq!(sent_prompts(&harness)[0], "meanwhile");
+    assert!(router.held_prompts.is_empty());
+    assert!(resume_calls(&harness).is_empty());
+}
+
+/// What cannot restore the conversation is not promised to wait for a Stop.
+#[test]
+fn a_queued_prompt_is_refused_while_a_stop_from_elsewhere_ends_the_agent() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    router.tick().unwrap();
+    ending(&harness, "stopped");
+    say(&harness, &router, 1, "/queue later");
+    router.tick().unwrap();
+    assert_eq!(said(&harness, "/queue needs a running agent"), 1);
+    assert!(router.held_prompts.is_empty());
+}
+
+/// An agent that a Stop does not end in 15 minutes runs on: it gets what
+/// waited and what comes after, and a new /stop signals it again.
+#[test]
+fn an_agent_that_outlives_a_stop_takes_messages_and_another_stop() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    router.tick().unwrap();
+    ending(&harness, "stopped");
+    say(&harness, &router, 1, "waits");
+    router.tick().unwrap();
+    router.tick().unwrap();
+    assert!(sent_prompts(&harness).is_empty());
+    let long_ago = vendetta_protocol::now_ms_i64() - 16 * 60 * 1000;
+    harness.lock().agents[0]["stopping_ms"] = json!(long_ago);
+    router.tick().unwrap();
+    assert_eq!(said(&harness, "What waited here goes to it now."), 1);
+    say(&harness, &router, 2, "after");
+    router.tick().unwrap();
+    assert_eq!(sent_prompts(&harness), ["waits", "after"]);
+    assert_eq!(said(&harness, "dropped"), 0);
+    // What waits behind an approval then is not the old stop's to drop.
+    harness.lock().holds_behind_questions = true;
+    harness.lock().agents[0]["state"] = json!("approval");
+    say(&harness, &router, 3, "behind it");
+    router.tick().unwrap();
+    router.tick().unwrap();
+    assert_eq!(router.held_prompts["conversation-a"].len(), 1);
+    harness.lock().agents[0]["state"] = json!("running");
+    router.tick().unwrap();
+    say(&harness, &router, 4, "/stop");
+    router.tick().unwrap();
+    assert_eq!(harness.lock().lifecycle, ["terminated"]);
 }
 
 /// A restart whose resume failed: what waited restores the conversation.

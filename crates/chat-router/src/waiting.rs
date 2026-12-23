@@ -21,7 +21,60 @@ enum Lost {
     Drop(&'static str),
 }
 
+/// Whether a Stop or restart is ending `agent` now. One that did not in the
+/// time an uncertain operation may block a chat is given up: it runs on, takes
+/// messages, and may be stopped again.
+pub(super) fn stopping(agent: &Agent) -> bool {
+    agent.stopping_ms.is_some() && !outlived_stop(agent)
+}
+
+fn outlived_stop(agent: &Agent) -> bool {
+    let most = i64::try_from(fence_expiry::FENCE_TIMEOUT.as_millis()).unwrap_or(i64::MAX);
+    agent
+        .stopping_ms
+        .is_some_and(|since| vendetta_protocol::now_ms_i64().saturating_sub(since) >= most)
+}
+
 impl Router {
+    /// Whether a Stop ended `process`, or is ending it now.
+    pub(super) fn stopped(&mut self, process: &str) -> bool {
+        let gone = self.control.process_gone(process);
+        gone.ended == Some(EndedBy::Stopped)
+            && (gone.gone
+                || !self.discover().is_ok_and(|agents| {
+                    agents
+                        .iter()
+                        .any(|agent| agent.process_key == process && outlived_stop(agent))
+                }))
+    }
+
+    /// Whether an earlier message to this chat is still being sent, for later
+    /// ones to wait behind. One to an agent stopped since holds nothing back:
+    /// what comes after the stop is not for that agent.
+    pub(super) fn sending_ahead(&mut self, destination: &Destination) -> Result<Option<usize>> {
+        for index in 0..self.sending.len() {
+            let send = &self.sending[index];
+            if send.update.destination != *destination {
+                continue;
+            }
+            let (key, sequence) = (send.key.clone(), send.update.sequence);
+            let process = send.agent.process_key.clone();
+            if !self.stopped(&process) {
+                return Ok(Some(index));
+            }
+            // As this chat's own /stop does: its message still says how it went.
+            for topic in &mut self.state.topics {
+                if topic.conversation_key == key
+                    && matches!(topic.pending, Some(Pending::Input { sequence: sent }) if sent == sequence)
+                {
+                    topic.pending = None;
+                }
+            }
+            self.save()?;
+        }
+        Ok(None)
+    }
+
     /// Every process input waits for in the conversation `key`, but not for
     /// input that already waits for its exit.
     fn waited_processes(&self, key: &str) -> Vec<String> {
@@ -81,7 +134,7 @@ impl Router {
         let stopped = self
             .waited_processes(key)
             .iter()
-            .any(|process| self.control.process_gone(process).ended == Some(EndedBy::Stopped));
+            .any(|process| self.stopped(process));
         if !stopped {
             return Ok(());
         }
@@ -144,7 +197,7 @@ impl Router {
             let runs = self.waited_processes(&key).iter().all(|process| {
                 agents
                     .iter()
-                    .any(|agent| agent.process_key == *process && agent.stopping_ms.is_none())
+                    .any(|agent| agent.process_key == *process && !stopping(agent))
             });
             if !runs {
                 result = result.and(self.end_waiting(&key));
@@ -153,19 +206,20 @@ impl Router {
         result
     }
 
-    /// Input for an agent that a Stop or restart from elsewhere is ending: it
-    /// waits for the exit, as after this chat's own `/stop`.
+    /// Input for an agent that a Stop or restart from elsewhere is ending: what
+    /// `restores` its conversation waits for the exit, as after this chat's own
+    /// `/stop`; anything else is refused, with why.
     pub(super) fn input_while_stopping(
         &mut self,
         update: &Incoming,
         agent: &Agent,
-        prompt: bool,
+        restores: std::result::Result<(), &str>,
     ) -> Result<()> {
-        if !prompt {
+        if let Err(why) = restores {
             return self.rejected_input(
                 update,
                 Refusal::Stopping,
-                "The agent is still stopping. Nothing was done; try again once it has exited.",
+                &format!("The agent is still stopping. {why}"),
             );
         }
         self.hold_for_exit(update, &agent.conversation_key, &agent.process_key)
@@ -209,7 +263,8 @@ impl Router {
         if gone.ended == Some(EndedBy::Stopped) && !after_exit {
             return Lost::Drop("The agent was stopped.");
         }
-        let carried = after_exit || gone.ended == Some(EndedBy::Restarted);
+        let restarted = gone.ended == Some(EndedBy::Restarted);
+        let carried = after_exit || restarted;
         let replaced = listed.filter(|agent| agent.process_key != process);
         if let Some(agent) = replaced.filter(|_| alone) {
             return if carried {
@@ -220,13 +275,13 @@ impl Router {
                 )
             };
         }
-        if gone.gone && listed.is_none() {
-            if after_exit {
-                return Lost::Send;
-            }
-            if !carried {
-                return Lost::Drop("The agent exited before what waited here could go.");
-            }
+        // A restart resumes the conversation itself: a second resume would compete.
+        if gone.gone && listed.is_none() && !restarted {
+            return if after_exit {
+                Lost::Send
+            } else {
+                Lost::Drop("The agent exited before what waited here could go.")
+            };
         }
         let held = self.held_prompts.get_mut(key).unwrap();
         if held.lost.get_or_insert_with(Instant::now).elapsed() < self.lost_wait {

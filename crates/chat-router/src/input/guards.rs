@@ -185,12 +185,20 @@ impl Router {
             return done(self.save());
         }
         // A Stop or restart from elsewhere is ending it: nothing reaches it now.
-        if current.stopping_ms.is_some() && initial.is_none() {
-            // A reset is no prompt: held, it would go as one.
-            let prompt = command != Some("/stop")
+        if waiting::stopping(&current) && initial.is_none() {
+            // Held, a reset would go as a prompt.
+            let message = command != Some("/stop")
                 && !commands::new_command(text)
                 && self.holds_behind_approval(index, update);
-            return done(self.input_while_stopping(update, &current, prompt));
+            // The process a restart brings takes any message.
+            let restarted = self.control.process_gone(&current.process_key).ended
+                == Some(vendetta_protocol::rpc::agents::EndedBy::Restarted);
+            let restores = if message && restarted {
+                Ok(())
+            } else {
+                self.restores(index, message && ordinary_prompt, queue && !root)
+            };
+            return done(self.input_while_stopping(update, &current, restores));
         }
         if current.state == AgentState::Approval {
             if command == Some("/stop") {

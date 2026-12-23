@@ -238,7 +238,7 @@ impl Router {
                     receipt.destination != update.destination || receipt.sequence != update.sequence
                 });
                 // Stopped meanwhile: it goes to no other, and nor does the rest.
-                if self.control.process_gone(&agent.1).ended == Some(EndedBy::Stopped) {
+                if self.stopped(&agent.1) {
                     self.spoken[index].held.push_front(update);
                     result = result.and(self.end_waiting(&key));
                     continue;
@@ -255,8 +255,6 @@ impl Router {
                     outcome,
                 ));
             }
-            // The input that waited behind a settled send goes in order, whatever
-            // became of it: at least one a tick, more while the tick has time.
             // Stopped since the tick began: what waits for it does not go.
             if self.spoken[index].job.is_none() && !self.spoken[index].held.is_empty() {
                 let key = self.spoken[index].key.clone();
@@ -265,6 +263,8 @@ impl Router {
                     continue;
                 }
             }
+            // The input that waited behind a settled send goes in order, whatever
+            // became of it: at least one a tick, more while the tick has time.
             let mut went = 0;
             while self.spoken[index].job.is_none()
                 && (went == 0 || started.elapsed() < self.spoken_flush_budget)

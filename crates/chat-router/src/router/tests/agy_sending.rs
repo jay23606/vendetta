@@ -81,6 +81,12 @@ struct ServerState {
     delivered: Vec<(String, String)>,
     interrupted: Vec<(usize, String)>,
     closed: Vec<String>,
+    /// A Stop from elsewhere is ending agy's process.
+    agy_stopping: bool,
+    /// agy's process exited, stopped.
+    agy_gone: bool,
+    /// agy's conversation was resumed since, in a new process.
+    agy_resumed: bool,
     conn_seq: usize,
 }
 
@@ -103,13 +109,26 @@ fn serve_connection(stream: UnixStream, shared: Arc<std::sync::Mutex<ServerState
             "hello" => Ok(json!({"protocol": PROTOCOL, "tmux_socket": "/tmp/tmux.sock"})),
             "harnesses" => Ok(harnesses_reply()),
             "list_agents" => {
-                let agy_state = shared.lock().unwrap().agy_state.clone();
-                Ok(json!({
-                    "agents": [
-                        agy_with_state(&format!("agy-{conn_id}"), "conv-agy", "proc-agy", &agy_state),
-                        claude_agent(&format!("claude-{conn_id}"), "conv-claude", "proc-claude"),
-                    ]
-                }))
+                let s = shared.lock().unwrap();
+                let mut agents = vec![claude_agent(
+                    &format!("claude-{conn_id}"),
+                    "conv-claude",
+                    "proc-claude",
+                )];
+                if !s.agy_gone || s.agy_resumed {
+                    let process = if s.agy_resumed {
+                        "proc-agy-resumed"
+                    } else {
+                        "proc-agy"
+                    };
+                    let id = format!("agy-{conn_id}");
+                    let mut agy = agy_with_state(&id, "conv-agy", process, &s.agy_state);
+                    if s.agy_stopping && !s.agy_resumed {
+                        agy["stopping_ms"] = json!(vendetta_protocol::now_ms_i64());
+                    }
+                    agents.insert(0, agy);
+                }
+                Ok(json!({"agents": agents}))
             }
             "read_agent_messages" | "prepare_agent_messages" => Ok(json!({
                 "id": params["id"],
@@ -154,7 +173,29 @@ fn serve_connection(stream: UnixStream, shared: Arc<std::sync::Mutex<ServerState
             "secret_grants" => Ok(json!({"grants": []})),
             "deletions_list" => Ok(json!({"requests": []})),
             "services" => Ok(json!({"services": []})),
-            "list_history" => Ok(json!({"entries": []})),
+            "list_history" => {
+                let s = shared.lock().unwrap();
+                let exited = json!({
+                    "id": "archive-agy", "provider": "agy", "conversation_key": "conv-agy",
+                    "process_key": "proc-agy", "session_id": "sess-agy", "cwd": "/tmp/project",
+                    "exited": true, "resumed": s.agy_resumed, "title": "Agy", "project": "project",
+                });
+                let entries = if s.agy_gone { vec![exited] } else { vec![] };
+                Ok(json!({"entries": entries}))
+            }
+            "process_gone" => {
+                let s = shared.lock().unwrap();
+                let agy = params["process_key"] == "proc-agy";
+                let mut gone = json!({"gone": agy && s.agy_gone, "project_removed": false});
+                if agy && (s.agy_gone || s.agy_stopping) {
+                    gone["ended"] = json!("stopped");
+                }
+                Ok(gone)
+            }
+            "resume_agent" => {
+                shared.lock().unwrap().agy_resumed = true;
+                Ok(json!({"target": "$0:@0.%1", "server_key": "/tmp/tmux.sock,1,1,boot"}))
+            }
             "list_workers" => Err("Unknown method list_workers: this is a worker".into()),
             "interrupt_agent" => {
                 let target = params["id"].as_str().unwrap_or_default().to_owned();
@@ -167,7 +208,9 @@ fn serve_connection(stream: UnixStream, shared: Arc<std::sync::Mutex<ServerState
             }
             "close_agent" => {
                 let target = params["id"].as_str().unwrap_or_default().to_owned();
-                shared.lock().unwrap().closed.push(target.clone());
+                let mut s = shared.lock().unwrap();
+                s.closed.push(target.clone());
+                s.agy_gone = true;
                 Ok(json!({"id": target, "terminated": true}))
             }
             "send_message" => {
@@ -244,6 +287,9 @@ fn spawn_server(path: &Path, agy_fail: bool) -> TestServer {
         delivered: Vec::new(),
         interrupted: Vec::new(),
         closed: Vec::new(),
+        agy_stopping: false,
+        agy_gone: false,
+        agy_resumed: false,
         conn_seq: 0,
     }));
     let server_state = state.clone();
@@ -732,5 +778,95 @@ fn a_stop_ends_the_agent_past_a_send_still_confirming() {
         assert_eq!(unconfirmed, usize::from(fails));
         assert!(router.sending.is_empty() && router.state.held_inputs.is_empty());
         assert!(router.state.topics[index].pending.is_none());
+    }
+}
+
+/// A message sent after a stop, while an earlier one is still confirming, is
+/// not for the stopped agent: it restores the conversation.
+#[test]
+fn a_message_after_a_stop_does_not_wait_behind_a_send_still_confirming() {
+    for typed in [true, false] {
+        let dir = TempDir::new().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let sock = dir.path().join("control.sock");
+        let TestServer {
+            state: server,
+            agy_started,
+            agy_gate,
+        } = spawn_server(&sock, false);
+        let harness = Arc::new(Mutex::new(Harness {
+            telegram: true,
+            ..Harness::default()
+        }));
+        let mut router = Router::open(
+            dir.path().join("state.json"),
+            Backend::Client(Arc::new(Client::connect(&sock, "test").unwrap())),
+            Box::new(FakeTransport(harness.clone())),
+            false,
+            Arc::new(AtomicBool::new(false)),
+            None,
+        )
+        .unwrap();
+        let inbox = Arc::new(crate::inbox::Inbox::default());
+        router.set_inbox(inbox.clone());
+        router.configure_harnesses(
+            serde_json::from_value(harnesses_reply()["harnesses"].clone()).unwrap(),
+        );
+        router.send_inline_wait = Duration::from_millis(50);
+        router.tick().unwrap();
+        let chat = router
+            .state
+            .topics
+            .iter()
+            .find(|topic| topic.conversation_key == "conv-agy")
+            .and_then(|topic| topic.destination.clone())
+            .unwrap();
+        let send = |sequence: i64, text: &str| {
+            let update = (sequence, text.into(), chat.clone(), true);
+            harness.lock().updates.push(update);
+        };
+        send(1, "slow");
+        router.tick().unwrap();
+        assert_eq!(agy_started.recv_timeout(DETACHED).unwrap(), "slow");
+        if typed {
+            send(2, "/stop");
+            router.tick().unwrap();
+        } else {
+            server.lock().unwrap().agy_stopping = true;
+        }
+        send(3, "after");
+        router.tick().unwrap();
+        if !typed {
+            assert_eq!(router.held_prompts["conv-agy"].len(), 1);
+            server.lock().unwrap().agy_gone = true;
+            router.tick().unwrap();
+            router.tick().unwrap();
+        }
+        // The first is still confirming.
+        assert_eq!(
+            agy_started.recv_timeout(DETACHED).unwrap(),
+            "after",
+            "typed={typed} {:?}",
+            sent_text(&harness)
+        );
+        let before = inbox.generation();
+        *agy_gate.0.lock().unwrap() = true;
+        agy_gate.1.notify_all();
+        assert_ne!(inbox.wait(before, DETACHED), before);
+        let deadline = Instant::now() + DETACHED;
+        while !router.sending.is_empty() && Instant::now() < deadline {
+            let seen = inbox.generation();
+            router.tick().unwrap();
+            if !router.sending.is_empty() {
+                inbox.wait(seen, DETACHED);
+            }
+        }
+        assert!(router.sending.is_empty() && router.held_prompts.is_empty());
+        assert_eq!(server.lock().unwrap().delivered.len(), 2, "typed={typed}");
+        let said = sent_text(&harness);
+        assert!(
+            !said.iter().any(|text| text.contains("dropped")),
+            "{said:?}"
+        );
     }
 }

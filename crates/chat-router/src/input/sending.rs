@@ -50,13 +50,10 @@ impl Router {
         if update.callback.is_some() || self.is_stop_command(update) {
             return Ok(false);
         }
-        let Some(send) = self
-            .sending
-            .iter_mut()
-            .find(|send| send.update.destination == update.destination)
-        else {
+        let Some(index) = self.sending_ahead(&update.destination)? else {
             return Ok(false);
         };
+        let send = &mut self.sending[index];
         if send.held.len() >= crate::spoken::MAX_HELD {
             let why = format!(
                 "Vendetta is still confirming your previous message, and {} more messages already wait behind it. This one was not sent; send it again once that one settles.",

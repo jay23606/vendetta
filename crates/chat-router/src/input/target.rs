@@ -213,9 +213,10 @@ impl Router {
             Some(Pending::Terminate { sequence, .. }) if sequence != update.sequence
         ) && initial.is_none()
         {
-            // A reset is no prompt: held, it would go as one.
-            let waits = prompt && !commands::new_command(text);
-            return done(self.input_while_exiting(update, index, waits));
+            // Held, a reset would go as a prompt.
+            let ordinary = ordinary_prompt && !commands::new_command(text);
+            let restores = self.restores(index, ordinary, queued && !root);
+            return done(self.input_while_exiting(update, index, restores));
         }
         if matches!(text.split_whitespace().next(), Some("/new" | "/clear"))
             && let Some(refusal) = self
@@ -305,8 +306,9 @@ impl Router {
                     self.target(&key, false)
                 };
                 let agent = self.input_preflight(update, agent)?;
-                if agent.stopping_ms.is_some() {
-                    return done(self.input_while_stopping(update, &agent, false));
+                if waiting::stopping(&agent) {
+                    let restores = self.restores(index, false, false);
+                    return done(self.input_while_stopping(update, &agent, restores));
                 }
                 return done(self.reset_conversation(index, update, &agent, text));
             }
@@ -323,13 +325,22 @@ impl Router {
             let (said, continues) = match ended {
                 reset::Terminated::Refused => return Ok(None),
                 reset::Terminated::Exited { continues } => (
-                    "Agent exit confirmed. The conversation and topic are preserved; send a new prompt here to restore it.",
+                    format!("Agent exit confirmed. {}", self.preserved(index)),
                     continues,
                 ),
-                reset::Terminated::Stopping { continues } => (
-                    "The agent was told to stop and is still stopping; it is not told again. The conversation and topic are preserved. Messages sent here meanwhile wait, and restore it once it has exited.",
-                    continues,
-                ),
+                reset::Terminated::Stopping { continues } => {
+                    let then = if root || !self.state.topics[index].session_known {
+                        "Messages sent here before it has exited are refused."
+                    } else {
+                        "The conversation and topic are preserved. Messages sent here meanwhile wait, and restore it once it has exited."
+                    };
+                    (
+                        format!(
+                            "The agent was told to stop and is still stopping; it is not told again. {then}"
+                        ),
+                        continues,
+                    )
+                }
             };
             let dropped = self.drop_waiting(&key)?;
             // Archived before anything is said: a notice left uncertain holds
