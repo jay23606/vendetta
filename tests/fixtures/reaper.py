@@ -112,7 +112,9 @@ def _marked(name, token):
         try:
             if entry.stat().st_uid != uid:
                 continue
-            if marker not in procs.environ(entry.name).split(b'\0'):
+            with open(f'/proc/{entry.name}/environ', 'rb') as file:
+                environ = file.read()
+            if marker not in environ.split(b'\0'):
                 continue
             comm = Path(f'/proc/{entry.name}/comm').read_text(errors='replace').strip()
             called = os.path.basename(Path(f'/proc/{entry.name}/cmdline').read_bytes().split(b'\0')[0]).decode(errors='replace')
@@ -136,7 +138,7 @@ def kill_marked(name, token, grace=GRACE):
         # Each has its own time: `ps` can take seconds on a loaded Mac, and miss one at first.
         now = time.monotonic()
         if began is None:
-            # One of these may have had the mark: what it was is not to be seen any more.
+            # One of these may have had the mark. Others that are not to be read have not: a container's, the session's.
             began, ending = now, procs.ending()
         # One that is ending shows no mark, and still has its ports.
         left = {pid: comm for pid, comm in signalled.items() if pid not in found and procs.alive(pid)} | found
@@ -306,8 +308,6 @@ if __name__ == '__main__':
         else:
             os.execvp(sys.argv[2], sys.argv[2:])
     elif sys.argv[1:] == ['sweep']:
-        # A socket's path may be no text.
-        sys.stdout.reconfigure(errors='backslashreplace')
         if not sweep(verbose=True):
             print('no orphaned fixture tmux servers or SSH masters')
     else:

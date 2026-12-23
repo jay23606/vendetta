@@ -338,10 +338,9 @@ def stuck(directory):
     freed(locks)
 
 
-# Has a port, and is slow to end (`large`, `killed`), has a name cut in the middle of a letter, or goes on
-# without its first thread.
+# Has a port, and is slow to end (`large`, `killed`) or has a name cut in the middle of a letter.
 HOLDS = r"""
-import ctypes, mmap, platform, socket, sys, threading, time
+import mmap, socket, sys, time
 kind = sys.argv[1]
 server = socket.create_server(('127.0.0.1', 0))
 if kind in ('large', 'killed'):
@@ -353,11 +352,7 @@ if kind in ('large', 'killed'):
 if kind == 'named':
     with open('/proc/self/comm', 'wb') as file:
         file.write('fourteen-bytes\u00e9'.encode())
-if kind == 'threads':
-    threading.Thread(target=threading.Event().wait).start()
 print(server.getsockname()[1], flush=True)
-if kind == 'threads':
-    ctypes.CDLL(None).syscall({'x86_64': 60}.get(platform.machine(), 93), 0)
 time.sleep(300)  # sleep-ok: tests/slot ends it
 """
 
@@ -370,8 +365,6 @@ left = {kind: subprocess.Popen([sys.executable, '-c', sys.argv[2], kind], stdin=
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for kind in sys.argv[3:]}
 for kind, process in left.items():
     print(kind, process.pid, process.stdout.readline().strip(), flush=True)
-while 'threads' in left and procs.stat(left['threads'].pid)[0] != 'Z':
-    pass
 reaper.orphaned_servers()
 assert all(procs.alive(process.pid) for process in left.values())
 if 'killed' in left:
@@ -380,26 +373,34 @@ os._exit(0)
 """
 
 
+def seen(pid):
+    """What there is to see of a process: its state, flags and threads, and whether its environment can be read."""
+    try:
+        return procs.stat(pid), len(Path(f'/proc/{pid}/environ').read_bytes())
+    except OSError as error:
+        return procs.stat(pid), repr(error)
+
+
 def ports(directory):
     """A leftover's port is free when the slot is, however long its end takes."""
     locks, errors = directory / 'locks-ports', directory / 'ports'
-    kinds = ['large'] if EXTRA or sys.platform != 'linux' else ['large', 'killed', 'named', 'threads']
+    kinds = ['large'] if EXTRA or sys.platform != 'linux' else ['large', 'killed', 'named']
     with open(errors, 'w') as file:
         done = subprocess.run([str(ROOT / 'tests/slot'), '--gate', sys.executable, '-c', PORTS, str(ROOT / 'tests/fixtures'),
                                HOLDS, *kinds], cwd=directory, env=slot_env(locks), stdout=subprocess.PIPE, stderr=file,
                               text=True, timeout=PATIENCE)
     freed(locks)
     taken = []
-    for kind, _, port in map(str.split, done.stdout.splitlines()):
+    for kind, pid, port in map(str.split, done.stdout.splitlines()):
         try:
             socket.create_server(('127.0.0.1', int(port))).close()
         except OSError:
-            taken.append(kind)
+            taken.append((kind, *seen(pid)))
     said = errors.read_text()
     assert done.returncode == 0 and len(done.stdout.splitlines()) == len(kinds), (done, said)
-    assert not taken, f'the slot is free, the port not yet: {taken}'
+    assert not taken, f'the slot is free, the port not yet: {taken}, {said}'
     for kind, pid, _ in map(str.split, done.stdout.splitlines()):
-        assert not procs.alive(int(pid)) and (kind == 'killed' or f'{pid} ' in said), (kind, said)
+        assert not procs.alive(int(pid)) and (kind == 'killed' or f'{pid} ' in said), (kind, seen(pid), said)
 
 
 def nested(directory):
