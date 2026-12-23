@@ -589,7 +589,7 @@ mod tests {
             "asks": [], "confirmed": true, "workers": [],
         });
         let saved = serde_json::json!({"version": 1, "next": 1, "entries": [entry]});
-        std::fs::write(&path, saved.to_string()).unwrap();
+        vendetta_protocol_rt::write_private(&path, saved.to_string().as_bytes()).unwrap();
         let whole = Installs::open(path).unwrap().whole();
         assert_eq!(whole.entries[0].source, "https://h.dev/o/notes");
     }
