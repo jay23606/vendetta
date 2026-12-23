@@ -95,16 +95,22 @@ left = reaper.kill_marked(reaper.RUN, sys.argv[2])
 assert set(left) == {child.pid}, left
 assert child.wait(timeout=10) < 0
 # One without the mark keeps starting marked ones: they are named and left after a while.
-loop = """import os, subprocess, sys, time
+# Some are there whenever `ps` looks: they ignore SIGTERM, as the loop does, and start four at a time.
+loop = """import os, signal, subprocess, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
 while True:
-    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env={**os.environ, sys.argv[1]: sys.argv[2]})
+    for _ in range(4):
+        subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env={**os.environ, sys.argv[1]: sys.argv[2]},
+                         stdout=subprocess.DEVNULL)
+    print("started", flush=True)
     time.sleep(0.05)"""
-spring = subprocess.Popen([sys.executable, "-c", loop, reaper.RUN, sys.argv[2]])
+spring = subprocess.Popen([sys.executable, "-c", loop, reaper.RUN, sys.argv[2]], stdout=subprocess.PIPE)
+spring.stdout.readline()
 reaper.kill_marked(reaper.RUN, sys.argv[2], grace=0.1)
 assert spring.poll() is None
 spring.kill()
 spring.wait()
-reaper.kill_marked(reaper.RUN, sys.argv[2])
+reaper.kill_marked(reaper.RUN, sys.argv[2], grace=0.1)
 if sys.argv[3]:
     found = reaper.sweep()
     # Through ps every tmux naming the socket is swept: a server mid-fork shows twice.

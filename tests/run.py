@@ -429,6 +429,8 @@ STAMP = 'date +%s.%N' if sys.platform == 'linux' else 'python3 -c "import time; 
 # entry's `timeout = SECONDS`, else three times its usual time, at least TIMEOUT_FLOOR.
 TIMEOUT_FLOOR = 1800
 TIMED_OUT = 124
+# Seconds a check asked to end, by its limit or a signal to this process, has before it is killed.
+ENDING = float(os.environ.get('VENDETTA_TEST_ENDING_MS', '10000')) / 1000
 
 
 def time_limit(entry, seconds):
@@ -481,9 +483,8 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
                         timed_out, ending = True, now
                 if told < (told := relay.pass_on(process, told)):
                     ending = ending or now
-                # Asked to end, by its limit or a signal to this process, it is killed if it has not in
-                # 10 s; tests/slot ends what it leaves.
-                if ending and now - ending > 10:
+                # tests/slot ends what it leaves.
+                if ending and now - ending > ENDING:
                     relay.send(process, signal.SIGKILL)
         relay.stop_if_heard()
         with contextlib.suppress(OSError, ValueError):

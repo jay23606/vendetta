@@ -20,6 +20,7 @@ nothing. A command gets a signal once, however sent, and holds its slot while it
 Run: python3 tests/slot_folders.py
 """
 
+import faulthandler
 import fcntl
 import json
 import os
@@ -38,6 +39,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests/fixtures'))
 import procs  # noqa: E402
+import reaper  # noqa: E402
 from own_folders import MAX_STATE, state_hash  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tests'))
 from portable_tools import stub_path  # noqa: E402
@@ -327,7 +329,7 @@ def stuck(directory):
     folder.mkdir()
     check = 'import signal, time; signal.signal(15, signal.SIG_IGN); print("up", flush=True); time.sleep(300)'
     with Started([sys.executable, '-c', RUN, str(folder), shlex.join([sys.executable, '-c', check]), '0'],
-                 env=slot_env(locks, VENDETTA_TEST_GRACE_MS='500'), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                 env=slot_env(locks, VENDETTA_TEST_GRACE_MS='500', VENDETTA_TEST_ENDING_MS='1000'), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                  text=True, start_new_session=True) as process:
         while process.stdout.readline() != 'up\n':
             assert process.poll() is None
@@ -352,6 +354,9 @@ def main():
     # Started in the background of a shell, this would ignore it, and so would what it starts.
     signal.signal(signal.SIGINT, signal.default_int_handler)
     sys.stdout.reconfigure(line_buffering=True)
+    # Whatever it waits for, it ends: with every thread's stack, and the reaper ends what it started.
+    reaper.start()
+    faulthandler.dump_traceback_later(2 * PATIENCE, exit=True)
     if sys.argv[1:] == ['--portable']:
         with tempfile.TemporaryDirectory(prefix='vt-path-') as directory:
             EXTRA.update(PATH=stub_path(Path(directory) / 'bin'), VENDETTA_PORTABLE='1')
