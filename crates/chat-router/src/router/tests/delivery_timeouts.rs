@@ -382,8 +382,8 @@ fn an_exited_agents_answer_told_before_its_cursor_was_saved_is_told_once() {
 }
 
 /// The router stops while an exited agent's answer is being told: the cursor
-/// stays before it and the chat open until the delivery is given up, and only
-/// what is known not to have been tried is told then.
+/// stays before it and the chat open until the delivery is given up. The rest
+/// of that answer is dropped then, and the answers after it are told.
 #[test]
 fn an_exited_agents_answer_cut_off_by_a_restart_keeps_its_cursor_and_chat() {
     let (directory, harness, mut router) = uncertain_delivery_fixture();

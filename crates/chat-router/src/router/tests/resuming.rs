@@ -735,6 +735,8 @@ fn router_resume_owned_control_smoke() {
             json!({"id": exited["id"], "cursor": cursor}),
         )
         .unwrap();
+    // A reset would skip to the end, over any answer on the way.
+    assert_eq!(passed["reset"], false);
     assert_eq!(passed["messages"], json!([]));
     assert_eq!(passed["has_more"], false);
     let ended = cursor_of(&router);

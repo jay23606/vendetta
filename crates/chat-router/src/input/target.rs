@@ -333,9 +333,10 @@ impl Router {
             };
             let dropped = self.drop_held(&key)?;
             // Archived before anything is said: a notice left uncertain holds
-            // the topic back.
+            // the topic back. What it could not do now keeps no notice from the
+            // chat: every tick archives it again, and says what is in its way.
             if exited {
-                self.archive(index)?;
+                let _ = self.archive(index);
             }
             if let Some(dropped) = dropped {
                 self.notice(&update.destination, &dropped)?;
