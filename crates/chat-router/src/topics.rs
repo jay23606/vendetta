@@ -772,6 +772,12 @@ impl Router {
         if let Some(since) = self.unread_held.remove(&old) {
             self.unread_held.insert(key.to_owned(), since);
         }
+        if let Some(why) = self.uncarded.remove(&old) {
+            self.uncarded.insert(key.to_owned(), why);
+        }
+        if let Some(retried) = self.retried.remove(&old) {
+            self.retried.insert(key.to_owned(), retried);
+        }
         if self.screen_held.remove(&old) {
             self.screen_held.insert(key.to_owned());
         }
