@@ -42,6 +42,29 @@ fn messages_wait_for_an_approval_and_go_once_in_order() {
 }
 
 #[test]
+fn a_message_waits_on_while_a_notice_to_its_chat_is_uncertain() {
+    let (_directory, harness, mut router) = platform_fixture("approval", true);
+    router.tick().unwrap();
+    update(&mut router, &harness, 1, "waiting", false);
+    router.tick().unwrap();
+    let destination = router.state.topics[0].destination.clone().unwrap();
+    let chunk = 0;
+    router
+        .state
+        .notices
+        .push(NoticeIntent { destination, chunk });
+    set_state(&harness, "running");
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert!(sent_prompts(&harness).is_empty());
+    assert_eq!(router.held_prompts["conversation-a"].len(), 1);
+    super::expiry::backdate_fences(&mut router);
+    ticks(&mut router, 3);
+    assert_eq!(sent_prompts(&harness), ["waiting"]);
+}
+
+#[test]
 fn a_chat_that_marks_no_message_says_it_is_held() {
     let (_directory, harness, mut router) = fixture("approval");
     router.tick().unwrap();

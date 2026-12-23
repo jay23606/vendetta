@@ -41,8 +41,9 @@ impl Stop {
 pub(super) struct HeldPrompt {
     pub(super) updates: std::collections::VecDeque<Incoming>,
     process_key: String,
-    /// Its agent has exited, and its last answer is not known to have arrived:
-    /// once that settles, the first restores the conversation.
+    /// Its agent has exited, and its last answer, or a notice to its chat, is
+    /// not known to have arrived: once that settles, the first restores the
+    /// conversation.
     pub(super) behind_last_answer: bool,
 }
 
@@ -826,6 +827,10 @@ impl Router {
                 topic.conversation_key == key
                     && matches!(topic.pending, Some(Pending::Terminate { .. }))
             }) {
+                continue;
+            }
+            // The chat takes nothing while a notice to it is uncertain.
+            if self.notice_pending(&update.destination) {
                 continue;
             }
             if held.behind_last_answer {

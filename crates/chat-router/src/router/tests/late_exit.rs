@@ -101,6 +101,31 @@ fn messages_sent_while_it_stops_restore_the_conversation_in_order() {
     assert!(router.held_prompts.is_empty());
 }
 
+#[test]
+fn what_waited_stays_while_a_notice_to_its_chat_is_uncertain() {
+    let (_directory, harness, mut router) = stopping("/stop");
+    say(&mut router, &harness, 11, "first waiting");
+    say(&mut router, &harness, 12, "second waiting");
+    let destination = router.state.topics[0].destination.clone().unwrap();
+    let chunk = 0;
+    router
+        .state
+        .notices
+        .push(NoticeIntent { destination, chunk });
+    exit(&harness);
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert!(sent_prompts(&harness).is_empty());
+    assert_eq!(router.held_prompts["conversation-a"].len(), 2);
+    backdate_fences(&mut router);
+    for _ in 0..3 {
+        router.tick().unwrap();
+    }
+    assert_eq!(sent_prompts(&harness), ["first waiting", "second waiting"]);
+    assert_eq!(resume_calls(&harness).len(), 1);
+}
+
 /// The exited agent's last answer is left uncertain on its way: what waited
 /// stays held until that settles, and restores the conversation then.
 #[test]
@@ -469,10 +494,17 @@ fn a_conversation_only_the_history_has_running_keeps_its_chat() {
         exit(&harness);
         runs_unlisted(&harness);
         if !late {
+            let destination = router.state.topics[0].destination.clone().unwrap();
+            let mut waits = rich_update(9, destination);
+            waits.text = Some("waiting".into());
+            let held = router.hold_input(&waits, "conversation-a", "process-a", "");
+            assert!(held.unwrap());
             router.handle(&delete_click(&router, true)).unwrap();
         }
         router.tick().unwrap();
         assert_eq!(said(&harness, "so nothing was deleted"), 1, "{late}");
+        let dropped = said(&harness, "nothing was deleted. The message that waited");
+        assert_eq!(dropped, usize::from(!late));
         assert!(harness.lock().lifecycle.is_empty());
         assert!(harness.lock().deleted_topics.is_empty());
         assert!(!router.state.topics[0].deleted);
