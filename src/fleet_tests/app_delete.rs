@@ -353,6 +353,8 @@ fn chats_of_agents_deleted_while_the_coordinators_app_is_away_go_once_it_is_back
 
 #[test]
 fn chats_go_through_the_worker_the_app_is_on_though_the_masters_links_later() {
+    // The app starts without the Master's worker's devices: it links later.
+    timers(&[("ADOPT_DEVICES", "0")]);
     let scratch = vendetta_layers_testing::tempdir().unwrap();
     let (bridge, socket) = (
         scratch.path().join("bridge.py"),

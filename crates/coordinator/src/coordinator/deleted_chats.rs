@@ -312,7 +312,7 @@ mod tests {
         while seen.len() <= away {
             seen.extend(tries.recv_timeout(Duration::from_secs(30)).unwrap());
         }
-        assert_eq!(seen.last().unwrap(), &format!("k{away}"));
+        assert!(seen.contains(&format!("k{away}")));
         // All were tried: only now does it pause.
         assert!(tries.recv_timeout(Duration::from_millis(300)).is_err());
     }

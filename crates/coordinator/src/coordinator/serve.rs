@@ -368,7 +368,7 @@ pub fn serve() -> Result<()> {
                 // The app starts with the Master's worker's devices, if it tells them soon;
                 // without an app the plugins start at once.
                 super::plugins::wait_adopted(if config.plugins.contains_key("app") {
-                    Duration::from_secs(10)
+                    vendetta_protocol::deadline("ADOPT_DEVICES", Duration::from_secs(10))
                 } else {
                     Duration::ZERO
                 });
