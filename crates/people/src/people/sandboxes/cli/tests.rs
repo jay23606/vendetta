@@ -384,7 +384,7 @@ fn a_purge_names_all_that_would_go_and_refuses() {
                 stashes: 1,
                 unfinished: 1,
                 commits: vec!["a".repeat(40), "b".repeat(40)],
-                unpushed: 1,
+                unpushed: ["c".repeat(40)].into(),
                 unseen: vec!["/tmp/tree".into()],
             },
         )
@@ -410,7 +410,7 @@ fn a_purge_names_all_that_would_go_and_refuses() {
         one(|loose| loose.stashes = 1),
         one(|loose| loose.unfinished = 1),
         one(|loose| loose.commits = vec!["a".repeat(40)]),
-        one(|loose| loose.unpushed = 1),
+        one(|loose| loose.unpushed = ["c".repeat(40)].into()),
         one(|loose| loose.changes = [("/c".to_owned(), 1)].into()),
         one(|loose| loose.unseen = vec!["/tmp/tree".into()]),
         Left {

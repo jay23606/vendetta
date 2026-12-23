@@ -4,7 +4,7 @@
 
 use super::super::{
     Sandbox,
-    clone::{self, At, Loose, held, owner_git as git, unknown_heads},
+    clone::{self, At, Loose, lacking, owner_git as git, unknown_heads},
     container::{plural, run as checked},
     provisioner::{Container, Status},
 };
@@ -129,12 +129,7 @@ pub(crate) fn left(context: &Sandboxes, sandbox: &Sandbox, container: Option<&Co
 /// `loose`, less the commits `repo` has.
 fn in_none(repo: &Path, mut loose: Loose) -> Loose {
     let all: Vec<&str> = loose.commits.iter().map(String::as_str).collect();
-    if held(repo, &all, &[], &[]) {
-        loose.commits.clear();
-    }
-    loose
-        .commits
-        .retain(|commit| !held(repo, &[commit], &[], &[]));
+    loose.commits = lacking(repo, &all);
     loose
 }
 
@@ -205,7 +200,7 @@ impl Left {
                 " not finished",
             ),
             (commits.len(), "commit", "commits", " on no branch"),
-            (*unpushed, "commit", "commits", " not pushed"),
+            (unpushed.len(), "commit", "commits", " not pushed"),
             (self.branches.len(), "branch", "branches", &fetches),
         ]
         .into_iter()

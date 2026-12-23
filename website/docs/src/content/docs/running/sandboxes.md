@@ -121,10 +121,10 @@ Everything else works as for a sandbox on this host: agents, the chooser (Enter 
   when it is missing there (built here, never there), with only the layers it
   does not already have. The clone is a volume on the
   SSH host, made inside from a bundle of your branches, once: a clone already there is
-  never made again. Your instructions and the proxies'
-  gitconfigs and shared files are copied in as root, read-only to agents, again whenever
-  they change. Claude, git, and your providers' sockets reach it over its link, as on
-  this host: no token or key is ever on the SSH host.
+  never made again. A shallow repository needs `git fetch --unshallow` first. Your
+  instructions and the proxies' gitconfigs and shared files are copied in as root,
+  read-only to agents, again whenever they change. Claude, git, and your providers' sockets
+  reach it over its link, as on this host: no token or key is ever on the SSH host.
 - `fetch` and `update` move branches as bundles over SSH; `fetch` needs the sandbox
   running.
 - On the SSH host, install its runtime and enable its restart yourself if sandboxes should
@@ -362,13 +362,16 @@ your branch, and the sandbox fetches it from there.
 - branches not fetched, and commits only a tag or a detached worktree has;
 - uncommitted changes and stashes, in every worktree and submodule;
 - a rebase or merge not finished;
-- a submodule's commits that no remote of it has (its tags count as its remote's);
+- a submodule's commits that no remote of it has;
 - and whatever could not be read, with why.
 
-For a project's folder that goes too, it is every commit that no remote has. Ignored files go
-unsaid: a `.env` or a build folder in the clone is deleted with it. So do other repositories that
-agents cloned into `~/projects`, which a purge deletes too. A file only the agent's own
-`~/.gitconfig` ignores counts as a change.
+For a project's folder that goes too, it is every commit that no remote has. Of the commits that
+only a tag has, in that folder or a submodule, it names those made there in the last 90 days:
+the others came with the tag.
+
+Ignored files go unsaid: a `.env` or a build folder in the clone is deleted with it. So do other
+repositories that agents cloned into `~/projects`, which a purge deletes too. A file only the
+agent's own `~/.gitconfig` ignores counts as a change.
 
 **The clone belongs to the container.** Anything that runs git in it, or reads its
 config, can run what the container put there (`core.fsmonitor`, hooks). Vendetta only

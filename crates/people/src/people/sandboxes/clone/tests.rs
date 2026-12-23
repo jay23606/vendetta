@@ -509,9 +509,250 @@ fn work_on_no_branch_is_read() {
     let running = world.loose("running");
     assert_eq!(running.changes[&outside], 0);
     assert!(running.unseen.is_empty());
-    // One git cannot read is not one with no changes.
+    // So it is with an ordinary folder in its place.
     std::fs::create_dir(&outside).unwrap();
+    assert_eq!(world.loose("running").changes[&outside], 0);
+    // One git cannot read is not one with no changes.
+    std::fs::write(Path::new(&outside).join(".git"), "").unwrap();
     world.answer("running").unwrap_err();
+}
+
+/// The files of a worktree that is none any more are the clone's own.
+#[test]
+fn files_of_a_worktree_without_its_git_file_are_read() {
+    let world = World::new();
+    world.make();
+    let tree = world.clone.join("tree");
+    let path = tree.display().to_string();
+    git(
+        &world.clone,
+        &["worktree", "add", "--quiet", "--detach", &path],
+    );
+    std::fs::write(tree.join("new.txt"), "").unwrap();
+    std::fs::remove_file(tree.join(".git")).unwrap();
+    for what in ["running", "stopped"] {
+        assert_eq!(world.loose(what).changes[&world.folder()], 4, "{what}");
+    }
+}
+
+/// An agent that shrinks the repository keeps the last stash, not its log.
+#[test]
+fn a_stash_whose_log_expired_is_read() {
+    let world = World::new();
+    world.make();
+    std::fs::write(world.clone.join("a.txt"), "changed\n").unwrap();
+    git(&world.clone, &["stash", "--quiet"]);
+    git(&world.clone, &["reflog", "expire", "--expire=now", "--all"]);
+    git(&world.clone, &["rev-parse", "--verify", "refs/stash"]);
+    assert_eq!(world.loose("running").stashes, 1);
+}
+
+/// A repository in `folder`, added to the clone as it is.
+fn embed(world: &World, folder: &str) -> PathBuf {
+    let nested = world.clone.join(folder);
+    std::fs::create_dir(&nested).unwrap();
+    git(&nested, &["init", "--quiet", "--initial-branch=main"]);
+    commit(&nested, folder);
+    git(&world.clone, &["add", folder]);
+    git(&world.clone, &["commit", "--quiet", "-m", "nested"]);
+    nested
+}
+
+/// Git only warns of some of these, or reads around them.
+#[test]
+fn what_git_cannot_read_whole_is_an_error() {
+    let missing = "1".repeat(40);
+    let write = |world: &World, file: &str, text: &str| {
+        let path = world.clone.join(".git").join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let tree = |world: &World| {
+        let tree = world.clone.join("tree").display().to_string();
+        let add = ["worktree", "add", "--quiet", "--detach", &tree];
+        git(&world.clone, &add);
+        std::fs::remove_dir_all(tree).unwrap();
+    };
+    type Damage<'a> = &'a dyn Fn(&World);
+    let damages: [(&str, Damage<'_>); 11] = [
+        ("empty branch", &|w| write(w, "refs/heads/work", "")),
+        ("empty tag", &|w| write(w, "refs/tags/v1", "")),
+        ("empty stash", &|w| write(w, "refs/stash", "")),
+        ("tag's commit", &|w| write(w, "refs/tags/v1", &missing)),
+        ("stash's commit", &|w| write(w, "refs/stash", &missing)),
+        ("HEAD's commit", &|w| write(w, "HEAD", &missing)),
+        ("worktree's empty HEAD", &|w| {
+            tree(w);
+            write(w, "worktrees/tree/HEAD", "");
+        }),
+        ("worktree's commit", &|w| {
+            tree(w);
+            write(w, "worktrees/tree/HEAD", &missing);
+        }),
+        ("submodule with no refs", &|w| {
+            write(w, "modules/lib/HEAD", "ref: refs/heads/main\n");
+            write(w, "modules/lib/objects/x", "");
+        }),
+        ("quoted name", &|w| drop(embed(w, "a \"b\""))),
+        ("repository elsewhere", &|w| {
+            let nested = embed(w, "nested");
+            std::fs::remove_dir_all(nested.join(".git")).unwrap();
+            std::fs::write(nested.join(".git"), "gitdir: /nonexistent/x\n").unwrap();
+        }),
+    ];
+    let mut read = Vec::new();
+    for (name, damage) in damages {
+        let world = World::new();
+        world.make();
+        damage(&world);
+        for what in ["running", "stopped"] {
+            read.extend(world.answer(what).ok().map(|_| (name, what)));
+        }
+        if name == "empty branch" {
+            read.extend(world.answer("").ok().map(|_| (name, "")));
+        }
+    }
+    assert!(read.is_empty(), "read as whole: {read:?}");
+}
+
+/// Git looks further up for a repository when a folder's own is damaged.
+#[test]
+fn a_repository_above_never_answers_for_the_clone() {
+    let world = World::new();
+    world.make();
+    let above = world.clone.parent().unwrap();
+    git(above, &["init", "--quiet"]);
+    std::fs::write(above.join(".gitignore"), "*\n").unwrap();
+    std::fs::write(world.clone.join("a.txt"), "changed\n").unwrap();
+    world.answer("running").unwrap();
+    std::fs::write(world.clone.join(".git/HEAD"), "").unwrap();
+    for what in ["", "running", "stopped"] {
+        assert!(world.answer(what).is_err(), "{what:?}");
+    }
+}
+
+/// As `core.preferSymlinkRefs` makes it.
+#[test]
+fn a_clone_whose_head_is_a_link_is_read() {
+    let world = World::new();
+    world.make();
+    let head = world.clone.join(".git/HEAD");
+    std::fs::remove_file(&head).unwrap();
+    std::os::unix::fs::symlink("refs/heads/main", &head).unwrap();
+    std::fs::write(world.clone.join("a.txt"), "changed\n").unwrap();
+    let changes = world.loose("running").changes;
+    assert_eq!(changes, [(world.folder(), 1)].into());
+}
+
+/// A remote's tag came with a fetch, off its branches too. One made here did not.
+#[test]
+fn commits_only_a_tag_has_are_read_where_they_were_made() {
+    let world = World::new();
+    world.make();
+    let nested = embed(&world, "nested");
+    let remote = world.repo.join("../remote").display().to_string();
+    let bare = [
+        "init",
+        "--quiet",
+        "--bare",
+        "--initial-branch=main",
+        &remote,
+    ];
+    git(&world.repo, &bare);
+    git(&nested, &["remote", "add", "origin", &remote]);
+    git(&nested, &["push", "--quiet", "origin", "main"]);
+    let maker = world.repo.join("../maker").display().to_string();
+    git(&world.repo, &["clone", "--quiet", &remote, &maker]);
+    git(Path::new(&maker), &["checkout", "--quiet", "--detach"]);
+    commit(Path::new(&maker), "release");
+    git(Path::new(&maker), &["tag", "v1"]);
+    git(Path::new(&maker), &["push", "--quiet", "origin", "v1"]);
+    git(&nested, &["fetch", "--quiet", "--tags", "origin"]);
+
+    let unpushed = || {
+        let folder = read_folder(&nested).unwrap().unpushed;
+        assert_eq!(world.loose("running").unpushed, folder);
+        folder
+    };
+    assert!(unpushed().is_empty());
+    git(&nested, &["checkout", "--quiet", "--detach"]);
+    let one = commit(&nested, "one");
+    let amend = ["commit", "--quiet", "--allow-empty", "--amend", "-m", "two"];
+    git(&nested, &amend);
+    let two = git(&nested, &["rev-parse", "HEAD"]);
+    git(&nested, &["tag", "backup"]);
+    // The HEAD and the tag have it: one commit all the same.
+    assert_eq!(unpushed(), [two.clone()].into());
+    git(&nested, &["checkout", "--quiet", "main"]);
+    assert_eq!(unpushed(), [two.clone()].into());
+    // Each way git makes one, in a worktree too.
+    let tree = world.repo.join("../tree").display().to_string();
+    git(&nested, &["worktree", "add", "--quiet", "--detach", &tree]);
+    let tree = Path::new(&tree);
+    commit(tree, "three");
+    git(tree, &["cherry-pick", "--allow-empty", &one]);
+    let picked = git(tree, &["rev-parse", "HEAD"]);
+    git(tree, &["merge", "--quiet", "--no-edit", &two]);
+    let merge = git(tree, &["rev-parse", "HEAD"]);
+    git(tree, &["tag", "tree"]);
+    git(tree, &["checkout", "--quiet", "--detach", "main"]);
+    let three = git(tree, &["rev-parse", &format!("{picked}~1")]);
+    assert_eq!(unpushed(), [two, three, picked, merge].into());
+    git(
+        &nested,
+        &["push", "--quiet", "origin", "tree:refs/heads/work"],
+    );
+    git(&nested, &["fetch", "--quiet", "origin"]);
+    assert!(unpushed().is_empty());
+}
+
+/// A worktree outside it stays, whatever is in its place now.
+#[test]
+fn only_what_is_in_a_projects_folder_is_read() {
+    let world = World::new();
+    let outside = world.repo.join("../outside");
+    let path = outside.display().to_string();
+    git(
+        &world.repo,
+        &["worktree", "add", "--quiet", "--detach", &path],
+    );
+    std::fs::write(outside.join("new.txt"), "").unwrap();
+    let nested = outside.join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    git(&nested, &["init", "--quiet"]);
+    commit(&nested, "nested");
+    git(&outside, &["add", "nested"]);
+    let own = git(&world.repo, &["rev-parse", "HEAD"]);
+    let repo = std::fs::canonicalize(&world.repo).unwrap();
+    let lost = Loose {
+        changes: [(repo.display().to_string(), 0)].into(),
+        unpushed: [own].into(),
+        ..Loose::default()
+    };
+    assert_eq!(read_folder(&world.repo).unwrap(), lost);
+    std::fs::remove_dir_all(&outside).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    assert_eq!(read_folder(&world.repo).unwrap(), lost);
+}
+
+/// A bundle of it says nothing of the commits it lacks, and no clone comes of it.
+#[test]
+fn a_shallow_repository_is_named_as_one() {
+    let world = World::new();
+    commit(&world.repo, "two");
+    let from = format!("file://{}", world.repo.display());
+    let shallow = world.repo.join("../shallow");
+    let path = shallow.display().to_string();
+    git(
+        &world.repo,
+        &["clone", "--quiet", "--depth", "1", &from, &path],
+    );
+    let into = world.repo.join("../shallow.bundle");
+    let error = bundle_all(&shallow, &into).unwrap_err().to_string();
+    let helps = format!("git -C {path} fetch --unshallow");
+    assert!(error.contains(&helps), "{error}");
+    git(&shallow, &["fetch", "--quiet", "--unshallow"]);
+    bundle_all(&shallow, &into).unwrap();
 }
 
 /// The owner's repository would name a commit that nothing has.
@@ -543,7 +784,10 @@ fn work_in_a_submodule_is_read() {
     );
     git(&world.clone, &["commit", "--quiet", "-m", "library"]);
     let inside = world.clone.join("vendor/lib");
-    let of = |loose: Loose| (loose.unpushed, loose.stashes, loose.changes.values().sum());
+    let of = |loose: Loose| {
+        let changes = loose.changes.values().sum::<usize>();
+        (loose.unpushed.len(), loose.stashes, changes)
+    };
     let read = || of(world.loose("running"));
     for at in ["main", "v1", &pinned] {
         git(&inside, &["fetch", "--quiet", "origin", at]);
@@ -563,14 +807,23 @@ fn work_in_a_submodule_is_read() {
     let without = ["submodule", "--quiet", "deinit", "vendor/lib"];
     git(&world.clone, &without);
     assert_eq!(read(), (1, 1, 0));
+    // Git says nothing of what is in its folder now.
+    std::fs::write(inside.join("notes"), "").unwrap();
+    assert_eq!(read(), (1, 1, 1));
+    std::fs::remove_file(inside.join("notes")).unwrap();
     // A repository added as it was has its git folder in it.
-    let nested = world.clone.join("nested");
-    std::fs::create_dir(&nested).unwrap();
-    git(&nested, &["init", "--quiet"]);
-    commit(&nested, "nested");
-    git(&world.clone, &["add", "nested"]);
-    git(&world.clone, &["commit", "--quiet", "-m", "nested"]);
+    embed(&world, "nested");
     assert_eq!(read(), (2, 1, 0));
+    embed(&world, "bibliothèque");
+    assert_eq!(read(), (3, 1, 0));
+    // Another repository's worktree: that one has its commits.
+    let tree = world.clone.join("tree");
+    let path = tree.display().to_string();
+    git(&library, &["worktree", "add", "--quiet", "--detach", &path]);
+    git(&world.clone, &["add", "tree"]);
+    git(&world.clone, &["commit", "--quiet", "-m", "tree"]);
+    std::fs::write(tree.join("new"), "").unwrap();
+    assert_eq!(read(), (3, 1, 1));
 }
 
 /// What was not committed is only in the rebase's own folder.
@@ -633,18 +886,21 @@ fn the_users_git_settings_change_nothing() {
     assert_eq!(changes(&home), 2);
 }
 
-/// Its path takes two lines of an answer.
+/// Its path takes two lines of an answer, or has what is between a branch and
+/// its commit.
 #[test]
-fn a_worktree_whose_path_has_a_line_break_is_not_nothing() {
-    let world = World::new();
-    world.make();
-    let tree = format!("{}/../new\nline", world.folder());
-    git(
-        &world.clone,
-        &["worktree", "add", "--quiet", "--detach", &tree],
-    );
-    std::fs::write(Path::new(&tree).join("new.txt"), "").unwrap();
-    world.read(true).unwrap_err();
+fn a_worktree_whose_path_has_a_line_break_or_a_tab_is_not_nothing() {
+    for name in ["new\nline", "a\ttab"] {
+        let world = World::new();
+        world.make();
+        let tree = format!("{}/../{name}", world.folder());
+        git(
+            &world.clone,
+            &["worktree", "add", "--quiet", "--detach", &tree],
+        );
+        std::fs::write(Path::new(&tree).join("new.txt"), "").unwrap();
+        assert!(world.read(true).is_err(), "{name:?}");
+    }
 }
 
 /// Wherever it is cut: none of its answers is the start of another.
@@ -676,6 +932,8 @@ fn an_answer_cut_short_is_never_taken_for_a_whole_one() {
         "clone\nunpushed\nend\n",
         "clone\nunfinished x\nend\n",
         "clone\nchanges 1 /a\u{1b}[31m\nend\n",
+        "clone\nchanges 1 /a\tb\nend\n",
+        "clone\nabc\trefs/heads/x\nend\n",
         "none\nclone\nend\n",
         "end\n",
         "\nend\n",
@@ -777,7 +1035,12 @@ fn a_branch_whose_commit_is_not_here_is_unfetched() {
     // The owner looks at it for a while, and then at something else.
     git(&world.repo, &["checkout", "--quiet", "--detach", &new]);
     assert_eq!(unknown_heads(&world.repo, &heads).unwrap(), ["work"]);
+    // Of many, those alone, one that is nowhere here too.
+    let gone = "1".repeat(40);
+    let lacks = || lacking(&world.repo, &[&known, &gone, &new]);
+    assert_eq!(lacks(), [gone.as_str(), new.as_str()]);
     git(&world.repo, &["branch", "mine", &new]);
+    assert_eq!(lacks(), [gone.as_str()]);
     assert!(unknown_heads(&world.repo, &heads).unwrap().is_empty());
     for bad in [
         "fatal: not a git repository",

@@ -755,7 +755,7 @@ fn fetched(repo: &Path) -> Result<Vec<(String, String, String)>> {
 pub(super) fn set_aside(repo: &Path) -> Result<()> {
     let mut kept = Vec::new();
     for (commit, reference, name) in fetched(repo)? {
-        if clone::held(repo, &[&commit], &[&format!("{SANDBOX_REFS}*")], &[]) {
+        if clone::held(repo, &commit, &[&format!("{SANDBOX_REFS}*")], &[]) {
             continue;
         }
         let own = format!("{name}-{}", &commit[..12]);
@@ -850,7 +850,7 @@ pub(super) fn fetch_from(repo: &Path, from: Option<&str>) -> Result<Fetched> {
     let moving: Vec<&str> = moved.iter().map(|(_, reference, _)| *reference).collect();
     for (commit, reference, name) in gone {
         let others = [&moving[..], &[reference]].concat();
-        if clone::held(repo, &[commit], &others, &commits) {
+        if clone::held(repo, commit, &others, &commits) {
             reading(&["update-ref", "-d", reference, commit])?;
         } else {
             kept.push(name.to_owned());
@@ -858,7 +858,7 @@ pub(super) fn fetch_from(repo: &Path, from: Option<&str>) -> Result<Fetched> {
     }
     let rewritten = moved
         .into_iter()
-        .filter(|(commit, ..)| !clone::held(repo, &[commit], &moving, &commits))
+        .filter(|(commit, ..)| !clone::held(repo, commit, &moving, &commits))
         .map(|(commit, _, name)| (name.to_owned(), commit.to_owned()))
         .collect();
     for (old, new) in kept
