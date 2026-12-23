@@ -15,8 +15,6 @@ pub(super) use calls::{
 pub(super) const MAX_READS: usize = 2000;
 /// A queued reply the session replaces with the running turns' held live edits when it sends.
 pub(super) const HELD_EDITS: &str = "held_edits";
-/// A queued `older` request the session replaces with its page when it sends.
-const OLDER: &str = "older";
 
 /// What a queued reply sends, read under the lock its connection's waiting events are taken
 /// under and sent after them: it neither holds what an event still to come reports as new, nor
@@ -26,7 +24,8 @@ pub(super) fn when_sent(state: &crate::app::State, connection: u64, payload: Val
         // Only while the connection still has them on.
         Some(HELD_EDITS) if state.live_diffs(connection) => state.held_edit_frames(),
         Some(HELD_EDITS) => Vec::new(),
-        Some(OLDER) => serde_json::from_value(payload)
+        // An `older` request, replaced by its page.
+        Some("older") => serde_json::from_value(payload)
             .map(|request| state.older(request))
             .into_iter()
             .collect(),
@@ -108,7 +107,7 @@ pub(super) fn handle(
             "ping" => Ok(Some(wire::tagged("pong", &wire::Bare {}))),
             // A client's copy a `progress` event did not apply to.
             "get_message" => requests::handle_get_message(shared, value),
-            OLDER => requests::handle_older(shared, connection, value),
+            "older" => requests::handle_older(shared, connection, value),
             "tool_detail" => requests::handle_tool_detail(shared, connection, value),
             "retry_history" => requests::handle_retry_history(shared, value),
             "send" => requests::handle_send(shared, connection, device, value),
