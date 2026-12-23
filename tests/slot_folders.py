@@ -338,6 +338,70 @@ def stuck(directory):
     freed(locks)
 
 
+# Has a port, and is slow to end (`large`, `killed`), has a name cut in the middle of a letter, or goes on
+# without its first thread.
+HOLDS = r"""
+import ctypes, mmap, platform, socket, sys, threading, time
+kind = sys.argv[1]
+server = socket.create_server(('127.0.0.1', 0))
+if kind in ('large', 'killed'):
+    memory = mmap.mmap(-1, 1 << 29, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS)
+    if hasattr(mmap, 'MADV_NOHUGEPAGE'):
+        memory.madvise(mmap.MADV_NOHUGEPAGE)
+    for page in range(0, len(memory), mmap.PAGESIZE):
+        memory[page] = 1
+if kind == 'named':
+    with open('/proc/self/comm', 'wb') as file:
+        file.write('fourteen-bytes\u00e9'.encode())
+if kind == 'threads':
+    threading.Thread(target=threading.Event().wait).start()
+print(server.getsockname()[1], flush=True)
+if kind == 'threads':
+    ctypes.CDLL(None).syscall({'x86_64': 60}.get(platform.machine(), 93), 0)
+time.sleep(300)  # sleep-ok: tests/slot ends it
+"""
+
+# Leaves one of each kind; `killed` is ending by itself when this ends.
+PORTS = r"""
+import os, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import procs, reaper
+left = {kind: subprocess.Popen([sys.executable, '-c', sys.argv[2], kind], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for kind in sys.argv[3:]}
+for kind, process in left.items():
+    print(kind, process.pid, process.stdout.readline().strip(), flush=True)
+while 'threads' in left and procs.stat(left['threads'].pid)[0] != 'Z':
+    pass
+reaper.orphaned_servers()
+assert all(procs.alive(process.pid) for process in left.values())
+if 'killed' in left:
+    left['killed'].kill()
+os._exit(0)
+"""
+
+
+def ports(directory):
+    """A leftover's port is free when the slot is, however long its end takes."""
+    locks, errors = directory / 'locks-ports', directory / 'ports'
+    kinds = ['large'] if EXTRA or sys.platform != 'linux' else ['large', 'killed', 'named', 'threads']
+    with open(errors, 'w') as file:
+        done = subprocess.run([str(ROOT / 'tests/slot'), '--gate', sys.executable, '-c', PORTS, str(ROOT / 'tests/fixtures'),
+                               HOLDS, *kinds], cwd=directory, env=slot_env(locks), stdout=subprocess.PIPE, stderr=file,
+                              text=True, timeout=PATIENCE)
+    freed(locks)
+    taken = []
+    for kind, _, port in map(str.split, done.stdout.splitlines()):
+        try:
+            socket.create_server(('127.0.0.1', int(port))).close()
+        except OSError:
+            taken.append(kind)
+    said = errors.read_text()
+    assert done.returncode == 0 and len(done.stdout.splitlines()) == len(kinds), (done, said)
+    assert not taken, f'the slot is free, the port not yet: {taken}'
+    for kind, pid, _ in map(str.split, done.stdout.splitlines()):
+        assert not procs.alive(int(pid)) and (kind == 'killed' or f'{pid} ' in said), (kind, said)
+
+
 def nested(directory):
     """A check run inside another ends nothing of the outer one's, which its own tests/slot does."""
     inner = (f'"$PYTHON" -c "$STAY" </dev/null >/dev/null 2>&1 & "{ROOT}/tests/slot" --light true; '
@@ -377,11 +441,14 @@ def main():
 
 
 def ended():
-    child = subprocess.Popen([sys.executable, '-c', ''])
-    os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
-    assert not procs.alive(child.pid), 'one that has ended, though nobody waited for it yet'
-    child.wait()
-    assert not procs.alive(child.pid) and procs.alive(os.getpid())
+    child = subprocess.Popen([sys.executable, '-c', 'input()'], stdin=subprocess.PIPE)
+    assert procs.alive(child.pid)
+    child.stdin.write(b'\n')
+    child.stdin.close()
+    limit = time.monotonic() + PATIENCE / 2
+    while procs.alive(child.pid):
+        assert time.monotonic() < limit, 'one that has ended counts as running until it is waited for'
+    assert child.returncode is None and child.wait() == 0 and not procs.alive(child.pid)
 
 
 def checks():
@@ -493,7 +560,7 @@ def checks():
         # Side by side: each has lock files of its own.
         temp = Path(directory)
         with ThreadPoolExecutor() as pool:
-            cases = [pool.submit(leaves, temp, 'build')]
+            cases = [pool.submit(leaves, temp, 'build'), pool.submit(ports, temp)]
             if not EXTRA:
                 cases += [pool.submit(leaves, temp, kind) for kind in KINDS if kind != 'build']
                 cases += [pool.submit(cut_off, temp, how, ['--integration'])

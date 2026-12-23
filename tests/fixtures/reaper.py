@@ -112,11 +112,9 @@ def _marked(name, token):
         try:
             if entry.stat().st_uid != uid:
                 continue
-            with open(f'/proc/{entry.name}/environ', 'rb') as file:
-                environ = file.read()
-            if marker not in environ.split(b'\0'):
+            if marker not in procs.environ(entry.name).split(b'\0'):
                 continue
-            comm = Path(f'/proc/{entry.name}/comm').read_text().strip()
+            comm = Path(f'/proc/{entry.name}/comm').read_text(errors='replace').strip()
             called = os.path.basename(Path(f'/proc/{entry.name}/cmdline').read_bytes().split(b'\0')[0]).decode(errors='replace')
         except OSError:
             continue
@@ -129,18 +127,24 @@ def _marked(name, token):
 def kill_marked(name, token, grace=GRACE):
     """Stops every process of this user whose environment has `name=token`: SIGTERM once,
     as a second one cuts some programs' cleaning up short, then SIGKILL `grace` seconds later.
-    Returns the command name of each process it signalled, by PID. After `grace` twenty times over, a
-    minute, it names what something without the mark keeps starting, and leaves it."""
+    Returns the command name of each process it signalled, by PID, once they have ended and what they
+    held is free. After `grace` twenty times over, a minute, it names those that do not end, or that
+    something without the mark keeps starting, and leaves them."""
     signalled, asked, killed, began = {}, {}, {}, None
-    while found := _marked(name, token):
+    while True:
+        found = _marked(name, token)
         # Each has its own time: `ps` can take seconds on a loaded Mac, and miss one at first.
         now = time.monotonic()
-        began = began or now
-        if now - began > 20 * grace:
-            print(f'gave up on processes that keep coming: {", ".join(sorted(set(found.values())))}', file=sys.stderr)
+        if began is None:
+            # One of these may have had the mark: what it was is not to be seen any more.
+            began, ending = now, procs.ending()
+        # One that is ending shows no mark, and still has its ports.
+        left = {pid: comm for pid, comm in signalled.items() if pid not in found and procs.alive(pid)} | found
+        if not left and not (now - began <= grace and any(map(procs.alive, ending))):
             break
-        if all(now - killed.get(pid, now) > 2 for pid in found):
-            break  # They cannot be.
+        if now - began > 20 * grace:
+            print(f'gave up on processes that do not end or keep coming: {", ".join(sorted(set(left.values())))}', file=sys.stderr)
+            break
         for pid, comm in found.items():
             if pid not in asked:
                 number, asked[pid] = signal.SIGTERM, now
@@ -192,7 +196,7 @@ def _sockets():
         try:
             if entry.stat().st_uid != uid:
                 continue
-            comm = Path(f'/proc/{entry.name}/comm').read_text().strip()
+            comm = Path(f'/proc/{entry.name}/comm').read_text(errors='replace').strip()
             if comm not in ('tmux: server', 'ssh'):
                 continue
             argv = [os.fsdecode(word) for word in
@@ -227,20 +231,16 @@ def ssh_masters(folder):
 
 
 def _stop(pids, grace=3.0):
-    """SIGTERM, then SIGKILL to those still running after `grace` seconds."""
-    for pid in pids:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            pass
-    deadline = time.monotonic() + grace
-    while time.monotonic() < deadline and any(procs.alive(pid) for pid in pids):
-        time.sleep(0.1)
-    for pid in pids:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except OSError:
-            pass
+    """SIGTERM, then SIGKILL to those still running after `grace` seconds, which have as long to end."""
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        for pid in pids:
+            try:
+                os.kill(pid, number)
+            except OSError:
+                pass
+        deadline = time.monotonic() + grace
+        while (pids := [pid for pid in pids if procs.alive(pid)]) and time.monotonic() < deadline:
+            time.sleep(0.1)
 
 
 def end_ssh_masters(folder, grace=5.0):
@@ -252,7 +252,7 @@ def end_ssh_masters(folder, grace=5.0):
         subprocess.run(['ssh', '-F', '/dev/null', '-o', f'ControlPath={socket}', '-O', 'exit', 'fixture'],
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False)
     deadline = time.monotonic() + grace
-    while time.monotonic() < deadline and ssh_masters(folder):
+    while time.monotonic() < deadline and (any(procs.alive(pid) for pid, _ in found) or ssh_masters(folder)):
         time.sleep(0.1)
     stopped = ssh_masters(folder)
     _stop([pid for pid, _ in stopped])
@@ -306,6 +306,8 @@ if __name__ == '__main__':
         else:
             os.execvp(sys.argv[2], sys.argv[2:])
     elif sys.argv[1:] == ['sweep']:
+        # A socket's path may be no text.
+        sys.stdout.reconfigure(errors='backslashreplace')
         if not sweep(verbose=True):
             print('no orphaned fixture tmux servers or SSH masters')
     else:
