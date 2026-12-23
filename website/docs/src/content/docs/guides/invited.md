@@ -93,8 +93,4 @@ itself.
   who shared it.
 - **Get a timer or an alarm from an agent.** An agent here can't ring your phone.
 
-To leave a shared project, ask the person who shared it to take you out.
-
-## More, if you want it
-
-**More** at the foot of the app has your history, schedules, and settings. You never need them.
+To leave a shared project, ask the person who shared it.

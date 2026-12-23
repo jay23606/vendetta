@@ -1408,9 +1408,10 @@ while they run as one plain message.
 
 ### Providers
 
-What a person connects is plugin UI ([Plugin UI](#plugin-ui), [slots](dev/plugin-ui-providers.md)):
-`vendetta providers` reads each `connections` contribution's page, and lists what each
-`new_project` contribution offers. The apps draw neither. No client names a provider.
+What a person connects is plugin UI ([Plugin UI](#plugin-ui), [slots](dev/plugin-ui-providers.md)),
+which `vendetta providers` reads: `connect` and `disconnect` each `connections`
+contribution, `items` each `new_project` one. The apps draw neither slot. No client names
+a provider.
 
 The `provider` node: `{name, description?, icon: {symbol?|image?}, origin: "own"|"admin",
 state: {status, account?, detail?, flow?}, actions: [{id, on}], items?}`.
