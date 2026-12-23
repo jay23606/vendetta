@@ -256,7 +256,7 @@ def main():
 
         # Its conversation cannot be resumed once it has stopped: said, and no restart is waited for.
         agent = idle(other_than=after['pid'])
-        locks = [open(path, 'w') for path in (root / 'state').rglob('conversation-launches/conversation-*.lock')]
+        locks = [open(path, 'w') for path in (root / 'state').rglob('conversation-launches/*.lock')]
         assert locks, 'No restart recorded its resume'
         for held in locks:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
