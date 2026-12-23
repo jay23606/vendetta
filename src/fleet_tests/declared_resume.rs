@@ -242,11 +242,21 @@ fn a_declared_agent_on_another_worker_resumes_its_conversation_after_a_quiet_wee
 
     // Pictures A drew for conversations of its fleet: B's stay but for the one
     // it does not have, and one of a worker that is in no fleet goes.
+    // One its process left there is recorded alone.
+    let left = vendetta_protocol::worker_key(id, &b.0.left_for(&other)).unwrap();
+    let listing = a.call("list_history", json!({"conversation_keys": [left]}));
+    assert_eq!(listing["entries"], json!([]), "{listing}");
+    assert_eq!(
+        listing["recorded"],
+        json!([{"conversation_key": left}]),
+        "{listing}"
+    );
     let made_up = vendetta_protocol::conversation_key("b", "fixture", 1, "1", "made-up");
     let of = |worker: &str| vendetta_protocol::worker_key(worker, &made_up).unwrap();
     let keys = [
         both[0].clone(),
         both[1].clone(),
+        left.clone(),
         of(id),
         of("00112233aabbccdd"),
         made_up.clone(),
@@ -277,6 +287,29 @@ fn a_declared_agent_on_another_worker_resumes_its_conversation_after_a_quiet_wee
             .iter()
             .map(|entry| !entry["picture"].is_null())
             .collect();
-        assert_eq!(drawn, [true, true, false, false, false], "{left:?}");
+        assert_eq!(drawn, [true, true, true, false, false, false], "{left:?}");
     });
+
+    // B leaves, the only other worker: it holds none of them any more. Until
+    // A hears of it, B is one that gave no answer, and that is not known.
+    b.0.run(|| crate::worker::coordinator::leave(Some(b.0.config().to_owned())))
+        .unwrap();
+    let held = || {
+        a.0.run(|| {
+            let terminals =
+                vendetta_agents::terminals::terminal::open(Some(a.tmux_socket().to_owned()))
+                    .unwrap();
+            let mut control = crate::control::methods::Control::new(terminals);
+            let live = crate::worker::fleet::live_agents(&mut control);
+            crate::worker::fleet::held(&mut control, &live, &both)
+        })
+    };
+    wait(
+        || "A knows B left".into(),
+        || {
+            let held = held()?;
+            assert!(held.is_empty(), "{held:?}");
+            Some(())
+        },
+    );
 }

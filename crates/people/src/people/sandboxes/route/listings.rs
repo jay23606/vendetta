@@ -570,6 +570,18 @@ fn sandbox_named(link: &Link, keys: &[&str]) -> Result<Named> {
     }
 }
 
+/// The conversations `list_history`'s `args` name by key.
+fn named_in(args: &Value) -> Vec<&str> {
+    crate::people::remote::keys_in(args, &["conversation_key", "conversation_keys"])
+}
+
+/// Whether `list_history`'s `args` name a sandbox's conversation.
+pub(super) fn names_a_sandbox(args: &Value) -> bool {
+    named_in(args)
+        .iter()
+        .any(|key| sandbox_identity(key).is_some())
+}
+
 pub(super) fn list_history(
     control: &mut dyn Handle,
     links: &Arc<Links>,
@@ -578,7 +590,7 @@ pub(super) fn list_history(
     let mut listing = control.call("list_history", args.clone())?;
     let limit = args["limit"].as_u64().unwrap_or(256).clamp(1, 2000) as usize;
     let mut added = Vec::new();
-    let named = crate::people::remote::keys_in(args, &["conversation_key", "conversation_keys"]);
+    let named = named_in(args);
     let mut linked = std::collections::BTreeSet::new();
     for link in links.all() {
         let (state, entries) = if named.is_empty() {

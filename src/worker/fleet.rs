@@ -689,53 +689,79 @@ pub(crate) fn sweep_pictures(
 ) {
     let mut live: Option<Live> = None;
     sweep.run(|keys| {
-        let (here, elsewhere) = live.get_or_insert_with(|| live_agents(control));
-        let worker = worker_identity(keys.first()?).map(|(id, _)| id);
-        let live = match worker {
-            None => here.as_ref()?,
-            // One that left the fleet has none any more.
-            Some(id) if left_the_fleet(id) => return Some(HashSet::new()),
-            Some(id) => elsewhere.get(id)?,
-        };
-        let args = json!({"conversation_keys": keys});
-        let listing = match worker {
-            None => control.call_inner("list_history", args),
-            Some(_) => named_history(control, &link()?, &args),
-        }
-        .ok()?;
-        (listing["incomplete"] != true).then(|| {
-            conversations_in(&listing["entries"])
-                .chain(conversations_in(&listing["recorded"]))
-                .chain(live.clone())
-                .collect()
-        })
+        let live = live.get_or_insert_with(|| live_agents(control));
+        held(control, live, keys)
     });
 }
 
-/// Whether the coordinator names other workers and `id` is none of them.
-fn left_the_fleet(id: &str) -> bool {
-    let enrolled = enrolled();
-    !enrolled.is_empty() && enrolled.iter().all(|(other, _)| other != id)
+/// Which conversations the place that has `keys`, all of one place, holds,
+/// live or recorded at any age; `None` when that is not certain.
+pub(crate) fn held(control: &mut Control, live: &Live, keys: &[String]) -> Option<HashSet<String>> {
+    let worker = worker_identity(keys.first()?).map(|(id, _)| id);
+    let running = match worker {
+        None => live.here.as_ref()?,
+        Some(id) => match live.elsewhere.get(id) {
+            Some(running) => running,
+            // One that left the fleet has none any more.
+            None => return (!live.fleet.as_ref()?.contains(id)).then(HashSet::new),
+        },
+    };
+    let args = json!({"conversation_keys": keys});
+    let listing = match worker {
+        None => control.call_inner("list_history", args),
+        Some(_) => named_history(control, &link()?, &args),
+    }
+    .ok()?;
+    (listing["incomplete"] != true).then(|| {
+        conversations_in(&listing["entries"])
+            .chain(conversations_in(&listing["recorded"]))
+            .chain(running.iter().cloned())
+            .collect()
+    })
 }
 
-/// The live conversations of this worker with its sandboxes, `None` when they
-/// could not be listed, and of each other worker that answered, by its id.
-type Live = (Option<HashSet<String>>, HashMap<String, HashSet<String>>);
+/// The live conversations everywhere, and who may have others.
+pub(crate) struct Live {
+    /// This worker's with its sandboxes'; `None` when they could not be listed.
+    here: Option<HashSet<String>>,
+    /// Each other worker's that answered, by its id.
+    elsewhere: HashMap<String, HashSet<String>>,
+    /// The other workers of the fleet, by id, whether or not they answered;
+    /// `None` while that is not known.
+    fleet: Option<HashSet<String>>,
+}
 
 /// The live conversations everywhere: one that just started may be in no
 /// history yet.
-fn live_agents(control: &mut Control) -> Live {
+pub(crate) fn live_agents(control: &mut Control) -> Live {
     let here = control
         .call_inner("list_agents", json!({}))
         .ok()
         .map(|listing| conversations_in(&listing["agents"]).collect());
-    let elsewhere = link()
-        .map(|link| fleet(&link, "list_agents", &json!({})))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(id, _, listing)| (id, conversations_in(&listing["agents"]).collect()))
-        .collect();
-    (here, elsewhere)
+    let listed = link().map(|link| listed(&link, "list_agents", &json!({})));
+    // Read after the listing: a worker that joined since the last sync is in
+    // the coordinator's answer alone, one not linked now in the sync alone.
+    let mut fleet = vendetta_projects::projects::registry::fleet_workers();
+    let mut elsewhere = HashMap::new();
+    match listed {
+        Some(Ok((answered, failed))) => {
+            if let Some(fleet) = &mut fleet {
+                fleet.extend(failed.into_iter().map(|worker| worker.id));
+            }
+            for (id, _, listing) in answered {
+                elsewhere.insert(id, conversations_in(&listing["agents"]).collect());
+            }
+        }
+        Some(Err(_)) => fleet = None,
+        // Without a link, only a worker that joined no coordinator can tell.
+        None if vendetta_projects::projects::registry::coordinated() => fleet = None,
+        None => {}
+    }
+    Live {
+        here,
+        elsewhere,
+        fleet,
+    }
 }
 
 /// The keys of the conversations a listing's `entries` are of.

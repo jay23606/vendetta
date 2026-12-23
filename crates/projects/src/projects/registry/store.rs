@@ -5,7 +5,7 @@ use super::records::{Change, set_in};
 use super::{Saved, announce, forget_cached, publish, read, update_in};
 use anyhow::{Result, bail, ensure};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::Path,
 };
 use vendetta_protocol::rpc::{
@@ -202,6 +202,28 @@ pub fn fleet_places() -> Vec<WorkerPlace> {
     read(&vendetta_protocol_rt::state_directory())
         .map(|saved| saved.places)
         .unwrap_or_default()
+}
+
+/// The ids of the other workers that joined this one's coordinator, as last
+/// synced: none while alone, `None` while that is not known.
+pub fn fleet_workers() -> Option<HashSet<String>> {
+    if !vendetta_base::enrollment::directory()
+        .join("enrollment.json")
+        .try_exists()
+        .ok()?
+    {
+        return Some(HashSet::new());
+    }
+    let saved = read(&vendetta_protocol_rt::state_directory()).ok()?;
+    // Each sync says this worker's own name, so without one none came yet.
+    (!saved.me.is_empty()).then(|| {
+        saved
+            .places
+            .into_iter()
+            .map(|place| place.worker)
+            .filter(|id| !id.is_empty())
+            .collect()
+    })
 }
 
 /// Each project's bindings as the coordinator holds them, by id: none while alone.
