@@ -38,6 +38,10 @@ fn entry(text: &str) -> HistoryEntry {
         thinking: true,
         anchor: Some("a".into()),
         hidden: false,
+        interrupted: false,
+        error: true,
+        record: Some("r".into()),
+        joined: true,
     }
 }
 
@@ -69,6 +73,7 @@ impl Harness for Echo {
                 image_refs: vec!["ref".into()],
                 final_reference: None,
                 schedule_run: Some("run".into()),
+                error: true,
             }],
             has_more: true,
             reset: false,
@@ -424,6 +429,7 @@ fn every_call_answers_over_the_socket_as_in_process() {
             reasoning: false,
             hidden: false,
         },
+        started_ms: Some(1),
     };
     let titles = [TitleQuery {
         session_id: "s1".into(),
@@ -752,6 +758,7 @@ fn answers_past_their_caps_are_refused_on_both_sides() {
         session: session("huge"),
         limit: 1,
         content: HistoryContent::default(),
+        started_ms: None,
     };
     let error = error_text(remote.history(&read).unwrap_err());
     assert!(error.starts_with("invalid: history's answer of"), "{error}");
