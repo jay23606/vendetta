@@ -793,7 +793,7 @@ def gate(before):
             if isinstance(entry.get('exclusive'), str):
                 print(f'      exclusive: one at a time with other {entry["exclusive"]} checks')
             elif entry.get('exclusive'):
-                print('      exclusive: runs alone')
+                print('      exclusive: runs alone among its kind (web, iOS, the others)')
             if entry.get('dirs') == 'real':
                 print('      dirs: the real XDG folders, for rootless Podman')
             if entry.get('note'):

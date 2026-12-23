@@ -6,7 +6,7 @@
 # cargo checks and entries that name it exactly; `before`
 # names [before] commands it needs first; `needs` is what the host must have; `note`
 # is how to run it; `within = "RUN"` skips it when the entry RUN, which checks all it does, is
-# selected too; `exclusive = true` runs it alone, `exclusive = "NAME"` one at a time among checks naming NAME (tests/slot says why); `timeout = SECONDS`
+# selected too; `exclusive = true` runs it alone among its kind (web, iOS, the others), `exclusive = "NAME"` one at a time among checks naming NAME (tests/slot says why); `timeout = SECONDS`
 # stops it as failed past that (by default three times its usual time, at least 30 minutes); `rerun` is
 # what runs again alone when it fails: its failed tests, not the whole suite; `dirs = "real"`
 # keeps the real XDG folders, for a check that runs rootless Podman (every other gets its own). A test with no
@@ -90,7 +90,7 @@ note = "tests/slot --integration: each check's own XDG folders, the desktop link
 [[test]]
 run = "python3 tests/slot_order.py"
 paths = ["tests/slot", "tests/fixtures/slot_hold.py", "tests/fixtures/slot_queue.py", "tests/fixtures/procs.py", "tests/fixtures/reaper.py", "tests/slot_order.py"]
-note = "A free slot goes to whoever waited longest, past waiters killed, stopped or waiting for a resource of their own, whatever slot count each came with; one that runs alone does, of any kind; nested ones never wait for their outer one."
+note = "A free slot goes to whoever waited longest, past waiters killed, stopped or waiting for a resource of their own, whatever slot count each came with; one that runs alone does so among its kind; nested ones never wait for their outer one."
 
 [[test]]
 run = "python3 tests/own_folders_stale.py"
@@ -845,7 +845,7 @@ note = "On its own `E2E_MOCK_PORT` and `E2E_WEB_PORT` when other agents run it t
 [[test]]
 run = "cd web && bun run e2e e2e/chat-perf.spec.ts --project=chrome"
 tier = "nightly"
-exclusive = true  # timing; the full suite leaves it out
+exclusive = true  # timing, beside no other web check; the full suite leaves it out
 paths = []
 before = ["web"]
 needs = "Chrome"
@@ -853,7 +853,7 @@ needs = "Chrome"
 [[test]]
 run = "cd web && bun run e2e e2e/diff-perf.spec.ts --project=chrome"
 tier = "nightly"
-exclusive = true  # timing; the full suite leaves it out
+exclusive = true  # timing, beside no other web check; the full suite leaves it out
 paths = []
 before = ["web"]
 needs = "Chrome"

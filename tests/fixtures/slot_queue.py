@@ -4,23 +4,21 @@
 
 The slot is the first of the lock files NAME in DIR that is free. Whoever has waited longest for POOL gets
 it. How many slots there are can differ from one waiter to the next (VENDETTA_SLOTS), so each leaves the
-slots that one before it could use to that one, and may take those beyond. With the slot come, all or none:
+slots that one before it could use to that one, and may take those beyond. The order holds within POOL: a
+resource that waiters of two want goes to either. With the slot come, all or none:
 
     --own NAME      a lock only some want (a resource, a checkout): while it is taken, those waiting
-                    for it hold up nobody else; again for more, as the next
+                    for it hold up nobody else; again for more
     --shared NAME   a lock held together with others who share it
-    --after NAME    nobody may hold this lock just then; it is not taken
-    --alone NAME    such a lock, held by nobody else: this one runs alone, and nobody in its line passes it
-    --first NAME    a lock kept from the moment it is this one's turn: it keeps out a tests/slot that
-                    knows no line (another checkout's)
-    --line NAME     those of several pools wait in one line, for one that runs alone among them
+    --alone NAME    such a lock, held by nobody else: this one runs alone, and nobody passes it
     --calm          the host is not too busy for a test that measures time, or 2 minutes passed
     --ports         the web's ports in the command's environment are the slot's own
     --ctype=VALUE   LC_CTYPE as the caller has it: Python sets its own
 
-A waiter's place is an empty file in DIR/line-NAME, named by when it came and what it wants, which it locks
+A waiter's place is an empty file in DIR/line-POOL, named by when it came and what it wants, which it locks
 and touches each time it asks. A killed one loses the lock, and its file is removed; one that is stopped or
-frozen stops touching it, and is passed until it goes on, as is one whose name says nothing here. Until its turn a waiter holds none of the locks.
+frozen stops touching it, and is passed until it goes on, as is one whose name says nothing here. Until its
+turn a waiter holds none of the locks.
 
 It says what it waits for on stderr, or in the file VENDETTA_SLOT_SAYS names (tests/run.py's)."""
 
@@ -96,12 +94,12 @@ def busy():
 
 
 class Line:
-    def __init__(self, folder, name, pool, own, slots):
-        self.folder, self.pool, self.own, self.slots = folder, pool, own, slots
-        self.line = folder / f'line-{name}'
+    def __init__(self, folder, pool, own, slots):
+        self.folder, self.own = folder, own
+        self.line = folder / f'line-{pool}'
         self.line.mkdir(exist_ok=True)
         # The monotonic clock is one for all processes, and no change of the time of day reorders them.
-        self.path = self.line / f'{time.monotonic_ns():020}-{os.getpid()}-{slots}-{",".join((pool, *own))}'
+        self.path = self.line / f'{time.monotonic_ns():020}-{os.getpid()}-{slots}-{",".join(own)}'
         while True:
             self.place = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o666)
             fcntl.flock(self.place, fcntl.LOCK_EX)
@@ -122,27 +120,21 @@ class Line:
         os.close(self.place)
 
     def look(self):
-        """How many are before this one in its way, how many slots they leave to nobody after them, and
-        whether one more is silent."""
+        """How many are before this one, and how many slots they leave to nobody after them."""
         now = self.touch()
-        before, claimed, silent = 0, 0, False
+        before, claimed = 0, 0
         for name in sorted(os.listdir(self.line)):
             if name >= self.path.name:
                 break
             # What is there may be another version's, or no waiter's at all.
-            path, known = self.line / name, re.fullmatch(r'\d+-\d+-(\d+)-([^,]+),?(.*)', name)
+            path, known = self.line / name, re.fullmatch(r'\d+-\d+-(\d+)-(.*)', name)
             with contextlib.suppress(OSError):
                 if free(path, 0):
                     path.unlink()
-                elif not known:
-                    continue
-                elif abs(now - path.stat().st_mtime) > SILENT:
-                    silent = True
-                elif known[2] != self.pool and ALL not in (int(known[1]), self.slots):
-                    continue
-                elif all(own in self.own or free(self.folder / own) for own in known[3].split(',') if own):
+                elif known and abs(now - path.stat().st_mtime) <= SILENT and all(
+                        own in self.own or free(self.folder / own) for own in known[2].split(',') if own):
                     before, claimed = before + 1, max(claimed, int(known[1]))
-        return before, claimed, silent
+        return before, claimed
 
 
 def called(name):
@@ -162,11 +154,10 @@ def say(what):
 def wait(asked):
     """Waits for the slot; its number, from 1. The locks stay open in this process."""
     folder, came, own = asked.folder, time.monotonic(), asked.own
-    line = Line(folder, asked.line or asked.pool, asked.pool, own, ALL if asked.alone else len(asked.names))
-    first, said, pause = None, set(), min(ASK, 0.05)
-    alone = 'a test that runs alone to end'
+    line = Line(folder, asked.pool, own, ALL if asked.alone else len(asked.names))
+    said, pause = set(), min(ASK, 0.05)
 
-    def take(slots, silent, got):
+    def take(slots, got):
         """What this one still waits for; None once `got` has all the locks, by name."""
         def get(name, how=fcntl.LOCK_EX):
             if (found := lock(folder / name, how)) is not None:
@@ -175,15 +166,13 @@ def wait(asked):
         for name in own:
             if not free(folder / name):
                 return called(name)
-        # A silent waiter may hold what it took first, which only keeps out who knows no line.
-        if not silent and (asked.after and not free(folder / asked.after) or asked.first and slots and first is None):
-            return alone
-        if slots and asked.calm and time.monotonic() - came < CALM and busy():
+        if asked.shared and (awaited(folder / asked.shared) or not get(asked.shared, fcntl.LOCK_SH)):
+            return 'a test that runs alone to end'
+        if not slots:
+            return called(asked.pool)
+        if asked.calm and time.monotonic() - came < CALM and busy():
             return 'a less busy computer'
-        for name in asked.shared if slots else ():
-            if awaited(folder / name) or not get(name, fcntl.LOCK_SH):
-                return alone
-        if slots and asked.alone and not get(asked.alone):
+        if asked.alone and not get(asked.alone):
             return 'the running tests to end, to run alone'
         if not any(map(get, slots)):
             return called(asked.pool)
@@ -191,14 +180,8 @@ def wait(asked):
         return next((called(name) for name in own if not get(name)), None)
 
     while True:
-        before, claimed, silent = line.look()
-        slots = asked.names[claimed:] if not asked.alone or not before else []
-        if asked.first and slots and first is None:
-            first = lock(folder / asked.first)
-        elif first is not None and not slots:
-            os.close(first)
-            first = None
-        what = take(slots, silent, got := {})
+        before, claimed = line.look()
+        what = take([] if asked.alone and before else asked.names[claimed:], got := {})
         if not what:
             line.leave()
             return next(number for number, name in enumerate(asked.names, 1) if name in got)
@@ -219,9 +202,8 @@ def main(argv):
     parser.add_argument('folder', type=Path, nargs='?')
     parser.add_argument('pool', nargs='?')
     parser.add_argument('names', nargs='*')
-    for option in ('--own', '--shared'):
-        parser.add_argument(option, action='append', default=[])
-    for option in ('--alone', '--after', '--first', '--line', '--ctype'):
+    parser.add_argument('--own', action='append', default=[])
+    for option in ('--shared', '--alone', '--ctype'):
         parser.add_argument(option)
     for option in ('--calm', '--ports'):
         parser.add_argument(option, action='store_true')

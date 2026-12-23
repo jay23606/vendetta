@@ -4,10 +4,9 @@
 With lock folders of the test's own, whose locks the test holds as a tests/slot that knows no line
 does. A build waits behind one that is killed and one that is stopped: both are passed, and the
 stopped one still has its turn once it goes on. Each goes by the number of slots it came with: one with
-more takes those beyond, and changes nothing for the others. Among integration tests one that wants a taken
-resource holds up nobody; one that runs alone keeps its turn, and the older tests/slot out, but not
-while it is stopped, whatever its kind. A check run inside one of its kind waits only for a resource it names,
-a build inside a check for nothing.
+more takes those beyond, and changes nothing for the others. Among the checks of a kind one that wants a
+taken resource holds up nobody; one that runs alone keeps its turn, but not while it is stopped. A check
+run inside one of its kind waits only for a resource it names, a build inside a check for nothing.
 
 It signals only the tests/slot it started.
 
@@ -76,7 +75,8 @@ class Waiters:
     def add(self, name, *flags, says=None, slots=1, mark=''):
         """Starts one; with `says` returns once it has said it waits for that."""
         process = subprocess.Popen([SLOT, *flags, 'sh', '-c', f'echo {name} > {self.folder}/ran {mark}'], cwd=self.folder,
-                                   env=environment(self.locks, slots),
+                                   # An iOS check is one checkout's at a time.
+                                   env={**environment(self.locks, slots), 'LINUX_CHECK_OUT': name},
                                    stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         self.started.append(process)
         if says:
@@ -127,46 +127,30 @@ def counts(temp):
             assert [line.next() for _ in range(7)] == ['two', *six]
 
 
-def integration(temp):
-    with Waiters(temp / 'integration') as line:
-        with holding(line.locks / 'resource-desk'):
-            with holding(line.locks / 'integration', fcntl.LOCK_SH):
-                line.add('desk', '--integration', '--exclusive=desk', says='the desk, which one check at a time may use')
-                alone = line.add('alone', '--integration', '--exclusive', says='the running tests to end, to run alone')
-                line.add('parallel', '--integration', says='a test that runs alone to end')
-                with open(line.locks / 'integration-gate', 'a') as gate:
-                    try:
-                        fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        raise AssertionError('an older tests/slot is not kept out')
-                    except BlockingIOError:
-                        pass
-                alone.send_signal(signal.SIGSTOP)
-                assert line.next() == 'parallel'
-                alone.send_signal(signal.SIGCONT)
-            assert line.next() == 'alone'
-        assert line.next() == 'desk'
-        for process in line.started:
-            assert process.wait(timeout=PATIENCE) == 0
-        assert not list(line.locks.glob('line-*/*')), 'left in the line'
-
-
 def alone(temp):
-    """A web or an iOS check that is to run alone does, and takes a resource it names."""
-    for kind, mark in (('web', '# bun run e2e'), ('ios', '# isim')):
+    """A check of any kind that runs alone does so among its kind. It keeps its turn, but not while it is
+    stopped, or waits for a resource as others do: then it holds up nobody."""
+    for kind, mark, lock in (('integration', '', 'integration'), ('web', '# bun run e2e', 'web-checks'), ('ios', '# isim', 'ios')):
         with Waiters(temp / f'alone-{kind}') as line:
-            with holding(line.locks / 'integration', fcntl.LOCK_SH):
-                first = line.add('alone', '--integration', '--exclusive', mark=mark, says='the running tests to end, to run alone')
-                line.add('other', '--integration', says='a test that runs alone to end')
-                line.add('same', '--integration', mark=mark, says='a test that runs alone to end')
-                # Stopped, it holds up no kind.
-                first.send_signal(signal.SIGSTOP)
-                assert sorted((line.next(), line.next())) == ['other', 'same']
-                first.send_signal(signal.SIGCONT)
-            assert line.next() == 'alone'
-        with Waiters(temp / f'desk-{kind}') as line:
+            desk = 'the desk, which one check at a time may use'
             with holding(line.locks / 'resource-desk'):
-                line.add('desk', '--integration', '--exclusive=desk', mark=mark, says='the desk, which one check at a time may use')
-            assert line.next() == 'desk'
+                with holding(line.locks / lock, fcntl.LOCK_SH):
+                    line.add('desk', '--integration', '--exclusive=desk', mark=mark, says=desk)
+                    line.add('both', '--integration', '--exclusive', '--exclusive=desk', mark=mark, says=desk)
+                    line.add('plain', '--integration', mark=mark)
+                    assert line.next() == 'plain'
+                    first = line.add('alone', '--integration', '--exclusive', mark=mark, says='the running tests to end, to run alone')
+                    line.add('after', '--integration', mark=mark, says=f'a slot ({kind}), 1 before this one')
+                    line.add('other', '--integration', mark='# isim' if kind == 'web' else '# bun run e2e')
+                    assert line.next() == 'other'
+                    first.send_signal(signal.SIGSTOP)
+                    assert line.next() == 'after'
+                    first.send_signal(signal.SIGCONT)
+                assert line.next() == 'alone'
+            assert [line.next(), line.next()] == ['desk', 'both']
+            for process in line.started:
+                assert process.wait(timeout=PATIENCE) == 0
+            assert not list(line.locks.glob('line-*/*')), 'left in the line'
 
 
 def crossed(temp):
@@ -239,7 +223,7 @@ def main():
     reaper.start()
     faulthandler.dump_traceback_later(PATIENCE, exit=True)
     with tempfile.TemporaryDirectory(prefix='vt-order-') as directory, ThreadPoolExecutor() as pool:
-        for case in [pool.submit(check, Path(directory)) for check in (builds, counts, integration, alone, crossed, refused, nested)]:
+        for case in [pool.submit(check, Path(directory)) for check in (builds, counts, alone, crossed, refused, nested)]:
             case.result()
     print('PASS a free slot goes to whoever waited longest, past those killed, stopped or waiting for their own')
 

@@ -1,21 +1,22 @@
 #!/bin/bash
 # tests/slot CMD...                           run CMD in one of the shared build slots (cargo build/test/clippy)
 # tests/slot --integration CMD...             run an integration test in one of the integration slots
-# tests/slot --integration --exclusive CMD... run it alone: no other one runs meanwhile, web and iOS checks included
+# tests/slot --integration --exclusive CMD... run it alone among its kind (web, iOS, the others)
 # tests/slot --light CMD...                   run a light gate check at once, in the slice, without a slot
 # tests/slot --gate CMD...                    run a gate cargo check in one of the gate's slots (VENDETTA_GATE_SLOTS, 4)
 # VENDETTA_DEPLOY_ROUND=1 tests/slot ...      a Deploy round's: its builds wait for no shared slot, its checks
 #                                             run weighted as the gate's (the round is the one heavy job)
 #
-# Waits for a free slot, first come, first served in each pool (tests/fixtures/slot_queue.py). Every
+# Waits for a free slot, first come, first served in each pool (tests/fixtures/slot_queue.py), but a check
+# inside one of another kind goes before those in line: the outer one keeps its own slot meanwhile. Every
 # checkout of this repo shares them. VENDETTA_SLOTS sets the build slots (2).
 #
 # Integration tests run up to VENDETTA_INTEGRATION_SLOTS (6) at once, across all checkouts: each
 # owns its state directory, tmux socket, worker, and loopback ports, so they do not meet. A test
-# marked `exclusive = true` in tests/map.toml runs alone, because it shares something one test at
+# marked `exclusive = true` in tests/map.toml runs alone among its kind, because it shares something one test at
 # a time can hold: the real desktop (Hyprland panels, Kitty, PipeWire), a fixed port, the
 # container image and runtime, or timing it measures, which other tests' load would skew. The others
-# hold the `integration` lock shared, web and iOS checks too; an exclusive one holds it alone. `exclusive = "NAME"` (container, desktop) is exclusive only
+# of its kind hold that kind's lock (`integration`, `web-checks`, `ios`) shared; an exclusive one holds it alone. `exclusive = "NAME"` (container, desktop) is exclusive only
 # among checks naming the same resource: tests/slot --integration --exclusive=NAME.
 #
 # Each integration test runs with folders of its own (tests/fixtures/own_folders.py): its own
@@ -240,12 +241,12 @@ if [ "${1:-}" = "--integration" ]; then
     *e2e*|*playwright*|*"bun run"*) lock=web ;;
     *) lock=integration ;;
   esac
-  # What every check takes with its slot: past the gate of one that runs alone, the `integration` lock
-  # shared; one that runs alone takes both. They wait in one line. One inside a check is as alone as that
-  # is, and not in that line: the outer has the lock, and one there that is to run alone waits for it.
-  if [ -n "$held" ]; then with=()
-  elif [ "$exclusive" = 1 ]; then with=(--line checks --first integration-gate --alone integration)
-  else with=(--line checks --after integration-gate --shared integration); fi
+  # With its slot every check takes its kind's lock, shared or alone. One inside a check of another kind
+  # waits in a line of its own: one in the other line may wait for the outer one to end.
+  all=$lock
+  [ "$lock" != web ] || all=web-checks
+  if [ "$exclusive" = 1 ]; then with=(--alone "$all"); else with=(--shared "$all"); fi
+  pool=$lock${held:+-inside}
   # A resource (the container runtime, the desktop) is one check's at a time, beside the others: taken
   # inside a check too, unless that has it.
   case " $held " in *" $resource "*) resource= ;; esac
@@ -269,22 +270,20 @@ if [ "${1:-}" = "--integration" ]; then
       web)
         count VENDETTA_WEB_SLOTS 2
         # The first slot's file is `web`.
-        line web --ports ${with[@]+"${with[@]}"} web $(numbered web "$n" | tail -n +2) ;;
+        line "$pool" --ports "${with[@]}" web $(numbered web "$n" | tail -n +2) ;;
       ios)
         count VENDETTA_IOS_SLOTS 3
         # One iOS check at a time per checkout: its build, device data, and results share the
         # checkout's target/ios-linux (or LINUX_CHECK_OUT).
         top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
         key=$(printf %s "${LINUX_CHECK_OUT:-$top}" | { md5sum 2>/dev/null || md5 -q; } | cut -c1-16)
-        # `ios` is shared by all, so a tests/slot from before slots, which takes it alone, never runs
-        # beside one.
-        line ios --own "ios-checkout-$key" --shared ios ${with[@]+"${with[@]}"} $(numbered ios-slot "$n") ;;
+        line "$pool" --own "ios-checkout-$key" "${with[@]}" $(numbered ios-slot "$n") ;;
       integration)
         count VENDETTA_INTEGRATION_SLOTS 6
         # Timing tests fail when starved of CPU, so one beside others waits (up to 2 min) while the
         # tests slice's CPU pressure is above VENDETTA_MAX_CPU_PRESSURE percent.
         [ "$exclusive" = 1 ] || with+=(--calm)
-        line integration ${with[@]+"${with[@]}"} $(numbered integration-slot "$n") ;;
+        line "$pool" "${with[@]}" $(numbered integration-slot "$n") ;;
     esac ;;
   esac
   # The mark names the locks' folder, as a test of tests/slot has its own.

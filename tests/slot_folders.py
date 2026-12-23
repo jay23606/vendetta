@@ -162,11 +162,11 @@ SCRIPT, BUILD = ['sh', '-c', LEAVES], ['cargo', 'test']
 KINDS = {
     'script': (SCRIPT, [], '', {'slot1'}, False),
     'build': (BUILD, [], '', {'slot1'}, True),
-    'exclusive': (SCRIPT, ['--integration', '--exclusive'], '', {'integration', 'integration-gate', 'integration-slot1'}, True),
+    'exclusive': (SCRIPT, ['--integration', '--exclusive'], '', {'integration', 'integration-slot1'}, True),
     'parallel': (SCRIPT, ['--integration', '--exclusive=desk'], '',
                  {'integration', 'integration-slot1', 'resource-desk'}, True),
-    'web': (SCRIPT, ['--integration'], '# bun run e2e', {'web', 'integration'}, True),
-    'ios': (SCRIPT, ['--integration'], '# isim', {'ios', 'ios-checkout', 'ios-slot1', 'integration'}, True),
+    'web': (SCRIPT, ['--integration'], '# bun run e2e', {'web', 'web-checks'}, True),
+    'ios': (SCRIPT, ['--integration'], '# isim', {'ios', 'ios-checkout', 'ios-slot1'}, True),
 }
 
 
@@ -349,13 +349,13 @@ def waits(directory):
     folder, locks = directory / 'waits', directory / 'locks-waits'
     folder.mkdir()
     locks.mkdir()
-    with open(locks / 'integration-gate', 'a') as gate:
-        fcntl.flock(gate, fcntl.LOCK_EX)
+    with open(locks / 'integration', 'a') as running:
+        fcntl.flock(running, fcntl.LOCK_EX)
         with Started([sys.executable, '-c', RUN, str(folder), 'echo ran', '0', '2'], env=slot_env(locks),
                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True) as process:
             said = next(line for line in process.stdout if 'waiting' in line)
             assert said == '(waiting for a test that runs alone to end: echo ran)\n', said
-            fcntl.flock(gate, fcntl.LOCK_UN)
+            fcntl.flock(running, fcntl.LOCK_UN)
             out = process.stdout.read()
             assert process.wait(timeout=PATIENCE) == 0 and 'ran' in out.splitlines(), (process.returncode, out)
 
