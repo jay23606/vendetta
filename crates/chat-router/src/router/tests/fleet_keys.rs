@@ -800,6 +800,45 @@ fn nothing_is_ended_or_said_gone_while_the_relay_does_not_say_which_worker_it_is
     }
 }
 
+/// A message that waits for a stopped agent's exit stays waiting, also once
+/// the stop's fence expired, until it is known whose word on that exit counts.
+#[test]
+fn a_message_waiting_for_an_exit_stays_while_the_relay_is_unknown() {
+    let (directory, harness, mut router) = platform_fixture("running", true);
+    let agent = bound_through_b(&mut router, &harness);
+    harness.lock().close_stopping = true;
+    update(&mut router, &harness, 10, "/stop", false);
+    router.tick().unwrap();
+    router.persist().unwrap();
+    drop(router);
+    relay_moves_to_a(&harness);
+    harness.lock().fail_fleet = true;
+    let mut router = reopen(&directory, &harness);
+    let _ = router.tick();
+    update(&mut router, &harness, 11, "waiting", false);
+    let _ = router.tick();
+    assert_eq!(router.held_prompts[&inner()].len(), 1);
+    super::expiry::backdate_fences(&mut router);
+    for _ in 0..2 {
+        let _ = router.tick();
+    }
+    assert!(router.state.topics[0].pending.is_none());
+    assert_eq!(router.held_prompts[&inner()].len(), 1);
+    assert!(sent_prompts(&harness).is_empty());
+    // Known again, and the conversation runs in a new process on B.
+    resumes_on_b(&harness, &agent);
+    {
+        let mut h = harness.lock();
+        h.fail_fleet = false;
+        h.agents = h.resumed_agents.take().unwrap();
+    }
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert_eq!(sent_prompts(&harness), ["waiting"]);
+    assert_eq!(live(&router).len(), 1);
+}
+
 /// What an agent asks stays open, and is answered, on the card it was sent as.
 #[test]
 fn an_open_approval_keeps_its_card_after_the_relay_moved() {

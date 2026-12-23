@@ -864,7 +864,11 @@ impl Router {
         let topic = &mut self.state.topics[index];
         let old = std::mem::replace(&mut topic.conversation_key, key.to_owned());
         topic.worker = worker;
-        topic.process_key = same_form(&topic.process_key, key);
+        let process = same_form(&topic.process_key, key);
+        let before = std::mem::replace(&mut topic.process_key, process.clone());
+        if let Some(since) = self.restarts.remove(&before) {
+            self.restarts.insert(process, since);
+        }
         if let Some(Pending::Resume {
             previous_process, ..
         }) = &mut topic.pending
