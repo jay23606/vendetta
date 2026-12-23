@@ -324,7 +324,7 @@ impl Credential for OwnLogin {
     }
 
     fn unavailable(&self, _host: &str) -> String {
-        "Vendetta: GitHub is not connected; connect it in Settings → Connections, or run vendetta providers connect github".into()
+        "Vendetta: GitHub is not connected; run vendetta providers connect github".into()
     }
 }
 

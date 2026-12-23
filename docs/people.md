@@ -213,9 +213,9 @@ directory.
 ## Seeing them, and lost devices
 
 `vendetta people list` shows each person's status, address, what they have ("Claude · Git ·
-Voice · 3 more"), and projects, and names those that run an older build than yours.
+Voice · 3 more"), and how many projects, and names those that run an older build than yours.
 Revoke a lost device of yours at once: `vendetta app devices`, then `vendetta app revoke ID`.
 
-People see each other's names only; yours is `[instances] display_name` in your config, your login name by default. You also see each person's projects and their state,
+People see each other's names only; yours is `[instances] display_name` in your config, your login name by default. You also see each person's projects and their state (`vendetta sandbox project list --person ana`),
 and can start, stop, fetch, recreate, and remove them, and make new ones in their folder
 (`vendetta sandbox … --person ana`): their Vendetta does it. You never see their chats unless they share one.

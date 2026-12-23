@@ -125,7 +125,7 @@ export const usecases: UseCase[] = [
       { title: "Share the project", text: "One more command shares the project. They can prompt its agents, answer their questions, and start new ones." },
       { title: "Send them the code", text: "Each friend opens your link in the iPhone app or a browser and enters the code. A code works once." },
       { title: "Work in the same chat", text: "Every message says who sent it, and the agent answers that person." },
-      { title: "Keep stop and delete to yourself", slug: "end-share", text: "Only you can stop or delete the project's agents, and you can end the share whenever you like." },
+      { title: "Keep stop and delete to yourself", text: "Only you can stop or delete the project's agents, and you can end the share whenever you like." },
     ],
     note: "A shared project's agents run in a sandbox on your computer, and sandboxes run Claude Code and omp only.",
     needs: [

@@ -171,9 +171,9 @@ the Tailscale report:
 ```json
 {"title": "Fix Boris's address",
  "steps": [
-  {"label": "Define the service in Tailscale", "detail": "Opens the admin console with the name filled in", "url": "https://login.tailscale.com/admin/services/new?name=vendetta-boris"},
+  {"label": "Define the service in Tailscale", "detail": "The name is filled in", "url": "https://login.tailscale.com/admin/services/new?name=vendetta-boris"},
   {"label": "Approve this computer as its host", "url": "https://login.tailscale.com/admin/services"},
-  {"label": "Or approve every name at once", "detail": "Copies a policy snippet", "copy": "{\"autoApprovers\": …}"}],
+  {"label": "Or approve every name at once", "detail": "Add this to the tailnet policy", "copy": "{\"autoApprovers\": …}"}],
  "note": "Boris can use host.example.ts.net:8745 until then."}
 ```
 
