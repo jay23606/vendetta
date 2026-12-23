@@ -93,6 +93,7 @@ assert not procs.PROCFS
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env={**os.environ, reaper.RUN: sys.argv[2]})
 left = reaper.kill_marked(reaper.RUN, sys.argv[2])
 assert set(left) == {child.pid}, left
+assert not procs.alive(child.pid), 'ended, though not waited for yet'
 assert child.wait(timeout=10) < 0
 # One without the mark keeps starting marked ones: they are named and left after a while.
 # Some are there whenever `ps` looks: they ignore SIGTERM, as the loop does, and start four at a time.

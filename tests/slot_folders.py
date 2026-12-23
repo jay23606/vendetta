@@ -356,8 +356,10 @@ def main():
     sys.stdout.reconfigure(line_buffering=True)
     # Whatever it waits for, it ends: with every thread's stack, and the reaper ends what it started.
     reaper.start()
-    faulthandler.dump_traceback_later(2 * PATIENCE, exit=True)
-    if sys.argv[1:] == ['--portable']:
+    # The pass without /proc before its parent, which prints what it said.
+    portable = sys.argv[1:] == ['--portable']
+    faulthandler.dump_traceback_later(2 * PATIENCE - 30 * portable, exit=True)
+    if portable:
         with tempfile.TemporaryDirectory(prefix='vt-path-') as directory:
             EXTRA.update(PATH=stub_path(Path(directory) / 'bin'), VENDETTA_PORTABLE='1')
             checks()
@@ -374,7 +376,16 @@ def main():
     assert not portable or portable.returncode == 0, 'the pass without /proc, flock or systemd failed'
 
 
+def ended():
+    child = subprocess.Popen([sys.executable, '-c', ''])
+    os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+    assert not procs.alive(child.pid), 'one that has ended, though nobody waited for it yet'
+    child.wait()
+    assert not procs.alive(child.pid) and procs.alive(os.getpid())
+
+
 def checks():
+    ended()
     with tempfile.TemporaryDirectory(prefix='vt-real-') as directory:
         real = Path(directory) / 'runtime'
         locks = Path(directory) / 'locks'

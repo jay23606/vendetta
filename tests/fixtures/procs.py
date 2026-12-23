@@ -40,10 +40,13 @@ def comm(words):
 
 
 def alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True
-    return True
+    """Whether it runs: not one that has ended and waits for its parent to take note."""
+    if PROCFS:
+        try:
+            with open(f'/proc/{pid}/stat') as file:
+                state = file.read().rpartition(')')[2].split()[0]
+        except OSError:
+            return False
+    else:
+        state = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True, check=False).stdout.strip()
+    return bool(state) and state[0] not in 'ZX'
