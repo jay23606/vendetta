@@ -902,9 +902,10 @@ final class ScreenRowTests: XCTestCase {
 
     /// An approval that doesn't say what it is for names its tool once: waiting, answered, opened and to VoiceOver.
     func testAnApprovalWithoutATitleNamesItsToolOnce() throws {
-        func card(_ title: String?) throws -> ApprovalCard {
+        func card(_ title: String?, agent: String? = nil) throws -> ApprovalCard {
             var fields: [String: JSON] = ["tool": "Deploy", "decision": "allowed"]
             if let title { fields["title"] = .string(title) }
+            if let agent { fields["agent"] = .string(agent) }
             let approval = try JSONDecoder().decode(WireApproval.self, from: JSONEncoder().encode(JSON.object(fields)))
             return try XCTUnwrap(Approvals.card(approval))
         }
@@ -915,6 +916,10 @@ final class ScreenRowTests: XCTestCase {
         let titled = try card("Ship the shop")
         XCTAssertEqual([titled.settled(opened: false), titled.settled(opened: true)], ["Deploy · Ship the shop", "Deploy"])
         XCTAssertTrue(titled.spoken.hasSuffix("Deploy, Ship the shop"))
+        // A subagent's says whose it was at the end.
+        let subagents = try card("Ship the shop", agent: "Link check")
+        XCTAssertEqual([subagents.settled(opened: false), subagents.settled(opened: true)], ["Deploy · Ship the shop · Link check", "Deploy"])
+        XCTAssertTrue(subagents.spoken.hasSuffix("Deploy, Ship the shop, subagent Link check"))
     }
 
     /// In the largest letters what an answered approval says is whole, however long the tool's name.

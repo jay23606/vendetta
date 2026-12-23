@@ -291,6 +291,7 @@ struct CommandCardView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("command-card")
             if let call = card.call {
+                CallMaker(card: call)
                 ApprovalCall(card: call)
                 if let partial = call.partial { ApprovalNote(text: partial.note, tone: Quiet.askInk) }
             }
