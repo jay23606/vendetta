@@ -162,7 +162,8 @@ impl Request {
             Self::InterruptStep { .. } => limits(256 * KIB, KIB, 2),
             Self::ClearKey { .. } => limits(256 * KIB, 64, 2),
             Self::Typed { .. } => limits(320 * KIB, KIB, 2),
-            Self::Holds { .. } => limits(MIB, KIB, 2),
+            // A view says up to what the screen does.
+            Self::Holds { .. } => limits(MIB, 64 * KIB, 2),
             Self::Watch { .. } => limits(256 * KIB, 64, 2),
             Self::Clients(_) => limits(MIB, 256 * KIB, 3),
             Self::EndTurn(_) => limits(8 * KIB, 64, 5),

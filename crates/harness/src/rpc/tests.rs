@@ -1,6 +1,7 @@
 //! Tests for harness plugin RPC round trips and contract checks.
 
 use super::*;
+use crate::native::{Blocker, DialogOption, Holds, MAX_DIALOG_PICKS, Run};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// A harness whose every answer is made from its request, so a round trip
@@ -47,6 +48,18 @@ impl Harness for Echo {
             contract: self.contract.load(Ordering::Relaxed),
             pid: std::process::id(),
         })
+    }
+    fn holds(&self, screen: &Drawn, text: &str) -> Result<Option<Holds>> {
+        let options = screen.rows.iter().flatten().map(|run| DialogOption {
+            label: run.text.clone(),
+            description: Some(text.to_owned()),
+        });
+        Ok(Some(Holds::View(Blocker::Choice {
+            question: Some(text.repeat(4)),
+            options: options.collect(),
+            cursor: None,
+            words: None,
+        })))
     }
     fn locate(&self, session: &SessionRef) -> Result<Option<Located>> {
         Ok(session.hint.clone().map(|path| Located {
@@ -718,6 +731,22 @@ fn requests_past_their_caps_are_refused_on_both_sides() {
     huge.push(b'\n');
     let answer = raw(&path, &huge);
     assert_eq!(answer["error"], "invalid: request exceeds 1048576 bytes");
+}
+
+#[test]
+fn the_longest_view_a_chat_shows_fits_its_answer() {
+    let (_directory, _path, remote) = served(echo());
+    let label = Run {
+        text: "\u{8a9e}".repeat(200),
+        ..Default::default()
+    };
+    let screen = Drawn {
+        rows: vec![vec![label]; MAX_DIALOG_PICKS],
+        ..Default::default()
+    };
+    let words = "\u{8a9e}".repeat(500);
+    let held = remote.holds(&screen, &words).unwrap();
+    assert_eq!(held, echo().holds(&screen, &words).unwrap());
 }
 
 #[test]
