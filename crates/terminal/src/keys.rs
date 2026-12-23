@@ -113,7 +113,8 @@ pub struct Applied {
     checked: Option<[Stamp; 2]>,
     /// The bindings the config asks for.
     wanted: Option<String>,
-    /// The bindings the file holds: the wanted ones once it could be written.
+    /// The bindings the file holds, read again when a load is due: the wanted
+    /// ones once it could be written.
     held: Option<String>,
     /// The bindings the terminal was last given; first, what the file already
     /// held, which a terminal that includes the file has read.
@@ -170,6 +171,10 @@ impl Applied {
         let Some(wanted) = &self.wanted else {
             return Ok(());
         };
+        if self.owed || self.loaded != self.wanted {
+            // Someone else may have changed or removed the file since.
+            self.held = fs::read_to_string(&self.path).ok();
+        }
         let mut written = Ok(());
         if self.held != self.wanted {
             written = write(&self.path, wanted);
@@ -806,13 +811,13 @@ mod tests {
             );
             (given, outcome.is_ok())
         };
-        let (before, after) = (Some("alt+s".to_owned()), Some("alt+x".to_owned()));
+        let (before, after) = (Some("alt+s".to_owned()), Some("alt+shift+x".to_owned()));
         assert_eq!(pass(true), (before.clone(), true));
 
         // The keys change while the file cannot be written.
         let blocked = path.with_extension("tmp");
         fs::create_dir(&blocked).unwrap();
-        fs::write(&config, "alt+x").unwrap();
+        fs::write(&config, "alt+shift+x").unwrap();
         assert_eq!(pass(false), (None, false));
         // The server restarts: it gets what the file still holds, once.
         assert_eq!(pass(true), (before, false));
@@ -823,8 +828,29 @@ mod tests {
         fs::remove_dir(&blocked).unwrap();
         assert_eq!(pass(false), (after, true));
         assert_eq!(pass(false), (None, true));
-        assert_eq!(fs::read_to_string(&path).unwrap(), "alt+x");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "alt+shift+x");
         assert_eq!(renders.get(), 2);
+    }
+
+    #[test]
+    fn a_file_someone_else_changed_is_written_again_before_a_load() {
+        let directory = tempfile::tempdir().unwrap();
+        let (config, path) = (directory.path().join("c"), directory.path().join("k"));
+        fs::write(&config, "alt+s").unwrap();
+        let mut applied = Applied::new(path.clone(), config);
+        let keys = Some("alt+s".to_owned());
+        assert_eq!(refreshed(&mut applied, true, true), keys);
+
+        fs::remove_file(&path).unwrap();
+        assert_eq!(refreshed(&mut applied, true, true), keys);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "alt+s");
+
+        fs::write(&path, "alt+shift+t").unwrap();
+        // Nothing is due, so nobody looks.
+        assert_eq!(refreshed(&mut applied, false, true), None);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "alt+shift+t");
+        assert_eq!(refreshed(&mut applied, true, true), keys);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "alt+s");
     }
 
     #[test]
