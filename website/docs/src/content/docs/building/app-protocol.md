@@ -1,7 +1,7 @@
 ---
 title: "Native app protocol"
 description: "The app messaging transport serves one WebSocket endpoint, /v1, on a loopback address."
-lastUpdated: 2026-12-22
+lastUpdated: 2026-12-23
 lead: false
 ---
 
@@ -907,7 +907,7 @@ A dialog a Claude Code session waits on in its terminal (Claude's own prompts, a
 server's request, or a picker or view someone opened there) comes as the chat's
 question card when Vendetta can type its answer, and a message sent meanwhile waits
 behind it. One read off the terminal's screen offers its numbered options, then
-`Cancel (Esc)`, or its screen text with `Dismiss (Esc)`, then `Leave it`, which
+`Cancel (Esc)`, or its screen text with `Dismiss (Esc)` or the key that closes it, then `Leave it`, which
 drops the card until the next message finds the terminal still held; one that takes the
 owner's own words takes them as any question does. A message that finds Codex's terminal
 held by what no card can show, such as a draft in its message box, waits too, and the

@@ -306,6 +306,7 @@ pub(in crate::control::methods) fn submit_guarded(
     use vendetta_agents::agents::{
         dialogs,
         screen_input::{self, TakenBack, Unsent},
+        screen_prompts,
     };
     let capabilities = vendetta_agents::agents::harness::capabilities(agent.provider.as_str());
     if capabilities.terminal_holds {
@@ -318,12 +319,16 @@ pub(in crate::control::methods) fn submit_guarded(
             screen_input::left_unsent(pane, Unsent { cut: true, ..left });
             return Err(InputBlockReason::TerminalUnknown);
         }
+        let asks = || {
+            let now = |pane| screen_prompts::asks_now(agent, pane, host);
+            pane.and_then(now).unwrap_or(true)
+        };
         let took = if matches!(runs, discovery::Runs::Itself) {
-            submit_seen(target, text, typing_lock, holds, || true, true)
+            submit_seen(target, text, typing_lock, holds, (|| true, asks), true)
         } else {
             std::thread::sleep(discovery::switching());
             let shows = || still_shown(agent, host).as_ref() == Some(runs);
-            submit_seen(target, text, typing_lock, holds, shows, switches)
+            submit_seen(target, text, typing_lock, holds, (shows, asks), switches)
         };
         if let (Ok(Err(error)), Some(pane)) = (&took, pane)
             && let Some(left) = error.downcast_ref::<Left>()
@@ -378,6 +383,13 @@ impl std::fmt::Display for Left {
 
 impl std::error::Error for Left {}
 
+/// Whether `text` is a slash command, not a message that starts with a path.
+fn commands(text: &str) -> bool {
+    let name = text.split_whitespace().next().unwrap_or_default();
+    name.strip_prefix('/')
+        .is_some_and(|name| !name.is_empty() && !name.contains(['/', '.']))
+}
+
 /// `text` as it is pasted.
 fn pasted(text: &str) -> String {
     let mut text = text.trim().to_owned();
@@ -404,7 +416,7 @@ fn pastes(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Types `text` into a terminal that `shows` the conversation it is for, as
-/// long as it does, by what `holds` its keys: pastes it into an empty prompt
+/// long as it does, and says when it `asks` its owner, by what `holds` its keys: pastes it into an empty prompt
 /// alone, and presses Enter once it stands there and nowhere else, so that
 /// Enter never picks from a question, a menu, or another conversation. Refuses
 /// with nothing typed, or all of it taken back, by its reason when what the
@@ -415,7 +427,7 @@ pub(in crate::control::methods) fn submit_seen(
     text: &str,
     typing_lock: Option<&vendetta_agents::agents::screen_input::TypingLock>,
     holds: impl Fn(&str) -> Result<Option<vendetta_harness::native::Holds>>,
-    shows: impl Fn() -> bool,
+    (shows, asks): (impl Fn() -> bool, impl Fn() -> bool),
     switches: bool,
 ) -> std::result::Result<Result<()>, InputBlockReason> {
     use vendetta_agents::agents::screen_input::{self, TakenBack, TypingLock, Unsent, blocks};
@@ -486,10 +498,13 @@ pub(in crate::control::methods) fn submit_seen(
     let met = Cell::new(false);
     let taken = || {
         gone() && {
-            // A command opens what it opens; a message, nothing this soon.
-            let opened = [InputBlockReason::TerminalPrompt, InputBlockReason::Approval];
-            let opened = held.get().is_some_and(|held| opened.contains(&held));
-            met.set(opened && !text.starts_with('/'));
+            // A command may open a menu, which asks nothing; a message, nothing
+            // this soon.
+            met.set(match held.get() {
+                Some(InputBlockReason::Approval) => true,
+                Some(InputBlockReason::TerminalPrompt) => !commands(&text) || asks(),
+                _ => false,
+            });
             std::thread::sleep(LOOKS);
             gone()
         }

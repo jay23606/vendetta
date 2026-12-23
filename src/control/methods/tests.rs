@@ -2151,8 +2151,19 @@ impl Asking {
 
     /// What typing `text` there answers, and all that was typed.
     fn takes(&self, text: &str, shows: impl Fn() -> bool) -> (String, Vec<String>) {
+        self.takes_asked(text, shows, false)
+    }
+
+    /// The same, its title saying whether it `asks` its owner.
+    fn takes_asked(
+        &self,
+        text: &str,
+        shows: impl Fn() -> bool,
+        asks: bool,
+    ) -> (String, Vec<String>) {
         let holds = |text: &str| self.holds(text);
-        let took = super::conversation::submit_seen(self, text, None, holds, shows, false);
+        let took =
+            super::conversation::submit_seen(self, text, None, holds, (shows, || asks), false);
         let said = match took {
             Ok(Ok(())) => "sent".to_owned(),
             Ok(Err(error)) => error.to_string(),
@@ -2217,10 +2228,20 @@ fn enter_never_goes_to_a_question_that_opened_as_a_command_was_typed() {
     }
     // An MCP server's form comes with no wait, so between the last look and the
     // Enter too: never told as sent. A command opens its own.
-    let (said, did) = Asking::new(4, "").takes("go on", shows);
-    assert!(said.contains("Enter may have answered it"), "{said}");
-    assert_eq!(did, ["go on ", "enter"]);
-    assert_eq!(Asking::new(4, "").takes("/status", shows).0, "sent");
+    for (text, asks, sent) in [
+        ("go on", false, false),
+        ("/home/me/app/log says why", false, false),
+        ("/compact", true, false),
+        ("/compact", false, true),
+    ] {
+        let (said, did) = Asking::new(4, "").takes_asked(text, shows, asks);
+        assert_eq!(said == "sent", sent, "{text}: {said}");
+        assert!(
+            sent || said.contains("Enter may have answered it"),
+            "{said}"
+        );
+        assert_eq!(did.last().unwrap(), "enter");
+    }
     let draft = Asking::new(9, "half a message").takes("/status", shows);
     let half = format!("{:?}", InputBlockReason::TerminalDraft);
     assert_eq!(draft, (half, nothing.clone()), "a draft is left alone");

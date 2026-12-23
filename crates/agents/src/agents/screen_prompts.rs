@@ -217,12 +217,26 @@ fn may_ask(agent: &Agent, title: &str) -> Option<Pace> {
     if told {
         return None;
     }
-    let harness = vendetta_base::harnesses::get(agent.provider.as_str())?;
-    let asks = &harness.declaration.pane_title;
-    if asks.asks(crate::agents::titles::terminal(title)) {
+    if titled_asking(agent, title)? {
         return Some(Pace::Titled);
     }
     (agent.session_id.is_empty() && agent.state == State::Idle).then_some(Pace::New)
+}
+
+/// Whether `title`, of `agent`'s pane, says that it asks its owner; none for a
+/// harness that is gone.
+fn titled_asking(agent: &Agent, title: &str) -> Option<bool> {
+    let harness = vendetta_base::harnesses::get(agent.provider.as_str())?;
+    let asks = &harness.declaration.pane_title;
+    Some(asks.asks(crate::agents::titles::terminal(title)))
+}
+
+/// Whether the title of `pane` now says that `agent` asks its owner, as no menu
+/// a command opened does; none when that cannot be read.
+pub fn asks_now(agent: &Agent, pane: &Pane, host: &dyn Terminal) -> Option<bool> {
+    let panes = host.panes().ok()?;
+    let now = panes.iter().find(|now| now.id == pane.id)?;
+    titled_asking(agent, &now.title)
 }
 
 fn asked(pane: &Pane, agent: &Agent, host: &dyn Terminal) -> Result<Shown> {
