@@ -364,6 +364,9 @@ impl Router {
             self.save()?;
             return self.adopt(agent, master);
         }
+        if revived.is_none() && exact.is_none() && self.waits_as_other_form(agent) {
+            return Ok(());
+        }
         // Two such topics where the older already holds the key listed now: the
         // newer, made while the relay named it the other way, goes, keeping
         // that other form, which no listing names now.
@@ -728,8 +731,23 @@ impl Router {
 
     /// Whether topic `index` holds `agent`'s conversation under another form of its key.
     fn other_form_of(&self, agent: &Agent, index: usize) -> bool {
-        self.usable_for(agent, index)
-            && self.state.topics[index].conversation_key != agent.conversation_key
+        self.usable_for(agent, index) && self.names_otherwise(agent, index)
+    }
+
+    /// Whether a topic with something uncertain holds `agent`'s conversation
+    /// under another form of its key: it takes this one once that is settled.
+    fn waits_as_other_form(&self, agent: &Agent) -> bool {
+        self.state.topics.iter().enumerate().any(|(index, topic)| {
+            !topic.deleted
+                && !topic.superseded
+                && topic.pending.is_some()
+                && topic.provider == agent.provider
+                && self.names_otherwise(agent, index)
+        })
+    }
+
+    fn names_otherwise(&self, agent: &Agent, index: usize) -> bool {
+        self.state.topics[index].conversation_key != agent.conversation_key
             && self.topic_fleet_form(index)
                 == fleet_form(&agent.conversation_key, self.fleet_id.as_deref())
     }
@@ -763,6 +781,7 @@ impl Router {
         let Some(here) = self.fleet_id.clone() else {
             return Ok(());
         };
+        let mut result = Ok(());
         let mut moved = false;
         for index in 0..self.state.topics.len() {
             let topic = &self.state.topics[index];
@@ -782,15 +801,33 @@ impl Router {
                 Some((worker, own)) if worker == here => own.to_owned(),
                 _ => full,
             };
-            // Two topics of one conversation become one as it is adopted.
-            if key == topic.conversation_key
-                || self
-                    .state
-                    .topics
-                    .iter()
-                    .any(|other| open(other) && other.conversation_key == key)
-            {
+            if key == topic.conversation_key {
                 continue;
+            }
+            let other = self
+                .state
+                .topics
+                .iter()
+                .position(|other| open(other) && other.conversation_key == key);
+            // Two topics of one conversation become the older one, as when its
+            // agent is listed (`adopt`), once neither has anything uncertain.
+            if let Some(other) = other {
+                let twin = &self.state.topics[other];
+                if topic.pending.is_some()
+                    || twin.pending.is_some()
+                    || topic.provider != twin.provider
+                {
+                    continue;
+                }
+                let own = topic.conversation_key.clone();
+                if let Err(error) = self.retire_duplicate(index.max(other), own) {
+                    result = result.and(Err(error));
+                    continue;
+                }
+                moved = true;
+                if other < index {
+                    continue;
+                }
             }
             self.rekey(index, &key);
             moved = true;
@@ -799,7 +836,7 @@ impl Router {
             self.state.drop_retired_twins();
             self.save()?;
         }
-        Ok(())
+        result
     }
 
     /// Whether topic `index` still goes by the plain key of a worker that the
@@ -829,6 +866,16 @@ impl Router {
         }
         if let Some(running) = &mut topic.running {
             running.process_key = same_form(&running.process_key, key);
+        }
+        // What it asks is still the same agent's: its cards stay.
+        for menu in &mut topic.approvals {
+            menu.process_key = same_form(&menu.process_key, key);
+        }
+        if let Some(dialog) = &mut topic.dialog {
+            dialog.process_key = same_form(&dialog.process_key, key);
+        }
+        if let Some(control) = &mut topic.control {
+            control.process_key = same_form(&control.process_key, key);
         }
         topic.final_reference = topic
             .final_reference

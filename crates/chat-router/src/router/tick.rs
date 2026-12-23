@@ -60,7 +60,9 @@ impl Router {
         let discovery = self.discover_observed();
         crate::trace::phase("discovery");
         if let Ok(agents) = &discovery {
-            self.follow_relay(agents)?;
+            if let Err(error) = self.follow_relay(agents) {
+                blocked.push(say("relay", &error));
+            }
             self.settle_interrupts(agents)?;
         }
         if let Err(error) = &discovery {
