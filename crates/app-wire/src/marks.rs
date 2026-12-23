@@ -3,6 +3,22 @@
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
+/// Whatever a terminal or a model may take for the end of a line.
+pub const LINE_BREAKS: [char; 7] = [
+    '\n', '\r', '\u{0b}', '\u{0c}', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
+/// `text` as a JSON string, with every one of [`LINE_BREAKS`] escaped.
+pub fn quoted_json(text: &str) -> String {
+    let mut json = serde_json::Value::from(text).to_string();
+    for end in LINE_BREAKS {
+        if json.contains(end) {
+            json = json.replace(end, &format!("\\u{:04x}", u32::from(end)));
+        }
+    }
+    json
+}
+
 /// What a cue mark suggests doing to its cue.
 #[typeshare]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -70,6 +86,11 @@ pub struct PageMark {
     pub end_line: Option<u32>,
     pub note: String,
 }
+
+/// What the block of the marks on sent media begins with, after a message's text.
+pub const MARKS_START: &str = "Vendetta marks: ";
+/// What the block of the marks on plugin pages begins with, after a message's text.
+pub const PAGE_MARKS_START: &str = "Vendetta page marks: ";
 
 /// A page mark as a message shows it: what it is on, in the plugin's words.
 #[typeshare]

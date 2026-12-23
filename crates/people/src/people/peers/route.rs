@@ -13,6 +13,7 @@ use super::{
     serve,
     shares::{self, Share},
 };
+use crate::people::handle::write_words;
 use crate::people::remote::{Bounds, Wrapping, text};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -145,6 +146,7 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
             };
             let mut forwarded = args.clone();
             forwarded["agent"] = json!(inner);
+            write_words(control, &mut forwarded, "prompt")?;
             let link = link_of(&peers, person)?;
             let mut result = link.call(&peers, name, forwarded, timeout(name, args))?;
             wrap(person, &mut result);
