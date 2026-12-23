@@ -15,6 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::Event;
+use vendetta_protocol_rt::child::LastingChild;
 
 const KEPT: usize = 32;
 /// The most output a job keeps, for its error.
@@ -183,8 +184,8 @@ fn keep_tail(tail: &Mutex<String>, line: &str) {
 }
 
 /// Runs `argv` for job `id` in the background, its steps followed, ended
-/// after `limit` or with the worker; `done` then runs with whether it
-/// succeeded.
+/// with all it started after `limit`, or alone with the worker; `done` then
+/// runs with whether it succeeded.
 pub fn run(
     id: &str,
     argv: Vec<OsString>,
@@ -208,8 +209,9 @@ pub fn run_reading(
         command.stdin(Stdio::piped());
     }
     // The command ends with the worker: a job is the worker's, kept in its
-    // memory, and run again from its checks. The death signal follows the
-    // thread that started the process, so this one, which outlives it, does.
+    // memory, and run again from its checks. It ends alone: an image it was
+    // building is finished. The death signal follows the thread that started
+    // the process, so this one, which outlives it, does.
     let parent = std::process::id() as i32;
     unsafe {
         use std::os::unix::process::CommandExt;
@@ -234,20 +236,8 @@ pub fn run_reading(
                 Ok(started) => started,
                 Err(error) => return fail(&id, format!("{error:#}")),
             };
-            let deadline = Instant::now() + limit;
-            let status = loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break Some(status),
-                    Ok(None) if Instant::now() < deadline => {
-                        thread::sleep(Duration::from_millis(200))
-                    }
-                    _ => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        break None;
-                    }
-                }
-            };
+            let status = child.wait_until(Instant::now() + limit).ok().flatten();
+            drop(child);
             for reader in readers {
                 let _ = reader.join();
             }
@@ -277,8 +267,8 @@ fn follow(
     command: &mut Command,
     input: Option<String>,
     tail: &Arc<Mutex<String>>,
-) -> Result<(std::process::Child, [thread::JoinHandle<()>; 2])> {
-    let mut child = command.spawn().context("Start the job's command")?;
+) -> Result<(LastingChild, [thread::JoinHandle<()>; 2])> {
+    let mut child = LastingChild::spawn(command).context("Start the job's command")?;
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         // A command that ended without reading it says why itself.
         let _ = writeln!(stdin, "{input}");
