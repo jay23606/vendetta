@@ -128,13 +128,60 @@ fn a_persons_refresh_waits_for_their_worker_to_move_its_sandboxes() {
 }
 
 #[test]
-fn a_persons_sandbox_left_on_an_old_image_fails_the_refresh() {
+fn a_busy_sandbox_fails_the_refresh_only_when_its_worker_never_moves_it() {
     let old = vec!["chats".to_owned()];
-    assert!(refreshed(&[], &[], true).is_ok());
-    assert!(refreshed(&[], &old, false).is_ok());
-    let error = refreshed(&[], &old, true).unwrap_err().to_string();
-    assert!(error.contains("chats"), "{error}");
-    assert!(refreshed(&old, &[], false).is_err());
+    let failed = || anyhow::bail!("its update failed");
+    assert!(refreshed(&[], &[], failed).is_ok());
+    assert!(refreshed(&[], &old, || Ok(())).is_ok());
+    let error = format!("{:#}", refreshed(&[], &old, failed).unwrap_err());
+    assert!(
+        error.contains("chats") && error.ends_with("its update failed"),
+        "{error}"
+    );
+    assert!(refreshed(&old, &[], || Ok(())).is_err());
+}
+
+#[test]
+fn an_install_pulls_its_own_image_once_latest_has_moved_on() {
+    use std::os::unix::fs::PermissionsExt;
+    // A registry of two images by tag, each the commit it was built from, and a
+    // runtime that pulls from it: `:latest` is a newer main.
+    let folder = tempfile::tempdir().unwrap();
+    let registry = folder.path().join("sandbox");
+    let image = |tag: &str| folder.path().join(format!("sandbox:{tag}"));
+    std::fs::write(image("latest"), "newer").unwrap();
+    std::fs::write(image("abcdef"), "installed").unwrap();
+    let mut runtime = Runtime::stand_in("podman", (1000, 1000));
+    runtime.driver.path = folder.path().join("vendetta-provision-stand");
+    std::fs::write(
+        &runtime.driver.path,
+        r#"#!/bin/sh
+reference=$(printf '%s' "$*" | sed 's/.*"reference":"\([^"]*\)".*/\1/')
+case "$*" in
+    *'"pull_command"'*) echo "{\"ok\":{\"argv\":[\"test\",\"-e\",\"$reference\"]}}" ;;
+    *'"image_label"'*) echo "{\"ok\":\"$(cat "$reference")\"}" ;;
+esac
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&runtime.driver.path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let context = Sandboxes {
+        settings: Settings {
+            registry: registry.to_str().unwrap().into(),
+            ..Settings::default()
+        },
+        runtime,
+        state: folder.path().into(),
+        instance: String::new(),
+        built: folder.path().join("image.json"),
+    };
+    let (published, commit) =
+        image::pull_published(&context, "installed", "abcdef", "BUILD").unwrap();
+    assert_eq!(published, image("abcdef").to_str().unwrap());
+    assert_eq!(commit, "installed");
+    // One CI has not built yet is not made up for by another's.
+    let error = image::pull_published(&context, "unpushed", "123456", "BUILD").unwrap_err();
+    assert!(error.to_string().contains("commit unpushed"), "{error:#}");
 }
 
 #[test]

@@ -495,7 +495,8 @@ pub(in crate::people::sandboxes) fn refresh(context: &Sandboxes) -> Result<()> {
         );
     }
     super::super::updates::prune(context);
-    refreshed(&failed, &old, person)
+    let old = if person { old } else { Vec::new() };
+    refreshed(&failed, &old, super::super::updates::moves_later)
 }
 
 /// How long a person's refresh waits for their worker to move its running
@@ -541,14 +542,23 @@ fn runs_current(
     }
 }
 
-/// How a refresh ends: failing for any sandbox not recreated, and on a
-/// person's worker for any left on an old image.
-pub(super) fn refreshed(failed: &[String], old: &[String], person: bool) -> Result<()> {
+/// How a refresh ends: failing for any sandbox not recreated, and for any of
+/// a person's still on an `old` image that their worker does not move later.
+pub(super) fn refreshed(
+    failed: &[String],
+    old: &[String],
+    moves_later: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     ensure!(failed.is_empty(), "Not recreated: {}", failed.join(", "));
-    ensure!(
-        !person || old.is_empty(),
-        "Left on an old image: {} (vendetta sandbox recreate NAME --stop)",
-        old.join(", ")
+    if old.is_empty() {
+        return Ok(());
+    }
+    let old = old.join(", ");
+    moves_later().with_context(|| {
+        format!("Left on an old image: {old} (vendetta sandbox recreate NAME --stop)")
+    })?;
+    println!(
+        "Still on an old image, their agents busy: {old}. This worker moves them once those are done"
     );
     Ok(())
 }
@@ -649,6 +659,27 @@ pub(super) fn not_pulled(installed: &str, local: &str) -> String {
     )
 }
 
+/// Pulls the image CI published of `sources`, whatever it has published
+/// since: its reference, and the commit it was built from.
+pub(super) fn pull_published(
+    context: &Sandboxes,
+    revision: &str,
+    sources: &str,
+    local: &str,
+) -> Result<(String, String)> {
+    let published = published(&context.registry(), sources);
+    let status = context.runtime.pull_command(&published)?.status()?;
+    ensure!(status.success(), "{}", not_pulled(&short(revision), local));
+    let found = context
+        .runtime
+        .image_label(&published, "org.opencontainers.image.revision")?;
+    Ok((published, found))
+}
+
+fn short(hash: &str) -> String {
+    hash.chars().take(12).collect()
+}
+
 /// Pulls CI's image of this install's sources: its commit's, or that of one
 /// that changed none of them.
 fn pull(context: &Sandboxes) -> Result<()> {
@@ -662,13 +693,7 @@ fn pull(context: &Sandboxes) -> Result<()> {
              so CI has no image of it: build it here with {local}"
         );
     };
-    let published = published(&context.registry(), sources);
-    let status = context.runtime.pull_command(&published)?.status()?;
-    let short = |commit: &str| commit.chars().take(12).collect::<String>();
-    ensure!(status.success(), "{}", not_pulled(&short(revision), local));
-    let found = context
-        .runtime
-        .image_label(&published, "org.opencontainers.image.revision")?;
+    let (published, found) = pull_published(context, revision, sources, local)?;
     let tag = format!("{}:{}", context.image_name(), short(sources));
     context.runtime.image_tag(&published, &tag)?;
     verify(context, &tag, None)?;

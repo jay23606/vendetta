@@ -595,6 +595,22 @@ fn starts_again(jobs: &[crate::people::admin::jobs::Job]) -> bool {
         })
 }
 
+/// Whether this install's worker still moves sandboxes left on an old image,
+/// as it does until its own update has failed for good: why not, otherwise.
+pub(super) fn moves_later() -> Result<()> {
+    let jobs = worker()?.call("jobs", json!({}))?;
+    let jobs: Vec<crate::people::admin::jobs::Job> = serde_json::from_value(jobs["jobs"].clone())?;
+    if starts_again(&jobs) {
+        return Ok(());
+    }
+    let error = jobs
+        .into_iter()
+        .find(|job| job.kind == crate::people::admin::jobs::Kind::SandboxesUpdate)
+        .and_then(|job| job.error)
+        .unwrap_or_default();
+    anyhow::bail!("this worker's own update of them failed: {error}")
+}
+
 /// Watches for sandboxes behind this install's image, in the worker: the
 /// first look a minute after it starts, then every 15 minutes while one is.
 /// A job that failed is not started again until the worker is, unless it
