@@ -580,26 +580,10 @@ impl Router {
     /// shows that already: marked waiting, or refused, its queue full.
     fn hold(&mut self, update: &Incoming, agent: &Agent) -> Result<bool> {
         let key = agent.conversation_key.clone();
-        let before = self.held_prompts.get(&key).map_or(0, |held| held.len());
-        self.hold_question_input(update, &key, &agent.process_key)?;
-        if self.held_prompts.get(&key).map_or(0, |held| held.len()) == before {
-            return Ok(true); // Refused: the queue is full.
+        if !self.hold_input(update, &key, &agent.process_key, "16 messages already wait for what the agent asks. This one was not sent or held; answer the agent first.")? {
+            return Ok(true);
         }
-        let mut marked = false;
-        if let Some(message) = update.message_id.as_deref() {
-            marked = self
-                .effect()?
-                .input_delivery(
-                    &update.destination,
-                    message,
-                    Some(crate::app_wire::Receipt::Waiting),
-                )
-                .unwrap_or(false);
-            let _ = self
-                .effect()?
-                .input_cancellable(&update.destination, message);
-        }
-        Ok(marked)
+        self.show_waiting(update)
     }
 
     /// Shows a question's current page in the menu that was pressed, when it

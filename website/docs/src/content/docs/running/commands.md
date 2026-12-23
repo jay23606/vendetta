@@ -1044,7 +1044,7 @@ Each agent and final reply also has `link`, which opens it in the owner's apps.
 
 Your own conversation\_key, printed alone, for VENDETTA\_AGENT.
 
-Pass it as VENDETTA\_AGENT to a script you start detached, so its `vendetta alert`, `timer`, and `live` are yours: systemd-run --user --setenv=VENDETTA\_AGENT="$(vendetta agent key)" ...
+Pass it as VENDETTA\_AGENT to a script you start detached, so its `vendetta alert`, `timer`, and `live` are yours, and the agents it creates join your team, where it may delete them: systemd-run --user --setenv=VENDETTA\_AGENT="$(vendetta agent key)" ...
 
 ```text
 vendetta agent key [OPTIONS]
@@ -1201,7 +1201,7 @@ Options:
 
 ```text
 Prints the `read_agent_messages` answer as JSON:
-{cursor, has_more, id, local_root, messages: [{final_reference: {conversation, device, digest, inode, offset, path, peer, provider, record_id, sandbox, session_id, worker}, id, image_refs, images: [{data, mime_type}], images_error, schedule_run, text}], reset, supported, untrusted}
+{cursor, has_more, held_until_ms, id, local_root, messages: [{final_reference: {conversation, device, digest, inode, offset, path, peer, provider, record_id, sandbox, session_id, worker}, id, image_refs, images: [{data, mime_type}], images_error, schedule_run, text}], reset, supported, untrusted}
 Each agent and final reply also has `link`, which opens it in the owner's apps.
 ```
 

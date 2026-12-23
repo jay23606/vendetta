@@ -372,8 +372,8 @@ mod tests {
             (Pace::Titled, Shown::Question, 9, EVERY),
             (Pace::Titled, Shown::Neither, 1, EVERY),
             (Pace::Titled, Shown::Neither, SETTLED, EVERY_LATER),
-            (Pace::New, Shown::Question, 1, EVERY),
-            (Pace::New, Shown::Neither, 1, EVERY_IDLE),
+            (Pace::Untold(EVERY_IDLE), Shown::Question, 1, EVERY),
+            (Pace::Untold(EVERY_IDLE), Shown::Neither, 1, EVERY_IDLE),
         ] {
             assert_eq!(pace.after(&reading(shown, times)), every);
         }
