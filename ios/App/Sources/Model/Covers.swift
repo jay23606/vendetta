@@ -61,6 +61,9 @@ final class FormDrafts {
 
     func keep(_ draft: Any, for form: String) { kept.append(Kept(form: form, draft: draft)) }
 
+    /// Whether `form` is on screen, being sent or not.
+    func holds(_ form: String) -> Bool { open.values.contains { $0.form == form } }
+
     /// Whether `form` stands to be filled in: not being sent, sent or closed.
     func takes(_ form: String) -> Bool {
         open.contains { id, open in open.form == form && !open.sent && !sending.contains(id) && !open.closing() }
@@ -233,7 +236,8 @@ extension AppModel {
         let covers = UIApplication.shared.coveredRoots.compactMap(\.presentedViewController)
         // A page of the chats' own stack may go too, as the link shows another.
         forms.keep()
-        guard !covers.isEmpty else {
+        // One asked for just now has no controller yet: it goes like those that stand.
+        guard !covers.isEmpty || coverAsked || newAgentAsk != nil else {
             run?()
             letStandingForms(turn)
             return
@@ -247,10 +251,15 @@ extension AppModel {
         if command != nil { leaveCommand() }
         Self.close(covers)
         Task {
-            // One still coming up closes once it stands.
-            for _ in 0..<60 {
+            // One still coming up closes once it stands. However long that and its going take, `then` waits: SwiftUI
+            // takes back what is opened over a sheet still on its way. Only one that stays put is given up on.
+            var still = 0
+            while turn == coverings, still < 60 {
                 let left = covers.filter { $0.presentingViewController != nil }
                 if left.isEmpty { break }
+                if !left.contains(where: Self.moves) { still += 1 }
+                // A form that came up since took what was left for it only then.
+                if left.contains(where: { !$0.isBeingDismissed }) { forms.keep() }
                 Self.close(left)
                 try? await Task.sleep(for: .milliseconds(50))
             }
@@ -268,6 +277,11 @@ extension AppModel {
             // What was shared meanwhile may have lost its turn to a link; what that opened closes first.
             if !coverAsked { openShared() }
         }
+    }
+
+    /// It, or one over it, comes up or goes.
+    private static func moves(_ cover: UIViewController) -> Bool {
+        sequence(first: cover, next: \.presentedViewController).contains { $0.isBeingPresented || $0.isBeingDismissed }
     }
 
     private static func close(_ covers: [UIViewController]) {

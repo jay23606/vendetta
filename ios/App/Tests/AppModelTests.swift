@@ -2538,6 +2538,12 @@ final class AppModelTests: XCTestCase {
         model.openShared()
         XCTAssertEqual(model.newAgentAsk?.project, "shop")
         XCTAssertNotNil(model.shared)
+        // However long that one takes to come up, it is not closed for another.
+        model.forms.closed(form)
+        model.forms.letStanding()
+        let closings = model.coverings
+        model.openShared()
+        XCTAssertEqual(model.coverings, closings)
     }
 
     /// New agent in team: `in_team` names the manager's chat, and the new chat

@@ -60,8 +60,11 @@ extension AppModel {
     }
 
     /// Opens the new agent form for what another app shared, over whatever stands; one being filled in takes it itself.
+    /// While a link's screens move it waits its turn (`closeCovers` asks again): the link goes first.
+    /// One asked for that is still to come up takes it as it does: closed for another, it would go with the files.
     func openShared() {
-        guard hasCredentials, shared != nil, !forms.takes(FormDrafts.newAgent) else { return }
+        guard hasCredentials, shared != nil, !forms.moving, !forms.takes(FormDrafts.newAgent) else { return }
+        guard newAgentAsk == nil || forms.holds(FormDrafts.newAgent) else { return }
         closeCovers {
             guard self.shared != nil, self.newAgentAsk == nil else { return }
             self.newAgentAsk = NewAgentAsk(project: self.sharedProject, draft: nil)

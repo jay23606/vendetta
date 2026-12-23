@@ -341,11 +341,14 @@ struct NewChatScreen: View {
             .accessibilityValue(kind.rawValue)
             .accessibilityIdentifier("new-chat-kind")
             HStack(spacing: 4) {
-                Button("Cancel") { dismiss() }
-                    .font(.body)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("new-chat-cancel")
+                Button("Cancel") {
+                    if !starting { carried.finishShares() }
+                    dismiss()
+                }
+                .font(.body)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("new-chat-cancel")
                 Spacer(minLength: 8)
                 Button {
                     Haptics.select()

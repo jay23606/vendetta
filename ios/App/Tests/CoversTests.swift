@@ -9,8 +9,15 @@ import XCTest
 @MainActor
 final class CoversTests: XCTestCase {
     private var window: UIWindow?
+    private var models: [AppModel] = []
 
     override func tearDown() async throws {
+        // What they still close or open would be the next test's.
+        for model in models {
+            model.coverings += 1
+            model.shared = nil
+        }
+        models = []
         window?.rootViewController?.dismiss(animated: false, completion: nil)
         window?.isHidden = true
         window = nil
@@ -25,14 +32,30 @@ final class CoversTests: XCTestCase {
 
     private func unconnected() -> AppModel {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("covers-\(UUID().uuidString)")
-        return AppModel(
+        let model = AppModel(
             factory: MockServer(),
             keychain: MemoryCredentialStore(StoredCredentials(server: URL(string: "wss://mock.invalid/v1")!, token: MockServer.token, device: "mock-device")),
             persistence: StatePersistence(url: base.appendingPathComponent("state.json")),
             blobs: BlobCache(directory: base.appendingPathComponent("blobs"), kept: base.appendingPathComponent("kept")))
+        models.append(model)
+        return model
     }
 
-    private func wait(_ seconds: Double = 8, _ done: () -> Bool) async -> Bool {
+    #if targetEnvironment(simulator) && arch(x86_64)
+        private static let isim = true
+    #else
+        private static let isim = false
+    #endif
+
+    /// `done` in time; where isim cannot say it, the test is skipped there alone.
+    private func wait(orSkipOnIsim why: String, _ done: () -> Bool) async throws {
+        if await wait(Self.isim ? 3 : 30, done) { return }
+        if Self.isim { throw XCTSkip(why) }
+        XCTFail("Not within 30 s")
+        throw CancellationError()
+    }
+
+    private func wait(_ seconds: Double = isim ? 8 : 30, _ done: () -> Bool) async -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while !done() {
             guard Date() < end else { return false }
@@ -90,7 +113,7 @@ final class CoversTests: XCTestCase {
         nest.first = true
         _ = await wait { self.cover != nil && self.cover?.isBeingPresented == false }
         window?.rootViewController?.dismiss(animated: true, completion: nil)
-        guard await wait(3, { !nest.first }) else { throw XCTSkip("isim leaves the state of a sheet UIKit closed") }
+        try await wait(orSkipOnIsim: "isim leaves the state of a sheet UIKit closed") { !nest.first }
         _ = await wait { self.cover == nil }
     }
 
@@ -308,7 +331,7 @@ final class CoversTests: XCTestCase {
         nest.first = true
         try await type("x1")
         nest.first = false
-        guard await wait(3, { self.cover?.isBeingDismissed == true }) else { throw XCTSkip("isim does not say a sheet is closing") }
+        try await wait(orSkipOnIsim: "isim does not say a sheet is closing") { self.cover?.isBeingDismissed == true }
         model.show(.topic("t-coach"))
         let closed = await wait { self.cover == nil }
         XCTAssertTrue(closed)
@@ -382,7 +405,7 @@ final class CoversTests: XCTestCase {
         let model = await synced()
         try show(RootView(), model)
         model.openSearch()
-        _ = await wait(3) { self.cover?.isBeingPresented == false }
+        _ = await wait(Self.isim ? 3 : 30) { self.cover?.isBeingPresented == false }
         XCTAssertNotNil(cover)
         model.shared = [Self.file("plan.txt")]
         model.openShared()
@@ -397,7 +420,7 @@ final class CoversTests: XCTestCase {
         let model = await synced()
         try show(RootView(), model)
         model.openSearch()
-        guard await wait(3, { self.cover?.isBeingPresented == false }) else { throw XCTSkip("isim does not say a sheet stands") }
+        try await wait(orSkipOnIsim: "isim does not say a sheet stands") { self.cover?.isBeingPresented == false }
         model.shared = [Self.file("plan.txt")]
         model.openShared()
         // The link's turn, as the search closes for the form.
@@ -409,6 +432,49 @@ final class CoversTests: XCTestCase {
         model.searchOpen = false
         let taken = await wait { model.newAgentAsk != nil && model.shared == nil }
         XCTAssertTrue(taken)
+    }
+
+    /// However slowly a sheet closes, and whether the form for what was shared is asked for before or after a link:
+    /// the link's screen stands once it is gone, and then the form with its files.
+    func testALinksScreenOutlastsASheetThatClosesSlowly() async throws {
+        for formFirst in [true, false] {
+            let model = await synced()
+            try show(RootView(), model)
+            model.openSearch()
+            try await wait(orSkipOnIsim: "isim does not say a sheet stands") { self.cover?.isBeingPresented == false }
+            let closing = try XCTUnwrap(cover)
+            window?.layer.speed = 0.08
+            if formFirst { model.shared = [Self.file("plan.txt")] }
+            model.closeCovers { model.openSearch() }
+            if !formFirst { model.shared = [Self.file("plan.txt")] }
+            let gone = await wait { closing.presentingViewController == nil }
+            XCTAssertTrue(gone)
+            window?.layer.speed = 1
+            let stood = await wait { model.searchOpen && self.cover?.isBeingPresented == false && self.cover !== closing }
+            XCTAssertTrue(stood)
+            XCTAssertNotNil(model.shared)
+            model.searchOpen = false
+            let taken = await wait { model.shared == nil && self.cover?.isBeingPresented == false }
+            XCTAssertTrue(taken)
+            XCTAssertNotNil(model.newAgentAsk)
+            XCTAssertTrue(model.forms.takes(FormDrafts.newAgent))
+            try await tearDown()
+        }
+    }
+
+    /// A link that comes while the form for what was shared comes up closes it, and its files are kept.
+    func testALinkKeepsTheFilesOfAFormStillComingUp() async throws {
+        let model = await synced()
+        try show(RootView(), model)
+        model.shared = [Self.file("plan.txt")]
+        model.openShared()
+        let coming = await wait { self.cover != nil }
+        XCTAssertTrue(coming)
+        model.show(.topic("t-coach"))
+        let settled = await wait { !model.forms.moving && (self.cover == nil || model.newAgentAsk != nil) }
+        XCTAssertTrue(settled)
+        XCTAssertEqual(model.path, [.topic("t-coach")])
+        if model.newAgentAsk == nil { XCTAssertTrue(model.shared != nil || model.forms.take(FormDrafts.newAgent, as: Any.self) != nil) }
     }
 
     /// A full form leaves what is shared next whole, its words and project with it.
