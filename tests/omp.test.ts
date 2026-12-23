@@ -180,6 +180,56 @@ test("omp writes its account's plan limits and a usage limit's reset", async () 
   }
 });
 
+// #439: an idle session's reading was as old as its last turn.
+test("an idle omp reads its account's limits again once the kept reading is old, and no sooner", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "vendetta-omp-idle-limits-"));
+  const previous = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = dir;
+  process.env.VENDETTA_TEST_OMP_LIMITS_MS = "20";
+  const clock = Date.now;
+  let now = clock();
+  Date.now = () => now;
+  let reads = 0;
+  const reports = async () => {
+    reads++;
+    return [{ provider: "anthropic", fetchedAt: now, limits: [{ label: "Weekly", amount: { usedFraction: 0.27 } }] }];
+  };
+  const handlers = new Map<string, Function>();
+  const api = { on: (event: string, handler: Function) => handlers.set(event, handler) };
+  const ctx = { hasUI: false, cwd: dir, isIdle: () => true, model: { provider: "anthropic" },
+    sessionManager: { getSessionId: () => "root", getSessionFile: () => join(dir, "root.jsonl") },
+    modelRegistry: { authStorage: { usage: { reports } } } };
+  const file = join(dir, "vendetta", "omp-limits.json");
+  const reading = () => { try { return JSON.parse(readFileSync(file, "utf8")).anthropic; } catch { return undefined; } };
+  // sleep-ok: polls the check each step, up to two seconds
+  const settle = async (check: () => boolean) => { for (let i = 0; i < 200 && !check(); i++) await delay(10); };
+  try {
+    extension(api as unknown as Parameters<typeof extension>[0]);
+    await handlers.get("session_start")!({}, ctx);
+    await settle(() => reading() !== undefined);
+    // Another session of the account reads it as it gets old: this one doesn't.
+    now += 20;
+    writeFileSync(file, JSON.stringify({ anthropic: { as_of_ms: now, limits: [{ name: "Weekly", used_percent: 3 }] } }));
+    const before = reads;
+    await delay(120); // sleep-ok: over several of the timer's turns
+    expect(reads).toBe(before);
+    now += 20;
+    await settle(() => reading().as_of_ms === now);
+    expect(reading()).toMatchObject({ as_of_ms: now, limits: [{ used_percent: 27 }] });
+    await handlers.get("session_shutdown")!({}, ctx);
+    const ended = reads;
+    now += 20;
+    await delay(120); // sleep-ok: over several of the timer's turns
+    expect(reads).toBe(ended);
+  } finally {
+    Date.now = clock;
+    await handlers.get("session_shutdown")!({}, ctx);
+    delete process.env.VENDETTA_TEST_OMP_LIMITS_MS;
+    if (previous === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("omp reads only the session's account's report, and no reset without a spent window", () => {
   const now = 1_000_000;
   const one = { provider: "anthropic", limits: [{ label: "x", window: { label: "5h", resetsAt: now + 5 }, amount: { usedFraction: 1 }, status: "exhausted" }] };

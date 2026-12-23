@@ -1472,6 +1472,8 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
     try { const open = ctx.getPendingPlanReview?.(); if (open) openReview(open, ctx); } catch { /* The terminal answers it. */ }
     offerModels(ctx);
     void readLimits(ctx);
+    limitsTimer ??= setInterval(() => { if (context && limitsOld(context)) void readLimits(context); }, limitsEvery);
+    limitsTimer.unref?.();
   }
   // A deploy rewrote this file since omp loaded it, and nothing is typed: the
   // worker restarts the session once idle, so the new one loads.
@@ -1479,6 +1481,19 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
     let typed: unknown;
     try { typed = context?.hasUI === true ? context.ui?.getEditorText?.() : undefined; } catch { typed = undefined; }
     return integrationReplaced(selfPath, loadedDigest, typed);
+  }
+  // The account's limits move while this session idles, by what else runs on
+  // it: they are read again this often. Whichever session is first to find the
+  // provider's reading that old reads it for all of them.
+  const limitsEvery = Number(process.env.VENDETTA_TEST_OMP_LIMITS_MS) || 5 * 60_000;
+  let limitsTimer: ReturnType<typeof setInterval> | undefined;
+  function limitsOld(ctx: ExtensionContext): boolean {
+    const provider = ctx.model?.provider;
+    if (!provider) return false;
+    try {
+      const read = JSON.parse(readFileSync(join(dir, "omp-limits.json"), "utf8"))?.[provider]?.as_of_ms;
+      return !(typeof read === "number" && Math.abs(Date.now() - read) < limitsEvery);
+    } catch { return true; }
   }
   // The plan's limits of the session's account, from omp's usage reports
   // (cached by omp; `fresh` asks again), written for the apps to
@@ -1669,6 +1684,7 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
     const approving = approveHost[approveKey];
     if (approving?.claim === claimApproval) { approving.claim = undefined; approving.release = undefined; }
     if (backgroundTimer) { clearInterval(backgroundTimer); backgroundTimer = undefined; }
+    if (limitsTimer) { clearInterval(limitsTimer); limitsTimer = undefined; }
     try { unlinkSync(destination); } catch { /* Already removed. */ }
     session = "";
     delete host[ownerKey];

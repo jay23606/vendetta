@@ -39,9 +39,10 @@ The owner's rules: change them only when asked; add new ones here.
 - Plan review is a native question, `plan`: title and plan (first 48 KiB), an option per
   choice but Refine, whose feedback is the owner's words (`resolvePlanReview`). Prompts wait
   while it is open.
-- Limits: omp's `authStorage.usage.reports()` for the session's account, read at start and
-  turn end, written by provider to `omp-limits.json`, never an email or account id. A usage-limit
-  turn end asks again (`invalidate`) and records `limit_resets_ms`.
+- Limits: omp's `authStorage.usage.reports()` for the session's account, read at start, turn
+  end, and by any session, idle too, once the kept reading is 5 minutes old, written by
+  provider to `omp-limits.json`, never an email or account id. A usage-limit turn end asks
+  again (`invalidate`) and records `limit_resets_ms`.
 - A refused login (never a usage limit) at turn end reads `auth_failed` until the next turn.
 - A deploy that rewrites the extension: `inspect` reports `replaced` (digest differs, editor
   empty); the worker (`agents::restarts`) restarts the agent once, idle a minute with no
