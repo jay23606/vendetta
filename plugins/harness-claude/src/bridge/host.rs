@@ -62,7 +62,7 @@ impl Host {
         self.held.is_some() || self.healthy.is_some_and(|at| at.elapsed() < FRESH)
     }
     /// Whether the poll `bytes` answered with `reply` is left open instead.
-    /// With no state known, the Mod is told at once, to send it.
+    /// With no state known it is answered at once, which has the Mod send it.
     pub(super) fn holds(&self, path: &str, bytes: &[u8], reply: &Value) -> bool {
         path == "/poll"
             && reply["command"].is_null()
@@ -76,32 +76,37 @@ impl Host {
             deadline: Instant::now() + HOLD,
         });
     }
-    /// Answers the open poll with the command that came for it, or once it was
-    /// open for [`HOLD`]. One Claude closed gets none: its command waits for the next.
+    /// Ends the open poll once a command came, or after [`HOLD`]: the Mod asks
+    /// again at once, and that request takes the command. One given to the open
+    /// poll itself would be lost, or run late, in a Claude that hangs.
     pub(super) fn release(&mut self) {
         let Some(held) = &self.held else {
             return;
         };
         let now = Instant::now();
+        let waits = self.pending.as_ref().is_some_and(|p| p.command.is_some());
         if readable(&held.stream) {
             self.held = None;
-        } else if let Some(command) = self
-            .pending
-            .as_mut()
-            .filter(|pending| now < pending.deadline)
-            .and_then(Pending::dispatch)
-        {
-            self.answer_held(json!({"v":1,"command":command}));
-        } else if now >= held.deadline {
-            self.answer_held(json!({"v":1,"command":null,"ended":"time"}));
+        } else if waits || now >= held.deadline {
+            self.end_held();
         } else {
             return;
         }
         self.healthy = Some(now);
     }
-    fn answer_held(&mut self, reply: Value) {
+    /// A suspended Claude keeps its poll open and reads nothing: the poll no
+    /// longer says that the Mod is there.
+    pub(super) fn suspended(&mut self) {
+        if self.held.take().is_some() {
+            self.healthy = Some(Instant::now());
+        }
+    }
+    fn end_held(&mut self) {
         if let Some(mut held) = self.held.take() {
-            respond_http(&mut held.stream, Ok(reply));
+            respond_http(
+                &mut held.stream,
+                Ok(json!({"v":1,"command":null,"again":true})),
+            );
         }
     }
     pub(super) fn ready(&self) -> bool {
@@ -198,7 +203,7 @@ impl Host {
             Settlement::Rejected
         };
         self.finish(status, None, None);
-        self.answer_held(json!({"v":1,"command":null,"ended":"session"}));
+        self.end_held();
         self.snapshot = None;
         self.healthy = None;
     }
@@ -573,8 +578,14 @@ impl Host {
                 {
                     self.expire();
                 }
-                let command = self.pending.as_mut().and_then(Pending::dispatch);
-                Ok(json!({"v":1,"command":command,"unread":self.snapshot.is_none()}))
+                let command = self.pending.as_mut().and_then(|pending| {
+                    let command = pending.command.take();
+                    if command.is_some() {
+                        pending.dispatched = true;
+                    }
+                    command
+                });
+                Ok(json!({"v":1,"command":command}))
             }
             "/settle" => {
                 let settle: Settle = serde_json::from_slice(bytes)?;

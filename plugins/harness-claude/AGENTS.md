@@ -27,10 +27,11 @@ The owner's rules: change them only when asked; add new ones here.
   the start settled counts once it has, unless anything came since (Claude redraws it only on
   change).
 - The Mod reports without events (idle, it sees none): a heartbeat binds a session
-  unread at its event; a poll that saw no heartbeat arms it again; one whose native call
-  never settles is left behind.
+  unread at its event; its two timers re-arm each other; one whose native call never settles
+  is left behind.
 - Every `$.http.fetch` makes Claude read the file of every session in its folder: post only what
-  changed, and hear commands on the one poll the helper holds (`HOLD`). While none is held, each
+  changed, and wait for commands on the one poll the helper leaves open (`HOLD`). That one never
+  carries a command, only has the Mod ask for it: a Claude that hangs must not take one. While none is held, each
   heartbeat posts the state, which alone tells the helper that the Mod is there.
 - Commands expire without replay; reloads, session changes, and process replacement
   invalidate pending work.

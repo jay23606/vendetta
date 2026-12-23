@@ -28,7 +28,7 @@ use {
 
 const FRESH: Duration = Duration::from_secs(5);
 /// How often a record whose state stands is written again for its heartbeat:
-/// the Mod polls every 250 ms, and each write wakes the worker. Well inside
+/// each write wakes the worker. Well inside
 /// the worker's own 5 s freshness (`crates/agents/src/agents/native.rs`): at 5 s, a record
 /// went stale for a moment before each beat, and its chat flipped stale and back.
 const BEAT: Duration = Duration::from_secs(2);
@@ -521,6 +521,9 @@ pub(crate) fn run() -> Result<()> {
                 return Ok(());
             }
             health_deadline = Instant::now() + Duration::from_secs(1);
+            if vendetta_protocol_rt::process::suspended(root) {
+                host.suspended();
+            }
             // A shell starts or stops listening between the Mod's reports, and
             // while a poll is open nothing else renews the record's heartbeat.
             if host.judge_servers(Instant::now()) || host.held.is_some() {

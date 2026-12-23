@@ -375,14 +375,6 @@ pub(super) struct Pending {
     /// The approval this answers, gone once it is accepted.
     pub(super) approval: Option<String>,
 }
-impl Pending {
-    /// The command for the Mod, once.
-    pub(super) fn dispatch(&mut self) -> Option<Value> {
-        let command = self.command.take();
-        self.dispatched |= command.is_some();
-        command
-    }
-}
 /// A busy native session queues remote prompts; `$.prompt.submit` settles
 /// only at dequeue, and Claude hides a mod's own queue rows from its hooks.
 /// Claude's enqueue rows carry no text, so acceptance requires exactly one

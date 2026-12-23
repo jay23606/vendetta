@@ -1482,15 +1482,15 @@ fn a_poll_is_held_only_as_asked_with_a_known_state_and_no_command() {
     let reply = host.control("/poll", wait).unwrap();
     assert_eq!(reply["command"]["op"], "submit");
     assert!(!host.holds("/poll", wait, &reply));
-    // With no state known the Mod hears so at once, and sends it.
+    // With no state known it is answered at once, and the Mod sends it.
     host.pending = None;
     host.snapshot = None;
     let reply = host.control("/poll", wait).unwrap();
-    assert_eq!(reply["unread"], true);
+    assert!(reply["again"].is_null());
     assert!(!host.holds("/poll", wait, &reply));
 }
 #[test]
-fn a_held_poll_keeps_the_mod_fresh_and_takes_a_command_as_it_comes() {
+fn a_held_poll_keeps_the_mod_fresh_and_ends_as_a_command_comes_without_it() {
     let mut host = host();
     let (stream, mut mod_end) = UnixStream::pair().unwrap();
     host.healthy = Some(Instant::now() - FRESH * 2);
@@ -1501,28 +1501,42 @@ fn a_held_poll_keeps_the_mod_fresh_and_takes_a_command_as_it_comes() {
     assert!(answered(&mut mod_end).is_none());
     host.pending = Some(waiting(&mut host));
     host.release();
-    assert_eq!(answered(&mut mod_end).unwrap()["command"]["op"], "submit");
-    assert!(host.pending.as_ref().unwrap().dispatched && host.held.is_none());
-    // The Mod was there until now: its next poll has the usual time to come.
+    let reply = answered(&mut mod_end).unwrap();
+    assert!(reply["command"].is_null() && reply["again"] == true);
+    // A Mod that never asks again took nothing: the command settles rejected.
+    assert!(!host.pending.as_ref().unwrap().dispatched && host.held.is_none());
+    // It was there until now: its next poll has the usual time to come.
     assert!(host.fresh());
+    host.healthy = Some(Instant::now() - FRESH);
+    assert!(!host.fresh());
 }
 #[test]
-fn a_held_poll_ends_with_its_time_its_session_or_its_connection() {
+fn a_held_poll_ends_with_its_time_its_session_its_connection_or_a_suspended_claude() {
     let mut host = host();
     let (stream, mut mod_end) = UnixStream::pair().unwrap();
     host.hold(stream);
     host.held.as_mut().unwrap().deadline = Instant::now();
     host.release();
     let reply = answered(&mut mod_end).unwrap();
-    assert!(reply["command"].is_null() && reply["ended"] == "time");
+    assert!(reply["command"].is_null() && reply["again"] == true);
 
     let (stream, mut mod_end) = UnixStream::pair().unwrap();
     host.hold(stream);
     host.invalidate();
-    assert_eq!(answered(&mut mod_end).unwrap()["ended"], "session");
+    assert_eq!(answered(&mut mod_end).unwrap()["again"], true);
     assert!(!host.fresh());
 
-    // Closed by Claude, it takes no command: that one waits for the next poll.
+    let (stream, mut mod_end) = UnixStream::pair().unwrap();
+    host.hold(stream);
+    host.suspended();
+    assert!(host.held.is_none() && host.fresh());
+    assert_eq!(mod_end.read(&mut [0]).unwrap(), 0);
+    // One already gone moves nothing: the time since runs on.
+    host.healthy = Some(Instant::now() - FRESH);
+    host.suspended();
+    assert!(!host.fresh());
+
+    // Closed by Claude, its command waits for the next poll.
     let (stream, mod_end) = UnixStream::pair().unwrap();
     host.hold(stream);
     drop(mod_end);

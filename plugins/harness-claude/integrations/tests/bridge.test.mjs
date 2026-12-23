@@ -366,6 +366,7 @@ async function nativeHookHarness({ starting = async () => {}, sessionId = async 
   const clockNow = { value: 1_000_000 };
   let queued = null;
   let held = null;
+  let helperEnd = deferred();
   const answerPoll = reply => { const { resolve } = held; held = null; resolve({ ok: true, text: JSON.stringify({ v: 1, ...reply }) }); };
   register((event, matcher, fn) => { hooks.push({ event, matcher: fn ? matcher : null, fn: fn ?? matcher }); });
   const $ = {
@@ -377,7 +378,8 @@ async function nativeHookHarness({ starting = async () => {}, sessionId = async 
     },
     process: { spawn: async function* () {
       yield { stream: 'stdout', text: JSON.stringify({ v: 1, control_socket: '/private/control', identity: { provider: 'claude', pid: 123, process_start: '456', session_id: 'session' } }) + '\n' };
-      await stopped.promise;
+      await Promise.race([stopped.promise, helperEnd.promise]);
+      helperEnd = deferred();
       return { code: 0, signal: null };
     } },
     http: { fetch: async (url, init) => {
@@ -419,9 +421,11 @@ async function nativeHookHarness({ starting = async () => {}, sessionId = async 
   if (wait) await ready.promise;
   return {
     $, hooks, invoke, states, settled, settles, deliveries, store, pauses, clockNow, timers, ready,
-    poll(command) { if (held) answerPoll({ command }); else { queued = command; timers.get(500)(); } },
+    // The helper ends the poll it held; the Mod's next request takes the command.
+    poll(command) { queued = command; if (held) answerPoll({ command: null, again: true }); else timers.get(500)(); },
     // The helper answers the held poll without a command.
     pollEnds(reply) { answerPoll({ command: null, ...reply }); },
+    helperEnds() { helperEnd.resolve(); },
     get polled() { return held !== null; },
     heartbeat() { timers.get(500)(); },
     stateWhere(matches) {
@@ -3278,24 +3282,40 @@ test('a session unread when bound is bound by the next heartbeat', { timeout: 20
   } finally { await harness.close(); }
 });
 
-test('a heartbeat Claude stopped is armed again by the poll that saw none', { timeout: 2000 }, async () => {
-  const harness = await nativeHookHarness();
-  try {
-    await settle();
-    const heartbeat = harness.timers.get(500);
-    // One seen while the poll was held: it stands.
-    harness.heartbeat();
-    harness.pollEnds({ ended: 'time' });
-    await settle();
-    assert.equal(harness.timers.get(500), heartbeat);
-    assert.ok(harness.polled);
-    harness.timers.delete(500);
-    harness.pollEnds({ ended: 'time' });
-    await settle();
-    assert.ok(harness.timers.has(500));
-    assert.notEqual(harness.timers.get(500), heartbeat);
-    assert.ok(harness.polled);
-  } finally { await harness.close(); }
+test('a timer Claude stopped is armed again by the other, whatever becomes of the polls', { timeout: 2000 }, async () => {
+  for (const broken of ['nothing', 'polls', 'helper', 'session']) {
+    let unread = false;
+    const harness = await nativeHookHarness({ sessionId: async () => { if (unread) throw new Error('Not ready'); return 'session'; } });
+    try {
+      await settle();
+      const heartbeat = harness.timers.get(500);
+      harness.timers.delete(500);
+      if (broken === 'polls') harness.pollEnds({});
+      if (broken === 'helper') { harness.helperEnds(); harness.pollEnds({}); }
+      if (broken === 'session') { unread = true; harness.pollEnds({}); }
+      await settle();
+      harness.timers.get(2000)();
+      harness.timers.get(2000)();
+      assert.ok(harness.timers.has(500), broken);
+      assert.notEqual(harness.timers.get(500), heartbeat);
+      unread = false;
+      harness.heartbeat();
+      await settle();
+      await settle();
+      harness.heartbeat();
+      await settle();
+      assert.ok(harness.polled, broken);
+      const watch = harness.timers.get(2000);
+      harness.timers.delete(2000);
+      for (let i = 0; i < 9; i++) harness.heartbeat();
+      assert.ok(harness.timers.has(2000), broken);
+      assert.notEqual(harness.timers.get(2000), watch);
+      // Ticking alongside each other, neither is armed again.
+      const both = [harness.timers.get(500), harness.timers.get(2000)];
+      for (let i = 0; i < 40; i++) { harness.heartbeat(); if (i % 4 === 3) harness.timers.get(2000)(); }
+      assert.deepEqual([harness.timers.get(500), harness.timers.get(2000)], both);
+    } finally { await harness.close(); }
+  }
 });
 
 // A session idle beside its helper: each native call and post is counted by name from here on, and time passes in
@@ -3314,7 +3334,8 @@ async function idleHarness() {
     for (let i = 1; i <= count; i++) {
       harness.heartbeat();
       await settle();
-      if (ends && i % 40 === 0) { harness.pollEnds({ ended: 'time' }); await settle(); }
+      if (ends && i % 40 === 0) { harness.pollEnds({ again: true }); await settle(); }
+      if (i % 4 === 0) harness.timers.get(2000)();
     }
   };
   await beat(8);
@@ -3381,9 +3402,9 @@ test('a state the helper did not get, or no longer has, is sent again; one with 
     assert.notEqual(harness.states.at(-1).permission_mode, 'plan');
     await beat(1);
     assert.equal(harness.states.at(-1).permission_mode, 'plan');
-    // The helper let the state go: told so, the Mod sends it with its next poll, which waits for a heartbeat.
+    // Answered with nothing: the helper has no state. Sent with the next poll, which waits for a heartbeat.
     let states = harness.states.length;
-    harness.pollEnds({ unread: true });
+    harness.pollEnds({});
     await settle();
     assert.ok(!harness.polled);
     await beat(1);

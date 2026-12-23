@@ -16,6 +16,10 @@ const MAX_ASKS = 64;
 // Of the heartbeats (500 ms) of a session with nothing going on, the one that
 // asks Claude anything: each 2 s.
 const QUIET_BEATS = 4;
+// How often the heartbeat is looked after, and the ticks (500 ms) after which
+// the heartbeat arms that timer again.
+const WATCH_MS = 2000;
+const UNWATCHED_TICKS = 8;
 // Heartbeats spent waiting on one still busy before it is left behind.
 const STUCK_BEATS = 20;
 // Subagents' calls in flight, of which the snapshot shows the newest few.
@@ -573,11 +577,12 @@ export class NativeBridge {
     // Reading the session failed when an event bound it: the heartbeat binds it.
     this.unbound = false;
     this.heartbeatBusy = false;
-    // Ticks of the heartbeat, in all, while one is still busy, and since a
-    // quiet session was last looked at whole: Claude ends an interval without
+    // Ticks of the heartbeat, in all, since it was last looked after, while one
+    // is still busy, and since a quiet session was last looked at whole: Claude ends an interval without
     // a word when it refuses one of its periods, and a native call can stay
     // unsettled.
     this.ticks = 0;
+    this.unwatched = 0;
     this.busyBeats = 0;
     this.quietBeats = 0;
     this.beatRun = 0;
@@ -1081,20 +1086,32 @@ export class NativeBridge {
       .catch(() => {}))).then(() => {});
   }
   start(api) {
-    if (this.enabled) { void this.poll(api); return; }
+    if (this.enabled) return;
     this.enabled = true;
     this.armHeartbeat(api);
+    this.armWatch(api);
     void this.heartbeat(api);
   }
-  // The heartbeat starts a poll whenever none is under way, and a poll that
-  // saw no heartbeat arms it again. At a hot reload Claude stops both, and the
-  // new copy's session.start binds anew.
+  // The heartbeat starts a poll whenever none is under way. It and a slow timer
+  // arm each other again once one has stopped ticking. At a hot reload Claude
+  // stops both, and the new copy's session.start binds anew.
   armHeartbeat(api) {
     this.timer?.cancel();
     this.timer = api.clock.every(500, () => {
       this.ticks++;
+      if (this.enabled && ++this.unwatched > UNWATCHED_TICKS) this.armWatch(api);
       void this.heartbeat(api);
       void this.poll(api);
+    });
+  }
+  armWatch(api) {
+    this.watchTimer?.cancel();
+    this.unwatched = 0;
+    let seen = this.ticks;
+    this.watchTimer = api.clock.every(WATCH_MS, () => {
+      this.unwatched = 0;
+      if (this.enabled && this.ticks === seen) this.armHeartbeat(api);
+      seen = this.ticks;
     });
   }
   // Nothing goes on that a heartbeat looks for: the session is idle, its state
@@ -1246,9 +1263,10 @@ export class NativeBridge {
       }
     })();
   }
-  // Asks for a command. The helper answers once it has one, or after 20 s
-  // without; then the next poll follows at once. One it answers sooner, or not
-  // at all, is asked again at the next heartbeat.
+  // Asks for a command. The helper leaves the request open until one comes, 20 s
+  // at most, and has the Mod ask again for it. One answered with nothing,
+  // or not at all, is asked again at the next heartbeat, the state sent first:
+  // the helper may have none.
   async poll(api) {
     if (this.pollBusy || !this.socket || this.suspended || !this.enabled) return;
     this.pollBusy = true;
@@ -1258,17 +1276,15 @@ export class NativeBridge {
       await this.refresh(api);
       // The helper takes polls of the session it was last told of.
       await this.publish(api);
-      const ticks = this.ticks;
       let response;
       this.polling = true;
       try { response = await this.post(api, socket, 'poll', { v: 1, session_id: this.session, wait: true }); }
       finally { this.polling = false; }
       if (!this.enabled) return;
-      if (response.ended === 'time' && this.ticks === ticks) this.armHeartbeat(api);
-      if (response.unread) this.sent = null;
       await this.refresh(api);
       if (response.command) await this.dispatch(api, response.command, socket);
-      next = Boolean(response.command || response.ended);
+      next = Boolean(response.command || response.again);
+      if (!next) this.sent = null;
     } catch { /* Host freshness expires if communication stops. */ }
     finally { this.pollBusy = false; }
     if (next) void this.poll(api);
