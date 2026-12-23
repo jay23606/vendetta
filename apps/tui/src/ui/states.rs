@@ -134,7 +134,7 @@ pub(super) struct Approving {
 /// A row's right column: `+A −D` or `#PR` (with two spaces after it only while
 /// a wait follows), then the wait. No known time is no wait, never one since the epoch.
 pub(super) fn right_column(since_ms: i64, git: Option<&TopicGit>, now: i64) -> (String, String) {
-    let column = vendetta_kit::chat_row::right((since_ms > 0).then_some(since_ms), now, git);
+    let column = vendetta_kit::chat_row::right(Some(since_ms), now, git);
     let waited = column.waited.unwrap_or_default();
     let git = match column.git {
         Some(git) if !waited.is_empty() => format!("{git}  "),
