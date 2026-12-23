@@ -99,8 +99,10 @@ fn layers(path: &std::path::Path, raw: &str) -> anyhow::Result<Option<Layers>> {
 /// it. When that is refused, the shared settings `read` takes under this
 /// worker's own config stay, and each other is left out and logged, so a
 /// shared value never stops the plugin. When `read` refuses the worker's own
-/// config whatever is shared, no shared setting is blamed: the error is the
-/// file's own, as it reads alone. The search runs once per change of a file.
+/// config whatever is shared, no shared setting is logged. The error is then
+/// the file's own when the merged one is the same fault; else the merged one,
+/// which may name a shared mistake alone, with the file's own after it. The
+/// search runs again only once a file, or what `read` says of it, changes.
 pub fn read_plugin<T>(
     path: &std::path::Path,
     raw: &str,
@@ -126,9 +128,10 @@ pub fn read_plugin<T>(
         Err(error) => error,
     };
     let alone = read(raw).err();
-    let reader = (path, plugin, std::any::type_name_of_val(&read));
-    let seen = (raw, format!("{shared:?}"), format!("{error:#}"));
-    let fit = remembered(hash(&reader), hash(&seen), || {
+    let reader = hash(&(path, plugin, std::any::type_name_of_val(&read)));
+    let said = alone.as_ref().map(|alone| format!("{alone:#}"));
+    let seen = hash(&(raw, format!("{shared:?}"), format!("{error:#}"), said));
+    let search = || {
         let loads = |shared: &toml::Table| load(shared).map(drop);
         let (base, its_own) = apart(shared.clone(), plugin, false);
         fitting(base, its_own, loads).or_else(|| {
@@ -136,17 +139,26 @@ pub fn read_plugin<T>(
             let (base, all) = apart(shared.clone(), plugin, true);
             alone.is_none().then(|| fitting(base, all, loads)).flatten()
         })
-    });
-    if let Some((kept, ignored)) = fit
-        && let Ok(read) = load(&kept)
-    {
+    };
+    let tried = |(kept, ignored): (toml::Table, Vec<String>)| Some((load(&kept).ok()?, ignored));
+    // One that no longer loads is stale: `read` may hold more than the files.
+    let found = match remembered(reader, seen) {
+        Some(None) => None,
+        fit => fit.flatten().and_then(tried).or_else(|| {
+            let fit = search();
+            remember(reader, seen, fit.clone());
+            fit.and_then(tried)
+        }),
+    };
+    if let Some((read, ignored)) = found {
         report(&shared_path, ignored);
         return Ok(read);
     }
     Err(match alone {
         None => error,
         Some(alone) if fault(&alone) == fault(&error) => alone,
-        // Alone it may only lack what the shared layer gives it.
+        // Alone it may only lack what the shared layer gives it, and merged only
+        // a shared mistake may show: both are said.
         Some(alone) => anyhow::anyhow!("{error:#} (without the shared layer: {alone:#})"),
     })
 }
@@ -193,19 +205,24 @@ fn apart(mut shared: toml::Table, plugin: &str, all: bool) -> (toml::Table, Vec<
 /// What [`fitting`] found.
 type Fit = Option<(toml::Table, Vec<String>)>;
 
-/// `search`'s outcome for `reader`, again without a search while what it has
-/// `seen` is the same: a plugin may read its config every second.
-fn remembered(reader: u64, seen: u64, search: impl FnOnce() -> Fit) -> Fit {
-    static LAST: Mutex<BTreeMap<u64, (u64, Fit)>> = Mutex::new(BTreeMap::new());
-    let last = || LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((before, fit)) = last().get(&reader)
-        && *before == seen
-    {
-        return fit.clone();
-    }
-    let fit = search();
-    last().insert(reader, (seen, fit.clone()));
-    fit
+/// What each reader's last search found, and of what.
+static FOUND: Mutex<BTreeMap<u64, (u64, Fit)>> = Mutex::new(BTreeMap::new());
+
+/// What `reader`'s last search found, while what it has `seen` is the same: a
+/// plugin may read its config every second.
+fn remembered(reader: u64, seen: u64) -> Option<Fit> {
+    let found = FOUND
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (before, fit) = found.get(&reader)?;
+    (*before == seen).then(|| fit.clone())
+}
+
+fn remember(reader: u64, seen: u64, fit: Fit) {
+    let mut found = FOUND
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    found.insert(reader, (seen, fit));
 }
 
 fn hash(value: &impl Hash) -> u64 {
@@ -657,6 +674,42 @@ mod layer_tests {
         assert_eq!(voice.unwrap(), "mine en");
         let (voice, _) = speech(&path, own, &format!("{shared}{bad}"));
         assert_eq!(voice.unwrap(), "mine en");
+    }
+
+    /// A plugin's rules may hold more than the files, as the worker's own keys
+    /// read a moment before: what was found by the old ones is searched again.
+    #[test]
+    fn an_outcome_that_no_longer_loads_is_searched_again_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let shared =
+            "[plugins.voice-elevenlabs]\nmodel = 'bad'\nlanguage = 'en'\ntranscription = 't'\n";
+        std::fs::write(shared_path(&path), shared).unwrap();
+        let (refused, reads) = (std::cell::Cell::new(""), std::cell::Cell::new(0));
+        let read = |text: &str| -> anyhow::Result<toml::Table> {
+            reads.set(reads.get() + 1);
+            let speech = table(text)["plugins"]["voice-elevenlabs"].clone();
+            let speech = speech.as_table().unwrap().clone();
+            let bad = speech.get("model").and_then(toml::Value::as_str) == Some("bad");
+            anyhow::ensure!(!bad, "Bad model");
+            anyhow::ensure!(!speech.contains_key(refused.get()), "Refused");
+            Ok(speech)
+        };
+        let raw = "[coordinator]\nurl = 'https://c'\n[plugins.voice-elevenlabs]\nvoice = 'mine'\n";
+        // Nothing fits while its own voice is refused; then all but the model
+        // does; then the language no longer.
+        let again = |rule| {
+            refused.set(rule);
+            reads.set(0);
+            let found = read_plugin(&path, raw, "voice-elevenlabs", read).ok();
+            let found = found.map(|speech| speech.keys().cloned().collect::<Vec<_>>().join(" "));
+            (found, reads.get())
+        };
+        assert_eq!(again("voice").0, None);
+        assert_eq!(again("").0.unwrap(), "language transcription voice");
+        assert_eq!(again("language").0.unwrap(), "transcription voice");
+        let (found, reads) = again("language");
+        assert_eq!((found.unwrap().as_str(), reads), ("transcription voice", 3));
     }
 
     /// No pair of settings is tried on a base that is wrong itself.
