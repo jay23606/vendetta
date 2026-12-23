@@ -979,6 +979,46 @@ fn agent_info_reads_an_exact_listed_conversation() {
 }
 
 #[test]
+fn an_exited_agents_relative_images_are_read_in_its_folder() {
+    vendetta_layers_testing::serve();
+    let (dir, mut control) = plugin_control(false);
+    let id = "01a10c46-bcad-7172-95c1-f8d8e2f28d70";
+    let folder = dir.path().join("sessions/-project");
+    fs::create_dir_all(&folder).unwrap();
+    let transcript = folder.join(format!("2026-10-30T01-00-00-000Z_{id}.jsonl"));
+    let header = json!({"type":"session","version":3,"id":id,"cwd":dir.path()});
+    fs::write(&transcript, format!("{header}\n")).unwrap();
+    let mut entry = crate::test_support::exited_entry(dir.path());
+    entry.provider = "fixture".into();
+    entry.session_id = id.into();
+    entry.session_file = transcript.to_string_lossy().into_owned();
+    entry.cwd = dir.path().to_string_lossy().into_owned();
+    control.archives.insert("history-1".into(), Arc::new(entry));
+    let start = control
+        .call("read_agent_messages", json!({"id":"history-1"}))
+        .unwrap();
+    const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+    use base64::Engine;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(PNG)
+        .unwrap();
+    fs::write(dir.path().join("chart.png"), png).unwrap();
+    let reply = json!({"type":"message","id":"m","timestamp":"2026-10-30T01:00:00Z","message":{
+        "role":"assistant","stopReason":"stop",
+        "content":[{"type":"text","text":"![chart](chart.png)"}]}});
+    fs::write(&transcript, format!("{header}\n{reply}\n")).unwrap();
+    let read = control
+        .call(
+            "read_agent_messages",
+            json!({"id":"history-1","cursor":start["cursor"],"load_images":true}),
+        )
+        .unwrap();
+    let message = &read["messages"][0];
+    assert!(message["images_error"].is_null(), "{read}");
+    assert_eq!(message["images"][0]["mime_type"], "image/png", "{read}");
+}
+
+#[test]
 fn agent_commands_lists_a_recorded_conversations_provider_commands() {
     vendetta_layers_testing::serve();
     let (dir, mut control) = plugin_control(false);

@@ -509,17 +509,23 @@ fn session_file_in(dir: &Path, provider: &str, session_id: &str) -> Option<Strin
 }
 
 fn conversation_deleted_in(dir: &Path, provider: &str, session_id: &str) -> Result<bool> {
-    let cutoff = chrono::Utc::now().timestamp_millis() - MAX_AGE_MS;
     Ok(!session_id.is_empty()
-        && deleted(dir)?.iter().any(|removed| {
-            removed.deleted_ms >= cutoff
-                && removed.agent.1 == provider
-                && removed.session_id == session_id
-        }))
+        && deleted_lately(dir, |removed| {
+            removed.agent.1 == provider && removed.session_id == session_id
+        })?)
 }
 
 fn process_deleted_in(dir: &Path, agent: &(String, String, u32, String)) -> Result<bool> {
-    Ok(deleted(dir)?.iter().any(|removed| removed.agent == *agent))
+    deleted_lately(dir, |removed| removed.agent == *agent)
+}
+
+/// Whether a deletion of the last week matches; older ones may still be on disk.
+fn deleted_lately(dir: &Path, matches: impl Fn(&Deleted) -> bool) -> Result<bool> {
+    let cutoff = chrono::Utc::now().timestamp_millis() - MAX_AGE_MS;
+    let deleted = deleted(dir)?;
+    Ok(deleted
+        .iter()
+        .any(|removed| removed.deleted_ms >= cutoff && matches(removed)))
 }
 
 fn deleted(dir: &Path) -> Result<Vec<Deleted>> {

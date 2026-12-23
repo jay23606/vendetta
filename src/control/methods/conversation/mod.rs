@@ -153,6 +153,8 @@ fn read_agent_messages(control: &mut Control, _name: &str, arguments: Value) -> 
         let cwd = control
             .resolve_recent(&args.id)
             .map(|(_, agent)| agent.cwd)
+            .ok()
+            .or_else(|| Some(control.archives.get(&args.id)?.cwd.clone()))
             .unwrap_or_default();
         for (shown, message) in messages.iter_mut().zip(&result.messages) {
             if message.image_refs.is_empty() {
