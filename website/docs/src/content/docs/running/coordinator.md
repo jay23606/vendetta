@@ -1,7 +1,7 @@
 ---
 title: "Coordinator"
 description: "A coordinator links your workers: one per host, each running its own agents."
-lastUpdated: 2026-12-22
+lastUpdated: 2026-12-23
 lead: false
 ---
 
@@ -152,11 +152,7 @@ worker's alerts the same way.
 
 Each chat shows its worker's icon on its row and in its header; hover it on the web, or
 long-press it on iOS, for the worker's name. A worker on macOS shows the Apple logo, any
-other the Linux one. To change one, open **Settings → Workers** on one of the admin's
-devices: it lists each worker with its name, OS, and icon. Pick linux, apple, desktop,
-laptop, server, raspberry-pi, or cloud, or type one emoji. The coordinator keeps the
-icons, so every device shows the same; a worker's own app shows the ones it last heard,
-and changes them only while its link is up.
+other the Linux one.
 
 ## See and remove workers
 
@@ -242,9 +238,7 @@ login = "auto"  # the coordinator's while joined to one that runs it, else this 
                 # "own": always this worker's; "coordinator": always the coordinator's
 ```
 
-Choose per target in the apps (People: the source under each Claude switch, This worker or
-Coordinator; Your agents here for this worker's own agents) or with
-`vendetta share TARGET --claude-login own|coordinator|default`. A project takes its own
+Choose per target with `vendetta share TARGET --claude-login own|coordinator|default`. A project takes its own
 choice, else its person's, else Everyone's, else the default; your own projects and agents
 take only their own. A worker can serve some targets itself and send the rest to the
 coordinator: while any target takes its own login, its Claude proxy keeps running, for
@@ -299,14 +293,14 @@ The agent's details show them (`vendetta agent info`). Sandbox projects' agents 
 Sharing grants their sandbox.
 
 People and sandbox projects get the Codex and Google logins only when you
-[share them](/running/people/#sharing) (`vendetta share TARGET --codex --agy`, or the switches
-in People), from the same source as their Claude login; sharing Claude doesn't include them.
+[share them](/running/people/#sharing) (`vendetta share TARGET --codex --agy`), from the same
+source as their Claude login; sharing Claude doesn't include them.
 
 While the coordinator is down, or this worker is not joined, or the coordinator runs no
 Claude proxy, a target that takes the coordinator's login gets an error from Claude saying
-which, and Claude retries; targets on this worker's login keep working. Settings, Logins
-shows the default, both sides' Claude, Codex, and Antigravity logins, and each target with where its login comes from;
-`vendetta claude-proxy status` prints the same.
+which, and Claude retries; targets on this worker's login keep working.
+`vendetta claude-proxy status` shows the default, both sides' logins, and each target with
+where its login comes from.
 
 Without proxies on the coordinator, each worker's agents use that worker's own `claude`
 and login (run `claude` there once and `/login`), and its sandboxes use its own Claude
@@ -475,11 +469,8 @@ links and whenever the file changes, and writes what applies to it to
 `~/.config/vendetta/shared.toml`. It keeps that file while the coordinator is down and
 deletes it when it leaves. Edits to `shared.toml` are overwritten.
 
-A worker's own `config.toml` wins over a shared value. Flipping a switch in a worker's
-Settings writes that worker's config, and the row says "Set here"; **Reset to shared**
-removes it again, and **Override here** copies a shared value into the worker's config.
-To change a value for every worker, edit `coordinator.toml`, or flip its switch in the
-Settings of an app paired with the coordinator.
+A worker's own `config.toml` wins over a shared value; delete the key there to take the
+shared one again. To change a value for every worker, edit `coordinator.toml`.
 
 Only keys the Shared column of [Configuration keys](/running/configuration-keys/) marks can be
 shared; paths, sockets, devices, and `[coordinator]` stay each worker's. Of a plugin's

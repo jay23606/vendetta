@@ -6,8 +6,8 @@ What a person connects, and what the admin shares, as [plugin UI](plugin-ui.md).
 
 | Slot | Where | Click context |
 |---|---|---|
-| `connections` | Settings → Connections (both modes): each page (`on: {page}`) inline by `order`, under "Yours" or "From the admin" by its `provider`'s `origin` | `{secret}` from a secret flow's `submit` |
-| `new_project` | New project, a source each; `on: {action}` replies `{items: [{id, title, subtitle?, private?, updated_ms?, clone_url}], cursor?}` | `{query?, cursor?}` |
+| `connections` | `vendetta providers`: each page's (`on: {page}`) `provider` node | `{secret}` from a secret flow's `submit` |
+| `new_project` | `vendetta providers items`, a source each; `on: {action}` replies `{items: [{id, title, subtitle?, private?, updated_ms?, clone_url}], cursor?}` | `{query?, cursor?}` |
 | `people` | The admin's People: per person (and `_sandboxes`), page `PREFIX-NAME` of `on: {page: PREFIX}`, built on request; `inline: true` draws it in the card (nothing when childless), else a row opening it | none |
 
 ## Elements
