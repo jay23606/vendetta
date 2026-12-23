@@ -2037,7 +2037,7 @@ run = "python3 tests/omp_models.py"
 tier = "nightly"
 paths = ["plugins/harness-omp/src/models.rs", "plugins/harness-omp/integrations/omp.ts", "tests/omp_models.py"]
 needs = "omp"
-note = "The models offered for omp, from real omp on a login and a model server of the test's own: a renewal writes what the server lists now and when, a session started on an old list writes the one omp then asked for, and with the server gone the models stay."
+note = "The models offered for omp, from real omp on a login and a model server of the test's own: a renewal writes what the server lists now and when, a session started on an old list writes the one omp then asked for, and with the server gone the models and their time stay."
 
 [[test]]
 run = "python3 tests/omp_reload.py"

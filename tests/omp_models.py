@@ -5,7 +5,8 @@
 Runs real omp on a configuration of its own against an owned loopback model list:
 `omp models refresh`, as the omp plugin runs it, writes what the server lists now
 (`omp-models.json`) with the time; a session started on an old list writes the one
-omp then asked for, not the one it started on; with the server gone the models stay.
+omp then asked for, not the one it started on; with the server gone the models stay,
+and so does the time they were asked for, so the plugin asks again.
 """
 import http.server
 import json
@@ -31,8 +32,8 @@ class Models(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        body = json.dumps({'has_more': False, 'data': [
-            {'type': 'model', 'id': name, 'display_name': name, 'created_at': '2026-12-01T00:00:00Z'}
+        body = json.dumps({'object': 'list', 'has_more': False, 'data': [
+            {'type': 'model', 'object': 'model', 'id': name, 'display_name': name, 'created_at': '2026-12-01T00:00:00Z'}
             for name in listed]}).encode()
         self.send_response(200)
         self.send_header('content-type', 'application/json')
@@ -49,11 +50,18 @@ def main():
     for folder in (agent, state, home):
         folder.mkdir()
     (agent / 'config.yml').write_text('startup:\n  setupWizard: false\n  quiet: true\nmemory:\n  backend: off\n')
-    (agent / 'models.yml').write_text(json.dumps({'providers': {'anthropic': {
-        'baseUrl': f'http://127.0.0.1:{server.server_address[1]}', 'apiKey': 'owned'}}}))
-    # No login of the user's: only the owned one.
+    url = f'http://127.0.0.1:{server.server_address[1]}'
+    # The second's models are all from its server; omp adds to Claude's from a catalog on the internet,
+    # and calls them stale without it.
+    (agent / 'models.yml').write_text(json.dumps({'providers': {
+        'anthropic': {'baseUrl': url, 'apiKey': 'owned'},
+        'owned': {'baseUrl': f'{url}/v1', 'apiKey': 'owned', 'api': 'openai-completions',
+                  'discovery': {'type': 'openai-models-list'}}}}))
+    # No login of the user's: only the owned one, and nothing past this host.
     env = {'PATH': os.environ['PATH'], 'LANG': 'C.UTF-8', 'TERM': 'dumb', 'HOME': str(home),
-           'XDG_STATE_HOME': str(state), 'PI_CODING_AGENT_DIR': str(agent), 'VENDETTA_INTERNAL': '1'}
+           'XDG_STATE_HOME': str(state), 'PI_CODING_AGENT_DIR': str(agent), 'VENDETTA_INTERNAL': '1',
+           **{name: 'http://127.0.0.1:9' for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy')},
+           'NO_PROXY': '127.0.0.1', 'no_proxy': '127.0.0.1'}
     extension = ['--no-extensions', '-e', omp_extension.path()]
 
     def owned():
@@ -62,20 +70,20 @@ def main():
         return [model['id'] for model in own['models'] if 'owned' in model['id']], own.get('as_of_ms')
 
     def refresh():
-        started = time.time() * 1000
         done = subprocess.run(['omp', 'models', 'refresh', '--json', *extension], cwd=root, capture_output=True,
                               text=True, timeout=TIMEOUT, env={**env, 'VENDETTA_OMP_RENEWS_MODELS': '1'})
         assert done.returncode == 0, done.stderr[-2000:]
-        models, asked = owned()
-        assert asked and started <= asked <= time.time() * 1000, (started, asked)
-        return models, asked
+        return owned()
 
     session = None
     try:
-        assert refresh()[0] == ['anthropic/claude-owned-one'], owned()
+        started = time.time() * 1000
+        models, first = refresh()
+        assert models == ['anthropic/claude-owned-one'] and first and first >= started, (models, started, first)
         listed.append('claude-owned-two')
         models, asked = refresh()
         assert models == ['anthropic/claude-owned-one', 'anthropic/claude-owned-two'], models
+        assert first < asked <= time.time() * 1000, (first, asked)
         print('PASS a renewal writes what the server lists now, though omp just kept a list')
 
         listed.append('claude-owned-three')
@@ -96,9 +104,9 @@ def main():
 
         server.shutdown()
         server.server_close()
-        models, _ = refresh()
-        assert len(models) == 3, models
-        print('PASS with the server gone the models stay')
+        models, after = refresh()
+        assert len(models) == 3 and after == asked, (models, asked, after)
+        print('PASS with the server gone the models stay, and the time they were asked for')
     finally:
         if session and session.poll() is None:
             session.kill()

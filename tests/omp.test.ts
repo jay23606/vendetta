@@ -6,7 +6,7 @@ import { createConnection } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AskToolInput, ExtensionAPI, ExtensionContext, ToolDefinition } from "@oh-my-pi/pi-coding-agent";
 import { boundedApproval, createInteractiveBridge, kernel, type Identity, type Question, type Request } from "../crates/harness/integrations/interactive";
-import extension, { accountReport, describeApproval, loginExpired, modelFlag, modelMoved, limitResets, planLimits, integrationReplaced, launchName, offeredModels, sourceDigest, claudeModelsPath, claudeOrigin, claudePlaceholder, claudeUsageAccount, claudeUsagePath, codexBase, codexModelsPath, codexOrigin, codexPlaceholder, codexUsageAccount, codexUsagePath, sharedClaudeLogin, sharedCodexLogin, workflowReader, googleKey, googleLoadPath, googleOrigin, googlePlaceholder, googleUsageAccount, loginOf, mergeModels, modelsByLogin, sharedGoogleLogin, sourceOf, writeModels } from "../plugins/harness-omp/integrations/omp";
+import extension, { accountReport, describeApproval, loginExpired, modelFlag, modelMoved, limitResets, planLimits, integrationReplaced, launchName, offeredModels, sourceDigest, claudeModelsPath, claudeOrigin, claudePlaceholder, claudeUsageAccount, claudeUsagePath, codexBase, codexModelsPath, codexOrigin, codexPlaceholder, codexUsageAccount, codexUsagePath, sharedClaudeLogin, sharedCodexLogin, workflowReader, googleKey, googleLoadPath, googleOrigin, googlePlaceholder, googleUsageAccount, loginOf, mergeModels, modelsByLogin, providersReached, sharedGoogleLogin, sourceOf, writeModels } from "../plugins/harness-omp/integrations/omp";
 import { createServer } from "node:net";
 
 test.each([true, false])("omp tracks root lifecycle without child interference (hasUI=%s)", async (hasUI) => {
@@ -175,6 +175,60 @@ test("omp writes its account's plan limits and a usage limit's reset", async () 
     expect(state().limit_resets_ms).toBeUndefined();
   } finally {
     await emit("session_shutdown");
+    if (previous === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A reading is stamped once its request ends, so later than the look that asked for it.
+test("a slow answer does not make an idle omp skip a reading; none makes it ask no more often", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "vendetta-omp-slow-limits-"));
+  const previous = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = dir;
+  const clock = Date.now, every = globalThis.setInterval;
+  let now = clock();
+  Date.now = () => now;
+  const timers: Array<{ look: Function; ms: number }> = [];
+  globalThis.setInterval = ((look: Function, ms: number) => {
+    timers.push({ look, ms });
+    return { unref() {} };
+  }) as unknown as typeof setInterval;
+  let answers = true, asked: number[] = [];
+  const reports = async () => {
+    asked.push(now);
+    now += 2000;
+    return answers ? [{ provider: "anthropic", fetchedAt: now, limits: [{ label: "Weekly", amount: { usedFraction: 0.27 } }] }] : null;
+  };
+  const handlers = new Map<string, Function>();
+  const api = { on: (event: string, handler: Function) => handlers.set(event, handler) };
+  const ctx = { hasUI: false, cwd: dir, isIdle: () => true, model: { provider: "anthropic" },
+    sessionManager: { getSessionId: () => "root", getSessionFile: () => join(dir, "root.jsonl") },
+    modelRegistry: { authStorage: { usage: { reports } } } };
+  const minutes = async (count: number) => {
+    const end = now + count * 60_000;
+    const [timer] = timers.filter(({ ms }) => ms === 60_000);
+    for (let at = now + timer.ms; at <= end; at += timer.ms) {
+      now = at;
+      timer.look();
+      await delay(1); // sleep-ok: lets the reading, all promises, end
+    }
+  };
+  try {
+    extension(api as unknown as Parameters<typeof extension>[0]);
+    await handlers.get("session_start")!({}, ctx);
+    await delay(1); // sleep-ok: lets the reading, all promises, end
+    for (answers of [true, false]) {
+      await minutes(30);
+      const gaps = asked.slice(1).map((at, i) => (at - asked[i]) / 60_000);
+      expect(gaps.length).toBeGreaterThanOrEqual(4);
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(5);
+      expect(Math.max(...gaps)).toBeLessThan(6.1);
+      asked = [];
+    }
+  } finally {
+    Date.now = clock;
+    globalThis.setInterval = every;
+    await handlers.get("session_shutdown")!({}, ctx);
     if (previous === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = previous;
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1999,6 +2053,45 @@ test("omp asked for its models by Vendetta writes them with no session, and only
     const { own } = JSON.parse(readFileSync(path, "utf8")).native;
     expect(own.models).toEqual([{ id: "openai/new", name: "New" }]);
     expect(own.as_of_ms).toBeGreaterThanOrEqual(before);
+  } finally {
+    delete process.env.VENDETTA_OMP_RENEWS_MODELS;
+    if (previous === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a renewal no provider answered leaves the list and its time as they were", async () => {
+  const listed = [{ provider: "anthropic" }, { provider: "anthropic" }, { provider: "openai" }, { provider: "local" }];
+  // As omp leaves them once it has written what it got: `idle` is a provider nothing is kept of.
+  const fresh = { status: "cached", stale: false, models: ["x"] }, stale = { ...fresh, stale: true };
+  const idle = { status: "idle", stale: false, models: [] };
+  const reached = (states: Record<string, unknown>) => providersReached(listed, {
+    getProviderDiscoveryState: (provider: string) => states[provider] });
+  expect(reached({ anthropic: stale, openai: { ...stale, status: "unavailable" }, local: idle })).toBe(false);
+  // One that never answers, such as a server that is off, does not hold the rest up.
+  expect(reached({ anthropic: fresh, openai: stale })).toBe(true);
+  // Nothing to ask, or an omp that does not say.
+  expect(reached({ local: idle })).toBe(true);
+  expect(providersReached(listed, {})).toBe(true);
+  expect(providersReached([], undefined)).toBe(true);
+
+  const dir = mkdtempSync(join(tmpdir(), "vendetta-omp-offline-"));
+  const previous = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = dir;
+  process.env.VENDETTA_OMP_RENEWS_MODELS = "1";
+  const handlers = new Map<string, Function>();
+  const api = { on: (event: string, handler: Function) => handlers.set(event, handler) };
+  let state = stale;
+  const ctx = { cwd: dir, sessionManager: { getSessionId: () => "memory" }, modelRegistry: { getProviderDiscoveryState: () => state },
+    models: { list: () => [{ provider: "openai", id: "new", name: "New" }] } };
+  const path = join(dir, "vendetta", "omp-models.json");
+  try {
+    extension(api as unknown as Parameters<typeof extension>[0]);
+    await handlers.get("session_shutdown")!({}, ctx);
+    expect(existsSync(path)).toBe(false);
+    state = fresh;
+    await handlers.get("session_shutdown")!({}, ctx);
+    expect(existsSync(path)).toBe(true);
   } finally {
     delete process.env.VENDETTA_OMP_RENEWS_MODELS;
     if (previous === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = previous;

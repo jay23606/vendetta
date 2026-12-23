@@ -808,6 +808,16 @@ const builtinDefaults: Defaults = async () =>
   ((await import("@oh-my-pi/pi-catalog/provider-models")) as { DEFAULT_MODEL_PER_PROVIDER?: Record<string, string> })
     .DEFAULT_MODEL_PER_PROVIDER ?? {};
 
+/** Whether any provider of `listed` answered omp's last refresh, or none was
+ * there to ask: omp keeps the models of one that did not, and calls them stale. */
+export function providersReached(listed: Array<{ provider?: unknown }>, registry: unknown): boolean {
+  type State = { stale?: boolean; models?: unknown[] };
+  const states = registry as { getProviderDiscoveryState?: (provider: string) => State | undefined } | undefined;
+  const found = [...new Set(listed.map(model => String(model.provider)))]
+    .map(provider => states?.getProviderDiscoveryState?.(provider));
+  return found.some(state => state?.stale === false && !!state.models?.length) || !found.some(state => state?.stale);
+}
+
 /** Writes this session's models into `omp-models.json` in `dir`, by login
  * and source, beside what other sessions wrote there. `asOf` is given when omp
  * just asked every provider for them. */
@@ -1479,7 +1489,11 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
     startBridge();
     try { const open = ctx.getPendingPlanReview?.(); if (open) openReview(open, ctx); } catch { /* The terminal answers it. */ }
     void readLimits(ctx);
-    limitsTimer ??= setInterval(() => { if (context && limitsOld(context)) void readLimits(context); }, limitsEvery);
+    limitsTimer ??= setInterval(() => {
+      if (!context || Math.abs(Date.now() - limitsAsked) < limitsEvery || !limitsOld(context)) return;
+      limitsAsked = Date.now();
+      void readLimits(context);
+    }, limitsEvery / 5);
     limitsTimer.unref?.();
   }
   // A deploy rewrote this file since omp loaded it, and nothing is typed: the
@@ -1490,9 +1504,12 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
     return integrationReplaced(selfPath, loadedDigest, typed);
   }
   // The account's limits move while this session idles, by what else runs on
-  // it: they are read again this often. Whichever session is first to find the
-  // provider's reading that old reads it for all of them.
+  // it: they are read again once they are this old. Whichever session is first
+  // to find the provider's reading that old reads it for all of them. It looks
+  // more often than that, as a reading is made a little after the look that
+  // asked for it, but asks no more often, also when nothing answers.
   const limitsEvery = Number(process.env.VENDETTA_TEST_OMP_LIMITS_MS) || 5 * 60_000;
+  let limitsAsked = 0;
   let limitsTimer: ReturnType<typeof setInterval> | undefined;
   function limitsOld(ctx: ExtensionContext): boolean {
     const provider = ctx.model?.provider;
@@ -1686,10 +1703,13 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   });
   pi.on("session_shutdown", async (_event, ctx) => {
     // Vendetta's `omp models refresh` ends without a session, its models just
-    // asked for: none at all is its answer too.
+    // asked for: none at all is its answer too. With no provider reached the
+    // list stays as it was, and Vendetta soon asks again.
     if (process.env.VENDETTA_OMP_RENEWS_MODELS && !session) {
       const listed = ctx.models?.list?.();
-      if (Array.isArray(listed)) await writeModels(dir, listed, process.env, builtinDefaults, Date.now());
+      if (Array.isArray(listed) && providersReached(listed, ctx.modelRegistry)) {
+        await writeModels(dir, listed, process.env, builtinDefaults, Date.now());
+      }
       return;
     }
     if (!root(ctx)) return;

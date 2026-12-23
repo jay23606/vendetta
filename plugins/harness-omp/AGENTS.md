@@ -40,9 +40,8 @@ The owner's rules: change them only when asked; add new ones here.
   choice but Refine, whose feedback is the owner's words (`resolvePlanReview`). Prompts wait
   while it is open.
 - Limits: omp's `authStorage.usage.reports()` for the session's account, read at start, turn
-  end, and by any session, idle too, once the kept reading is 5 minutes old, written by
-  provider to `omp-limits.json`, never an email or account id. A usage-limit turn end asks
-  again (`invalidate`) and records `limit_resets_ms`.
+  end, and idle once 5 minutes old, written by provider to `omp-limits.json`, never an email or
+  account id. A usage-limit turn end asks again (`invalidate`) and records `limit_resets_ms`.
 - A refused login (never a usage limit) at turn end reads `auth_failed` until the next turn.
 - A deploy that rewrites the extension: `inspect` reports `replaced` (digest differs, editor
   empty); the worker (`agents::restarts`) restarts the agent once, idle a minute with no
@@ -55,14 +54,12 @@ The owner's rules: change them only when asked; add new ones here.
   place once it names the conversation.
 - `--vendetta-name=NAME` (one token) is given to a new root session once with
   `setSessionName`, unless it has a name.
-- The model picker: `ctx.models.list()` once per process, after omp's own refresh behind its
-  start (before that it is omp's old list), and at the end of `omp models refresh`, which
-  `src/models.rs` runs once the list is an hour old (`VENDETTA_OMP_RENEWS_MODELS`; only that
-  sets a list's `as_of_ms`). Kept per login and source in `omp-models.json` (512 each);
-  `anthropic` is Claude, `openai-codex` ChatGPT, `google-*` Google, the rest `native`. A
-  routed provider's list is the coordinator's. A session replaces only its own logins' lists,
-  an empty one too. Each list names omp's default (`DEFAULT_MODEL_PER_PROVIDER`), run by a
-  start with no model (`agents::harnesses::login_model`).
+- The model picker: `ctx.models.list()` once per process, after omp's refresh behind its start,
+  and from `omp models refresh` (`src/models.rs`, hourly; only that sets `as_of_ms`).
+  Kept per login and source in `omp-models.json`; `anthropic` is Claude, `openai-codex`
+  ChatGPT, `google-*` Google, the rest `native`. A routed provider's list is the
+  coordinator's. A session replaces only its own logins' lists, an empty one too. Each names
+  omp's default, run by a start with no model.
 
 ## Shared logins
 
