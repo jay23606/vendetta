@@ -30,7 +30,7 @@ fn uncertain_delivery_fixture() -> (TempDir, Arc<Mutex<Harness>>, Router) {
     (directory, harness, router)
 }
 
-fn age_pending_delivery(router: &mut Router) {
+pub(super) fn age_pending_delivery(router: &mut Router) {
     let Some(Pending::Reply { started_ms, .. }) = &mut router.state.topics[0].pending else {
         panic!("missing pending reply");
     };

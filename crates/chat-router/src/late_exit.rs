@@ -158,9 +158,24 @@ impl Router {
             .context("Agent topic is unbound")?;
         let dropped = self.drop_held_before(&key, sequence)?;
         let archived = if runs { Ok(true) } else { self.archive(index) };
-        let waiting = self.held_prompts.get(&key).map_or(0, |held| held.len());
+        // The chat takes no input while its last answer may or may not have come.
+        let unsettled = matches!(
+            self.state.topics[index].pending,
+            Some(Pending::Reply { .. })
+        );
+        let waiting = match self.held_prompts.get_mut(&key) {
+            Some(held) => {
+                held.behind_last_answer = unsettled;
+                held.len()
+            }
+            None => 0,
+        };
         let then = match (runs, waiting) {
             (false, 0) => self.preserved(index).to_owned(),
+            (false, count) if unsettled => format!(
+                "Its last answer may not have arrived. {} to its restored conversation once that is settled, within 15 minutes.",
+                messages(count)
+            ),
             (false, count) => format!("{} to its restored conversation now.", messages(count)),
             (true, 0) => "Its conversation already runs again.".to_owned(),
             (true, count) => format!(
@@ -176,7 +191,9 @@ impl Router {
         if let Some(agent) = running {
             self.follow(index, agent)?;
         }
-        self.send_held(index)?;
+        if !unsettled {
+            self.send_held(index)?;
+        }
         archived.map(|_| ()).and(said)
     }
 
@@ -228,7 +245,7 @@ impl Router {
 
     /// Sends what waited for the topic's agent to exit, in order, each as if
     /// it came now: the first restores the conversation.
-    fn send_held(&mut self, index: usize) -> Result<()> {
+    pub(super) fn send_held(&mut self, index: usize) -> Result<()> {
         let key = self.state.topics[index].conversation_key.clone();
         let Some(mut held) = self.held_prompts.remove(&key) else {
             return Ok(());
