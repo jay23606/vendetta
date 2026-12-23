@@ -297,10 +297,12 @@ fn load(tmux: &Tmux, path: &Path, previous: Option<&str>, text: &str) -> Result<
     }
     let path = path.to_str().context("Non-UTF8 state directory")?;
     match tmux.call(&["source-file", path]) {
-        // The server's own answer, as on a key an older one lacks: it took the
-        // other lines, and would say the same again.
+        // The server's own answer, which it would give again: it took the other
+        // lines when it lacks a key, and none when it cannot parse one.
         Err(error) if error.is::<Refused>() && tmux.server_running()? => {
-            eprintln!("vendetta-terminal-tmux: shortcuts: this tmux refused a line: {error:#}");
+            eprintln!(
+                "vendetta-terminal-tmux: this tmux refused the shortcuts, or some of them: {error:#}"
+            );
             Ok(())
         }
         read => read.map(drop),
