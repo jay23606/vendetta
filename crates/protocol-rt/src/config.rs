@@ -155,36 +155,39 @@ fn key_in(error: &toml::de::Error, within: &str) -> String {
         .join(".")
 }
 
-/// How much of the dotted `key` a line of `text` sets, and that line, for the line that sets
-/// most of it. An error names no item of a list: where several set the key, the list's own line.
+/// How much of the dotted `key` `text` sets, and the line that does. A value that is no table
+/// counts as all of it, as it replaces the other file's whole. An error names no item of a list:
+/// where several set the key, the line is the list's own.
 fn line_of(text: &str, key: &str) -> Option<(usize, usize)> {
     fn find(table: &DeTable<'_>, key: &str) -> Option<(usize, usize)> {
         let set = table.iter().filter_map(|(name, value)| {
             let here = name.get_ref().len();
+            let at = name.span().start;
             let rest = key.strip_prefix(name.get_ref().as_ref())?;
-            let below = match rest.strip_prefix('.') {
-                Some(rest) => within(value.get_ref(), rest),
-                None if rest.is_empty() => None,
-                None => return None,
-            };
-            Some(match below {
-                Some((more, at)) => (here + 1 + more, at),
-                None => (here, name.span().start),
+            if rest.is_empty() {
+                return Some((here, at));
+            }
+            let rest = rest.strip_prefix('.')?;
+            Some(match value.get_ref().as_table() {
+                Some(table) => {
+                    find(table, rest).map_or((here, at), |(set, at)| (here + 1 + set, at))
+                }
+                None => (key.len(), only_item(value.get_ref(), rest).unwrap_or(at)),
             })
         });
         set.max_by_key(|(set, _)| *set)
     }
-    fn within(value: &DeValue<'_>, key: &str) -> Option<(usize, usize)> {
-        if let Some(table) = value.as_table() {
-            return find(table, key);
-        }
-        let items = value.as_array()?.iter();
-        let set: Vec<_> = items
-            .filter_map(|item| within(item.get_ref(), key))
-            .collect();
+    fn only_item(list: &DeValue<'_>, key: &str) -> Option<usize> {
+        let items = list.as_array()?.iter().map(|item| item.get_ref());
+        let set = items.filter_map(|item| match item.as_table() {
+            Some(table) => find(table, key),
+            None => only_item(item, key).map(|at| (key.len(), at)),
+        });
+        let set: Vec<_> = set.collect();
         let most = set.iter().map(|(set, _)| *set).max()?;
         let mut most = set.into_iter().filter(|(set, _)| *set == most);
-        most.next().filter(|_| most.next().is_none())
+        let (_, at) = most.next()?;
+        most.next().is_none().then_some(at)
     }
     let (set, at) = find(DeTable::parse(text).ok()?.get_ref(), key)?;
     let before = text.bytes().take(at);
@@ -361,26 +364,38 @@ mod layer_tests {
             #[serde(default)]
             icons: bool,
             #[serde(default)]
-            hud: Vec<Item>,
+            teams: Vec<Item>,
         }
-        let list = "[[hud]]\nid = 1\n[[hud]]\nid = 'hunter2'\n";
-        for (own, place) in [
-            ("icons = 'hunter2'\n", "config.toml: line 4, icons: "),
-            ("[launch]\nicons = 'x'\n", "shared.toml: line 1, icons: "),
+        let icons = "icons = 'text'\n";
+        // One item that sets the key is no match for a list of its own, which replaces it.
+        let item = "[[teams]]\nid = 7\nx = 8\n";
+        let two = "icons = true\n[[teams]]\nid = 1\n[[teams]]\nid = ";
+        for (own, shared, place) in [
+            ("icons = 'hunter2'\n", icons, "config.toml: line 4, icons: "),
+            (
+                "[launch]\nicons = 'x'\n",
+                icons,
+                "shared.toml: line 1, icons: ",
+            ),
             // In a list: the item that alone sets it, else the list.
             (
-                "icons = true\n[[hud]]\nid = 1\n[[hud]]\nid = 2\nx = 'hunter2'\n",
-                "config.toml: line 9, hud.x: ",
+                &format!("{two}2\nx = 'hunter2'\n"),
+                item,
+                "config.toml: line 9, teams.x: ",
             ),
             (
-                &format!("icons = true\n{list}"),
-                "config.toml: line 5, hud.id: ",
+                &format!("{two}'hunter2'\n"),
+                item,
+                "config.toml: line 5, teams.id: ",
             ),
             (
-                "icons = true\n[[hud]]\n",
-                "config.toml: line 5, hud: missing",
+                "icons = true\n[[teams]]\n",
+                item,
+                "config.toml: line 5, teams: missing",
             ),
+            ("icons = true\n", item, "shared.toml: line 3, teams.x: "),
         ] {
+            std::fs::write(shared_path(&path), shared).unwrap();
             let own = format!("coordinator.url = 'https://c'\n\n\n{own}");
             let text = layered_text(&path, &own).unwrap();
             assert_ne!(text, own);

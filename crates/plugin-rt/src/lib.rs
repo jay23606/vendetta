@@ -361,6 +361,18 @@ mod tests {
                 "{error}"
             );
         }
+        // Joined, the text read is in no file: still the line of the config.
+        let raw = "[coordinator]\nurl = 'https://c'\n\n[plugins.mine]\nname = 5\n";
+        std::fs::write(&path, raw).unwrap();
+        let shared = dir.path().join("shared.toml");
+        std::fs::write(&shared, "icons = 'text'\n").unwrap();
+        let table = plugin_table::<Settings>(Some(&path), "mine").err().unwrap();
+        let whole = load_config::<Whole>(Some(&path)).err().unwrap();
+        for error in [table, whole].map(|error| format!("{error:#}")) {
+            let said = "config.toml: line 5, plugins.mine.name: invalid";
+            assert!(error.contains(said), "{error}");
+        }
+        std::fs::remove_file(&shared).unwrap();
         std::fs::write(
             &path,
             "[plugins.mine]\nname = 'b'\nsource = 'shipped'\ncommit = '0123'\n\

@@ -2323,8 +2323,8 @@ its Service and approves its host. The plugin's words for the owner:
 - `fix_steps`: at most 4 `{label, detail?, url?, copy?}`: `label` at most 80
   characters, `detail` 300, both without control characters; `url` `https://` only;
   `copy` text to copy, at most 8 KiB, newlines and tabs allowed. `vendetta
-  people list` (`people_overview`'s `fix`) prints them in order under "Fix NAME's address" and "NAME can
-  use PORT ADDRESS until then"; without them, a step saying the name is waiting, or why
+  people list` (`people_overview`'s `fix`) prints them in order under the person's address,
+  then "NAME can use PORT ADDRESS until then"; without them, a step saying the name is waiting, or why
   it can't be served.
 
 Vendetta's `tailscale` sends both on each `waiting` target: define `svc:NAME` with
