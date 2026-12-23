@@ -709,7 +709,7 @@ if [ -e "$T/looked" ]; then sleep 1; wc -l < "$T/requests" > "$T/second"; echo 0
 [ -e "$PAUSE" ] && touch "$T/looked"; /usr/bin/sleep 1; wc -l < "$T/requests" > "$T/first"; echo 9 9""")
     r.env["PAUSE"] = str(paused)
     res = r.round_step(
-        "combined_active_check() { echo sample; }\n"
+        "combined_active_check() { echo sample; }; BUSY_WAIT=600\n"
         f"bash {SCRIPTS}/request_probe.sh $LOG_DIR/requests-t1.stop $$ m a.sock >$T/probes &\n"
         'until [ -s "$T/requests" ]; do :; done\nstep_after_install\n'
         'n=$(wc -l < "$T/requests"); until [ "$(wc -l < "$T/requests")" -gt "$n" ]; do :; done; echo asks again',

@@ -515,7 +515,8 @@ fn ci_builds_the_image_when_its_sources_change() {
     assert!(workflow.contains("hash=$(sh integrations/sandbox/sources.sh)\n"));
     assert!(workflow.contains("HASH: ${{ steps.sources.outputs.hash }}\n"));
     assert!(workflow.contains(" --tag \"$REGISTRY/$image:$HASH\" --push "));
-    assert!(!workflow.contains("concurrency:"));
+    assert!(workflow.contains("  group: sandbox-image-${{ github.sha }}\n"));
+    assert!(!workflow.contains("cancel-in-progress"));
 }
 
 #[test]
