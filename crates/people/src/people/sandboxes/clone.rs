@@ -67,13 +67,14 @@ const INSIDE: &str = "export PATH=/usr/bin:/bin HOME=/dev/null XDG_CONFIG_HOME=/
 /// has, whatever tag, other ref or worktree's HEAD does; `unpushed SHA`, a
 /// submodule's, which no remote has, some of them twice; `stash SHA`;
 /// `unfinished` for a rebase or a merge; and `changes N FOLDER` for a
-/// worktree's or submodule's uncommitted ones. A worktree outside the clone is
-/// there only in the sandbox itself, `$2` then `running`: anywhere else it is
-/// `unseen FOLDER`. With `$2` as `folder` it is a project's own, and `unpushed`
-/// says its branches' too, and those a sandbox's fetch brought. `end` closes
-/// every answer, so one cut short is never taken for a shorter one. Files that
-/// are not the clone's, with no `.git` beside them, are nobody's to call
-/// nothing, and neither is a repository git cannot read whole.
+/// worktree's or submodule's uncommitted ones. A worktree that is not all in
+/// the clone, itself or the repository it is of, is there only in the sandbox,
+/// `$2` then `running`: anywhere else it is `unseen FOLDER`. With `$2` as
+/// `folder` it is a project's own, and `unpushed` says its branches' too, and
+/// those a sandbox's fetch brought. `end` closes every answer, so one cut short
+/// is never taken for a shorter one. Files that are not the clone's, with no
+/// `.git` beside them, are nobody's to call nothing, and neither is a
+/// repository git cannot read whole.
 const READ: &str = r#"cd "$1" && here=$(pwd -P) || exit 1
 # Its own repository alone: git takes the one above for a damaged one.
 export GIT_CEILING_DIRECTORIES="${here%/*}"
@@ -91,16 +92,18 @@ if ! [ -e .git ]; then
 fi
 # Of a ref it cannot read git only warns, and goes on without it.
 sound() {
-  said=$(git "$@" for-each-ref 2>&1 > /dev/null) && [ -z "$said" ] || { printf "%s\n" "$said" >&2; return 1; }
+  said=$("$1" for-each-ref 2>&1 > /dev/null) && [ -z "$said" ] || { printf "%s\n" "$said" >&2; return 1; }
 }
-sound || exit 1
+sound git || exit 1
 echo clone
 git for-each-ref --format="%(objectname)%09%(refname)" refs/heads/ || exit 1
 [ -n "$2" ] || { echo end; exit 0; }
 what=$2 root=$(git rev-parse --absolute-git-dir) || exit 1
+# Git on the git folder this is in. It would go to the worktree of a submodule first, which may be gone.
+repo() { git --git-dir=. --work-tree=. "$@"; }
 commits() {
   kind=$1; shift
-  git --git-dir=. rev-list --no-commit-header --format="$kind %H" "$@"
+  repo rev-list --no-commit-header --format="$kind %H" "$@"
 }
 unreadable() { echo "git cannot read the repository in $1" >&2; exit 1; }
 count() { printf "changes %s %s\n" "$(printf %s "$1" | grep -c "")" "$2"; }
@@ -126,12 +129,12 @@ repositories() (
     case $g in "$1"/HEAD | "$1"/*/HEAD) g=${g%/HEAD} ;; *) exit 1 ;; esac
     cd "$g" || exit 1
     if [ -f gitdir ]; then
-      sound --git-dir=. && t=$(cat gitdir) && t=${t%/.git} || exit 1
+      sound repo && t=$(cat gitdir) && t=${t%/.git} || exit 1
       # The folder itself is one: its repository stays.
-      [ "$g" != "$root" ] || ! git --git-dir=. rev-parse --quiet --verify HEAD > /dev/null \
+      [ "$g" != "$root" ] || ! repo rev-parse --quiet --verify HEAD > /dev/null \
         || commits unpushed HEAD --not --glob="refs/*" || exit 1
     elif [ -d objects ] && [ -d refs ]; then
-      sound --git-dir=. || exit 1
+      sound repo || exit 1
       if [ "$g" = "$root" ] && [ "$what" != folder ]; then
         commits commit --exclude=refs/stash --exclude="refs/prefetch/*" --all --not --branches --remotes || exit 1
       else
@@ -140,22 +143,25 @@ repositories() (
             --not --exclude="sandbox/*" --exclude="sandbox-kept/*" --remotes
         else
           # Its tags came with it, and so did a commit that was fetched by name.
-          came=$(cut -f1 FETCH_HEAD 2> /dev/null | git --git-dir=. cat-file --batch-check="%(objectname)" | grep -v missing)
-          commits unpushed --exclude=refs/stash --all --not --remotes --tags $came
+          cut -f1 FETCH_HEAD 2> /dev/null | repo cat-file --batch-check="^%(objectname)" | grep -v missing \
+            | commits unpushed --stdin --exclude=refs/stash --all --not --remotes --tags
         fi || exit 1
-        # What a tag alone has came with it too, but for what a HEAD's log says was made here.
-        tagged=$(commits unpushed --tags --not --exclude="sandbox/*" --exclude="sandbox-kept/*" --remotes) || exit 1
-        made=$(sed -nE "s/^[^ ]* ([^ ]*) .*	(commit|cherry-pick|revert|am|.*: Merge made|(pull|rebase).* \((pick|reword|edit|squash|fixup|continue)\)).*/\1/p" \
-          logs/HEAD worktrees/*/logs/HEAD 2> /dev/null)
-        [ -z "$made" ] || printf "%s\n" "$tagged" | grep -F "$made"
+        # What a tag alone has came with it too, but for what a HEAD's log has at the commit's own time: that was
+        # made here.
+        tagged=$(repo rev-list --no-commit-header --format="%H %ct" \
+          --tags --not --exclude="sandbox/*" --exclude="sandbox-kept/*" --remotes) || exit 1
+        {
+          sed -n "s/^[^ ]* \([^ ]*\) [^	]*> \([0-9]*\) .*/\1 \2/p" logs/HEAD worktrees/*/logs/HEAD 2> /dev/null | sort -u
+          printf "%s\n" "$tagged"
+        } | sort | uniq -d | sed -n "s/^\([^ ]*\) .*/unpushed \1/p"
       fi
-      if git --git-dir=. rev-parse --quiet --verify refs/stash > /dev/null; then
+      if repo rev-parse --quiet --verify refs/stash > /dev/null; then
         some=$(commits stash --walk-reflogs refs/stash) || exit 1
         # Its log expired, and the last one is still there.
         [ -n "$some" ] || some=$(commits stash --max-count=1 refs/stash) || exit 1
         printf "%s\n" "$some"
       fi
-      case $g in "$root") t=$here ;; */.git) t=.. ;; *) t=$(git --git-dir=. config core.worktree) ;; esac
+      case $g in "$root") t=$here ;; */.git) t=.. ;; *) t=$(repo config core.worktree) ;; esac
     else
       # A branch's, or a log's.
       case ${g#"$1"} in */refs | */refs/* | */logs | */logs/*) continue ;; esac
@@ -177,9 +183,13 @@ repositories() (
         # A repository added as it was keeps its own git folder.
         if [ -d "$t/$p/.git" ]; then repositories "$t/$p/.git" || exit 1
         elif [ -e "$t/$p/.git" ]; then
-          of=$(git -C "$t/$p" rev-parse --absolute-git-dir) || exit 1
-          # A submodule's is found with the others here; this is a worktree of some other repository.
-          case $of in "$1"/*) ;; *) changes "$t/$p" || exit 1 ;; esac
+          # A submodule's is found with the others here; else this is a worktree of some other repository, which
+          # may be there only in the sandbox itself.
+          if of=$(git -C "$t/$p" rev-parse --absolute-git-dir); then
+            case $of in "$1"/*) ;; *) changes "$t/$p" || exit 1 ;; esac
+          elif [ "$what" = stopped ]; then printf "unseen %s\n" "$t/$p"
+          else exit 1
+          fi
         # Of what is in a folder that has none git says nothing.
         elif [ -d "$t/$p" ]; then
           s=$(ls -A "$t/$p") || exit 1
@@ -244,7 +254,7 @@ pub(crate) struct Loose {
     /// The commits no remote has, where a branch does not help: a
     /// submodule's, and a folder's that goes.
     pub unpushed: BTreeSet<String>,
-    /// Worktrees outside the clone, which only the running sandbox can read.
+    /// Worktrees not all in the clone, which only the running sandbox can read.
     pub unseen: Vec<String>,
 }
 

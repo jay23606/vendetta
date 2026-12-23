@@ -29,7 +29,13 @@ fn sent(script: &str, args: &[&str], length: usize, input: &[u8]) -> Output {
 }
 
 fn git(repo: &Path, args: &[&str]) -> String {
+    git_with(repo, &[], args)
+}
+
+/// With `set` in its environment.
+fn git_with(repo: &Path, set: &[(&str, &str)], args: &[&str]) -> String {
     let output = owner_git(repo)
+        .envs(set.iter().copied())
         .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
         .args(["-c", "protocol.file.allow=always"])
         .args(args)
@@ -574,7 +580,7 @@ fn what_git_cannot_read_whole_is_an_error() {
         std::fs::remove_dir_all(tree).unwrap();
     };
     type Damage<'a> = &'a dyn Fn(&World);
-    let damages: [(&str, Damage<'_>); 11] = [
+    let damages: [(&str, Damage<'_>); 10] = [
         ("empty branch", &|w| write(w, "refs/heads/work", "")),
         ("empty tag", &|w| write(w, "refs/tags/v1", "")),
         ("empty stash", &|w| write(w, "refs/stash", "")),
@@ -594,11 +600,6 @@ fn what_git_cannot_read_whole_is_an_error() {
             write(w, "modules/lib/objects/x", "");
         }),
         ("quoted name", &|w| drop(embed(w, "a \"b\""))),
-        ("repository elsewhere", &|w| {
-            let nested = embed(w, "nested");
-            std::fs::remove_dir_all(nested.join(".git")).unwrap();
-            std::fs::write(nested.join(".git"), "gitdir: /nonexistent/x\n").unwrap();
-        }),
     ];
     let mut read = Vec::new();
     for (name, damage) in damages {
@@ -706,6 +707,63 @@ fn commits_only_a_tag_has_are_read_where_they_were_made() {
     assert!(unpushed().is_empty());
 }
 
+/// The commits any ref of `repo` has.
+fn all(repo: &Path) -> BTreeSet<String> {
+    let all = git(repo, &["rev-list", "--all"]);
+    all.lines().map(str::to_owned).collect()
+}
+
+/// It is larger than one argument of a program may be.
+#[test]
+fn a_long_log_hides_no_commit() {
+    let world = World::new();
+    git(&world.repo, &["checkout", "--quiet", "--detach"]);
+    let mine = commit(&world.repo, "mine");
+    git(&world.repo, &["tag", "backup"]);
+    git(&world.repo, &["checkout", "--quiet", "main"]);
+    let log = world.repo.join(".git/logs/HEAD");
+    let mut long: String = (0..4000)
+        .map(|n| {
+            format!(
+                "{n:040x} {:040x} T <t@example.com> 1 +0000\tcommit: x\n",
+                n + 1
+            )
+        })
+        .collect();
+    long += &std::fs::read_to_string(&log).unwrap();
+    std::fs::write(&log, long).unwrap();
+    let unpushed = read_folder(&world.repo).unwrap().unpushed;
+    assert!(unpushed.contains(&mine), "{unpushed:?}");
+    assert_eq!(unpushed, all(&world.repo));
+}
+
+/// It has what was resolved in it, whatever git calls the step.
+#[test]
+fn a_merge_that_a_rebase_made_is_read() {
+    let world = World::new();
+    let repo = &world.repo;
+    git(repo, &["checkout", "--quiet", "-b", "side"]);
+    commit(repo, "side");
+    git(repo, &["checkout", "--quiet", "--detach", "main"]);
+    let base = commit(repo, "base");
+    git(repo, &["checkout", "--quiet", "--detach", "main"]);
+    commit(repo, "mine");
+    git(repo, &["merge", "--quiet", "--no-edit", "side"]);
+    let onto = [
+        "rebase",
+        "--quiet",
+        "--rebase-merges",
+        "--onto",
+        &base,
+        "main",
+    ];
+    git(repo, &onto);
+    git(repo, &["rev-parse", "--verify", "HEAD^2"]);
+    git(repo, &["tag", "rebased"]);
+    git(repo, &["checkout", "--quiet", "main"]);
+    assert_eq!(read_folder(repo).unwrap().unpushed, all(repo));
+}
+
 /// A worktree outside it stays, whatever is in its place now.
 #[test]
 fn only_what_is_in_a_projects_folder_is_read() {
@@ -764,8 +822,11 @@ fn work_in_a_submodule_is_read() {
     git(&library, &["init", "--quiet", "--initial-branch=main"]);
     commit(&library, "library");
     // A release on no branch of its remote's, and a commit nothing there names.
+    // One made in the second it is checked out in would pass for one made there.
     git(&library, &["checkout", "--quiet", "--detach"]);
-    commit(&library, "release");
+    let release = ["commit", "--quiet", "--allow-empty", "-m", "release"];
+    let earlier = [("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z")];
+    git_with(&library, &earlier, &release);
     git(&library, &["tag", "v1"]);
     let pinned = commit(&library, "pinned");
     git(&library, &["checkout", "--quiet", "main"]);
@@ -816,14 +877,61 @@ fn work_in_a_submodule_is_read() {
     assert_eq!(read(), (2, 1, 0));
     embed(&world, "bibliothèque");
     assert_eq!(read(), (3, 1, 0));
-    // Another repository's worktree: that one has its commits.
-    let tree = world.clone.join("tree");
-    let path = tree.display().to_string();
-    git(&library, &["worktree", "add", "--quiet", "--detach", &path]);
+}
+
+/// More of them than a program's arguments may be.
+#[test]
+fn a_fetch_of_very_many_branches_is_read() {
+    let world = World::new();
+    world.make();
+    let nested = embed(&world, "nested");
+    assert_eq!(world.loose("running").unpushed.len(), 1);
+    let came = format!("{}\t\tbranch\n", git(&nested, &["rev-parse", "HEAD"]));
+    std::fs::write(nested.join(".git/FETCH_HEAD"), came.repeat(50_000)).unwrap();
+    assert!(world.loose("running").unpushed.is_empty());
+}
+
+/// That repository has its commits, and is not where only the clone is.
+#[test]
+fn another_repositorys_worktree_is_read_while_the_sandbox_runs() {
+    let world = World::new();
+    world.make();
+    let tree = format!("{}/tree", world.folder());
+    let add = ["worktree", "add", "--quiet", "--detach", &tree];
+    git(&world.repo, &add);
     git(&world.clone, &["add", "tree"]);
     git(&world.clone, &["commit", "--quiet", "-m", "tree"]);
-    std::fs::write(tree.join("new"), "").unwrap();
-    assert_eq!(read(), (3, 1, 1));
+    let new = Path::new(&tree).join("new");
+    std::fs::write(&new, "").unwrap();
+    assert_eq!(world.loose("running").changes[&tree], 1);
+    std::fs::remove_file(&new).unwrap();
+    let running = world.loose("running");
+    assert_eq!((running.changes[&tree], running.unseen.len()), (0, 0));
+    std::fs::rename(&world.repo, world.clone.join("../away")).unwrap();
+    assert_eq!(world.loose("stopped").unseen, [tree]);
+    world.answer("running").unwrap_err();
+}
+
+/// Git keeps its repository, which still names the folder that went.
+#[test]
+fn a_submodule_taken_out_is_no_damage() {
+    let world = World::new();
+    world.make();
+    let from = format!("file://{}", world.repo.display());
+    let add = ["submodule", "--quiet", "add", &from, "vendor/lib"];
+    git(&world.clone, &add);
+    let mine = commit(&world.clone.join("vendor/lib"), "mine");
+    git(&world.clone, &["add", "vendor/lib"]);
+    git(&world.clone, &["commit", "--quiet", "-m", "library"]);
+    git(&world.clone, &["rm", "--quiet", "vendor/lib"]);
+    git(&world.clone, &["commit", "--quiet", "-m", "without"]);
+    assert!(!world.clone.join("vendor/lib").exists());
+    for what in ["running", "stopped"] {
+        let read = world.loose(what);
+        assert_eq!(read.unpushed, [mine.clone()].into(), "{what}");
+        assert_eq!(read.changes.values().sum::<usize>(), 0, "{what}");
+        assert!(read.unseen.is_empty(), "{what}");
+    }
 }
 
 /// What was not committed is only in the rebase's own folder.

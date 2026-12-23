@@ -158,9 +158,9 @@ impl Left {
         self.unread.push((what, format!("{error:#}")));
     }
 
-    /// The same, read once it was stopped, `before` while it ran: a worktree
-    /// outside the clone, which only the running sandbox could read, is as it
-    /// was then.
+    /// The same, read once it was stopped, `before` while it ran: a worktree not
+    /// all in the clone, which only the running sandbox could read, is as it was
+    /// then.
     pub(super) fn since(mut self, before: &Self) -> Self {
         for folder in std::mem::take(&mut self.loose.unseen) {
             match before.loose.changes.get(&folder) {
@@ -215,7 +215,8 @@ impl Left {
                 said,
             });
         }
-        let only = "only the running sandbox reads a worktree outside its clone: start it first";
+        let only = "only the running sandbox reads a worktree that is not all in its clone: \
+                    start it first";
         let outside = unseen
             .iter()
             .map(|folder| (format!("changes in {folder}"), only));
