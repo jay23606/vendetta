@@ -455,16 +455,14 @@ fn a_pulled_image_is_current_only_for_its_own_sources() {
 }
 
 #[test]
-fn a_refused_image_names_its_commit_then_this_installs() {
-    let refusal = |found| image::other_sources("ghcr.io/x:latest", found, "bbb222", "BUILD");
+fn an_image_ci_does_not_have_names_this_installs_commit() {
     assert_eq!(
-        refusal("aaa111"),
-        "ghcr.io/x:latest is commit aaa111, built from other sources than this install's commit \
-         bbb222: CI builds after each push to main that changes them, so this commit is unpushed \
-         or CI is still building it. Run vendetta sandbox image refresh once CI is done, or \
-         build it here with BUILD"
+        image::not_pulled("bbb222", "BUILD"),
+        "CI has no image of this install's commit bbb222 that could be pulled: it builds one after \
+         each push to main that changes the image, so this commit is unpushed or CI is still \
+         building it. Run vendetta sandbox image refresh once CI is done, or build it here with \
+         BUILD"
     );
-    assert!(refusal("").starts_with("ghcr.io/x:latest is commit (none), built"));
 }
 
 #[test]
@@ -512,6 +510,12 @@ fn ci_builds_the_image_when_its_sources_change() {
             "the workflow's paths miss {path}"
         );
     }
+    // Each commit's image stays, under the tag its install pulls: no later push takes its place.
+    assert_eq!(image::published("ghcr.io/x", "abc"), "ghcr.io/x:abc");
+    assert!(workflow.contains("hash=$(sh integrations/sandbox/sources.sh)\n"));
+    assert!(workflow.contains("HASH: ${{ steps.sources.outputs.hash }}\n"));
+    assert!(workflow.contains(" --tag \"$REGISTRY/$image:$HASH\" --push "));
+    assert!(!workflow.contains("concurrency:"));
 }
 
 #[test]

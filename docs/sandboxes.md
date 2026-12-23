@@ -165,7 +165,7 @@ vendetta sandbox detach groceries          # forget it here; it keeps running th
 | `[hosts.NAME]` | none | An [SSH host](#on-another-host): `ssh`, `runtime`, `runtime_path`, `ssh_config`, and `tags`, its sandboxes' tags; `vendetta = true` (and `vendetta_path`) for one whose own Vendetta's sandboxes are [attached to](#attach-to-another-vendettas-sandbox). |
 | `[worker] tags` | `[]` | This host's tags, as a place agents run. |
 | `[sandboxes] image` | `"vendetta-sandbox"` | Local image name; builds are tagged with the Vendetta version, pulls with the commit. |
-| `[sandboxes] registry` | `ghcr.io/vendetta-corp/vendetta-sandbox` | Where CI publishes the image as `:latest`. `""` builds it locally. |
+| `[sandboxes] registry` | `ghcr.io/vendetta-corp/vendetta-sandbox` | Where CI publishes the images, each tagged with its sources' hash. `""` builds it locally. |
 | `[sandboxes] cpus`, `pids` | unlimited | Each sandbox's CPUs and processes. |
 | `[sandboxes] max_projects` | unlimited | The most sandbox projects. |
 | `[sandboxes] memory` | `"2g"` | Each sandbox's memory limit. A sandbox is never unlimited. Each idle Claude takes about 200 MiB. |
@@ -204,10 +204,10 @@ project already has it, which the refusal names.
 ## The image
 
 CI builds the image from each push to `main` that changes what it is built from and
-publishes one tag, `[sandboxes] registry`:latest, labeled with its commit and a hash of
-those sources (`integrations/sandbox/sources.sh`). An install pulls it and uses it only
-when the hash is its own, which `install.sh` records from a clean checkout. Otherwise it
-says which commit `:latest` is and stops: wait for CI and run
+publishes it in `[sandboxes] registry`, tagged with a hash of those sources
+(`integrations/sandbox/sources.sh`) and labeled with its commit; the newest 100 stay. An
+install pulls the one with its own hash, which `install.sh` records from a clean checkout.
+Where there is none, it says so and stops: wait for CI and run
 `vendetta sandbox image refresh`, or build it here with `vendetta sandbox image build
 --local`, which an install of an unpushed commit or uncommitted changes, or a change to
 `integrations/sandbox/`, needs.
@@ -225,8 +225,8 @@ until the install's image sources change.
 ## Updates
 
 After an install, the worker moves every sandbox onto the new image by itself, a minute
-after it starts and every 15 minutes while one is behind. A run that failed because CI had
-not published this install's image yet is tried again then; any other failure waits for the
+after it starts and every 15 minutes while one is behind. A run that failed because this
+install's image could not be pulled yet is tried again then; any other failure waits for the
 worker's next start or `update-all`. `vendetta sandbox update-all`
 starts the same job now; `--wait` waits for it to end. The job:
 

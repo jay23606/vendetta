@@ -20,7 +20,7 @@ pub use image::install_as;
 use image::refresh;
 pub use image::{Built, ImageCommand, REVISION, image_current};
 pub(crate) use image::{
-    GUEST_SUFFIX, SOURCES, binary_key, built_file, built_file_for, built_is_current,
+    GUEST_SUFFIX, HOST_SUFFIX, SOURCES, binary_key, built_file, built_file_for, built_is_current,
     container_runtime, current_images, host_image, image_runtime, installed_exe, obtain,
     obtain_for_people,
 };

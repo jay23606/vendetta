@@ -633,21 +633,24 @@ pub(crate) fn obtain_for_people(context: &Sandboxes) -> Result<()> {
     })
 }
 
-/// Why `latest`, built from commit `found` (empty when unlabelled), is not used
-/// by an install of commit `installed`.
-pub(super) fn other_sources(latest: &str, found: &str, installed: &str, local: &str) -> String {
-    let found = if found.is_empty() { "(none)" } else { found };
+/// CI's image built from `sources`, in its `registry`: each has a tag of its own.
+pub(super) fn published(registry: &str, sources: &str) -> String {
+    format!("{registry}:{sources}")
+}
+
+/// Why this install's image was not pulled: its commit is `installed`.
+pub(super) fn not_pulled(installed: &str, local: &str) -> String {
     format!(
-        "{latest} is commit {found}, built from other sources than this install's commit \
-         {installed}: CI builds after each push to main that changes them, so this commit is \
-         unpushed or {not_published}. Run vendetta sandbox image refresh once CI is done, or \
-         build it here with {local}",
+        "CI has no image of this install's commit {installed} that could be pulled: it builds one \
+         after each push to main that changes the image, so this commit is unpushed or \
+         {not_published}. Run vendetta sandbox image refresh once CI is done, or build it here with \
+         {local}",
         not_published = super::super::updates::NOT_PUBLISHED,
     )
 }
 
-/// Pulls CI's `:latest` and uses it only when it was built from this
-/// install's image sources: the same commit, or one that changed none of them.
+/// Pulls CI's image of this install's sources: its commit's, or that of one
+/// that changed none of them.
 fn pull(context: &Sandboxes) -> Result<()> {
     if vendetta_base::settings::person::is_person() {
         bail!("image_unavailable: the admin gets people's sandbox image: vendetta people update");
@@ -659,26 +662,15 @@ fn pull(context: &Sandboxes) -> Result<()> {
              so CI has no image of it: build it here with {local}"
         );
     };
-    let latest = format!("{}:latest", context.registry());
-    let status = context.runtime.pull_command(&latest)?.status()?;
-    ensure!(
-        status.success(),
-        "Pulling {latest} failed: build it here with {local}"
-    );
+    let published = published(&context.registry(), sources);
+    let status = context.runtime.pull_command(&published)?.status()?;
     let short = |commit: &str| commit.chars().take(12).collect::<String>();
+    ensure!(status.success(), "{}", not_pulled(&short(revision), local));
     let found = context
         .runtime
-        .image_label(&latest, "org.opencontainers.image.revision")?;
-    let found_sources = context
-        .runtime
-        .image_label(&latest, "dev.vendetta.sources")?;
-    ensure!(
-        found_sources == sources,
-        "{}",
-        other_sources(&latest, &short(&found), &short(revision), local)
-    );
+        .image_label(&published, "org.opencontainers.image.revision")?;
     let tag = format!("{}:{}", context.image_name(), short(sources));
-    context.runtime.image_tag(&latest, &tag)?;
+    context.runtime.image_tag(&published, &tag)?;
     verify(context, &tag, None)?;
     record(
         context,
@@ -686,6 +678,6 @@ fn pull(context: &Sandboxes) -> Result<()> {
         Some((found.clone(), sources.to_owned())),
         false,
     )?;
-    println!("Pulled {latest} (commit {}) as {tag}", short(&found));
+    println!("Pulled {published} (commit {}) as {tag}", short(&found));
     Ok(())
 }
