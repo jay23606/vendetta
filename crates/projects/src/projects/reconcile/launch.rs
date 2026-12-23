@@ -665,9 +665,7 @@ pub(super) fn brief_note(sent: Result<Value>) -> Option<String> {
         Ok(sent) if sent["submitted"] == true || sent["prompt"].is_string() => None,
         Ok(sent) => Some(format!(
             "its brief was not taken: {}",
-            sent["reason"]
-                .as_str()
-                .map_or("refused", InputBlockReason::words)
+            InputBlockReason::told(&sent).unwrap_or("refused")
         )),
         Err(error) => Some(format!("its brief may not have been sent: {error:#}")),
     }

@@ -517,10 +517,12 @@ const NAMED_CALL: Duration = Duration::from_secs(10);
 /// The sandbox's entries of the conversations `keys` names (its own keys):
 /// a running one is asked, as its listing holds only its newest journals of
 /// the week while it resumes one of any age; another's from the host's copy.
-fn sandbox_named(link: &Link, keys: &[&str]) -> Result<(SandboxState, Vec<Value>)> {
+/// And whether that is all of them: the copy holds only its newest.
+fn sandbox_named(link: &Link, keys: &[&str]) -> Result<(SandboxState, Vec<Value>, bool)> {
     match link.known().state {
         Some(state @ SandboxState::Running) => {
             let mut entries = Vec::new();
+            let mut whole = true;
             for keys in keys.chunks(256) {
                 let listed = link
                     .call(
@@ -532,14 +534,16 @@ fn sandbox_named(link: &Link, keys: &[&str]) -> Result<(SandboxState, Vec<Value>
                     .map_err(|error| {
                         anyhow::anyhow!("sandbox_unreachable: {}: {error:#}", link.sandbox.name)
                     })?;
+                whole &= listed["incomplete"] != true;
                 entries.extend(listed["entries"].as_array().cloned().unwrap_or_default());
             }
-            Ok((state, entries))
+            Ok((state, entries, whole))
         }
         _ => {
             let (state, mut entries) = sandbox_history(link, usize::MAX);
             entries.retain(|entry| keys.contains(&text(entry, "conversation_key")));
-            Ok((state, entries))
+            let whole = entries.len() >= keys.len();
+            Ok((state, entries, whole))
         }
     }
 }
@@ -550,12 +554,10 @@ pub(super) fn list_history(
     args: &Value,
 ) -> Result<Value> {
     let mut listing = control.call("list_history", args.clone())?;
-    let limit = args["limit"]
-        .as_u64()
-        .unwrap_or(vendetta_protocol::rpc::agents::HISTORY_LIMIT as u64)
-        .clamp(1, 2000) as usize;
+    let limit = args["limit"].as_u64().unwrap_or(256).clamp(1, 2000) as usize;
     let mut added = Vec::new();
     let named = crate::people::remote::keys_in(args, &["conversation_key", "conversation_keys"]);
+    let mut linked = 0;
     for link in links.all() {
         let (state, entries) = if named.is_empty() {
             sandbox_history(&link, limit)
@@ -569,13 +571,27 @@ pub(super) fn list_history(
             if inner.is_empty() {
                 continue;
             }
-            sandbox_named(&link, &inner)?
+            let (state, entries, whole) = sandbox_named(&link, &inner)?;
+            linked += inner.len();
+            if !whole {
+                listing["incomplete"] = json!(true);
+            }
+            (state, entries)
         };
         for entry in entries {
             if let Some(entry) = history_entry(control, &link, state, entry) {
                 added.push(entry);
             }
         }
+    }
+    // A sandbox this host does not link now may still hold its own.
+    if named
+        .iter()
+        .filter(|key| sandbox_identity(key).is_some())
+        .count()
+        > linked
+    {
+        listing["incomplete"] = json!(true);
     }
     marked(&mut added);
     crate::people::remote::extend(&mut listing, "entries", added);

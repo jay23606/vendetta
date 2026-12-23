@@ -906,8 +906,12 @@ fn journals_bound_retention_and_ignore_damaged_files() {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
     }
+    let before = unread();
+    load(dir.path(), e.updated_ms);
+    assert_eq!(unread(), before, "every journal was read");
     fs::write(dir.path().join("broken.json"), b"{partial").unwrap();
     let loaded = load(dir.path(), e.updated_ms);
+    assert!(unread() > before, "one could not be, and that is told");
     assert_eq!(loaded.len(), JOURNAL_LIMIT);
     assert_eq!(loaded[0].updated_ms, e.updated_ms);
 }

@@ -3,7 +3,8 @@
 //! history lists (or pushed out of its newest journals): A asks B for the
 //! conversation by its key, through the coordinator, never judging it gone
 //! from a listing that no longer holds it. Several of B's conversations
-//! named in one `list_history` are each answered.
+//! named in one `list_history` are each answered, and the pictures A drew for
+//! its fleet stay but for one that B says is gone.
 
 use super::*;
 
@@ -238,4 +239,43 @@ fn a_declared_agent_on_another_worker_resumes_its_conversation_after_a_quiet_wee
             "{key} not answered: {listing}"
         );
     }
+
+    // Pictures A drew for conversations of its fleet: only the one B says it
+    // does not have goes, never one of a worker that cannot be asked.
+    let made_up = vendetta_protocol::conversation_key("b", "fixture", 1, "1", "made-up");
+    let of = |worker: &str| vendetta_protocol::worker_key(worker, &made_up).unwrap();
+    let keys = [
+        both[0].clone(),
+        both[1].clone(),
+        of(id),
+        of("00112233aabbccdd"),
+        made_up.clone(),
+    ];
+    let listed = || -> Vec<Value> {
+        keys.iter()
+            .map(|key| json!({"conversation_key": key, "project_id": ID}))
+            .collect()
+    };
+    a.0.run(|| {
+        use vendetta_agents::agents::pictures;
+        pictures::set_drawing(true);
+        pictures::mark(&mut listed());
+        pictures::targets("v1").unwrap();
+        for (salt, key) in keys.iter().enumerate() {
+            let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x40\0\0\0\x40".to_vec();
+            png.extend([8, 6, 0, 0, 0, salt as u8, 0, 0, 0, 0]);
+            pictures::report(key, "v1", &png).unwrap();
+        }
+        let terminals =
+            vendetta_agents::terminals::terminal::open(Some(a.tmux_socket().to_owned())).unwrap();
+        let mut control = crate::control::methods::Control::new(terminals);
+        crate::worker::fleet::sweep_pictures(&mut control);
+        let mut left = listed();
+        pictures::mark(&mut left);
+        let drawn: Vec<bool> = left
+            .iter()
+            .map(|entry| !entry["picture"].is_null())
+            .collect();
+        assert_eq!(drawn, [true, true, false, true, false], "{left:?}");
+    });
 }

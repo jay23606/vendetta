@@ -14,6 +14,7 @@ use crate::control::methods::Control;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::{
+    collections::{HashMap, HashSet},
     os::unix::net::UnixStream,
     sync::{Arc, Mutex, mpsc::Receiver},
     time::Duration,
@@ -22,7 +23,7 @@ use vendetta_base::link::{Link, SCHEDULE_TIME, ask, link};
 use vendetta_people::people::remote::{
     SECTIONS, extend, restore_id, sort_history, sort_overview, text,
 };
-use vendetta_protocol::{Event, rpc::agents::HISTORY_LIMIT, worker_identity};
+use vendetta_protocol::{Event, worker_identity};
 
 /// What the coordinator's link needs of the control server.
 pub struct Hooks {
@@ -638,7 +639,7 @@ fn named_elsewhere(args: &Value) -> Vec<String> {
 /// never gone.
 fn named_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Result<Value> {
     let mut listing = control.call_inner("list_history", args.clone())?;
-    let names: std::collections::HashMap<String, String> = enrolled().into_iter().collect();
+    let names: HashMap<String, String> = enrolled().into_iter().collect();
     let mut by_worker: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     for key in named_elsewhere(args) {
         let (id, _) = worker_identity(&key).context("Not a worker's key")?;
@@ -661,6 +662,9 @@ fn named_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Resul
                 LISTING_TIME,
             )
             .with_context(|| format!("worker_unreachable: asking worker {id} for its history"))?;
+            if answer["incomplete"] == true {
+                listing["incomplete"] = json!(true);
+            }
             for entry in answer["entries"].as_array().cloned().unwrap_or_default() {
                 if keys
                     .iter()
@@ -676,32 +680,58 @@ fn named_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Resul
     Ok(listing)
 }
 
-/// Those of `answered`, workers that listed `added`, whose `list_history` with
-/// `args` named every conversation they have: none was chosen, and they had
-/// fewer than its limit.
-fn whole_histories(args: &Value, answered: Vec<String>, added: &[Value]) -> Vec<String> {
-    let chosen = ["conversation_key", "conversation_keys"]
-        .iter()
-        .any(|field| !args[field].is_null() && args[field] != json!([]));
-    if chosen {
-        return Vec::new();
-    }
-    let limit = args["limit"]
-        .as_u64()
-        .map_or(HISTORY_LIMIT, |limit| limit as usize);
-    let listed = |worker: &str| {
-        let theirs = |entry: &&Value| {
-            entry["conversation_key"]
-                .as_str()
-                .and_then(worker_identity)
-                .is_some_and(|(id, _)| id == worker)
+/// Has the pictures of conversations that are gone forgotten, once a day
+/// (`pictures::sweep`): each place's are asked of it by key.
+pub(crate) fn sweep_pictures(control: &mut Control) {
+    let mut live: Option<Live> = None;
+    vendetta_agents::agents::pictures::sweep(|keys| {
+        let (here, elsewhere) = live.get_or_insert_with(|| live_agents(control));
+        let worker = worker_identity(keys.first()?).map(|(id, _)| id);
+        let live = match worker {
+            None => here.as_ref()?,
+            Some(id) => elsewhere.get(id)?,
         };
-        added.iter().filter(theirs).count()
-    };
-    answered
+        let args = json!({"conversation_keys": keys});
+        let listing = match worker {
+            None => control.call_inner("list_history", args),
+            Some(_) => named_history(control, &link()?, &args),
+        }
+        .ok()?;
+        (listing["incomplete"] != true).then(|| {
+            conversations_in(&listing["entries"])
+                .chain(live.clone())
+                .collect()
+        })
+    });
+}
+
+/// The live conversations of this worker with its sandboxes, `None` when they
+/// could not be listed, and of each other worker that answered, by its id.
+type Live = (Option<HashSet<String>>, HashMap<String, HashSet<String>>);
+
+/// The live conversations everywhere: one that just started may be in no
+/// history yet.
+fn live_agents(control: &mut Control) -> Live {
+    let here = control
+        .call_inner("list_agents", json!({}))
+        .ok()
+        .map(|listing| conversations_in(&listing["agents"]).collect());
+    let elsewhere = link()
+        .map(|link| fleet(&link, "list_agents", &json!({})))
+        .unwrap_or_default()
         .into_iter()
-        .filter(|worker| listed(worker) < limit)
-        .collect()
+        .map(|(id, _, listing)| (id, conversations_in(&listing["agents"]).collect()))
+        .collect();
+    (here, elsewhere)
+}
+
+/// The keys of the conversations a listing's `entries` are of.
+fn conversations_in(entries: &Value) -> impl Iterator<Item = String> + '_ {
+    entries
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry["conversation_key"].as_str().map(str::to_owned))
 }
 
 fn listing(
@@ -713,21 +743,7 @@ fn listing(
     history: bool,
 ) -> Result<Value> {
     let mut listing = control.call_inner(method, args.clone())?;
-    let (added, answered) = adopted(control, link, method, args, list, history);
-    // A whole history of a worker that answered names all its conversations:
-    // pictures this worker drew for others of its are of deleted ones.
-    let whole = if history {
-        whole_histories(args, answered, &added)
-    } else {
-        Vec::new()
-    };
-    if !whole.is_empty() {
-        let listed: std::collections::HashSet<String> = added
-            .iter()
-            .filter_map(|entry| entry["conversation_key"].as_str().map(str::to_owned))
-            .collect();
-        vendetta_agents::agents::pictures::prune_workers(&whole, &listed);
-    }
+    let added = adopted(control, link, method, args, list, history);
     extend(&mut listing, list, added);
     if history {
         sort_history(&mut listing);
@@ -736,7 +752,7 @@ fn listing(
 }
 
 /// The other workers' entries of `method`'s `list`, as this worker lists
-/// them, and which workers answered.
+/// them.
 fn adopted(
     control: &mut Control,
     link: &Arc<Link>,
@@ -744,22 +760,14 @@ fn adopted(
     args: &Value,
     list: &str,
     history: bool,
-) -> (Vec<Value>, Vec<String>) {
+) -> Vec<Value> {
     let mut added = Vec::new();
-    let mut answered = Vec::new();
     for (id, name, result) in fleet(link, method, args) {
         for entry in result[list].as_array().cloned().unwrap_or_default() {
             added.push(adopt(control, &id, &name, entry, history));
         }
-        answered.push(id);
     }
-    if !history {
-        let live = added
-            .iter()
-            .filter_map(|entry| entry["conversation_key"].as_str());
-        vendetta_agents::agents::pictures::live_elsewhere(&answered, live);
-    }
-    (added, answered)
+    added
 }
 
 /// The other workers' entries of a listing alone, as [`listing`] adds them
@@ -774,7 +782,7 @@ pub(crate) fn others(
     let Some(link) = link() else {
         return Vec::new();
     };
-    let mut entries = adopted(control, &link, method, args, list, history).0;
+    let mut entries = adopted(control, &link, method, args, list, history);
     // Pictures this worker draws, as `Control::call` marks the routed listing.
     vendetta_agents::agents::pictures::mark(&mut entries);
     entries
@@ -1522,25 +1530,6 @@ mod tests {
                 "tmux_session_id": "", "worker": {"id": "w2", "name": "studio", "pid": 7,
                 "pane": "%1", "window": "@2", "session": "$3"}})
         );
-    }
-
-    #[test]
-    fn a_history_cut_at_its_limit_names_not_every_conversation() {
-        let (cut, whole) = ("00112233aabbccdd", "ffeeddccbbaa9988");
-        let entry = |worker: &str, n: usize| {
-            let session = n.to_string();
-            let inner = vendetta_protocol::conversation_key("b", "claude", 1, "1", &session);
-            json!({"conversation_key": vendetta_protocol::worker_key(worker, &inner).unwrap()})
-        };
-        let listed = |args: Value, count: usize| {
-            let mut added: Vec<Value> = (0..count).map(|n| entry(cut, n)).collect();
-            added.push(entry(whole, 0));
-            whole_histories(&args, vec![cut.into(), whole.into()], &added)
-        };
-        assert_eq!(listed(json!({}), HISTORY_LIMIT - 1), [cut, whole]);
-        assert_eq!(listed(json!({}), HISTORY_LIMIT), [whole]);
-        assert_eq!(listed(json!({"limit": 2000}), HISTORY_LIMIT), [cut, whole]);
-        assert!(listed(json!({"conversation_keys": ["a"]}), 1).is_empty());
     }
 
     #[test]

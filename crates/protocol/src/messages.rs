@@ -316,6 +316,14 @@ impl InputBlockReason {
         Self::from_code(code).map_or(code, |reason| reason.message())
     }
 
+    /// Why `receipt` says nothing went, to show a person: its own `message`,
+    /// which may say more than the reason's sentence, else the reason in words.
+    pub fn told(receipt: &serde_json::Value) -> Option<&str> {
+        receipt["message"]
+            .as_str()
+            .or_else(|| receipt["reason"].as_str().map(Self::words))
+    }
+
     pub fn from_error(error: anyhow::Error) -> Self {
         error
             .downcast_ref::<Self>()
@@ -344,6 +352,16 @@ mod tests {
         );
         assert_eq!(InputBlockReason::words("closed"), "closed");
         assert_eq!(InputBlockReason::from_code("closed"), None);
+        let told = |receipt: serde_json::Value| InputBlockReason::told(&receipt).map(str::to_owned);
+        assert_eq!(
+            told(serde_json::json!({"reason": "unavailable"})).as_deref(),
+            Some(InputBlockReason::Unavailable.message())
+        );
+        assert_eq!(
+            told(serde_json::json!({"reason": "unavailable", "message": "It exited."})).as_deref(),
+            Some("It exited.")
+        );
+        assert_eq!(told(serde_json::json!({"submitted": false})), None);
     }
 
     fn reference() -> FinalReference {

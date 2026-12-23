@@ -268,7 +268,9 @@ older than the week, can still be resumed; past the week, only while its transcr
 exists. `conversation_keys` (at most 256) does the same for several in one read: one it
 leaves out can't resume. A key of a running sandbox's or another worker's conversation is
 asked of that sandbox or worker; one that cannot be asked fails the call
-(`sandbox_unreachable`, `worker_unreachable`), never reads as gone. An exited process of
+(`sandbox_unreachable`, `worker_unreachable`), never reads as gone. The answer to named keys has
+`incomplete: true` when one it leaves out may still be there: a journal could not be read, or its
+sandbox does not run. An exited process of
 a harness declaring `idle_until_recorded` that never named a conversation is none.
 
 `rename_agent {id | conversation_key, name}` keeps an owner's name for a live or
@@ -2191,10 +2193,10 @@ change that turns its holder on or off sends `agents` and `history`, so clients 
 | `picture_report {style, pictures: [{conversation_key, png}]}` | the plugin that draws pictures | Keeps each `png` (base64, a square PNG of at most 64 KiB), at most 64 a call, as its conversation's picture at `style`, replacing any other, and publishes `agents` and `history` once when any changed. `{pictures: [{conversation_key, id?, error?}]}` in order: `id` is `gen-` and the SHA-256 of its bytes in hex; `error` says why one was refused, as for a conversation the last `picture_targets` did not list. |
 | `picture_read {id}` | supervised plugins | `{png}`, base64, or refused `not_found`. |
 
-A picture goes when its conversation is deleted, or once a day when no journal of any age
-records it any more; another worker's, when a whole history from that worker (`list_history`
-with no chosen keys and fewer entries than its limit) no longer lists it and it is not live
-there. The plugin
+A picture goes when its conversation is deleted here, or once a day when no agent runs it
+and the worker or sandbox that has it, asked by its key (`list_history`
+`conversation_keys`), does not know it at any age. One that cannot be asked, or whose answer
+is `incomplete`, keeps its pictures, and is asked again an hour later. The plugin
 asks for targets when it starts and on `agents` and `history` events, at most every 3 s and with
 `since`, and after an `unchanged` answer once more without it; it draws only what they list, and
 reports a pass's pictures in one call.

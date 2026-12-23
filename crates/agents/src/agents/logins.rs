@@ -477,6 +477,7 @@ mod tests {
                 instance.set_var(name, value);
             }
             let _entered = instance.enter();
+            crate::agents::above::stand_in();
             own_markers(Some("claude"))
         };
         let own = ["VENDETTA_LOGINS=claude=own", "VENDETTA_LOGIN=claude=own"];

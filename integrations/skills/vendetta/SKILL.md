@@ -272,6 +272,7 @@ vendetta secret grants                   # what you may read; `vendetta secret r
   never changes an existing item. If it fails after CMD ran, it prints a request that keeps
   the value for 10 minutes: run the same command with `--request ID` (another `--vault` or
   `--field` if needed), which does not run CMD. If it says the item may be saved, `search` first.
+  If it says the `--note` was not saved, the item is there without it: tell the owner what to add.
 - A value only the owner has now (a 2FA, SMS, or email code, a PIN, a password not in a
   vault): `ask` shows them a card with `--label` and `--reason` and a masked field, and
   hands what they type to the command as `exec` does (`--env NAME`, `--stdin`,

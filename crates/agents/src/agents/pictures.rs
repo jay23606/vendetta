@@ -3,7 +3,7 @@
 //! its content (`gen-SHA256.png`), and `$STATE/pictures.json`, which
 //! conversation has which, at which style. Listings carry a conversation's
 //! `picture` only while an enabled plugin holds the role; a picture goes with
-//! its conversation's deletion. The conversations to draw are those listings
+//! its conversation's deletion, or in a daily [`sweep`]. The conversations to draw are those listings
 //! showed ([`mark`] records them), so asking for targets lists nothing.
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -29,8 +29,12 @@ const LIMIT: usize = 16384;
 const INDEX: &str = "pictures.json";
 const FOLDER: &str = "pictures";
 const PREFIX: &str = "gen-";
-/// How often pictures nothing records any more are looked for.
+/// How often pictures of conversations that are gone are looked for, and how
+/// soon again after a place could not tell.
 const SWEEP: Duration = Duration::from_secs(24 * 60 * 60);
+const RETRY: Duration = Duration::from_secs(60 * 60);
+/// The most conversations `list_history` names in one call.
+const ASKED: usize = 256;
 
 /// One conversation's picture.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,13 +76,8 @@ vendetta_instance::instance_local! {
 }
 
 vendetta_instance::instance_local! {
-    /// Each other worker's live conversations, by its id, as it last listed them.
-    static LIVE: Mutex<HashMap<String, BTreeSet<String>>> = Mutex::new(HashMap::new());
-}
-
-vendetta_instance::instance_local! {
-    /// When this worker last looked for pictures nothing records any more.
-    static SWEPT: Mutex<Option<Instant>> = Mutex::new(None);
+    /// When [`sweep`] is due; at once until it ran.
+    static NEXT_SWEEP: Mutex<Option<Instant>> = Mutex::new(None);
 }
 
 type Publisher = Box<dyn Fn(&vendetta_protocol::Event) + Send + Sync>;
@@ -363,95 +362,54 @@ pub fn forget(gone: &[String]) -> bool {
     })
 }
 
-/// Remembers that `listed`, wrapped keys, are the live conversations of
-/// `workers`, other workers that each answered a listing of them.
-pub fn live_elsewhere<'a>(workers: &[String], listed: impl Iterator<Item = &'a str>) {
-    let mut live = LIVE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    for worker in workers {
-        live.insert(worker.clone(), BTreeSet::new());
-    }
-    for key in listed {
-        if let Some(keys) =
-            vendetta_protocol::worker_identity(key).and_then(|(worker, _)| live.get_mut(worker))
-        {
-            keys.insert(key.to_owned());
-        }
-    }
-}
-
-/// Forgets the pictures of conversations of `workers` (other workers, which
-/// each answered a whole history) that `listed`, their wrapped keys, no longer
-/// holds and that are not live there, where a new agent's comes to the history
-/// only later: they were deleted there. A worker whose live agents were never
-/// listed keeps its own. Their files go once no conversation has them; whether
-/// any went.
-pub fn prune_workers(workers: &[String], listed: &HashSet<String>) -> bool {
-    let live = LIVE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let gone_from = |key: &str| {
-        !listed.contains(key)
-            && vendetta_protocol::worker_identity(key).is_some_and(|(worker, _)| {
-                workers.iter().any(|id| id == worker)
-                    && live.get(worker).is_some_and(|keys| !keys.contains(key))
-            })
+/// Once a [`SWEEP`], forgets the pictures of conversations that are gone.
+/// `holds`, asked of at most [`ASKED`] keys of one place at a time, says which
+/// of them are live or recorded there, at any age; `None` when it cannot tell
+/// for certain, which keeps them and looks again after a [`RETRY`]. A listing
+/// never says it: each holds only a place's newest conversations.
+pub fn sweep(mut holds: impl FnMut(&[String]) -> Option<HashSet<String>>) {
+    let due_in = |time: Duration| {
+        *NEXT_SWEEP
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now() + time);
     };
-    let mut gone: BTreeSet<String> = SEEN
+    if NEXT_SWEEP
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .conversations
-        .keys()
-        .filter(|key| gone_from(key))
-        .cloned()
-        .collect();
-    let _ = with_index(|_, index| {
-        gone.extend(index.keys().filter(|key| gone_from(key)).cloned());
-        Ok(())
-    });
-    if gone.is_empty() {
-        return false;
-    }
-    forget(&gone.into_iter().collect::<Vec<_>>());
-    true
-}
-
-/// Once a [`SWEEP`], forgets the pictures of this worker's own conversations
-/// that no listing showed and no journal of any age, which `recorded` reads,
-/// holds any more: they can come back nowhere. One only past the history's
-/// week keeps its picture for when it is resumed.
-pub fn sweep(recorded: impl FnOnce() -> HashSet<String>) {
+        .is_some_and(|due| Instant::now() < due)
     {
-        let mut swept = SWEPT
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if swept.is_some_and(|at| at.elapsed() < SWEEP) {
-            return;
-        }
-        *swept = Some(Instant::now());
-    }
-    let recorded = recorded();
-    // Nothing at all: the journals could not be read.
-    if recorded.is_empty() {
         return;
     }
-    let seen = SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut gone = Vec::new();
+    due_in(SWEEP);
+    let mut places: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
     let _ = with_index(|_, index| {
-        gone.extend(
-            index
-                .keys()
-                .filter(|key| {
-                    // A sandbox's, a person's or a worker's is not in these journals.
-                    let own = vendetta_protocol::conversation_identity(key).is_some()
-                        || vendetta_protocol::process_identity(key).is_some();
-                    own && !seen.conversations.contains_key(*key) && !recorded.contains(*key)
-                })
-                .cloned(),
-        );
+        for key in index.keys() {
+            if let Some(place) = place_of(key) {
+                places.entry(place).or_default().push(key.clone());
+            }
+        }
         Ok(())
     });
-    drop(seen);
+    let mut gone = Vec::new();
+    for keys in places.values().flat_map(|keys| keys.chunks(ASKED)) {
+        match holds(keys) {
+            Some(held) => gone.extend(keys.iter().filter(|key| !held.contains(*key)).cloned()),
+            None => due_in(RETRY),
+        }
+    }
     if !gone.is_empty() {
         forget(&gone);
     }
+}
+
+/// Who holds `key`'s conversation: the worker (empty for this one) and the
+/// sandbox (empty for none). `None` for a person's, which is theirs to say.
+fn place_of(key: &str) -> Option<(String, String)> {
+    let (worker, inner) = vendetta_protocol::worker_identity(key).unwrap_or(("", key));
+    let (sandbox, inner) = vendetta_protocol::sandbox_identity(inner).unwrap_or(("", inner));
+    (vendetta_protocol::conversation_identity(inner).is_some()
+        || vendetta_protocol::process_identity(inner).is_some())
+    .then(|| (worker.to_owned(), sandbox.to_owned()))
 }
 
 /// Remembers the conversations `entries` list, for [`targets`], and adds
@@ -576,66 +534,85 @@ mod tests {
     }
 
     #[test]
-    fn another_workers_deleted_conversation_loses_its_picture_here() {
-        isolated(another_workers_deleted);
+    fn a_picture_goes_once_the_place_of_its_conversation_says_it_is_gone() {
+        isolated(a_picture_goes_once_it_is_gone);
     }
 
-    fn another_workers_deleted() {
+    fn a_picture_goes_once_it_is_gone() {
         set_drawing(true);
+        let own =
+            |session: &str| vendetta_protocol::conversation_key("b", "claude", 1, "1", session);
         let theirs = |worker: &str, session: &str| {
-            let inner = vendetta_protocol::conversation_key("b", "claude", 1, "1", session);
-            vendetta_protocol::worker_key(worker, &inner).unwrap()
+            vendetta_protocol::worker_key(worker, &own(session)).unwrap()
         };
         let (b, c) = ("00112233aabbccdd", "ffeeddccbbaa9988");
-        let [kept, deleted, shared, unheard] = [
+        let boxed = |session: &str| vendetta_protocol::sandbox_key("shop", &own(session)).unwrap();
+        let peer = vendetta_protocol::peer_key("ana", &own("peer")).unwrap();
+        let keys = [
+            own("kept"),
+            own("gone"),
+            boxed("boxed"),
             theirs(b, "kept"),
-            theirs(b, "deleted"),
+            theirs(b, "gone"),
             theirs(b, "shared"),
             theirs(c, "unheard"),
+            peer.clone(),
         ];
-        let keys = [&kept, &deleted, &shared, &unheard, &"local".to_string()];
-        let mut entries: Vec<Value> = keys
+        let entries: Vec<Value> = keys
             .iter()
-            .map(|key| json!({"conversation_key": key, "project_id": "p", "worker": {}}))
+            .map(|key| json!({"conversation_key": key, "project_id": "p"}))
             .collect();
-        mark(&mut entries);
+        mark(&mut entries.clone());
         targets("v1").unwrap();
         let ids: Vec<String> = keys
             .iter()
             .enumerate()
             .map(|(salt, key)| {
-                // The deleted one and another share their bytes.
-                let salt = if *key == &shared { 1 } else { salt as u8 };
+                // The other worker's gone one and another share their bytes.
+                let salt = if *key == keys[5] { 4 } else { salt as u8 };
                 report(key, "v1", &png(64, salt)).unwrap().0
             })
             .collect();
 
-        // Worker b's whole history lists two of its three; c did not answer.
-        let listed: HashSet<String> = [kept.clone(), shared.clone()].into_iter().collect();
-        // Not listed live yet, or live there and not in its history yet.
-        assert!(!prune_workers(&[b.into()], &listed));
-        live_elsewhere(&[b.into()], [deleted.as_str(), kept.as_str()].into_iter());
-        assert!(!prune_workers(&[b.into()], &listed), "it runs there");
-        live_elsewhere(&[b.into()], [kept.as_str()].into_iter());
-        assert!(prune_workers(&[b.into()], &listed));
-        assert!(!prune_workers(&[b.into()], &listed), "already gone");
-        let (left, _) = targets("v1").unwrap();
-        assert!(left.is_empty(), "the deleted one is no target");
-        let mut listing = entries.clone();
-        listing.remove(1);
-        mark(&mut listing);
-        for (entry, id) in listing.iter().zip([&ids[0], &ids[2], &ids[3], &ids[4]]) {
-            assert_eq!(entry["picture"], id.as_str());
+        // Each place is asked of its own alone, a person of nothing. The
+        // sandbox and worker c cannot tell.
+        let mut asked = Vec::new();
+        let answer = |asked: &mut Vec<Vec<String>>, held: &[&String], keys_asked: &[String]| {
+            asked.push(keys_asked.to_vec());
+            (keys_asked != [keys[2].clone()] && keys_asked != [keys[6].clone()])
+                .then(|| held.iter().map(|key| (*key).clone()).collect())
+        };
+        sweep(|keys_asked| answer(&mut asked, &[&keys[0], &keys[3], &keys[5]], keys_asked));
+        asked.iter_mut().for_each(|keys| keys.sort());
+        asked.sort();
+        let place = |of: &[usize]| {
+            let mut keys: Vec<String> = of.iter().map(|at| keys[*at].clone()).collect();
+            keys.sort();
+            keys
+        };
+        let mut places = [place(&[0, 1]), place(&[2]), place(&[3, 4, 5]), place(&[6])];
+        places.sort();
+        assert_eq!(asked, places);
+        for (at, id) in ids.iter().enumerate() {
+            // The other worker's gone one's file is still another's.
+            assert_eq!(read(id).is_ok(), at != 1, "{}", keys[at]);
         }
-        assert_eq!(read(&ids[1]).unwrap(), png(64, 1), "shared keeps the file");
-        let mut deleted_again = [entries[1].clone()];
-        deleted_again[0].as_object_mut().unwrap().remove("picture");
-        mark(&mut deleted_again);
-        assert!(deleted_again[0].get("picture").is_none());
-        live_elsewhere(&[b.into()], std::iter::empty());
-        assert!(prune_workers(&[b.into()], &Default::default()));
-        assert!(read(&ids[1]).is_err(), "no conversation has it now");
-        assert_eq!(read(&ids[3]).unwrap(), png(64, 3));
+        let mut listing = entries.clone();
+        mark(&mut listing);
+        for (at, entry) in listing.iter().enumerate() {
+            assert_eq!(entry.get("picture").is_some(), at != 1 && at != 4);
+        }
+
+        // Not again at once; one that could not tell is asked again before a day.
+        sweep(|_| panic!("too soon"));
+        let next = || NEXT_SWEEP.lock().unwrap().unwrap() - Instant::now();
+        assert!(next() <= RETRY);
+        *NEXT_SWEEP.lock().unwrap() = None;
+        sweep(|_| Some(HashSet::new()));
+        assert!(next() > RETRY);
+        for (at, id) in ids.iter().enumerate() {
+            assert_eq!(read(id).is_ok(), at == 7, "{}", keys[at]);
+        }
     }
 
     #[test]
@@ -664,39 +641,6 @@ mod tests {
         assert_eq!(take(), ["Agents", "History"]);
         configure(&plugins(""));
         assert!(take().is_empty(), "still off");
-    }
-
-    #[test]
-    fn a_picture_goes_once_nothing_records_its_conversation() {
-        isolated(|| {
-            set_drawing(true);
-            let key =
-                |session: &str| vendetta_protocol::conversation_key("b", "claude", 1, "1", session);
-            let boxed = vendetta_protocol::sandbox_key("shop", &key("boxed")).unwrap();
-            let [aged, resumable, listed] = [key("aged"), key("resumable"), key("listed")];
-            let keys = [&aged, &resumable, &listed, &boxed];
-            let entries = keys.map(|key| json!({"conversation_key": key, "project_id": "p"}));
-            mark(&mut entries.to_vec());
-            targets("v1").unwrap();
-            let ids: Vec<String> = (0u8..)
-                .zip(keys)
-                .map(|(salt, key)| report(key, "v1", &png(64, salt)).unwrap().0)
-                .collect();
-            // The worker restarted; its listings show one of them.
-            *SEEN.lock().unwrap() = Seen::default();
-            mark(&mut [entries[2].clone()]);
-            sweep(HashSet::new);
-            assert!(read(&ids[0]).is_ok(), "unreadable journals say nothing");
-            let recorded = || HashSet::from([resumable.clone()]);
-            sweep(recorded);
-            assert!(read(&ids[0]).is_ok(), "looked for once a day");
-            *SWEPT.lock().unwrap() = None;
-            sweep(recorded);
-            assert!(read(&ids[0]).is_err(), "nothing records it");
-            for id in &ids[1..] {
-                assert!(read(id).is_ok(), "{id}");
-            }
-        });
     }
 
     #[test]

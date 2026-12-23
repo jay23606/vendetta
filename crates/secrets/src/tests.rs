@@ -201,7 +201,7 @@ impl Providers for Fixture {
                 fields: args.fields.keys().cloned().collect(),
                 ..item("i-new", (&args.vault, "?"), &args.title)
             },
-            note_missing: false,
+            note_missing: args.note.as_deref() == Some("lost"),
         })
     }
 }
@@ -1376,6 +1376,24 @@ fn a_saves_reference_uses_the_id_where_its_title_repeats() {
         .save(&Who::Owner, save("Private", "Fresh"), &stop())
         .unwrap();
     assert_eq!(reference.to_string(), "test://Private/Fresh");
+}
+
+#[test]
+fn a_save_that_lost_its_note_answers_so() {
+    let setup = setup();
+    let saved = |note: &str| {
+        let ask = serde_json::json!({"vault": "Private", "title": note, "note": note, "fields": {"password": VALUE}});
+        methods::serve_as(
+            &setup.secrets,
+            vendetta_protocol::secrets::SECRET_SAVE,
+            ask,
+            &Who::Owner,
+            &stop(),
+        )
+        .unwrap()
+    };
+    assert_eq!(saved("lost")["note_missing"], true);
+    assert!(saved("kept").get("note_missing").is_none());
 }
 
 #[test]

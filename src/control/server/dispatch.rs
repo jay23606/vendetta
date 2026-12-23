@@ -703,7 +703,7 @@ pub(super) fn try_handle(
                 control.call("list_agents", json!({}))?;
                 control.call("list_history", json!({}))?;
             }
-            pictures::sweep(vendetta_agents::agents::history::recorded_keys);
+            crate::worker::fleet::sweep_pictures(control);
             let generation = pictures::generation();
             if args.since == Some(generation) {
                 return Ok(serde_json::to_value(

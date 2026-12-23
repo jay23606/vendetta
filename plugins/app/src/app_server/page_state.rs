@@ -88,11 +88,23 @@ fn poll(shared: &Shared, directory: &Path, now: Instant) {
 #[cfg(test)]
 pub(super) static POLLED: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
 
-/// What a test does in a pages folder just before its watch is made.
+/// What a test does in a pages folder at a moment that is hard to meet.
 #[cfg(test)]
-pub(super) type BeforeWatch = (std::path::PathBuf, Box<dyn FnOnce() + Send>);
+pub(super) type Hooks = Mutex<Vec<(std::path::PathBuf, Box<dyn FnOnce() + Send>)>>;
+/// Just before the folder's watch is made.
 #[cfg(test)]
-pub(super) static BEFORE_WATCH: Mutex<Vec<BeforeWatch>> = Mutex::new(Vec::new());
+pub(super) static BEFORE_WATCH: Hooks = Mutex::new(Vec::new());
+/// Once a page's state was read for a `watch`, before it is followed.
+#[cfg(test)]
+pub(super) static BEFORE_FOLLOW: Hooks = Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn run_hook(hooks: &Hooks, directory: &Path) {
+    let mut hooks = hooks.lock().unwrap();
+    if let Some(at) = hooks.iter().position(|(folder, _)| folder == directory) {
+        (hooks.swap_remove(at).1)();
+    }
+}
 
 /// The folder's watch; none where tests read its files' times instead, as
 /// where inotify is not.
@@ -107,12 +119,7 @@ fn watcher(directory: &Path) -> Option<sys::Watcher> {
         return None;
     }
     #[cfg(test)]
-    {
-        let mut before = BEFORE_WATCH.lock().unwrap();
-        if let Some(at) = before.iter().position(|(folder, _)| folder == directory) {
-            (before.swap_remove(at).1)();
-        }
-    }
+    run_hook(&BEFORE_WATCH, directory);
     sys::Watcher::new(directory)
 }
 
@@ -122,10 +129,14 @@ pub(super) fn watch(shared: &Shared, connection: u64, blob: &str) -> Result<Valu
         .context("That is not a page")?
         .to_owned();
     let directory = shared.hub.lock().pages.clone();
-    // Taken before the state is read: a write in between shows as a change.
+    // Read and followed under the lock a save writes under and the folder's
+    // watch marks changes under: a change is in this state, or it is heard.
+    let mut following = shared.page_state.lock();
+    // Taken first: a write in between shows as a change once the folder is watched.
     let seen = stamp(&directory, &page);
     let state = crate::app::load_state_of(&directory, &page)?;
-    let mut following = shared.page_state.lock();
+    #[cfg(test)]
+    run_hook(&BEFORE_FOLLOW, &directory);
     if !following
         .pages
         .get(&page)

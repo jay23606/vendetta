@@ -101,11 +101,7 @@ impl Worker {
 /// `send_message`-like receipts: an error when nothing went.
 fn refused(answer: &Value) -> Result<()> {
     if answer["rejected"] == true || answer["submitted"] == false {
-        let why = answer["reason"]
-            .as_str()
-            .map(InputBlockReason::words)
-            .or(answer["message"].as_str())
-            .unwrap_or("refused");
+        let why = InputBlockReason::told(answer).unwrap_or("refused");
         bail!("{}", context::one_line(why));
     }
     Ok(())

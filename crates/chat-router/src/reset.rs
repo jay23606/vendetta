@@ -115,7 +115,10 @@ impl Router {
             self.refuse_input(update, Refusal::Worker(reason))?;
             return self.notice(
                 &update.destination,
-                &format!("The conversation was not reset. {}", reason.message()),
+                &format!(
+                    "The conversation was not reset. {}",
+                    vendetta_protocol::InputBlockReason::told(&receipt).unwrap_or(reason.message())
+                ),
             );
         }
         ensure!(

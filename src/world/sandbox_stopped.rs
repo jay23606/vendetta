@@ -87,6 +87,19 @@ fn a_stopped_sandboxs_conversations_read_exited_and_resume_inside() {
             && exited["detail"] == "",
         "{exited}"
     );
+    // Named by key, one the host's copy lacks may still be in the sandbox.
+    let named = |key: &str| {
+        let keys = json!({"conversation_keys": [key]});
+        host.worker.call("list_history", keys).unwrap()
+    };
+    let known = named(conversation.as_str().unwrap());
+    assert!(known["incomplete"].is_null(), "{known}");
+    let inner = vendetta_protocol::conversation_key("b", "fixture", 1, "1", "elsewhere");
+    for sandbox in [NAME, "unlinked"] {
+        let unknown = named(&vendetta_protocol::sandbox_key(sandbox, &inner).unwrap());
+        assert_eq!(unknown["entries"], json!([]), "{unknown}");
+        assert_eq!(unknown["incomplete"], true, "{sandbox}: {unknown}");
+    }
     let refused = host
         .worker
         .call("send_message", json!({"id": agent["id"], "text": "x"}))

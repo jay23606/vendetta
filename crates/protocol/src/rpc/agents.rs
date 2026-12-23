@@ -667,9 +667,6 @@ pub struct Described {
     pub created_ms: Option<i64>,
 }
 
-/// The most conversations [`ListHistory`] lists when it names no `limit`.
-pub const HISTORY_LIMIT: usize = 256;
-
 /// The history's conversations, newest first.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -691,6 +688,10 @@ request!(ListHistory = "list_history" => HistoryList);
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct HistoryList {
     pub entries: Vec<HistoryListing>,
+    /// Of conversations named by key: one left out may still be there, as a
+    /// record could not be read or its sandbox does not run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
 }
 
 /// One conversation of the history, as its journal keeps it and the worker
