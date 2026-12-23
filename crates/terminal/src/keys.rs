@@ -36,9 +36,15 @@ pub struct GlobalKeys {
 /// terminal has no such key.
 pub type Read = fn(&str) -> Option<Vec<String>>;
 
+/// Actions and their keys.
+pub type Bound<'a> = Vec<(&'static str, &'a str)>;
+
+/// Actions left without their key, and why.
+pub type Unbound = Vec<(&'static str, String)>;
+
 impl GlobalKeys {
     /// Every action and its key; an empty key leaves that action unbound.
-    pub fn bindings(&self) -> Vec<(&'static str, &str)> {
+    pub fn bindings(&self) -> Bound<'_> {
         [
             ("chooser", self.chooser.as_str()),
             ("history", self.history.as_str()),
@@ -56,7 +62,7 @@ impl GlobalKeys {
     /// The [`Self::bindings`] a terminal that has the keys `read` does can hold,
     /// and each other action with why not: no such key, or one a later action
     /// takes, alone or as the start of its sequence.
-    pub fn split(&self, read: Read) -> (Vec<(&'static str, &str)>, Vec<(&'static str, String)>) {
+    pub fn split(&self, read: Read) -> (Bound<'_>, Unbound) {
         let all = self.bindings();
         let steps: Vec<_> = all.iter().map(|(_, key)| read(key)).collect();
         let (mut bound, mut unbound) = (Vec::new(), Vec::new());
