@@ -49,18 +49,6 @@ impl Harness for Echo {
             pid: std::process::id(),
         })
     }
-    fn holds(&self, screen: &Drawn, text: &str) -> Result<Option<Holds>> {
-        let options = screen.rows.iter().flatten().map(|run| DialogOption {
-            label: run.text.clone(),
-            description: Some(text.to_owned()),
-        });
-        Ok(Some(Holds::View(Blocker::Choice {
-            question: Some(text.repeat(4)),
-            options: options.collect(),
-            cursor: None,
-            words: None,
-        })))
-    }
     fn locate(&self, session: &SessionRef) -> Result<Option<Located>> {
         Ok(session.hint.clone().map(|path| Located {
             path,
@@ -318,15 +306,23 @@ impl Harness for Echo {
     fn composer(&self, screen: &str) -> Result<Option<bool>> {
         Ok((!screen.is_empty()).then(|| screen.contains('x')))
     }
-    fn holds(
-        &self,
-        screen: &crate::native::Drawn,
-        text: &str,
-    ) -> Result<Option<crate::native::Holds>> {
-        let (column, row) = screen.cursor.context("No cursor")?;
+    /// A screen with no cursor is a view of all it says, each run an option.
+    fn holds(&self, screen: &Drawn, text: &str) -> Result<Option<Holds>> {
+        let Some((column, row)) = screen.cursor else {
+            let options = screen.rows.iter().flatten().map(|run| DialogOption {
+                label: run.text.clone(),
+                description: Some(text.to_owned()),
+            });
+            return Ok(Some(Holds::View(Blocker::Choice {
+                question: Some(text.repeat(4)),
+                options: options.collect(),
+                cursor: None,
+                words: None,
+            })));
+        };
         let run = &screen.rows[usize::from(row)][0];
         let holds = column == 2 && run.dim && run.background.is_some() && run.text == text;
-        Ok(holds.then_some(crate::native::Holds::Text))
+        Ok(holds.then_some(Holds::Text))
     }
     fn commands(&self, request: &CommandsRequest) -> Result<CommandList> {
         Ok(CommandList {
@@ -532,7 +528,6 @@ fn every_call_answers_over_the_socket_as_in_process() {
             rows: vec![Vec::new(), vec![run]],
             cursor: Some((2, 1)),
         };
-        use crate::native::Holds;
         for (text, holds) in [("› s1", Some(Holds::Text)), ("s2", None)] {
             assert_eq!(harness.holds(&screen, text).unwrap(), holds);
         }
