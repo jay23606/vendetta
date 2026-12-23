@@ -1007,8 +1007,9 @@ fn a_clones_origin_is_the_remote_without_user_info_in_a_form_the_proxy_rewrites(
     );
 }
 
-/// Every file of a sandbox's clone, and what an SSH host's `make_clone` is
-/// given, name the remote without its user info; the owner's keeps it.
+/// Every file of a sandbox's clone, and the origin `clone::make` is given for
+/// one made inside the sandbox, name the remote without its user info; the
+/// owner's keeps it.
 #[test]
 fn a_clone_holds_the_remote_without_user_info_and_the_repository_keeps_its_own() {
     let dir = tempfile::tempdir().unwrap();
