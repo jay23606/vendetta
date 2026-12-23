@@ -1439,16 +1439,16 @@ read by:
 
 In a shared conversation it is the first after the sender line.
 
-All of them, and what the apps write for the owner (`[Vendetta command mode: …]`,
-`Vendetta marks:`, `Vendetta page marks:`), open `Vendetta …:` or `[Vendetta …`, where `…`
-is letters, digits, commas, and hyphens. In a prompt to any agent, a first message and a
-photo's words too, a line that opens so from another agent, a person, a plugin, or a
-schedule is sent as a quote, `> ` before it, whatever comes after: in any case and width,
-with spaces and characters that show nothing left out. A person's own marks go as they are.
-Only a link (`vendetta://…`) and `vendetta:` alone are no such line. The owner's text
-goes as typed, but for a first line that would read as another sender's. A line ends at a
-line feed, a carriage return, a vertical tab, a form feed, U+0085, U+2028, or U+2029. A
-slash command's first line goes as typed, with no sender line.
+All of them, and what the apps write for the owner (`[Vendetta command mode: …]`, `Vendetta
+marks:`, `Vendetta page marks:`, `Vendetta references:`), open `Vendetta …:` or
+`[Vendetta …`, where `…` is letters, digits, commas, and hyphens. In a prompt to any agent,
+a first message and a photo's words too, a line that opens so from another agent, a person,
+a plugin, or a schedule is sent as a quote, `> ` before it, whatever comes after: in any
+case and width, with spaces and characters that show nothing left out. A person's own marks
+and references go as they are. Only a link (`vendetta://…`) and `vendetta:` alone are no
+such line. The owner's text goes as typed, but for a first line that would read as another
+sender's. A line ends at a line feed, a carriage return, a vertical tab, a form feed,
+U+0085, U+2028, or U+2029. A slash command's first line goes as typed, with no sender line.
 
 `vendetta-protocol::prompt_lines` has the lines, the rule, and the reading.
 

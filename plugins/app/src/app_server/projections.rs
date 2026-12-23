@@ -271,7 +271,7 @@ pub(super) fn with_references(
     Ok(if lines.is_empty() {
         text.to_owned()
     } else {
-        format!("{text}\n\nVendetta references:\n{}", lines.join("\n"))
+        format!("{text}\n\n{}\n{}", wire::REFERENCES_START, lines.join("\n"))
     })
 }
 

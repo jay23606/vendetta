@@ -101,6 +101,12 @@ pub struct PageMark {
 pub const MARKS_START: &str = "Vendetta marks: ";
 /// What the block of the marks on plugin pages begins with, after a message's text.
 pub const PAGE_MARKS_START: &str = "Vendetta page marks: ";
+/// The line before the references of a message's `@` mentions, after its text.
+pub const REFERENCES_START: &str = "Vendetta references:";
+/// How each block begins that an app writes under a person's own words: every
+/// one there is, so an agent gets a person's as their app wrote it
+/// (`vendetta_protocol::prompt_lines`).
+pub const MESSAGE_BLOCKS: [&str; 3] = [MARKS_START, PAGE_MARKS_START, REFERENCES_START];
 
 /// A page mark as a message shows it: what it is on, in the plugin's words.
 #[typeshare]

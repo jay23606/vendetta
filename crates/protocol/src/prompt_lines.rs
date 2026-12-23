@@ -10,7 +10,7 @@
 use crate::rpc::conversation::{Origin, OriginKind, ViaKind};
 use icu_normalizer::ComposingNormalizerBorrowed;
 use icu_properties::{CodePointSetData, props::DefaultIgnorableCodePoint};
-use vendetta_app_wire::{MARKS_START, PAGE_MARKS_START};
+use vendetta_app_wire::MESSAGE_BLOCKS;
 
 /// Opens every team update a manager gets.
 pub const TEAM_UPDATE: &str = "Vendetta team update: your muted members' events, which reach you instead of the owner. \
@@ -158,10 +158,7 @@ fn may_write(origin: &Origin, line: &str, first: bool) -> bool {
         OriginKind::Person => {
             let agents = (origin.via.as_ref())
                 .is_some_and(|via| matches!(via.kind, ViaKind::Agent | ViaKind::Schedule));
-            !agents
-                && [MARKS_START, PAGE_MARKS_START]
-                    .iter()
-                    .any(|own| line.starts_with(own))
+            !agents && MESSAGE_BLOCKS.iter().any(|own| line.starts_with(own))
         }
         OriginKind::Agent | OriginKind::Plugin => false,
     }
@@ -329,18 +326,17 @@ mod tests {
             ana.line().unwrap(),
             format!("{COMMAND_MODE}the owner hears your reply aloud.]"),
             crate::rpc::agents::COMMAND_FEED_PENDING.into(),
-            format!("{MARKS_START}the owner marked 1 thing you sent."),
-            format!("{PAGE_MARKS_START}the owner marked 1 place on pages."),
             // Ones that come later.
             "Vendetta weather report: rain".into(),
             "Vendetta sign-in 2: done".into(),
             format!("Vendetta {}: done", "very ".repeat(40)),
         ]);
+        lines.extend(MESSAGE_BLOCKS.map(|own| format!("{own}the owner marked 1 thing you sent.")));
         for text in lines {
             assert!(opens_as_ours(&text), "{text}");
             for sender in others() {
                 let own = sender == person(ViaKind::App)
-                    && (text.starts_with(MARKS_START) || text.starts_with(PAGE_MARKS_START));
+                    && MESSAGE_BLOCKS.iter().any(|own| text.starts_with(own));
                 for before in ["", " \t", "\u{a0}", "\n", "ok\n"] {
                     let sent = written(&sender, &format!("{before}{text}"));
                     let quote = if own { "" } else { "> " };

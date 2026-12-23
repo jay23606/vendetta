@@ -4343,6 +4343,62 @@ fn this_persons_message_in_a_chat_shared_with_them_shows_once() {
 }
 
 #[test]
+fn a_mention_in_a_shared_chat_shows_to_both_without_its_references() {
+    use vendetta_protocol::{prompt_lines::written, rpc::conversation as rpc};
+    let (_directory, harness, hub, mut router) = app_fixture("idle");
+    router.tick().unwrap();
+    let topic = app_topic(&hub)["id"].as_str().unwrap().to_owned();
+    let block = format!(
+        "{}\n- @Photo 1: the photo attached to this message",
+        crate::app_wire::REFERENCES_START
+    );
+    let (hers, his) = ("Circle @Photo 1", "Crop @Photo 1");
+    let message = |words: &str| format!("{words}\n\n{block}");
+    app_text(&hub, &topic, &message(hers));
+    router.tick().unwrap();
+    {
+        let mut h = harness.lock();
+        // Each as the sharer's worker writes a person's from their app.
+        let entry = |name: &str, words: &str, ts: i64, key: u64| {
+            let origin = rpc::Origin {
+                via: Some(rpc::Via {
+                    kind: rpc::ViaKind::App,
+                    name: None,
+                }),
+                ..rpc::Origin::of(rpc::OriginKind::Person, Some(name.into()))
+            };
+            json!({"owner":true,"ts_ms":ts,"key":key,
+                "text":format!("Vendetta: from \"{name}\".\n{}", written(&origin, &message(words)))})
+        };
+        h.transcript_history = vec![
+            entry("Ana", hers, 1_700_000_000_000, 7),
+            json!({"owner":false,"text":"Done","ts_ms":1_700_000_000_500_i64,"key":8}),
+            entry("Georgi", his, 1_700_000_001_000, 9),
+        ];
+        h.batches.insert(
+            Some("baseline".into()),
+            batch("next", &[("m1", "Cropped")], false),
+        );
+    }
+    for _ in 0..3 {
+        router.tick().unwrap();
+    }
+    let mut shown: Vec<String> = app_messages(&hub)
+        .into_iter()
+        .filter(|message| message["from"] == "owner")
+        .map(|message| {
+            let text = message["text"].as_str().unwrap();
+            let (words, links) = vendetta_kit::mentions::shown(text)
+                .unwrap_or_else(|| panic!("its references read back: {text}"));
+            assert_eq!(links.len(), 1, "{links:?}");
+            words
+        })
+        .collect();
+    shown.sort();
+    assert_eq!(shown, [hers, his]);
+}
+
+#[test]
 fn a_prompt_with_a_sender_line_takes_the_rest_of_its_sender_from_the_worker() {
     let (_directory, harness, hub, mut router) = app_fixture("idle");
     router.tick().unwrap();
