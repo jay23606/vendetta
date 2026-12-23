@@ -445,7 +445,10 @@ fn an_album_first_in_line_goes_to_a_conversation_resumed_elsewhere() {
     for _ in 0..2 {
         router.tick().unwrap();
     }
-    assert_eq!(sent_prompts(&harness), ["the album"]);
+    assert_eq!(
+        sent_prompts(&harness),
+        ["Album member 1 caption (quoted): \"the album\"\n"]
+    );
     assert_eq!(said(&harness, "was replaced"), 0);
 }
 
