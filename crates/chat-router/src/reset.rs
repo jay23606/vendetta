@@ -776,30 +776,26 @@ impl Router {
     /// drops what still waited for it.
     pub(super) fn delete_exited(&mut self, index: usize, sequence: i64) -> Result<()> {
         let key = self.state.topics[index].conversation_key.clone();
+        self.drop_held(&key)?;
         // The owner's /delete deletes the conversation as the chooser's x
         // does: its history entry, and through each router's deletion
         // request every topic and chat bound to it, this one included.
-        // Where that fails, what waits is told of as for any agent gone.
-        let conversation = self.delete_conversation(index, sequence)?;
-        let dropped = self.drop_held(&key)?;
-        match conversation {
+        match self.delete_conversation(index, sequence)? {
             Conversation::Deleted => Ok(()),
-            Conversation::Runs => self.kept_running(index, dropped),
+            Conversation::Runs => self.kept_running(index),
             Conversation::Unrecorded => self.delete_bound_topic(index, sequence),
         }
     }
 
-    /// Ends a deletion whose conversation another process runs now: both stay,
-    /// and the chat hears what was `dropped` for it.
-    pub(super) fn kept_running(&mut self, index: usize, dropped: Option<String>) -> Result<()> {
+    /// Ends a deletion whose conversation another process runs now: both stay.
+    pub(super) fn kept_running(&mut self, index: usize) -> Result<()> {
         self.state.topics[index].pending = None;
         self.save()?;
         let destination = self.state.topics[index]
             .destination
             .clone()
             .context("Agent topic is unbound")?;
-        let dropped = dropped.map_or(String::new(), |dropped| format!(" {dropped}"));
-        self.notice(&destination, &format!("The agent exited, but its conversation already runs again, so nothing was deleted.{dropped} Send /delete again to delete it."))
+        self.notice(&destination, "The agent exited, but its conversation already runs again, so nothing was deleted. Send /delete again to delete it.")
     }
 
     /// Deletes the topic's exited conversation through the worker's own

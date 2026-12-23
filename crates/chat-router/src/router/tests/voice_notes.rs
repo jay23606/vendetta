@@ -201,38 +201,6 @@ fn review_retry_never_reaches_a_replacement_agent() {
 }
 
 #[test]
-fn input_behind_a_voice_note_stays_while_a_notice_is_uncertain() {
-    let (_directory, harness, mut router) = voice_fixture("idle", "spoken");
-    let (gate, _limits, transcriber) = gated("spoken", 10, false);
-    router.transcriber = Some(transcriber);
-    queue_voice(&router, &harness, 1);
-    router.tick().unwrap();
-    update(&mut router, &harness, 2, "typed behind", false);
-    router.tick().unwrap();
-    super::expiry::uncertain_notice(&mut router);
-    gate.store(true, Ordering::SeqCst);
-    let started = Instant::now();
-    while router.spoken.iter().any(|send| send.job.is_some()) {
-        assert!(started.elapsed() < Duration::from_secs(30), "never heard");
-        let _ = router.tick();
-    }
-    let _ = router.tick();
-    let typed = |(_, args): &(String, Value)| args.to_string().contains("typed behind");
-    assert!(!mutations(&harness).iter().any(typed));
-    super::expiry::backdate_fences(&mut router);
-    for _ in 0..3 {
-        router.tick().unwrap();
-    }
-    assert_eq!(
-        mutations(&harness)
-            .iter()
-            .filter(|sent| typed(sent))
-            .count(),
-        1
-    );
-}
-
-#[test]
 fn input_behind_a_voice_note_is_described_truly_when_full_and_after_a_restart() {
     let (directory, harness, mut router) = voice_fixture("idle", "unused");
     let (_gate, _limits, transcriber) = gated("never heard", 10, false);

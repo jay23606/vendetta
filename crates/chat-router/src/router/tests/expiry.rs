@@ -11,14 +11,6 @@ pub(super) fn backdate_fences(router: &mut Router) {
     }
 }
 
-/// A notice to the first topic's chat that may or may not have arrived.
-pub(super) fn uncertain_notice(router: &mut Router) {
-    let destination = router.state.topics[0].destination.clone().unwrap();
-    let chunk = 0;
-    let intent = NoticeIntent { destination, chunk };
-    router.state.notices.push(intent);
-}
-
 #[test]
 fn uncertain_topic_deletion_expires_as_deleted_without_another_request() {
     let (directory, harness, mut router) = platform_fixture("idle", true);

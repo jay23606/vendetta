@@ -1,7 +1,7 @@
 //! An agent that takes its time to exit after /stop or /delete: what waits, and how it ends.
 
 use super::delivery_timeouts::age_pending_delivery;
-use super::expiry::{backdate_fences, uncertain_notice};
+use super::expiry::backdate_fences;
 use super::question_menus::sent_prompts;
 use super::*;
 
@@ -99,26 +99,6 @@ fn messages_sent_while_it_stops_restore_the_conversation_in_order() {
     );
     assert!(router.state.held_inputs.is_empty());
     assert!(router.held_prompts.is_empty());
-}
-
-#[test]
-fn what_waited_stays_while_a_notice_to_its_chat_is_uncertain() {
-    let (_directory, harness, mut router) = stopping("/stop");
-    say(&mut router, &harness, 11, "first waiting");
-    say(&mut router, &harness, 12, "second waiting");
-    uncertain_notice(&mut router);
-    exit(&harness);
-    for _ in 0..3 {
-        let _ = router.tick();
-    }
-    assert!(sent_prompts(&harness).is_empty());
-    assert_eq!(router.held_prompts["conversation-a"].len(), 2);
-    backdate_fences(&mut router);
-    for _ in 0..3 {
-        router.tick().unwrap();
-    }
-    assert_eq!(sent_prompts(&harness), ["first waiting", "second waiting"]);
-    assert_eq!(resume_calls(&harness).len(), 1);
 }
 
 /// The exited agent's last answer is left uncertain on its way: what waited
@@ -432,29 +412,6 @@ fn a_late_deletion_that_fails_is_said_and_not_tried_again() {
     assert!(topic.pending.is_none() && !topic.deleted);
 }
 
-#[test]
-fn what_waited_is_told_of_when_the_deletion_fails() {
-    let (directory, harness, mut router) = platform_fixture("running", true);
-    router.tick().unwrap();
-    say(&mut router, &harness, 10, "/delete");
-    let mut waits = rich_update(9, router.state.topics[0].destination.clone().unwrap());
-    waits.text = Some("waiting".into());
-    let held = router.hold_input(&waits, "conversation-a", "process-a", "");
-    assert!(held.unwrap());
-    exit(&harness);
-    harness.lock().fail_history_deletion = Some(directory.path().join("state.json"));
-    let _ = router.handle(&delete_click(&router, true));
-    for _ in 0..3 {
-        let _ = router.tick();
-    }
-    assert_eq!(harness.lock().lifecycle, ["deletion failed"]);
-    assert!(router.held_prompts.is_empty() && sent_prompts(&harness).is_empty());
-    assert_eq!(
-        said(&harness, "were not submitted and have been discarded"),
-        1
-    );
-}
-
 /// Wherever the history fails before the deletion is handed over, the intent
 /// stays, through a restart as well.
 #[test]
@@ -512,17 +469,10 @@ fn a_conversation_only_the_history_has_running_keeps_its_chat() {
         exit(&harness);
         runs_unlisted(&harness);
         if !late {
-            let destination = router.state.topics[0].destination.clone().unwrap();
-            let mut waits = rich_update(9, destination);
-            waits.text = Some("waiting".into());
-            let held = router.hold_input(&waits, "conversation-a", "process-a", "");
-            assert!(held.unwrap());
             router.handle(&delete_click(&router, true)).unwrap();
         }
         router.tick().unwrap();
         assert_eq!(said(&harness, "so nothing was deleted"), 1, "{late}");
-        let dropped = said(&harness, "nothing was deleted. The message that waited");
-        assert_eq!(dropped, usize::from(!late));
         assert!(harness.lock().lifecycle.is_empty());
         assert!(harness.lock().deleted_topics.is_empty());
         assert!(!router.state.topics[0].deleted);

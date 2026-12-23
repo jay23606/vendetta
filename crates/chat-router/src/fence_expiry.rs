@@ -124,8 +124,9 @@ impl Router {
     pub(super) fn expire_fences(&mut self) -> Result<()> {
         self.active()?;
         self.release_inputs()?;
-        // Only owner chats keep receipts of what a topic's fence held back.
-        let owner_chat = self.transport.capabilities().owner_chat;
+        if !self.transport.capabilities().owner_chat {
+            return Ok(());
+        }
         let now = Instant::now();
         let mut seen = HashMap::new();
         let mut expired_topics = Vec::new();
@@ -133,7 +134,7 @@ impl Router {
             let Some(pending) = &topic.pending else {
                 continue;
             };
-            if !owner_chat || matches!(pending, Pending::Reply { .. }) {
+            if matches!(pending, Pending::Reply { .. }) {
                 continue;
             }
             let key = serde_json::to_string(&(

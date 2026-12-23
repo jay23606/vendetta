@@ -116,11 +116,8 @@ impl Router {
                     receipt,
                 ));
             }
-            // The chat takes nothing while a notice to it is uncertain.
-            let chat = self.sending[index].update.destination.clone();
             let mut went = 0;
             while self.sending[index].receiver.is_none()
-                && !self.notice_pending(&chat)
                 && (went == 0 || started.elapsed() < self.spoken_flush_budget)
             {
                 let Some(update) = self.sending[index].held.pop_front() else {

@@ -771,32 +771,6 @@ fn pending_album_defers_followups_without_overtaking() {
     assert_eq!(calls[1].1["text"], "later prompt");
 }
 #[test]
-fn an_album_and_what_follows_it_stay_while_a_notice_is_uncertain() {
-    let (_directory, harness, mut router) = platform_fixture("running", true);
-    router.tick().unwrap();
-    let destination = router.state.topics[0].destination.clone().unwrap();
-    harness.lock().documents.insert("file-1".into(), vec![1]);
-    let mut later = rich_update(2, destination.clone());
-    later.text = Some("later prompt".into());
-    let updates = [album_member(1, destination), later];
-    harness.lock().rich_updates.extend(updates);
-    router.tick().unwrap();
-    super::expiry::uncertain_notice(&mut router);
-    quiet_album(&mut router);
-    for _ in 0..2 {
-        let _ = router.tick();
-    }
-    assert!(mutations(&harness).is_empty());
-    super::expiry::backdate_fences(&mut router);
-    for _ in 0..2 {
-        router.tick().unwrap();
-    }
-    let calls = mutations(&harness);
-    assert_eq!(calls.len(), 2, "{calls:?}");
-    assert_eq!(calls[1].1["text"], "later prompt");
-}
-
-#[test]
 fn deferred_input_stays_between_albums_and_is_discarded_on_restart() {
     for restart in [false, true] {
         let (directory, harness, mut router) = platform_fixture("running", true);

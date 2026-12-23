@@ -42,27 +42,6 @@ fn messages_wait_for_an_approval_and_go_once_in_order() {
 }
 
 #[test]
-fn a_message_waits_on_while_a_notice_to_its_chat_is_uncertain() {
-    for telegram in [true, false] {
-        let (_directory, harness, mut router) = platform_fixture("approval", telegram);
-        router.tick().unwrap();
-        update(&mut router, &harness, 1, "waiting", false);
-        router.tick().unwrap();
-        super::expiry::uncertain_notice(&mut router);
-        set_state(&harness, "running");
-        for _ in 0..3 {
-            let _ = router.tick();
-        }
-        assert!(sent_prompts(&harness).is_empty());
-        assert_eq!(router.held_prompts["conversation-a"].len(), 1);
-        super::expiry::backdate_fences(&mut router);
-        ticks(&mut router, 3);
-        let sent = sent_prompts(&harness);
-        assert!(sent.len() == 1 && sent[0].contains("waiting"), "{sent:?}");
-    }
-}
-
-#[test]
 fn a_chat_that_marks_no_message_says_it_is_held() {
     let (_directory, harness, mut router) = fixture("approval");
     router.tick().unwrap();

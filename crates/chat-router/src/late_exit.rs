@@ -220,7 +220,7 @@ impl Router {
             return self.save();
         }
         let done = if runs {
-            self.kept_running(index, None)
+            self.kept_running(index)
         } else {
             self.delete_exited(index, sequence)
         };
@@ -254,15 +254,7 @@ impl Router {
         let Some(mut held) = self.held_prompts.remove(&key) else {
             return Ok(());
         };
-        while let Some(next) = held.updates.front() {
-            // The chat takes nothing while a notice to it is uncertain:
-            // `retry_held_prompts` goes on from here.
-            if self.notice_pending(&next.destination) {
-                held.behind_last_answer = true;
-                self.held_prompts.insert(key, held);
-                break;
-            }
-            let mut update = held.updates.pop_front().context("Empty held queue")?;
+        while let Some(mut update) = held.updates.pop_front() {
             self.release_held_input(&key, update.sequence);
             if let Some((_, process)) = &mut update.album_target {
                 process.clone_from(&self.state.topics[index].process_key);
