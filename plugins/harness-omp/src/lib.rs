@@ -345,6 +345,26 @@ impl Plugin for Omp {
         }
     }
 
+    /// Any message but the context omp puts beside a prompt, so an extension's too.
+    fn goes_on(&self, value: &Value) -> bool {
+        const CONTEXT: [&str; 10] = [
+            "attachment",
+            "context",
+            "notice",
+            "prelude",
+            "reference",
+            "reminder",
+            "background-tan-dispatch",
+            "interrupted-thinking",
+            "irc:autoreply",
+            "irc:relay",
+        ];
+        value["type"] == "custom_message"
+            && value["customType"]
+                .as_str()
+                .is_some_and(|kind| !CONTEXT.iter().any(|word| kind.contains(word)))
+    }
+
     fn jobs(&self, value: &Value) -> Vec<String> {
         let job = &value["message"]["details"]["async"]["jobId"];
         job.as_str().map(str::to_owned).into_iter().collect()

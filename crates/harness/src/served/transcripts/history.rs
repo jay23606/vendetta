@@ -193,6 +193,10 @@ fn scan_history(
     let mut step_stopped = false;
     // Input that came since: shown once the agent works on it, dropped if a prompt comes first.
     let mut woken: Option<HistoryEntry> = None;
+    // That is work by itself, not only context.
+    let mut woken_goes_on = false;
+    // The turn is over, but the agent was given something to go on with since.
+    let mut goes_on = false;
     let mut stage = if start == 0 {
         Stage::Over
     } else {
@@ -228,6 +232,7 @@ fn scan_history(
         let exits = provider.is_exit(&value);
         if starts || exits {
             stage = Stage::Over;
+            goes_on = false;
             calls_since_prompt.clear();
             exited = exits;
         }
@@ -245,7 +250,12 @@ fn scan_history(
         let is_step = input == Some(HiddenInput::StepStop);
         let is_command = input == Some(HiddenInput::Command);
         // Without `hidden`, what stopped the turn before isn't known.
-        let joined = content.hidden && stage != Stage::Over;
+        let joined = content.hidden && (stage != Stage::Over || goes_on);
+        let is_work = matches!(input, Some(HiddenInput::FollowUp(_))) || provider.goes_on(&value);
+        if is_work && input != Some(HiddenInput::Wake) && !woken_goes_on {
+            // It is this the agent works on, the context before it no turn of its own.
+            woken = None;
+        }
         let mut shown: Vec<HistoryEntry> = Vec::new();
         if works || ends {
             if let Some(woken) = woken.take() {
@@ -315,8 +325,9 @@ fn scan_history(
                         provider.turn_event(&value, line_start),
                         TurnEvent::Opened(_)
                     );
-                    if stage == Stage::Over || opens {
+                    if stage == Stage::Over && (is_work || !goes_on) || opens {
                         woken.get_or_insert(entry);
+                        woken_goes_on |= is_work;
                     }
                     None
                 }
@@ -399,6 +410,7 @@ fn scan_history(
             woken = None;
             calls_since_prompt.clear();
         }
+        woken_goes_on &= woken.is_some();
         exited &= !works && !prompted;
         // The end of a turn without a reply is recorded too, maybe once the next has its prompt.
         let closes = matches!(provider.turn_event(&value, line_start), TurnEvent::Closed)
@@ -410,6 +422,7 @@ fn scan_history(
         } else if prompted && !is_command {
             stage = Stage::Prompted;
         }
+        goes_on = stage == Stage::Over && (is_work || goes_on && !(ends || closes || works));
         calls_since_prompt.extend(provider.jobs(&value));
         calls_since_prompt.extend(
             provider

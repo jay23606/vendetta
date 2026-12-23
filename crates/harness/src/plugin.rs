@@ -599,6 +599,13 @@ pub trait Plugin: Send + Sync {
         None
     }
 
+    /// Input the agent works on by itself, even past its reply: a stop hook's block, another
+    /// agent's message, a continuation. Not context for a prompt, nor a
+    /// [follow-up](HiddenInput::FollowUp), which always is such input.
+    fn goes_on(&self, _value: &Value) -> bool {
+        false
+    }
+
     /// The background jobs a record says its calls started, as a later
     /// [follow-up](HiddenInput::FollowUp) names them.
     fn jobs(&self, _value: &Value) -> Vec<String> {

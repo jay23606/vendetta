@@ -495,6 +495,17 @@ impl Plugin for Claude {
         .then_some(HiddenInput::Wake)
     }
 
+    /// Claude tags what is only context, or puts it in blocks.
+    fn goes_on(&self, value: &Value) -> bool {
+        root(value)
+            && value["type"] == "user"
+            && (continuation(value)
+                || value["isMeta"] == true
+                    && value["message"]["content"]
+                        .as_str()
+                        .is_some_and(|text| !text.trim_start().starts_with(['<', '['])))
+    }
+
     fn is_final_record(&self, value: &Value) -> bool {
         is_final(value)
     }
@@ -763,10 +774,17 @@ fn transient_error(value: &Value) -> bool {
     api_error(value) && matches!(value["error"].as_str(), Some("server_error" | "overloaded"))
 }
 
-/// The mod's own prompt that continues such a turn; not the user's input.
+/// The mod's own prompt that continues such a turn; not the user's input, as the commands it
+/// passes on are.
 fn continuation(value: &Value) -> bool {
     let origin = &value["origin"];
-    origin["kind"] == "plugin" && origin["name"] == "vendetta" && origin["asUser"] != true
+    origin["kind"] == "plugin"
+        && origin["name"] == "vendetta"
+        && origin["asUser"] != true
+        && value["isMeta"] != true
+        && !value["message"]["content"]
+            .as_str()
+            .is_some_and(|text| text.trim_start().starts_with('<'))
 }
 
 fn tool_result(value: &Value) -> bool {

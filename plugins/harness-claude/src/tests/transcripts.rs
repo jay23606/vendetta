@@ -1580,3 +1580,123 @@ both! {
         assert!(of(false).is_empty());
     }
 }
+
+both! {
+    fn a_prompt_after_what_claude_goes_on_with_joins_it_and_one_after_context_does_not() {
+        type Told<'a> = dyn Fn(&Path) -> Vec<Value> + 'a;
+        let user = |cwd: &Path, text: &str| claude_record(cwd, "told", "user", "", json!(text));
+        let meta = |cwd: &Path, text: &str| {
+            let mut record = user(cwd, text);
+            record["isMeta"] = json!(true);
+            record
+        };
+        // As the mod gives it, not in the owner's name.
+        let mods = |mut record: Value| {
+            record["origin"] = json!({"kind": "plugin", "name": "vendetta"});
+            record
+        };
+        // The prompts that joined, of the records after a prompt's step and final.
+        let joined = |then: &Told| {
+            let dir = tempdir();
+            let (path, mut file) = claude_file(dir.path());
+            let call = json!([{"type": "tool_use", "id": "own", "name": "Bash", "input": {}}]);
+            let done = |id: &str| {
+                let text = json!([{"type": "text", "text": "Done"}]);
+                claude_record(dir.path(), id, "assistant", "end_turn", text)
+            };
+            let mut records = vec![
+                done("before"),
+                user(dir.path(), "one"),
+                claude_record(dir.path(), "step", "assistant", "tool_use", call),
+                done("done"),
+            ];
+            records.extend(then(dir.path()));
+            records.push(user(dir.path(), "two"));
+            for record in records {
+                writeln!(file, "{record}").unwrap();
+            }
+            let content = HistoryContent { responses: false, reasoning: false, hidden: true };
+            let entries = history_of("claude", CLAUDE_SESSION, Some(&path), 20, content);
+            let entries = entries.unwrap().unwrap().into_iter();
+            entries.filter(|entry| entry.joined).map(|entry| entry.text).collect::<Vec<_>>()
+        };
+        let task = |cwd: &Path, call: &str| {
+            let id = format!("<tool-use-id>{call}</tool-use-id>");
+            user(cwd, &format!("<task-notification>\n{id}\n</task-notification>"))
+        };
+        let error = |cwd: &Path| {
+            let text = json!([{"type": "text", "text": "API Error"}]);
+            let mut record = claude_record(cwd, "failed", "assistant", "stop_sequence", text);
+            record["isApiErrorMessage"] = json!(true);
+            record["error"] = json!("overloaded");
+            record
+        };
+        let turn_end =
+            || json!({"type":"system","subtype":"turn_duration","sessionId":CLAUDE_SESSION});
+        let goes_on: [(&str, &Told); 7] = [
+            ("its own job", &|cwd| vec![task(cwd, "own")]),
+            // The end of the turn before may be recorded late.
+            ("its own job, then the turn's end", &|cwd| vec![task(cwd, "own"), turn_end()]),
+            ("another job", &|cwd| vec![task(cwd, "older")]),
+            ("a Stop hook's block", &|cwd| vec![meta(cwd, "Stop hook feedback:\nPRIVATE")]),
+            ("the mod's continuation", &|cwd| vec![error(cwd), mods(user(cwd, "Go on"))]),
+            ("the mod's continuation past a reply", &|cwd| vec![mods(user(cwd, "Go on"))]),
+            ("another session's message", &|cwd| vec![meta(cwd, "PRIVATE_PEER")]),
+        ];
+        for (what, records) in goes_on {
+            assert_eq!(joined(records), ["two"], "{what}");
+        }
+        const NOTE: &str = "<system-reminder>PRIVATE</system-reminder>";
+        const CAVEAT: &str = "<local-command-caveat>PRIVATE</local-command-caveat>";
+        const COMMAND: &str = "<command-name>/model</command-name>\n<command-message>model</command-message>";
+        let context: [(&str, &Told); 6] = [
+            ("a note", &|cwd| vec![meta(cwd, NOTE)]),
+            ("the mod's note", &|cwd| vec![mods(meta(cwd, NOTE))]),
+            ("a command", &|cwd| vec![meta(cwd, CAVEAT), user(cwd, COMMAND)]),
+            ("a command the mod passed on", &|cwd| {
+                vec![mods(meta(cwd, CAVEAT)), mods(user(cwd, COMMAND))]
+            }),
+            ("a compaction's summary", &|cwd| {
+                let mut record = user(cwd, "PRIVATE_SUMMARY");
+                record["isCompactSummary"] = json!(true);
+                vec![record]
+            }),
+            ("a skill's text", &|cwd| {
+                let mut record = meta(cwd, "");
+                record["message"]["content"] = json!([{"type": "text", "text": "PRIVATE"}]);
+                vec![record]
+            }),
+        ];
+        for (what, records) in context {
+            assert!(joined(records).is_empty(), "{what}");
+        }
+    }
+}
+
+both! {
+    fn an_error_a_command_the_mod_passed_on_follows_is_shown() {
+        let dir = tempdir();
+        let (path, mut file) = claude_file(dir.path());
+        let text = json!([{"type": "text", "text": "API Error"}]);
+        let mut error = claude_record(dir.path(), "e", "assistant", "stop_sequence", text);
+        error["isApiErrorMessage"] = json!(true);
+        error["error"] = json!("overloaded");
+        let mods = |text: &str, meta: bool| {
+            let mut record = claude_record(dir.path(), "told", "user", "", json!(text));
+            record["origin"] = json!({"kind": "plugin", "name": "vendetta"});
+            record["isMeta"] = json!(meta);
+            record
+        };
+        for record in [
+            error,
+            mods("<local-command-caveat>PRIVATE</local-command-caveat>", true),
+            mods("<command-name>/model</command-name>\n<command-message>model</command-message>", false),
+        ] {
+            writeln!(file, "{record}").unwrap();
+        }
+        let content = HistoryContent { responses: false, reasoning: false, hidden: false };
+        let entries = history_of("claude", CLAUDE_SESSION, Some(&path), 20, content);
+        let last = entries.unwrap().unwrap().pop().unwrap();
+        assert_eq!((last.text.as_str(), last.error), ("API Error", true));
+    }
+}

@@ -372,6 +372,25 @@ impl Plugin for Codex {
         }
     }
 
+    /// What Codex tells the agent it logs as a user message with a tag of its own.
+    fn goes_on(&self, value: &Value) -> bool {
+        const TAGS: [&str; 3] = [
+            "<codex_internal_context",
+            "<hook_prompt",
+            "<subagent_notification",
+        ];
+        let message = &value["payload"];
+        value["type"] == "response_item"
+            && message["type"] == "message"
+            && message["role"] == "user"
+            && message["content"].as_array().is_some_and(|blocks| {
+                blocks
+                    .iter()
+                    .filter_map(|block| block["text"].as_str())
+                    .any(|text| TAGS.iter().any(|tag| text.starts_with(tag)))
+            })
+    }
+
     fn is_error(&self, value: &Value) -> bool {
         value["type"] == "event_msg" && value["payload"]["type"] == "error"
     }

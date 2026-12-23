@@ -1044,6 +1044,10 @@ both! {
             json!({"type":"response_item","payload":{"type":"message","role":"assistant",
                 "phase":"final_answer","id":text,"content":[{"type":"output_text","text":text}]}})
         };
+        let told = |text: &str| {
+            json!({"type":"response_item","payload":{"type":"message","role":"user",
+                "content":[{"type":"input_text","text":text}]}})
+        };
         for record in [
             opens("t1"),
             event(json!({"type":"user_message","message":"Fix it"})),
@@ -1058,7 +1062,22 @@ both! {
             event(json!({"type":"user_message","message":"And this"})),
             event(json!({"type":"task_complete","turn_id":"t3"})),
             opens("t4"),
+            told("<environment_context>PRIVATE</environment_context>"),
             event(json!({"type":"user_message","message":"Next"})),
+            reply("Done"),
+            // A Stop hook's block, a subagent's end, and a goal: it goes on by itself.
+            told("<hook_prompt hook_run_id=\"h\">PRIVATE</hook_prompt>"),
+            event(json!({"type":"user_message","message":"after a block"})),
+            reply("Done"),
+            told("<subagent_notification>PRIVATE</subagent_notification>"),
+            event(json!({"type":"user_message","message":"after a subagent"})),
+            reply("Done"),
+            told("<codex_internal_context source=\"goal\">PRIVATE</codex_internal_context>"),
+            event(json!({"type":"user_message","message":"after a goal"})),
+            reply("Done"),
+            told("<hook_prompt hook_run_id=\"h\">PRIVATE</hook_prompt>"),
+            event(json!({"type":"task_complete","turn_id":"t4"})),
+            event(json!({"type":"user_message","message":"after its end"})),
         ] {
             writeln!(codex, "{record}").unwrap();
         }
@@ -1067,16 +1086,17 @@ both! {
             reasoning: false,
             hidden: true,
         };
-        let entries = history_of("codex", "codex-turns", Some(codex.path()), 10, content)
+        let entries = history_of("codex", "codex-turns", Some(codex.path()), 30, content)
             .unwrap()
             .unwrap();
         let texts: Vec<_> = entries.iter().map(|entry| entry.text.as_str()).collect();
         let after = ["Go on", "And this", "Next"];
         assert_eq!(texts[..4], ["Fix it", "Fixed", "", "PRIVATE_REVIEW"]);
-        assert_eq!(texts[4..], after);
+        assert_eq!(texts[4..7], after);
         // The turn it came into ended without a word.
         let joined = entries.iter().filter(|entry| entry.joined);
         let joined: Vec<_> = joined.map(|entry| entry.text.as_str()).collect();
-        assert_eq!(joined, ["And this"]);
+        let on = ["And this", "after a block", "after a subagent", "after a goal"];
+        assert_eq!(joined, on);
     }
 }

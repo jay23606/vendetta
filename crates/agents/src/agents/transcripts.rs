@@ -81,7 +81,7 @@ pub struct HistoryEntry {
     /// A final reply's record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) record: Option<String>,
-    /// A prompt given while the agent was not done with one before it.
+    /// A prompt given while the agent was not done with what it was given before.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(super) joined: bool,
 }

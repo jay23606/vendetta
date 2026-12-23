@@ -319,3 +319,53 @@ fn a_prompt_given_before_the_last_ones_reply_joins_its_turn() {
         .timestamp_millis();
     assert!(joined(&[prompt("one"), step, again], Some(start)).is_empty());
 }
+
+#[test]
+fn a_prompt_after_what_the_agent_goes_on_with_joins_it_and_one_after_context_does_not() {
+    use serde_json::{Value, json};
+    let prompt = |text: &str| {
+        json!({"type":"message","id":text,"message":{"role":"user",
+            "content":[{"type":"text","text":text}]}})
+    };
+    let step = json!({"type":"message","id":"c","message":{"role":"assistant","stopReason":"toolUse",
+        "content":[{"type":"toolCall","id":"c","name":"bash","arguments":{}}]}});
+    let started = json!({"type":"message","id":"r","message":{"role":"toolResult",
+        "toolCallId":"c","content":[],"details":{"async":{"jobId":"own"}}}});
+    let done = json!({"type":"message","id":"d","message":{"role":"assistant","stopReason":"stop",
+        "content":[{"type":"text","text":"Done"}]}});
+    let custom = |kind: &str, details: Value| json!({"type":"custom_message","customType":kind,"content":"PRIVATE","details":details});
+    let own = || custom("async-result", json!({"jobs":[{"jobId":"own"}]}));
+    let turn = |then: &[Value]| {
+        let turn = [prompt("one"), step.clone(), started.clone(), done.clone()];
+        [&turn[..], then].concat()
+    };
+    for goes_on in [
+        own(),
+        custom("async-result", json!({"jobs":[{"jobId":"other"}]})),
+        custom("session-stop-continuation", json!({})),
+        custom("irc:incoming", json!({})),
+        custom("of-an-extension", json!({})),
+    ] {
+        let next = [goes_on.clone(), prompt("two")];
+        assert_eq!(joined(&turn(&next), None), ["two"], "{goes_on}");
+        // Done with it.
+        let next = [goes_on.clone(), done.clone(), prompt("two")];
+        assert!(joined(&turn(&next), None).is_empty(), "{goes_on}");
+        // Its process ended before that.
+        let exit = json!({"type":"custom","customType":"session_exit","data":{}});
+        let next = [goes_on.clone(), exit, prompt("two")];
+        assert!(joined(&turn(&next), None).is_empty(), "{goes_on}");
+    }
+    for context in ["image-attachment", "goal-mode-context", "xdev-mount-notice"] {
+        let context = custom(context, json!({}));
+        let next = [context.clone(), prompt("two")];
+        assert!(joined(&turn(&next), None).is_empty(), "{context}");
+        // Beside the turn's own job it opens no other turn.
+        for next in [[context.clone(), own()], [own(), context.clone()]] {
+            let records = turn(&[&next[..], std::slice::from_ref(&done)].concat());
+            let shown = entries(&records, true, None).into_iter();
+            let shown: Vec<_> = shown.map(|entry| entry.text).collect();
+            assert_eq!(shown, ["one", "Done", "Done"], "{context}");
+        }
+    }
+}

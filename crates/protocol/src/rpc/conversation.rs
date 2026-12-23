@@ -685,7 +685,7 @@ pub struct HistoryMessage {
     /// images alone, without text, shows only with `hidden`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record: Option<String>,
-    /// A prompt given while the agent was not done with one before it, asked with `hidden`:
+    /// A prompt given while the agent was not done with what it was given before, asked with `hidden`:
     /// the next reply may answer both.
     #[serde(default, skip_serializing_if = "off")]
     pub joined: bool,

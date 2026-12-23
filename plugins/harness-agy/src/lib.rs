@@ -445,6 +445,14 @@ impl Plugin for Agy {
         })
     }
 
+    /// A hook's note is context; its block, another agent's message and a task's end are not.
+    fn goes_on(&self, value: &Value) -> bool {
+        value["type"] == "SYSTEM_MESSAGE"
+            && !value["content"]
+                .as_str()
+                .is_some_and(|text| text.contains("system message was injected by "))
+    }
+
     /// agy tries most failed requests again itself.
     fn is_error(&self, value: &Value) -> bool {
         value["type"] == "ERROR_MESSAGE"
