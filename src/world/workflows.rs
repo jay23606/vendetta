@@ -491,4 +491,30 @@ fn a_workflows_source_is_shown_without_its_user_info() {
         "{refused}"
     );
     assert!(!refused.contains("invented-pw"), "{refused}");
+
+    // Another folder of the repository, given without a login, has none, here
+    // where git finds the repository without one alone, and in the config.
+    let extra = repo.join("extra");
+    std::fs::create_dir(&extra).unwrap();
+    std::fs::write(
+        extra.join("vendetta-workflow.toml"),
+        "vendetta_workflow = 1\nname = \"extra\"\nversion = \"0.1.0\"\n\n[instructions]\nagent = \"agent.md\"\n",
+    )
+    .unwrap();
+    std::fs::write(extra.join("agent.md"), "Say less.\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "extra"]);
+    let found = format!(
+        "[url \"file://{}\"]\n\tinsteadOf = {shown}\n",
+        repo.display()
+    );
+    std::fs::write(&gitconfig, found).unwrap();
+    let folder = format!("{shown}//extra");
+    install(&folder, &review(&folder)).unwrap();
+    let text = std::fs::read_to_string(&config).unwrap();
+    let written: toml::Table = text.parse().unwrap();
+    assert_eq!(
+        written["workflows"]["extra"]["source"].as_str(),
+        Some(folder.as_str())
+    );
 }

@@ -192,30 +192,32 @@ impl Source {
         })
     }
 
-    /// Without a login of its own, it has what an item of the same repository
-    /// was given with ([`Source::known`]): one of its own folder before any
-    /// other, and of those the newest with a login.
+    /// Without a login of its own, it has what the newest item of the same
+    /// repository and folder was given with ([`Source::known`]), as a listing
+    /// shows that one.
     pub fn signed_in(mut self, known: impl IntoIterator<Item = (Self, i64)>) -> Self {
         if self.login.is_none() {
             self.login = known
                 .into_iter()
-                .filter(|(known, _)| known.url == self.url)
-                .max_by_key(|(known, at)| (known.subdir == self.subdir, known.login.is_some(), *at))
+                .filter(|(known, _)| known.same(&self))
+                .max_by_key(|(_, at)| *at)
                 .and_then(|(known, _)| known.login);
         }
         self
     }
 
+    /// Whether both name one folder of one repository.
+    fn same(&self, other: &Self) -> bool {
+        self.url == other.url && self.subdir == other.subdir
+    }
+
     /// What one plugin or workflow was given with, and when it was installed:
     /// the source its config names, and the one it was `installed` from unless
-    /// the config names that repository, with a login or none.
+    /// the config names that too, with a login or none.
     pub fn known(configured: Option<Self>, installed: Option<(Self, i64)>) -> Vec<(Self, i64)> {
         let at = installed.as_ref().map_or(0, |(_, at)| *at);
-        let installed = installed.filter(|(installed, _)| {
-            configured
-                .as_ref()
-                .is_none_or(|configured| configured.url != installed.url)
-        });
+        let named = |source: &Self| configured.as_ref().is_some_and(|c| c.same(source));
+        let installed = installed.filter(|(installed, _)| !named(installed));
         let configured = configured.map(|configured| (configured, at));
         configured.into_iter().chain(installed).collect()
     }
@@ -359,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn a_source_without_a_login_has_its_own_folders_then_the_newest_of_its_repository() {
+    fn a_source_without_a_login_has_the_newest_of_its_own_folder() {
         let known = || {
             [
                 ("https://me:other@h.dev/o/other", 9),
@@ -367,15 +369,16 @@ mod tests {
                 ("https://me:old@h.dev/o/r//a", 1),
                 ("https://h.dev/o/r//a", 3),
                 ("https://me:b@h.dev/o/r//b", 4),
+                ("https://me:older@h.dev/o/r//b", 3),
                 ("https://h.dev/o/r//none", 5),
             ]
             .map(|(text, at)| (parse(text), at))
         };
         for (text, login) in [
-            ("https://h.dev/o/r//a", Some("me:new")),
+            ("https://h.dev/o/r//a", None),
             ("https://h.dev/o/r//b", Some("me:b")),
             ("https://h.dev/o/r//none", None),
-            ("https://h.dev/o/r//c", Some("me:b")),
+            ("https://h.dev/o/r//c", None),
             ("https://me:mine@h.dev/o/r//a", Some("me:mine")),
             ("h.dev/o/r", None),
         ] {
@@ -385,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn an_items_config_says_the_login_of_the_repository_it_names() {
+    fn an_items_config_says_the_login_of_the_folder_it_names() {
         let known = |configured: Option<&str>| {
             let installed = parse("https://me:kept@h.dev/o/r");
             Source::known(configured.map(parse), Some((installed, 7)))
@@ -395,8 +398,9 @@ mod tests {
         for same in ["https://me:new@h.dev/o/r", "https://h.dev/o/r"] {
             assert_eq!(known(Some(same)), [(parse(same), 7)]);
         }
-        let other = "https://me:new@h.dev/o/other";
-        assert_eq!(known(Some(other)), [(parse(other), 7), kept]);
+        for other in ["https://me:new@h.dev/o/other", "https://h.dev/o/r//docs"] {
+            assert_eq!(known(Some(other)), [(parse(other), 7), kept.clone()]);
+        }
     }
 
     #[test]

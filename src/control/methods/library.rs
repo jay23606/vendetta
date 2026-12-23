@@ -122,7 +122,7 @@ fn skip_set(control: &mut Control, name: &str, arguments: Value) -> Result<Value
 }
 
 /// `source` read. One given without a login, as a listing shows it, has that
-/// of an installed skill from its repository ([`Source::signed_in`]).
+/// of the installed skill it names ([`Source::signed_in`]).
 fn fetched(source: &str, git_ref: Option<&str>, live: bool, library: &Library) -> Result<Fetched> {
     if live {
         source::read_live(source)

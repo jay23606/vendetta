@@ -21,7 +21,7 @@ use manifest::Manifest;
 use serde::{Deserialize, Serialize};
 use source::Source;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -330,35 +330,30 @@ pub fn turned_on(name: &str, config_path: &Path) -> bool {
         == Some(true)
 }
 
-/// What every plugin was given with, for [`Source::signed_in`]; `name` alone
-/// where that is installed. By this worker's own config: a shared source never
-/// has a login, so it says nothing of a record's.
-pub fn sources(config_path: &Path, name: Option<&str>) -> Vec<(Source, i64)> {
+/// What every plugin was given with, for [`Source::signed_in`]. By this
+/// worker's own config: a shared source never has a login, so it says nothing
+/// of a record's.
+pub fn sources(config_path: &Path) -> Vec<(Source, i64)> {
     let layers = vendetta_base::settings::shared::Layers::read(config_path).unwrap_or_default();
     let plugins = layers.own.get("plugins").and_then(toml::Value::as_table);
-    let mut records: BTreeMap<String, Record> = list()
+    let mut configured: BTreeMap<&str, Source> = plugins
         .into_iter()
-        .map(|record| (record.name.clone(), record))
+        .flatten()
+        .filter_map(|(name, table)| {
+            let source = Source::parse(table.get("source")?.as_str()?, None).ok()?;
+            Some((name.as_str(), source))
+        })
         .collect();
-    let only = name.filter(|name| records.contains_key(*name));
-    let names: BTreeSet<String> = plugins
-        .into_iter()
-        .flat_map(toml::Table::keys)
-        .chain(records.keys())
-        .filter(|name| only.is_none_or(|only| only == name.as_str()))
-        .cloned()
-        .collect();
-    let known = |name: &String| {
-        let configured = plugins.and_then(|plugins| {
-            Source::parse(plugins.get(name)?.get("source")?.as_str()?, None).ok()
-        });
-        let installed = records.remove(name);
-        Source::known(
-            configured,
-            installed.map(|record| (record.source, record.installed_ms)),
-        )
-    };
-    names.iter().flat_map(known).collect()
+    let mut known = Vec::new();
+    for record in list() {
+        let installed = Some((record.source, record.installed_ms));
+        known.extend(Source::known(
+            configured.remove(record.name.as_str()),
+            installed,
+        ));
+    }
+    known.extend(configured.into_values().map(|source| (source, 0)));
+    known
 }
 
 /// Removes clones and downloads a run that ended left behind.

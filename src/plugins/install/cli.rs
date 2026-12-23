@@ -243,7 +243,7 @@ fn install(source: &str, git_ref: Option<&str>, yes: bool, config_path: &Path) -
             names.join(", ")
         );
     }
-    let source = Source::parse(source, git_ref)?.signed_in(super::sources(config_path, None));
+    let source = Source::parse(source, git_ref)?.signed_in(super::sources(config_path));
     eprintln!("Fetching {}", source.url);
     let reviewed = super::review(&source, false)?;
     let before = super::record(&reviewed.manifest.name)?;
@@ -278,13 +278,13 @@ fn update(name: Option<&str>, check: bool, yes: bool, config_path: &Path) -> Res
     }
     let mut failed = false;
     for record in records {
-        // Its login is its config's where that names the repository, else its
-        // record's: never another plugin's.
+        // Its login is its config's where that names the same folder, else its
+        // record's.
         let source = Source {
             login: None,
             ..record.source.clone()
         };
-        let source = source.signed_in(super::sources(config_path, Some(&record.name)));
+        let source = source.signed_in(super::sources(config_path));
         let reviewed = match super::review(&source, true) {
             Ok(reviewed) => reviewed,
             Err(error) => {

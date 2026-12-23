@@ -44,7 +44,7 @@ fn entry(name: &str) -> Result<WorkflowEntry> {
 }
 
 /// `source`. One given without a login, as a listing shows it, has that of the
-/// workflow from the same repository.
+/// workflow it names.
 fn given(source: &str, git_ref: Option<&str>) -> Result<Source> {
     Ok(Source::parse(source, git_ref)?.signed_in(resolve::sources()))
 }
