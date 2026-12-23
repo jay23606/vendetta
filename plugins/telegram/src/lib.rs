@@ -213,8 +213,8 @@ default = "omp"
         let read = |own: &str, shared: &str| {
             std::fs::write(&path, own).unwrap();
             std::fs::write(vendetta_protocol::config::shared_path(&path), shared).unwrap();
-            let error =
-                vendetta_chat_router::plugin::load::<Settings>(Some(path.clone()), PLUGIN).err();
+            let path = Some(path.clone());
+            let error = vendetta_chat_router::plugin::load(path, PLUGIN, validate).err();
             format!("{:#}", error.unwrap())
         };
         let own = read(&format!("{joined}voice = 5\n"), "icons = 'text'\n");
