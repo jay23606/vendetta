@@ -32,7 +32,3 @@ This repository's own hooks for the agents working in it. One checker,
   (`.github/workflows/scrub.yml`) runs the same check.
 - `core.hooksPath` points at the main checkout's `.githooks` (install.sh sets it when unset), so
   every worktree runs main's hooks. Agents never change it or pass `--no-verify`.
-
-## Validation
-
-`tests/*dev_hooks.py` are `nightly`: run them after a change.

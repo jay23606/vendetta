@@ -101,4 +101,3 @@ kinds and fields are additions within a version.
 
 Web: the page's test in `web/`; chooser: `cargo nextest run -p vendetta-tui page`; iOS:
 `ios/scripts/kit-test.sh`; the kit's model: `cargo nextest run -p vendetta-kit ui::`.
-`tests/plugin_ui.py` and the per-plugin tests are not in the gate: run the one you touch.
