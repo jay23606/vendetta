@@ -54,7 +54,7 @@ pub(crate) fn run(arguments: &[String]) -> Result<()> {
     writeln!(claude, "{warm}")
         .and_then(|()| claude.flush())
         .context("Claude stopped reading")?;
-    let ended = loop {
+    loop {
         let sends = match received.recv() {
             Ok(Input::Caller(line)) => talk.caller(&line)?,
             Ok(Input::Claude(line)) => talk.claude(&line),
@@ -78,8 +78,7 @@ pub(crate) fn run(arguments: &[String]) -> Result<()> {
                 }
             }
         }
-    };
-    ended
+    }
 }
 
 /// Claude's print mode reading prompts as stream-json, with the instructions,

@@ -47,7 +47,7 @@ pub(crate) fn run(arguments: &[String]) -> Result<()> {
     });
     let mut talk = Talk::default();
     let mut out = std::io::stdout().lock();
-    let ended = loop {
+    loop {
         let sends = match received.recv() {
             Ok(Input::Caller(line)) => talk.caller(&line)?,
             Ok(Input::Omp(line)) => talk.omp(&line),
@@ -71,8 +71,7 @@ pub(crate) fn run(arguments: &[String]) -> Result<()> {
                 }
             }
         }
-    };
-    ended
+    }
 }
 
 /// The program the worker's config runs omp through, else omp.
