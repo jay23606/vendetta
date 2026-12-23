@@ -365,7 +365,7 @@ pub(super) fn prompt_hashes(prompt: &str) -> Vec<String> {
 
 /// Which replies a group turn's transcript gives the group, by their records.
 struct GroupReplies {
-    /// The replies to the group's prompt, up to the next.
+    /// The replies to the group's prompt alone, up to the next.
     group: HashSet<String>,
     /// A prompt came after the group's.
     followed: bool,
@@ -379,7 +379,7 @@ struct GroupReplies {
 enum First {
     /// A reply to it.
     Group,
-    /// A reply to a later prompt, which may answer the group's too, or the owner stopping one
+    /// A reply to another prompt, which may answer the group's too, or the owner stopping one
     /// given once the group's turn was over.
     Another,
     /// The owner stopping the agent at work on it: the `last` thing shown?
@@ -627,6 +627,8 @@ fn group_replies(
         }
         let (group, later) = after.split_at(end.unwrap_or(after.len()));
         let later = records_of(later);
+        // Given into a turn of another prompt's: what comes next may answer that one.
+        let joined = entries[start].joined;
         let stopped = turn.stopped || group.iter().any(|entry| entry.error);
         let first = after.iter().enumerate().find_map(|(at, entry)| {
             let is_later = end.is_some_and(|end| at > end);
@@ -638,14 +640,18 @@ fn group_replies(
                 Some(First::Another)
             } else if entry.owner || entry.response || entry.error {
                 None
-            } else if is_later {
+            } else if is_later || joined {
                 Some(First::Another)
             } else {
                 Some(First::Group)
             }
         });
         return Some(GroupReplies {
-            group: records_of(group),
+            group: if joined {
+                HashSet::new()
+            } else {
+                records_of(group)
+            },
             followed: end.is_some(),
             passed: finals.iter().any(|record| later.contains(*record)),
             first,

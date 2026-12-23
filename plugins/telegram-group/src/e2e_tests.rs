@@ -643,6 +643,8 @@ struct FakeWorkerState {
     /// While set, a transcript can't be read; how often it was tried.
     unreadable: bool,
     failed_reads: usize,
+    /// While set, a read gives one message a page, and fails once so many pages were read.
+    pages: Option<usize>,
     /// While set, a history can't be read.
     no_history: bool,
     /// The next read starts at the transcript's end, as when its cursor is no longer good.
@@ -689,6 +691,7 @@ impl FakeWorkerState {
             alerts: Vec::new(),
             unreadable: false,
             failed_reads: 0,
+            pages: None,
             no_history: false,
             reset: false,
             unreachable: false,
@@ -1094,7 +1097,11 @@ impl WorkerClient for FakeWorkerClient {
                 let mut g = lock.lock();
                 g.asked += 1;
                 cv.notify_all();
-                if g.unreadable {
+                let out_of_pages = g.pages == Some(0);
+                if let Some(pages) = &mut g.pages {
+                    *pages = pages.saturating_sub(1);
+                }
+                if g.unreadable || out_of_pages {
                     g.failed_reads += 1;
                     cv.notify_all();
                     bail!("not written yet");
@@ -1113,13 +1120,15 @@ impl WorkerClient for FakeWorkerClient {
                     &list[cursor..]
                 };
                 let slice = if reset { &[] } else { slice };
+                let more = slice.len().saturating_sub(1);
+                let more = if g.pages.is_some() { more } else { 0 };
                 Ok(json!({
                     "id": id,
                     "supported": true,
-                    "messages": slice,
-                    "cursor": list.len().to_string(),
+                    "messages": slice[..slice.len() - more],
+                    "cursor": (list.len() - more).to_string(),
                     "reset": reset,
-                    "has_more": false,
+                    "has_more": more > 0,
                     "untrusted": false,
                     "local_root": null,
                     "held_until_ms": g.held_until_ms,
@@ -3150,20 +3159,24 @@ fn e2e_updates_are_handled_once_when_telegram_starts_again_lower_and_across_a_re
 /// A loop with an idle agent, `conv-1`, for a group whose members 42 and 43 may prompt it.
 fn one_group(config: PollConfig) -> TestHarness {
     let worker = FakeWorker::new();
-    worker.shared.0.lock().agents.push(live_agent(
-        "ag-1",
-        "conv-1",
-        "agent-1",
-        "input",
-        Path::new("/nonexistent"),
-    ));
+    worker.shared.0.lock().agents.push(agent_1());
+    group_of(worker, config)
+}
+
+fn agent_1() -> AgentInfo {
+    let folder = Path::new("/nonexistent");
+    live_agent("ag-1", "conv-1", "agent-1", "input", folder)
+}
+
+/// A group whose agent is `worker`'s `agent-1`, resumed for a message if it exited.
+fn group_of(worker: FakeWorker, config: PollConfig) -> TestHarness {
     let harness = TestHarness::start_with(
         worker,
         MockBotState::default(),
         json!({
             "token": {"env": "UNUSED"},
             "allowed_user_ids": [42, 43],
-            "groups": [{"chat_id": CHATS[0], "title": "^agent-1$"}]
+            "groups": [{"chat_id": CHATS[0], "title": "^agent-1$", "auto_resume": true}]
         }),
         config,
         Duration::from_secs(5),
@@ -3398,27 +3411,138 @@ fn e2e_the_answer_to_a_message_deleted_meanwhile_is_still_posted() {
     answers(&harness, 1, "first answer", 101);
 }
 
+/// What keeps a member's message from its agent, or the plugin from telling whose a reply is,
+/// while the agent's reply to the owner becomes readable.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Meanwhile {
+    Sent,
+    PhotoFetched,
+    AgentResumed,
+    /// The reply is held back until the agent has the message.
+    HeldBack,
+    HistoryUnreadable,
+    /// And so for good.
+    HistoryGone,
+}
+
 #[test]
-fn e2e_what_the_agent_writes_before_a_members_message_reaches_it_stays_out_of_the_group() {
-    let harness = one_group(fast_poll_config());
-    harness.bot.snapshot().hold_get_file = true;
+fn e2e_a_group_gets_only_what_answers_its_own_request() {
+    use Meanwhile::*;
+    let cases = [
+        Sent,
+        PhotoFetched,
+        AgentResumed,
+        HeldBack,
+        HistoryUnreadable,
+        HistoryGone,
+    ];
+    thread::scope(|scope| {
+        for case in cases {
+            thread::Builder::new()
+                .name(format!("{case:?}"))
+                .spawn_scoped(scope, move || owners_reply_comes(case))
+                .unwrap();
+        }
+    });
+}
+
+/// The owner's turn is over and its reply not read yet, a member's message comes, then that
+/// reply, then the message reaches the agent, which answers it.
+fn owners_reply_comes(meanwhile: Meanwhile) {
+    use Meanwhile::*;
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        w.show("conv-1", "the owner's", json!({}));
+        if meanwhile == AgentResumed {
+            let folder = Path::new("/nonexistent");
+            w.history
+                .push(history_listing("hist-1", "conv-1", "agent-1", folder));
+            w.resume_plan = Some(ResumePlan {
+                target_agent: agent_1(),
+                unready_polls_remaining: 0,
+                blocked_on_poll: None,
+                unknown_state_once: false,
+            });
+        } else {
+            w.agents.push(agent_1());
+        }
+    }
+    let mut config = fast_poll_config();
+    config.resume_wait = NEVER;
+    if meanwhile == HistoryGone {
+        config.turn_reply_ttl = SOON;
+    }
+    let harness = group_of(worker, config);
+    let photo = (meanwhile == PhotoFetched).then_some("p1");
+    if photo.is_some() {
+        let mut bot = harness.bot.snapshot();
+        bot.files
+            .insert("p1".into(), ("photos/p1.png".into(), tiny_png_bytes()));
+        bot.hold_get_file = true;
+    } else {
+        harness.worker.hold(Some(if meanwhile == AgentResumed {
+            "read_agent"
+        } else {
+            "plugin_prompt"
+        }));
+    }
     harness
         .bot
-        .push_update(message(1, CHATS[0], "look at this", Some("p1")));
-    harness
-        .bot
-        .wait_until("its photo being fetched", |b| b.held_files == 1);
-    harness
-        .worker
-        .append_reply("conv-1", "m1", "the owner's answer", true);
+        .push_update(message(1, CHATS[0], "first request", photo));
+    if photo.is_some() {
+        harness
+            .bot
+            .wait_until("its photo being fetched", |b| b.held_files == 1);
+    } else {
+        harness.worker.wait_until("it on its way", |w| w.held == 1);
+    }
+
+    harness.worker.append_reply("conv-1", "m1", OWNERS, true);
+    let held_back = (meanwhile == HeldBack).then(|| {
+        let mut w = harness.worker.shared.0.lock();
+        w.transcripts.get_mut("conv-1").unwrap().pop().unwrap()
+    });
+    harness.worker.shared.0.lock().no_history =
+        matches!(meanwhile, HistoryUnreadable | HistoryGone);
     given(&harness, 90);
     given(&harness, 91);
-    let bot = harness.bot.snapshot();
-    let leaked = bot
-        .sent_messages
-        .iter()
-        .any(|m| m["text"] == "the owner's answer");
-    assert!(!leaked);
+    assert_eq!(posts(&harness, OWNERS), 0);
+
+    harness.bot.snapshot().hold_get_file = false;
+    harness.worker.hold(None);
+    working(&harness, 1);
+    if let Some(reply) = held_back {
+        let mut w = harness.worker.shared.0.lock();
+        w.transcripts.get_mut("conv-1").unwrap().push(reply);
+        let process_key = "proc-ag-1".into();
+        w.events.push_back(Event::Transcript { process_key });
+    }
+    given(&harness, 92);
+    assert_eq!(posts(&harness, OWNERS), 0);
+    harness.worker.append_reply("conv-1", "m2", ANSWER, true);
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+    if meanwhile == HistoryUnreadable {
+        given(&harness, 93);
+        assert_eq!(posts(&harness, ANSWER), 0, "not known to be the group's");
+        harness.worker.shared.0.lock().no_history = false;
+    }
+    let is_gone = meanwhile == HistoryGone;
+    if is_gone {
+        harness
+            .worker
+            .wait_until("the owner alerted", |w| told_unposted(w) > 0);
+    } else {
+        posted(&harness, ANSWER, 101);
+    }
+    harness.wait_saved("the turn over", |s| {
+        !s.is_null() && s["active_turns"]["conv-1"].is_null()
+    });
+    given(&harness, 94);
+    assert_eq!(posts(&harness, OWNERS), 0);
+    assert_eq!(posts(&harness, ANSWER), usize::from(!is_gone));
+    let worker = harness.worker.shared.0.lock();
+    assert_eq!(told_unposted(&worker), usize::from(is_gone));
 }
 
 /// Whether an alert says that an answer may not have been posted.
@@ -3532,7 +3656,7 @@ fn e2e_a_sandboxed_agents_image_stays_out_of_the_group_as_the_note_says() {
 
 #[test]
 fn e2e_an_answer_telegram_puts_off_past_a_stop_alerts_the_owner_then_or_at_the_next_start() {
-    for worker_gone in [false, true] {
+    for (worker_gone, crash) in [(false, false), (true, false), (true, true)] {
         let mut harness = one_group(PollConfig {
             retry_max: Duration::from_secs(60),
             ..fast_poll_config()
@@ -3552,8 +3676,19 @@ fn e2e_an_answer_telegram_puts_off_past_a_stop_alerts_the_owner_then_or_at_the_n
         harness
             .bot
             .wait_until("the answer put off", |b| b.send_scripted_errors.is_empty());
+        harness.wait_saved("what the owner is owed", |s| {
+            s["owed_notes"]
+                .as_array()
+                .is_some_and(|owed| !owed.is_empty())
+        });
+        let file = harness.state_dir.join("state.json");
+        let saved = std::fs::read(&file).unwrap();
         harness.worker.shared.0.lock().refuse_alerts = worker_gone;
         harness.stop_loop();
+        if crash {
+            // As it was before the stop had its say.
+            std::fs::write(&file, saved).unwrap();
+        }
         let told = |harness: &TestHarness| told_unposted(&harness.worker.shared.0.lock());
         assert_eq!(told(&harness), usize::from(!worker_gone));
         harness.worker.shared.0.lock().refuse_alerts = false;
@@ -3792,6 +3927,13 @@ const ENDINGS: &[Ending] = &[
         t.writes(OWNERS);
         t.idle();
     }),
+    ending("given into a turn of the owner's", false, 1, |t| {
+        t.worker(|w| {
+            w.shown.get_mut("conv-1").unwrap().last_mut().unwrap()["joined"] = json!(true);
+        });
+        t.writes(OWNERS);
+        t.idle();
+    }),
     ending(
         "interrupted for a prompt at once worked on",
         false,
@@ -3992,6 +4134,23 @@ const LATE: &[Ending] = &[
         t.idle();
         t.outlasts_grace();
         t.worker(|w| w.unreadable = false);
+    }),
+    ending("after a page of it that can't be read", true, 0, |t| {
+        t.worker(|w| {
+            w.pages = Some(1);
+            w.reply("conv-1", "m", "the rest", json!({}));
+            let read = w.transcripts.get_mut("conv-1").unwrap();
+            let mut last = read.pop().unwrap();
+            last["id"] = json!("vendetta-part:bQ:18");
+            let first = json!({"id": "vendetta-part:bQ:0", "text": ANSWER, "schedule_run": null});
+            read.extend([first, last]);
+        });
+        t.idle();
+        t.outlasts_grace();
+        t.worker(|w| w.pages = None);
+        t.0.bot.wait_until("its last piece posted", |b| {
+            b.sent_messages.iter().any(|m| m["text"] == "the rest")
+        });
     }),
     ending(
         "after a failing transcript, the agent then asking",
