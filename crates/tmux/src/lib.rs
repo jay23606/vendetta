@@ -2,7 +2,7 @@
 //! capture, typed input pinned to a pane's exact process, and the native
 //! panes Vendetta launches into each project's Agents window. It knows
 //! nothing about agents; a pane carries whatever its caller places in it.
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -72,8 +72,8 @@ fn bounded(mut command: Command, limit: Duration) -> Result<Output> {
     })
 }
 
-/// tmux ran and refused, in its own words: neither a tmux that could not be
-/// started nor one that did not answer.
+/// tmux ran, exited and refused, in its own words: not a tmux that could not be
+/// started, did not answer, was killed or said nothing.
 #[derive(Debug)]
 pub struct Refused(String);
 
@@ -84,6 +84,22 @@ impl std::fmt::Display for Refused {
 }
 
 impl std::error::Error for Refused {}
+
+/// What the tmux command `args` that did not succeed comes to. Lines
+/// `source-file` cannot parse are named on stdout; any other command's stdout
+/// may be a pane's text, which no error repeats.
+fn failure(args: &[&str], output: &Output) -> anyhow::Error {
+    let mut said = String::from_utf8_lossy(&output.stderr);
+    if said.trim().is_empty() && args.first() == Some(&"source-file") {
+        said = String::from_utf8_lossy(&output.stdout);
+    }
+    let said = said.trim();
+    match (output.status.code(), said) {
+        (_, "") => anyhow!("tmux ended with {} and said nothing", output.status),
+        (None, said) => anyhow!("tmux ended with {}: {said}", output.status),
+        (Some(_), said) => Refused(said.to_owned()).into(),
+    }
+}
 
 /// A window's name as a format, its tabs spaces: tmux 3.5 lets a new
 /// window's name hold them, and fields are tab-separated.
@@ -273,8 +289,7 @@ impl Tmux {
             None => command.stdin(Stdio::null()).output()?,
         };
         if !output.status.success() {
-            let said = String::from_utf8_lossy(&output.stderr);
-            return Err(Refused(said.trim().to_owned()).into());
+            return Err(failure(args, &output));
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
@@ -1124,6 +1139,39 @@ fn parse_pane_fields<A>(p: &[&str]) -> Result<Pane<A>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_exit_with_words_is_a_refusal() {
+        let failed_as = |args: &[&str], script: &str| {
+            let mut command = vendetta_instance::command("sh");
+            command.args(["-c", script]);
+            failure(args, &bounded(command, Duration::from_secs(5)).unwrap())
+        };
+        let failed = |script: &str| failed_as(&["bind-key"], script);
+        let refused = failed("echo 'unknown key: x' >&2; exit 1");
+        assert!(refused.is::<Refused>());
+        assert_eq!(refused.to_string(), "unknown key: x");
+        for script in [
+            "kill -9 $$",
+            "echo 'unknown key: x' >&2; kill -9 $$",
+            "exit 1",
+            "echo >&2; exit 1",
+            "echo text of a pane; exit 1",
+        ] {
+            let error = failed(script);
+            assert!(!error.is::<Refused>(), "{script}: {error}");
+            assert!(error.to_string().starts_with("tmux ended with"), "{error}");
+            assert!(!error.to_string().contains("pane"), "{error}");
+        }
+        let unparsed = failed_as(
+            &["source-file", "k"],
+            "echo k:1: unknown command: x; exit 1",
+        );
+        assert!(unparsed.is::<Refused>());
+        assert_eq!(unparsed.to_string(), "k:1: unknown command: x");
+        let silent = failed_as(&["source-file", "k"], "exit 1");
+        assert!(!silent.is::<Refused>());
+    }
 
     #[test]
     fn a_command_that_does_not_answer_is_killed() {
