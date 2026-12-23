@@ -1,6 +1,7 @@
 //! The flags a harness takes a model and an effort as, found among a
 //! launch's other arguments.
 use anyhow::Result;
+use std::collections::BTreeMap;
 
 /// One, as its harness writes it: `--name=value`, or `--name=setting=value`
 /// for one setting of a flag that takes many.
@@ -8,8 +9,8 @@ use anyhow::Result;
 struct Flag {
     name: String,
     setting: Option<String>,
-    /// The short name its harness declares for it.
-    short: Option<&'static str>,
+    /// The one-letter name its harness declares for it, as `-m`.
+    short: Option<String>,
 }
 
 #[derive(Clone)]
@@ -33,16 +34,15 @@ impl ChoiceFlags {
             .and_then(|harness| harness.declaration.efforts.first().cloned());
         // Apart: a harness may write both as one model.
         let written = [choice(Some("model"), None)?, choice(None, effort)?].concat();
-        let options = harness
-            .and_then(|harness| harness.declaration.detect.services.clone())
-            .map(|services| services.value_options)
+        let shorts = harness
+            .map(|harness| harness.declaration.short_flags.clone())
             .unwrap_or_default();
-        Ok(Self::written(&written, &options))
+        Ok(Self::written(&written, &shorts))
     }
 
-    /// Those `written`, a harness's `--name=value` arguments, are; `options`
-    /// are the ones it declares to take a value, short names among them.
-    pub(crate) fn written(written: &[String], options: &[String]) -> Self {
+    /// Those `written`, a harness's `--name=value` arguments, are, with their
+    /// one-letter names among `shorts`.
+    pub(crate) fn written(written: &[String], shorts: &BTreeMap<String, String>) -> Self {
         Self(
             written
                 .iter()
@@ -50,12 +50,12 @@ impl ChoiceFlags {
                 .map(|(name, value)| Flag {
                     name: name.to_owned(),
                     setting: value.split_once('=').map(|(setting, _)| setting.to_owned()),
-                    short: match name {
-                        "--model" => Some("-m"),
-                        "--config" => Some("-c"),
-                        _ => None,
-                    }
-                    .filter(|short| options.iter().any(|option| option == short)),
+                    short: shorts
+                        .get(name)
+                        .filter(
+                            |short| matches!(short.as_bytes(), [b'-', letter] if *letter != b'-'),
+                        )
+                        .cloned(),
                 })
                 .collect(),
         )
@@ -70,12 +70,12 @@ impl ChoiceFlags {
                 .strip_prefix(&flag.name)
                 .and_then(|rest| rest.strip_prefix('='))
                 .or_else(|| {
-                    let rest = first.strip_prefix(flag.short?)?;
+                    let rest = first.strip_prefix(flag.short.as_deref()?)?;
                     (!rest.is_empty()).then(|| rest.strip_prefix('=').unwrap_or(rest))
                 });
             let (value, length) = match joined {
                 Some(value) => (Some(value), 1),
-                None if *first == flag.name || flag.short == Some(first.as_str()) => {
+                None if *first == flag.name || flag.short.as_ref() == Some(first) => {
                     (arguments.get(1).map(String::as_str), 2)
                 }
                 None => return None,

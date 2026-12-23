@@ -420,7 +420,12 @@ fn strings(values: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_live_choice_replaces_the_launch_own_flags_in_place() {
-    let flags = || ChoiceFlags::written(&strings(&["--model=x", "--effort=low"]), &[]);
+    let flags = || {
+        ChoiceFlags::written(
+            &strings(&["--model=x", "--effort=low"]),
+            &Default::default(),
+        )
+    };
     // Both forms of a flag go, the new ones taking the first one's place.
     assert_eq!(
         rechosen(
@@ -453,7 +458,11 @@ fn a_live_choice_replaces_the_launch_own_flags_in_place() {
 #[test]
 fn a_pick_stands_in_for_the_same_configured_flag_in_any_form() {
     let written = strings(&["--model=x", "--config=model_reasoning_effort=\"high\""]);
-    let flags = || ChoiceFlags::written(&written, &strings(&["-c", "-m"]));
+    let shorts = [("--model", "-m"), ("--config", "-c")];
+    let shorts = shorts
+        .map(|(long, short)| (long.into(), short.into()))
+        .into();
+    let flags = || ChoiceFlags::written(&written, &shorts);
     let configured = strings(&[
         "--search",
         "--model",
@@ -507,6 +516,43 @@ fn a_pick_stands_in_for_the_same_configured_flag_in_any_form() {
 }
 
 #[test]
+fn a_pick_stands_in_for_the_short_flags_codex_and_opencode_declare() {
+    vendetta_base::harnesses::serve_in_process(vec![
+        &vendetta_harness_codex::Codex,
+        &vendetta_harness_opencode::OpenCode,
+    ]);
+    for provider in ["codex", "opencode"] {
+        let choice = crate::agents::harnesses::Choice {
+            model: Some("c/d".into()),
+            effort: None,
+        };
+        let own = crate::agents::harnesses::arguments(provider, &choice).unwrap();
+        for configured in [
+            &["-m", "a/b"][..],
+            &["-ma/b"],
+            &["-m=a/b"],
+            &["--model", "a/b"],
+            &["--model=a/b"],
+        ] {
+            let configured = [&strings(configured)[..], &strings(&["--verbose"])].concat();
+            let left = ChoiceFlags::of(provider).unwrap().beside(&configured, &own);
+            assert_eq!(left, ["--verbose"], "{provider}: {configured:?}");
+        }
+    }
+    // `-c` sets one setting of Codex's many, and is another flag of OpenCode's.
+    let effort = crate::agents::harnesses::Choice {
+        model: None,
+        effort: Some("high".into()),
+    };
+    let own = crate::agents::harnesses::arguments("codex", &effort).unwrap();
+    let configured = strings(&["-c", "model_reasoning_effort=low", "-c", "tools.web=true"]);
+    let flags = ChoiceFlags::of("codex").unwrap();
+    assert_eq!(flags.beside(&configured, &own), ["-c", "tools.web=true"]);
+    let flags = ChoiceFlags::of("opencode").unwrap();
+    assert_eq!(flags.split(&strings(&["-c"])).1, ["-c"]);
+}
+
+#[test]
 fn a_resume_takes_the_configured_flags_and_variables_as_they_are_now() {
     let marker = format!("{}=token", crate::agents::session_profiles::MARKER);
     let saved = |command: &[&str], own: Option<&[&str]>| SavedLaunch {
@@ -526,7 +572,10 @@ fn a_resume_takes_the_configured_flags_and_variables_as_they_are_now() {
         environment: strings(&["NEW=1"]),
     };
     let program = strings(&["/opt/new/fixture", "agent.js"]);
-    let flags = ChoiceFlags::written(&strings(&["--model=x", "--thinking=low"]), &[]);
+    let flags = ChoiceFlags::written(
+        &strings(&["--model=x", "--thinking=low"]),
+        &Default::default(),
+    );
     let resumed = |saved: SavedLaunch| {
         let own = saved.own(&policy.arguments, &flags, &[]);
         saved.repeated_with(&policy, &program, own).0
