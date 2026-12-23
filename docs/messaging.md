@@ -359,7 +359,7 @@ title = "^backend-.*"                # regex matched against the agent's title
   usage limit or an error, it exited, it or its transcript could not be reached, or Telegram may
   not have posted it. That is decided ten minutes after the agent stops, or after 30 seconds when
   only this keeps another message waiting; an answer that comes before then is posted, after a
-  restart of the agent too. A message you ended yourself, by interrupting the agent, or by
+  restart of the agent too. A message you ended yourself, by interrupting its turn, or by
   clearing or deleting its conversation, brings no alert. Questions and
   approvals reach you as usual and are not announced in the group.
 - **Fleet lease.** On a fleet with a [coordinator](coordinator.md#jobs-that-run-once),

@@ -167,6 +167,10 @@ struct GroupTurn {
     reply_to_message_id: Option<i64>,
     /// Since when its agent is not at work, or not listed.
     idle_since: Option<Instant>,
+    /// Its agent was seen at work since.
+    worked: bool,
+    /// Its agent was done, or gone, with no answer: a later prompt starts another turn.
+    stopped: bool,
     /// Since when it alone keeps a later message from its agent.
     holds_since: Option<Instant>,
     /// Until when its harness holds back what the agent wrote last, as it may go on past it.
@@ -192,8 +196,17 @@ struct GroupTurn {
 impl GroupTurn {
     /// A read starts: it counts as one that settled nothing until it does.
     fn reading(&mut self) {
+        self.note_stop();
         let before = self.unsettled.map_or(0, |(_, reads)| reads);
         self.unsettled = Some((Instant::now(), before + 1));
+    }
+
+    /// Notes that its turn is over, once a read since its agent stopped left it open. One not
+    /// seen at work may only be about to start, unless it is still idle at the next read.
+    fn note_stop(&mut self) {
+        let read = self.idle_since.zip(self.unsettled);
+        self.stopped |=
+            read.is_some_and(|(since, (read, reads))| read >= since && (self.worked || reads > 1));
     }
 
     /// Whether it is time to read again after a read that settled nothing.

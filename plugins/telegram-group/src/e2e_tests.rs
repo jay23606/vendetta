@@ -3706,6 +3706,18 @@ impl Turn {
             .move_agent_to_history("ag-1", Path::new("/nonexistent"));
     }
 
+    /// Its agent's process ends, and after a while another goes on with the conversation.
+    fn restarts_agent(&self) {
+        let mut agent = self.worker(|w| w.agents[0].clone());
+        self.leaves();
+        self.outlasts_grace();
+        agent.process_key = "proc-new".into();
+        self.worker(|w| {
+            w.history.clear();
+            w.agents.push(agent);
+        });
+    }
+
     /// Takes the agent out of every listing.
     fn unlisted(&self) -> AgentInfo {
         self.worker(|w| {
@@ -3849,6 +3861,17 @@ const ENDINGS: &[Ending] = &[
         t.writes(ANSWER);
         t.idle();
     }),
+    ending(
+        "an error, then a prompt of the owner's stopped",
+        false,
+        1,
+        |t| {
+            t.fails();
+            t.owner_prompts();
+            t.interrupted();
+            t.idle();
+        },
+    ),
     ending("a cursor reset, the owner going on", false, 1, |t| {
         t.worker(|w| w.reset = true);
         t.writes(ANSWER);
@@ -3990,15 +4013,64 @@ const LATE: &[Ending] = &[
     }),
     ending("after an error and a restart of its agent", true, 0, |t| {
         t.idle();
-        let mut agent = t.worker(|w| w.agents[0].clone());
-        t.leaves();
-        t.outlasts_grace();
-        agent.process_key = "proc-new".into();
-        t.worker(|w| {
-            w.history.clear();
-            w.agents.push(agent);
-        });
+        t.restarts_agent();
         t.answers_after_all();
+    }),
+    ending("its agent back, and the owner going on", false, 1, |t| {
+        t.restarts_agent();
+        // What the harness fills in for the turn that broke off.
+        t.fails();
+        t.owner_prompts();
+        t.state(State::Running);
+        t.writes(OWNERS);
+        t.idle();
+    }),
+    ending(
+        "over without a word, then a prompt of the owner's stopped",
+        false,
+        1,
+        |t| {
+            t.idle();
+            t.outlasts_grace();
+            t.owner_prompts();
+            t.state(State::Running);
+            t.seen();
+            t.interrupted();
+            t.idle();
+        },
+    ),
+    ending(
+        "stopped with the owner's prompt while the plugin was down",
+        false,
+        1,
+        |t| {
+            t.0.stop_loop();
+            t.owner_prompts();
+            t.interrupted();
+            t.state(State::Input);
+            t.0.restart();
+        },
+    ),
+    ending("after one of its steps was stopped", true, 0, |t| {
+        t.worker(|w| {
+            w.show("conv-1", "", json!({"hidden": true, "interrupted": true}));
+            // Something to read: a tool's image, say.
+            let step = json!({"id": "step", "text": "", "schedule_run": null});
+            w.transcripts.entry("conv-1".into()).or_default().push(step);
+        });
+        // The second read starts once the first is dealt with.
+        for _ in 0..2 {
+            let asked = t.worker(|w| {
+                let process_key = w.agents[0].process_key.clone();
+                w.events.push_back(Event::Transcript { process_key });
+                w.asked
+            });
+            t.0.worker
+                .wait_until("the conversation read", |w| w.asked > asked);
+        }
+        t.worker(|w| w.shown.get_mut("conv-1").unwrap().pop());
+        t.writes(ANSWER);
+        t.idle();
     }),
     ending("after its worker was away", true, 0, |t| {
         t.worker(|w| w.unreachable = true);

@@ -338,7 +338,8 @@ pub(super) fn deliver_for_conversation(
         }
     } else {
         match replies.first {
-            Some(First::Interrupt) => active_turns.settle(key),
+            // One step can be stopped, and the agent work on.
+            Some(First::Interrupt) if !is_busy_or_waiting => active_turns.settle(key),
             Some(First::Another) => active_turns.give_up(key),
             // Shown, yet the read went past it: a cursor reset skipped it.
             Some(First::Group) if replies.passed => active_turns.give_up(key),
@@ -376,9 +377,10 @@ struct GroupReplies {
 enum First {
     /// A reply to it.
     Group,
-    /// A reply to a later prompt, which may answer the group's too.
+    /// A reply to a later prompt, which may answer the group's too, or the owner stopping one
+    /// given once the group's turn was over.
     Another,
-    /// The owner stopping the agent.
+    /// The owner stopping the agent at work on it.
     Interrupt,
 }
 
@@ -623,12 +625,16 @@ fn group_replies(
         }
         let (group, later) = after.split_at(end.unwrap_or(after.len()));
         let later = records_of(later);
+        let stopped = turn.stopped || group.iter().any(|entry| entry.error);
         let first = after.iter().enumerate().find_map(|(at, entry)| {
-            if entry.interrupted {
+            let is_later = end.is_some_and(|end| at > end);
+            if entry.interrupted && !(is_later && stopped) {
                 Some(First::Interrupt)
+            } else if entry.interrupted {
+                Some(First::Another)
             } else if entry.owner || entry.response || entry.error {
                 None
-            } else if end.is_some_and(|end| at > end) {
+            } else if is_later {
                 Some(First::Another)
             } else {
                 Some(First::Group)

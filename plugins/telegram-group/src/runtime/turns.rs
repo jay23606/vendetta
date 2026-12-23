@@ -100,6 +100,9 @@ pub(super) fn restore_persisted_turns(state: &StateStore) -> (OpenTurns, HashMap
                 thread_id: persisted.thread_id,
                 reply_to_message_id: persisted.reply_to_message_id,
                 idle_since: None,
+                // What it did meanwhile is not known.
+                worked: true,
+                stopped: true,
                 holds_since: None,
                 held_until_ms: None,
                 last_typing_at: None,
@@ -220,6 +223,7 @@ pub(super) fn settle_turns(
             turn.process_key.clone_from(&agent.process_key);
         }
         let busy = live.is_some_and(agent_is_busy_or_waiting);
+        turn.note_stop();
         if busy == turn.idle_since.is_some()
             && let Some((_, reads)) = &mut turn.unsettled
         {
@@ -227,6 +231,7 @@ pub(super) fn settle_turns(
             *reads = 0;
         }
         if !turn.submitted || busy {
+            turn.worked |= busy && turn.submitted;
             turn.idle_since = None;
             // At work, only a read that failed is tried again.
             if !turn.submitted || turn.unsettled.is_none() || !turn.read_due(config.read_retry) {

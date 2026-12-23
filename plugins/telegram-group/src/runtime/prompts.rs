@@ -402,6 +402,8 @@ fn start_group_prompt(
                     thread_id: prompt.thread_id,
                     reply_to_message_id: Some(prompt.message_id),
                     idle_since: None,
+                    worked: false,
+                    stopped: false,
                     holds_since: None,
                     held_until_ms: None,
                     last_typing_at: None,
