@@ -32,7 +32,7 @@ A :term[slot] is a place that takes contributions. An app skips a contribution f
 | `chat_menu` | A chat's actions menu | `{topic}`; the app plugin adds `conversation_key` |
 | `connections` | CLI only (`vendetta providers`) | `{secret}` from a secret flow |
 | `new_project` | CLI only (`vendetta providers`) | `{query?, cursor?}` |
-| `people` | CLI only | none |
+| `people` | Nothing shows it yet | none |
 
 ## Contributions
 

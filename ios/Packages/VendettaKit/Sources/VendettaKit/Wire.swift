@@ -512,7 +512,7 @@ public enum WireSecretScope: String, Codable, Equatable, Sendable {
 	case once
 	/// Every agent of its project, for the time its choice's label names.
 	case project
-	/// Every agent of its project, until the owner removes it in Settings.
+	/// Every agent of its project, until the owner removes it from the allow list.
 	case always
 }
 
@@ -3217,7 +3217,7 @@ public struct WireProjectColors: Codable, Equatable, Sendable {
 /// bound to a config key carries it as `source` (docs/dev/plugin-ui-settings.md,
 /// "Where a value comes from"). `default`: neither layer sets it; `coordinator`:
 /// the coordinator's shared layer ("From coordinator"); `here`: this worker's
-/// config.toml ("Set here"). On the coordinator's own Settings, `coordinator`
+/// config.toml ("Set here"). On the coordinator's own page, `coordinator`
 /// is the shared layer every worker takes.
 public enum WireSettingSource: String, Codable, Equatable, Sendable {
 	case `default`

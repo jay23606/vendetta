@@ -77,7 +77,7 @@ pub struct ShareTo {
 /// bound to a config key carries it as `source` (docs/dev/plugin-ui-settings.md,
 /// "Where a value comes from"). `default`: neither layer sets it; `coordinator`:
 /// the coordinator's shared layer ("From coordinator"); `here`: this worker's
-/// config.toml ("Set here"). On the coordinator's own Settings, `coordinator`
+/// config.toml ("Set here"). On the coordinator's own page, `coordinator`
 /// is the shared layer every worker takes.
 #[typeshare]
 #[derive(
