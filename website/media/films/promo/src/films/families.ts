@@ -50,7 +50,7 @@ export const families: FilmDef = {
       // The pointer waits outside the list until the close-up, and stops before the third tick: that one is the end's.
       slab: { ...list, at: (f, cue) => (f < cue.punch ? 2 : Math.min(5.2, 2.9 + (f - cue.punch) / 30)) },
       events: { oliveOil: 122, lemons: 166 },
-      region: { x: 0, y: 0.112, w: 1, h: 0.25 },
+      region: { x: 0, y: 0.19, w: 1, h: 0.27 },
       wide: { lines: ["The agent answers", "with the list"], sub: ["A page pinned", "in the chat"] },
       close: { lines: ["Tick items", "as you shop"] },
     },
