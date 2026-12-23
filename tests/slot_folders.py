@@ -321,6 +321,21 @@ def cut_off(directory, how, flags):
         assert not any(procs.alive(int(pid)) for pid in pids.values()), case
 
 
+def stuck(directory):
+    """A check that does not end when tests/run.py is told to is killed, and tests/run.py ends."""
+    folder, locks = directory / 'stuck', directory / 'locks-stuck'
+    folder.mkdir()
+    check = 'import signal, time; signal.signal(15, signal.SIG_IGN); print("up", flush=True); time.sleep(300)'
+    with Started([sys.executable, '-c', RUN, str(folder), shlex.join([sys.executable, '-c', check]), '0'],
+                 env=slot_env(locks, VENDETTA_TEST_GRACE_MS='500'), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                 text=True, start_new_session=True) as process:
+        while process.stdout.readline() != 'up\n':
+            assert process.poll() is None
+        process.terminate()
+        assert process.wait(timeout=PATIENCE) == -signal.SIGTERM, process.returncode
+    freed(locks)
+
+
 def nested(directory):
     """A check run inside another ends nothing of the outer one's, which its own tests/slot does."""
     inner = (f'"$PYTHON" -c "$STAY" </dev/null >/dev/null 2>&1 & "{ROOT}/tests/slot" --light true; '
@@ -472,7 +487,7 @@ def checks():
                 # Not `--gate`: there `timeout` signals the command itself, twice.
                 cases += [pool.submit(cut_off, temp, f'timeout-term{again}', ['--integration']) for again in range(4)
                           if shutil.which('timeout')]
-                cases += [pool.submit(nested, temp)]
+                cases += [pool.submit(nested, temp), pool.submit(stuck, temp)]
         for case in cases:
             case.result()
         print('PASS a slot is held until its command and what a check left ended, also when cut off, and free after')

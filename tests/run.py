@@ -464,21 +464,36 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
     asked = time.time()
     # tests/slot marks the check with it, and ends what the check leaves before its slot is free.
     token = uuid.uuid4().hex
-    timed_out, told = False, 0
+    timed_out, told, ending = False, 0, None
     process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, 'VENDETTA_SLOT_TOKEN': token, 'PYTHONUNBUFFERED': '1'}, start_new_session=True,
                                **({'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if capture else {}))
-    while True:
-        try:
-            output, _ = process.communicate(timeout=0.5)
-            break
-        except subprocess.TimeoutExpired:
-            told = relay.pass_on(process, told)
-            with contextlib.suppress(OSError, ValueError):
-                # Asked to end once, and killed if it has not in 10 s; tests/slot ends what it leaves.
-                if timeout and time.time() - float(started.read_text()) > timeout + 10 * timed_out:
-                    relay.send(process, signal.SIGKILL if timed_out else signal.SIGTERM)
-                    timed_out = True
-    relay.stop_if_heard()
+    began, own_seconds = asked, None
+    try:
+        while True:
+            try:
+                output, _ = process.communicate(timeout=0.5)
+                break
+            except subprocess.TimeoutExpired:
+                now = time.time()
+                with contextlib.suppress(OSError, ValueError):
+                    if timeout and ending is None and now - float(started.read_text()) > timeout:
+                        relay.send(process, signal.SIGTERM)
+                        timed_out, ending = True, now
+                if told < (told := relay.pass_on(process, told)):
+                    ending = ending or now
+                # Asked to end, by its limit or a signal to this process, it is killed if it has not in
+                # 10 s; tests/slot ends what it leaves.
+                if ending and now - ending > 10:
+                    relay.send(process, signal.SIGKILL)
+        relay.stop_if_heard()
+        with contextlib.suppress(OSError, ValueError):
+            began = float(started.read_text())
+        for path in Path(folder).glob('*.json') if own else ():
+            own_seconds = json.loads(path.read_text())['seconds']
+    finally:
+        started.unlink(missing_ok=True)
+        if own:
+            shutil.rmtree(folder, ignore_errors=True)
     code = TIMED_OUT if timed_out else process.returncode
     ended = time.time()
     if capture:
@@ -488,17 +503,10 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
             sys.stdout.flush()
     if timed_out:
         print(f'(stopped {command!r}: still running after {timeout:.0f} s, its time limit)', flush=True)
-    try:
-        began = float(started.read_text())
-    except (OSError, ValueError):
-        began = asked
-    started.unlink(missing_ok=True)
     timing = {'command': command, 'seconds': ended - began, 'waited': max(0.0, began - asked),
               'code': code, 'load': os.getloadavg()[0]}
-    if own:
-        for path in Path(folder).glob('*.json'):
-            timing['own'] = json.loads(path.read_text())['seconds']
-        shutil.rmtree(folder, ignore_errors=True)
+    if own_seconds is not None:
+        timing['own'] = own_seconds
     with PRINTING:
         timings.append(timing)
         outcome = 'ok' if code == 0 else 'skipped' if code == SKIPPED else f'exit {code}'
