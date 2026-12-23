@@ -6,7 +6,8 @@ does. A build waits behind one that is killed and one that is stopped: both are 
 stopped one still has its turn once it goes on. Each goes by the number of slots it came with: one with
 more takes those beyond, and changes nothing for the others. Among integration tests one that wants a taken
 resource holds up nobody; one that runs alone keeps its turn, and the older tests/slot out, but not
-while it is stopped. A check run inside one of its kind waits only for a resource it names.
+while it is stopped, whatever its kind. A check run inside one of its kind waits only for a resource it names,
+a build inside a check for nothing.
 
 It signals only the tests/slot it started.
 
@@ -72,9 +73,9 @@ class Waiters:
             process.communicate()
         self.ran.close()
 
-    def add(self, name, *flags, says=None, slots=1):
+    def add(self, name, *flags, says=None, slots=1, mark=''):
         """Starts one; with `says` returns once it has said it waits for that."""
-        process = subprocess.Popen([SLOT, *flags, 'sh', '-c', f'echo {name} > {self.folder}/ran'], cwd=self.folder,
+        process = subprocess.Popen([SLOT, *flags, 'sh', '-c', f'echo {name} > {self.folder}/ran {mark}'], cwd=self.folder,
                                    env=environment(self.locks, slots),
                                    stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         self.started.append(process)
@@ -89,16 +90,23 @@ class Waiters:
 
 def builds(temp):
     with Waiters(temp / 'builds') as line:
-        with holding(line.locks / 'slot1'):
-            killed = line.add('killed', says='a slot (slot)')
-            stopped = line.add('stopped', says='a slot (slot), 1 before this one')
-            line.add('third', says='a slot (slot), 2 before this one')
-            line.add('fourth', says='a slot (slot), 3 before this one')
-            killed.kill()
-            stopped.send_signal(signal.SIGSTOP)
-        assert [line.next(), line.next()] == ['third', 'fourth']
-        stopped.send_signal(signal.SIGCONT)
-        assert line.next() == 'stopped'
+        # Files that are no place of a waiter's as this version names them, one of them locked.
+        places = line.locks / 'line-slot'
+        places.mkdir()
+        for name in ('.DS_Store', '0-77-', '00-notes'):
+            (places / name).touch()
+        with holding(places / '000 another version'):
+            with holding(line.locks / 'slot1'):
+                killed = line.add('killed', says='a slot (slot)')
+                stopped = line.add('stopped', says='a slot (slot), 1 before this one')
+                line.add('third', says='a slot (slot), 2 before this one')
+                line.add('fourth', says='a slot (slot), 3 before this one')
+                killed.kill()
+                stopped.send_signal(signal.SIGSTOP)
+            assert [line.next(), line.next()] == ['third', 'fourth']
+            stopped.send_signal(signal.SIGCONT)
+            assert line.next() == 'stopped'
+            assert [path.name for path in places.iterdir()] == ['000 another version']
 
 
 def counts(temp):
@@ -142,6 +150,54 @@ def integration(temp):
         assert not list(line.locks.glob('line-*/*')), 'left in the line'
 
 
+def alone(temp):
+    """A web or an iOS check that is to run alone does, and takes a resource it names."""
+    for kind, mark in (('web', '# bun run e2e'), ('ios', '# isim')):
+        with Waiters(temp / f'alone-{kind}') as line:
+            with holding(line.locks / 'integration', fcntl.LOCK_SH):
+                first = line.add('alone', '--integration', '--exclusive', mark=mark, says='the running tests to end, to run alone')
+                line.add('other', '--integration', says='a test that runs alone to end')
+                line.add('same', '--integration', mark=mark, says='a test that runs alone to end')
+                # Stopped, it holds up no kind.
+                first.send_signal(signal.SIGSTOP)
+                assert sorted((line.next(), line.next())) == ['other', 'same']
+                first.send_signal(signal.SIGCONT)
+            assert line.next() == 'alone'
+        with Waiters(temp / f'desk-{kind}') as line:
+            with holding(line.locks / 'resource-desk'):
+                line.add('desk', '--integration', '--exclusive=desk', mark=mark, says='the desk, which one check at a time may use')
+            assert line.next() == 'desk'
+
+
+def crossed(temp):
+    """A check that runs alone and builds, beside builds that each run a check, with as many slots."""
+    with Waiters(temp / 'crossed') as line:
+        os.mkfifo(line.folder / 'go')
+        env = environment(line.locks, 2)
+        def start(*words):
+            process = subprocess.Popen([SLOT, *words], cwd=line.folder, env=env, stdin=subprocess.DEVNULL,
+                                       stderr=subprocess.PIPE, text=True)
+            line.started.append(process)
+            return process
+        start('--integration', '--exclusive', 'sh', '-c', f'echo up > ran; read -r _ < go; "{SLOT}" true')
+        assert line.next() == 'up'
+        jobs = [start('sh', '-c', f'"{SLOT}" --integration true') for _ in range(2)]
+        for job in jobs:
+            said = job.stderr.readline()
+            assert said == 'tests/slot: waiting for a test that runs alone to end\n', said
+        (line.folder / 'go').write_text('\n')
+        assert [process.wait(timeout=PATIENCE) for process in line.started] == [0, 0, 0]
+
+
+def refused(temp):
+    """What can never come is said at once."""
+    for variable, value, flags in (('VENDETTA_SLOTS', '0', []), ('VENDETTA_SLOTS', '-1', []), ('VENDETTA_GATE_SLOTS', 'four', ['--gate']),
+                                   ('VENDETTA_INTEGRATION_SLOTS', '0', ['--integration']), ('--exclusive', 'a/b', ['--integration', '--exclusive=a/b'])):
+        done = subprocess.run([SLOT, *flags, 'true'], cwd=temp, env={**environment(temp / 'refused'), variable: value},
+                              capture_output=True, text=True, timeout=PATIENCE)
+        assert done.returncode == 64 and f'{variable}={value} ' in done.stderr, done
+
+
 def nested(temp):
     """A check in a check runs in place when it is of the same kind, but waits for a resource it names."""
     folder, locks = temp / 'nested', temp / 'nested/locks'
@@ -163,6 +219,9 @@ def nested(temp):
     assert done.returncode == 0 and done.stdout.splitlines() == ['check', '5191'], done
     done = subprocess.run([SLOT, 'sh', '-c', 'echo "[$LC_CTYPE]"'], cwd=temp, env=env, capture_output=True, text=True, timeout=PATIENCE)
     assert done.stdout == '[]\n', done
+    done = subprocess.run([SLOT, 'sh', '-c', 'echo "[$LC_CTYPE]"'], cwd=temp, env={**env, 'LC_CTYPE': 'C'}, capture_output=True,
+                          text=True, timeout=PATIENCE)
+    assert done.stdout == '[C]\n', done
     desk = script('desk', f'"{SLOT}" --integration --exclusive=desk echo desk')
     done = subprocess.run([SLOT, '--integration', '--exclusive=desk', desk], cwd=temp, env=env, capture_output=True,
                           text=True, timeout=PATIENCE)
@@ -180,7 +239,7 @@ def main():
     reaper.start()
     faulthandler.dump_traceback_later(PATIENCE, exit=True)
     with tempfile.TemporaryDirectory(prefix='vt-order-') as directory, ThreadPoolExecutor() as pool:
-        for case in [pool.submit(check, Path(directory)) for check in (builds, counts, integration, nested)]:
+        for case in [pool.submit(check, Path(directory)) for check in (builds, counts, integration, alone, crossed, refused, nested)]:
             case.result()
     print('PASS a free slot goes to whoever waited longest, past those killed, stopped or waiting for their own')
 

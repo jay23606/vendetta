@@ -162,11 +162,11 @@ SCRIPT, BUILD = ['sh', '-c', LEAVES], ['cargo', 'test']
 KINDS = {
     'script': (SCRIPT, [], '', {'slot1'}, False),
     'build': (BUILD, [], '', {'slot1'}, True),
-    'exclusive': (SCRIPT, ['--integration', '--exclusive'], '', {'integration', 'integration-gate'}, True),
+    'exclusive': (SCRIPT, ['--integration', '--exclusive'], '', {'integration', 'integration-gate', 'integration-slot1'}, True),
     'parallel': (SCRIPT, ['--integration', '--exclusive=desk'], '',
                  {'integration', 'integration-slot1', 'resource-desk'}, True),
-    'web': (SCRIPT, ['--integration'], '# bun run e2e', {'web'}, True),
-    'ios': (SCRIPT, ['--integration'], '# isim', {'ios', 'ios-checkout', 'ios-slot1'}, True),
+    'web': (SCRIPT, ['--integration'], '# bun run e2e', {'web', 'integration'}, True),
+    'ios': (SCRIPT, ['--integration'], '# isim', {'ios', 'ios-checkout', 'ios-slot1', 'integration'}, True),
 }
 
 
