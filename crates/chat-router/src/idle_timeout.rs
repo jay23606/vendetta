@@ -87,9 +87,15 @@ pub(super) struct IdleStatus {
 }
 
 impl State {
-    /// The inactivity stop and held prompts of the chat at `destination` follow
-    /// its topic from key `old` to `new`.
+    /// The time its agent has been idle, the inactivity stop and held prompts of
+    /// the chat at `destination` follow its topic from key `old` to `new`.
     pub(super) fn rekey_idle_records(&mut self, destination: &Destination, old: &str, new: &str) {
+        if let Some(mut observed) = self.idle_observations.remove(old) {
+            observed.process_key = topics::same_form(&observed.process_key, new);
+            self.idle_observations
+                .entry(new.to_owned())
+                .or_insert(observed);
+        }
         for stop in &mut self.idle_stops {
             if stop.conversation_key == old && stop.destination == *destination {
                 new.clone_into(&mut stop.conversation_key);

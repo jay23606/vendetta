@@ -859,11 +859,20 @@ fn an_open_terminal_dialog_is_not_told_again_after_the_relay_moved() {
     assert!(router.state.topics[0].dialog.is_some());
 }
 
-/// Two open chats of one conversation whose agent exited: one stays, closed
-/// after its last answer, whichever of them holds the form listed now.
+/// Two chats of one conversation whose agent exited: the older stays, closed
+/// after the last answer, whichever of them holds the form listed now, and
+/// also when it was closed before the conversation ran again in the newer.
 #[test]
 fn two_chats_of_an_exited_agent_become_the_older_one() {
-    for plain_first in [true, false] {
+    for (plain_first, closed, back) in [
+        (true, false, false),
+        (false, false, false),
+        (true, true, false),
+        (false, true, false),
+        (true, true, true),
+        (false, true, true),
+    ] {
+        let case = format!("plain first: {plain_first}, closed: {closed}, back: {back}");
         let (directory, harness, mut router) = fixture("idle");
         let agent = bound_through_b(&mut router, &harness);
         let mut twin: Topic =
@@ -872,8 +881,12 @@ fn two_chats_of_an_exited_agent_become_the_older_one() {
         twin.process_key = vendetta_protocol::worker_key(B, &twin.process_key).unwrap();
         twin.worker = None;
         twin.destination.as_mut().unwrap().thread = Some("second".into());
-        let at = usize::from(plain_first);
-        router.state.topics.insert(at, twin);
+        if back {
+            // Bound before a chat kept whose worker's it is.
+            router.state.topics[0].worker = None;
+        }
+        router.state.topics.insert(usize::from(plain_first), twin);
+        router.state.topics[0].closed = closed;
         let older = router.state.topics[0].destination.clone();
         let newer = router.state.topics[1].destination.clone().unwrap();
         router.persist().unwrap();
@@ -881,6 +894,16 @@ fn two_chats_of_an_exited_agent_become_the_older_one() {
         let mut router = reopen(&directory, &harness);
         relay_moves_to_a(&harness);
         exits_on_b(&harness, &agent);
+        let key = if back {
+            let mut h = harness.lock();
+            h.fleet_id = Some(B.into());
+            for field in ["conversation_key", "process_key"] {
+                h.history[0][field] = agent[field].clone();
+            }
+            inner()
+        } else {
+            on_b()
+        };
         harness.lock().batches.insert(
             Some("baseline".into()),
             batch("end", &[("last", "LAST")], false),
@@ -889,16 +912,46 @@ fn two_chats_of_an_exited_agent_become_the_older_one() {
             let _ = router.tick();
         }
         let topics = live(&router);
-        assert_eq!(topics.len(), 1, "plain first: {plain_first}");
-        assert_eq!(topics[0].destination, older);
-        assert_eq!(topics[0].conversation_key, on_b());
-        assert!(topics[0].closed);
-        assert_eq!(harness.lock().deleted_topics, [newer]);
-        assert_eq!(replies(&harness), ["LAST"]);
+        assert_eq!(topics.len(), 1, "{case}");
+        assert_eq!(topics[0].destination, older, "{case}");
+        assert_eq!(topics[0].conversation_key, key, "{case}");
+        assert!(topics[0].closed, "{case}");
+        assert_eq!(harness.lock().deleted_topics, [newer], "{case}");
+        assert_eq!(replies(&harness), ["LAST"], "{case}");
         router.persist().unwrap();
         drop(router);
-        assert_eq!(live(&reopen(&directory, &harness)).len(), 1);
+        assert_eq!(live(&reopen(&directory, &harness)).len(), 1, "{case}");
     }
+}
+
+#[test]
+fn an_idle_agents_time_goes_on_after_the_relay_moved() {
+    let (directory, harness, mut router) = platform_fixture("idle", true);
+    harness.lock().idle_eligible = true;
+    let settings = || crate::IdleTimeoutSettings {
+        enabled: true,
+        timeout_secs: 10,
+    };
+    router.configure_idle_timeout(settings());
+    let agent = bound_through_b(&mut router, &harness);
+    let since = chrono::Utc::now().timestamp_millis() - 5_000;
+    let observed = router.state.idle_observations.get_mut(&inner()).unwrap();
+    observed.since_ms = since;
+    router.persist().unwrap();
+    drop(router);
+    let mut router = reopen(&directory, &harness);
+    router.configure_idle_timeout(settings());
+    {
+        let mut h = harness.lock();
+        h.fleet_id = Some(A.into());
+        h.agents = vec![seen_from_a(&agent)];
+    }
+    for _ in 0..2 {
+        router.tick().unwrap();
+        router.check_idle_timeouts().unwrap();
+    }
+    assert_eq!(router.state.idle_observations.len(), 1);
+    assert_eq!(router.state.idle_observations[&on_b()].since_ms, since);
 }
 
 #[test]
