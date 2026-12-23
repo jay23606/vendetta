@@ -103,8 +103,9 @@ impl Terminal for Stub {
         shown.screen.map(str::to_owned).context("cannot be read")
     }
     fn screen(&self, pane: &Pane) -> Result<Screen> {
+        let title = self.0.lock().unwrap().title.map(str::to_owned);
         Ok(Screen {
-            title: self.0.lock().unwrap().title.map(str::to_owned),
+            title,
             text: self.capture(pane, 0)?,
             width: 80,
             height: 24,
