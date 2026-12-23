@@ -736,7 +736,7 @@ mod tests {
         assert!(error.starts_with(refusals::UNREACHABLE), "{error}");
         assert!(error.contains("https://127.0.0.1:1/o/api: "), "{error}");
         assert!(!error.contains("me:pw"), "{error}");
-        // White space in its password: git takes such a URL.
+        // White space in its password, which git refuses: shown without it too.
         assert_eq!(
             shown_clone("https://me:p w@h.dev/o/api", json!({})),
             json!({"url": "https://h.dev/o/api"})

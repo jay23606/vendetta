@@ -158,6 +158,8 @@ mod tests {
             "[plugins.telegram]\ntoken = { secret = 'sk-1' }\n",
             "[plugins.telegram]\ntoken = { env = 'sk-1' }\n",
             "[[plugins.mine.accounts]]\ntoken = 'sk-1'\n",
+            // White space in a URL's login.
+            "[plugins.mine]\nurl = 'https://me:a sk-1@h.dev/o'\n",
         ] {
             std::fs::write(&config, text).unwrap();
             let shown = lines(&config, None).unwrap().join("\n");

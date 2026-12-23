@@ -287,7 +287,7 @@ fn read(want: &Want) -> Result<(Prepared, String, Vec<String>)> {
     let source = if let Some(from) = &want.from {
         // A shared one has no login: the record's, where it has one.
         let from = from.clone().map_err(anyhow::Error::msg)?;
-        from.signed_in(super::sources(&config_path()))
+        from.signed_in(super::sources(&config_path(), Some(&want.name)))
     } else {
         let listing = index::load(&index::location())?;
         let entry = listing

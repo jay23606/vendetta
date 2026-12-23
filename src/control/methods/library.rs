@@ -122,17 +122,22 @@ fn skip_set(control: &mut Control, name: &str, arguments: Value) -> Result<Value
 }
 
 /// `source` read. One given without a login, as a listing shows it, has that
-/// of the installed skill from the same repository.
+/// of an installed skill from its repository ([`Source::signed_in`]).
 fn fetched(source: &str, git_ref: Option<&str>, live: bool, library: &Library) -> Result<Fetched> {
     if live {
         source::read_live(source)
     } else {
-        let known = library.skills.iter().filter_map(SkillEntry::source);
         source::fetch(
-            &Source::parse(source, git_ref)?.signed_in(known),
+            &Source::parse(source, git_ref)?.signed_in(sources(library)),
             &staging(),
         )
     }
+}
+
+/// What every installed skill was given with.
+fn sources(library: &Library) -> impl Iterator<Item = (Source, i64)> {
+    let skills = library.skills.iter();
+    skills.filter_map(|skill| Some((skill.source()?, skill.installed_ms)))
 }
 
 /// A live folder to install: no folder it holds a skill in is one a harness scans
@@ -773,8 +778,8 @@ mod tests {
         assert_eq!(shown, "https://h.dev/o/skills//notes");
         // Fetched, the URL git is given has the login.
         for (source, login) in [(shown.as_str(), true), ("https://h.dev/o/other", false)] {
-            let known = library.skills.iter().filter_map(SkillEntry::source);
-            let source = Source::parse(source, None).unwrap().signed_in(known);
+            let source = Source::parse(source, None).unwrap();
+            let source = source.signed_in(sources(&library));
             assert_eq!(source.fetched().contains("me:pw@"), login);
         }
     }

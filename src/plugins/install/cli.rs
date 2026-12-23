@@ -243,7 +243,7 @@ fn install(source: &str, git_ref: Option<&str>, yes: bool, config_path: &Path) -
             names.join(", ")
         );
     }
-    let source = Source::parse(source, git_ref)?.signed_in(super::sources(config_path));
+    let source = Source::parse(source, git_ref)?.signed_in(super::sources(config_path, None));
     eprintln!("Fetching {}", source.url);
     let reviewed = super::review(&source, false)?;
     let before = super::record(&reviewed.manifest.name)?;
@@ -278,12 +278,13 @@ fn update(name: Option<&str>, check: bool, yes: bool, config_path: &Path) -> Res
     }
     let mut failed = false;
     for record in records {
-        // Its login is the config's where that names the repository.
+        // Its login is its config's where that names the repository, else its
+        // record's: never another plugin's.
         let source = Source {
             login: None,
             ..record.source.clone()
         };
-        let source = source.signed_in(super::sources(config_path));
+        let source = source.signed_in(super::sources(config_path, Some(&record.name)));
         let reviewed = match super::review(&source, true) {
             Ok(reviewed) => reviewed,
             Err(error) => {
@@ -376,8 +377,40 @@ mod tests {
     use super::super::tests::{ELSEWHERE, RENEWED, SHOWN, WRITTEN, commit, reviewed, with_notes};
     use super::*;
 
-    /// Git finds the plugin by a URL with a login alone, so each of these
-    /// fetched with one.
+    /// Has `config` name the installed plugin `name`'s source.
+    fn configure(config: &Path, name: &str, source: &str) {
+        use super::super::config as edits;
+        let mut table = edits::table(config, name).unwrap().unwrap();
+        table.insert("source".into(), source.into());
+        edits::edit(config, |text| edits::set_text(text, name, &table)).unwrap();
+    }
+
+    /// Git finds a plugin by a URL with a login alone, so each update and install
+    /// here and below fetched with one.
+    #[test]
+    fn an_update_has_nothing_of_another_plugin_from_the_same_repository() {
+        with_notes(|config| {
+            let install = |url: &str| super::super::install(reviewed(url), config, true).unwrap();
+            install(&format!("{WRITTEN}//a"));
+            install(&format!("{WRITTEN}//b"));
+            // Only `b` is installed again, with another login.
+            let renewed = format!("{RENEWED}//b");
+            install(&renewed);
+            let updated = |message: &str| {
+                commit(config, message);
+                let before = super::super::record("b").unwrap().unwrap();
+                update(Some("b"), false, true, config).unwrap();
+                let after = super::super::record("b").unwrap().unwrap();
+                assert_ne!(after.commit, before.commit);
+                after.source.given()
+            };
+            assert_eq!(updated("one"), renewed);
+            // `a`'s source in the config has none.
+            configure(config, "a", &format!("{SHOWN}//a"));
+            assert_eq!(updated("two"), renewed);
+        });
+    }
+
     #[test]
     fn an_update_and_an_install_as_listed_fetch_with_the_configs_login_else_the_records() {
         with_notes(|config| {
@@ -395,18 +428,12 @@ mod tests {
                 assert_eq!(kept().source.given(), WRITTEN);
             }
             // The config's own, renewed: that one, and the record follows.
-            let table = |source: &str| {
-                use super::super::config as edits;
-                let mut table = edits::table(config, "notes").unwrap().unwrap();
-                table.insert("source".into(), source.into());
-                edits::edit(config, |text| edits::set_text(text, "notes", &table)).unwrap();
-            };
-            table(RENEWED);
+            configure(config, "notes", RENEWED);
             commit(config, "three");
             update(Some("notes"), false, true, config).unwrap();
             assert_eq!(kept().source.given(), RENEWED);
             // One for another repository says nothing of this one's.
-            table(ELSEWHERE);
+            configure(config, "notes", ELSEWHERE);
             commit(config, "four");
             update(None, false, true, config).unwrap();
             assert_eq!(kept().source.given(), RENEWED);

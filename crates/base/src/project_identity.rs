@@ -142,34 +142,40 @@ fn entries(text: &str) -> Vec<(String, String, String, String)> {
     found
 }
 
-fn get<'a>(
+/// The values of `[section "sub"] key`, the last one first.
+fn values<'a>(
     config: &'a [(String, String, String, String)],
-    section: &str,
-    sub: &str,
-    key: &str,
-) -> Option<&'a str> {
-    // Git's own reading: the first value, an empty one clearing those before it.
-    let values = config
-        .iter()
-        .rev()
-        .filter(|(s, b, k, _)| s == section && b == sub && k == key);
-    values
+    section: &'a str,
+    sub: &'a str,
+    key: &'a str,
+) -> impl Iterator<Item = &'a str> {
+    let found = config.iter().rev();
+    found
+        .filter(move |(s, b, k, _)| s == section && b == sub && k == key)
         .map(|(.., value)| value.as_str())
-        .take_while(|value| !value.is_empty())
-        .last()
 }
 
-/// The remote that names the repository: origin, else its default branch's
-/// upstream remote.
-pub fn remote_name(common: &Path) -> Option<String> {
+/// The remote that names the repository, and its URL: origin, else its default
+/// branch's upstream remote. As git reads them, a branch's remote is the last
+/// one written, and a remote's URL the first after the last empty one.
+fn named_remote(common: &Path) -> Option<(String, String)> {
     let config = entries(&read(&common.join("config")).unwrap_or_default());
-    if get(&config, "remote", "origin", "url").is_some() {
-        return Some("origin".into());
-    }
-    let head = read(&common.join("HEAD"))?;
-    let branch = head.trim().strip_prefix("ref: refs/heads/")?;
-    let remote = get(&config, "branch", branch, "remote")?;
-    get(&config, "remote", remote, "url").map(|_| remote.to_owned())
+    let named = |remote: &str| {
+        let url = values(&config, "remote", remote, "url")
+            .take_while(|url| !url.is_empty())
+            .last()?;
+        Some((remote.to_owned(), url.to_owned()))
+    };
+    named("origin").or_else(|| {
+        let head = read(&common.join("HEAD"))?;
+        let branch = head.trim().strip_prefix("ref: refs/heads/")?;
+        named(values(&config, "branch", branch, "remote").next()?)
+    })
+}
+
+/// The name of the remote that names the repository.
+pub fn remote_name(common: &Path) -> Option<String> {
+    named_remote(common).map(|(name, _)| name)
 }
 
 type GitFileStamp = (u64, u64, i64, i64);
@@ -225,15 +231,7 @@ pub fn remote_url(common: &Path) -> Option<String> {
             return url.clone();
         }
     }
-    let config = entries(&read(&config_path).unwrap_or_default());
-    let url = get(&config, "remote", "origin", "url")
-        .or_else(|| {
-            let head = read(&head_path)?;
-            let branch = head.trim().strip_prefix("ref: refs/heads/")?;
-            let remote = get(&config, "branch", branch, "remote")?;
-            get(&config, "remote", remote, "url")
-        })
-        .map(str::to_owned);
+    let url = named_remote(common).map(|(_, url)| url);
     let mut cache = REMOTE_URLS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -296,13 +294,18 @@ pub fn without_login(text: &str) -> String {
     const FAR: usize = 4096;
     let mut clean = String::with_capacity(text.len());
     let mut rest = text;
+    // Where the next white space is, looked for again only past it.
+    let mut space = 0;
     while let Some(at) = rest.find("://") {
         let (before, after) = rest.split_at(at + 3);
         clean.push_str(before);
         rest = after;
-        let near = &after.as_bytes()[..after.len().min(FAR)];
-        let end = near.iter().position(u8::is_ascii_whitespace);
-        let url = &after[..after.floor_char_boundary(end.unwrap_or(near.len()))];
+        let read = text.len() - after.len();
+        if space < read {
+            let next = after.find(|c: char| c.is_ascii_whitespace());
+            space = read + next.unwrap_or(after.len());
+        }
+        let url = &after[..after.floor_char_boundary(FAR.min(space - read))];
         let Some(end) = user_info(url) else {
             continue;
         };
@@ -339,25 +342,28 @@ fn remote(url: &str) -> Option<Remote<'_>> {
             (Some(scheme), authority, path)
         }
         // scp form, `[user@]host:path`, never a path with a slash before the colon.
-        // Git takes a port in it too, `[user@host:port]:path`; an IPv6
-        // address keeps its brackets.
+        // Git takes a port in it too, in brackets with the user or after it:
+        // `[user@host:port]:path`, `user@[host:port]:path`.
         None => {
             let (authority, path) = match url.split_once("]:") {
-                Some((host, path)) if host.starts_with('[') && host.matches(':').count() < 2 => {
-                    (&host[1..], path)
+                Some((head, path)) if head.contains('[') && head.matches(':').count() < 2 => {
+                    (head, path)
                 }
-                Some((host, path)) if host.contains('[') => (&url[..=host.len()], path),
                 _ => url.split_once(':')?,
             };
-            if authority.is_empty() || authority.contains('/') {
+            if authority.contains('/') {
                 return None;
             }
-            (None, authority, path)
+            (None, authority.trim_start_matches('['), path)
         }
     };
     let (user, host) = match authority.rsplit_once('@') {
         Some((user, host)) => (Some(user), host),
         None => (None, authority),
+    };
+    let host = match scheme {
+        Some(_) => host,
+        None => host.trim_start_matches('['),
     };
     let (host, port) = match host.rsplit_once(':') {
         Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => (host, Some(port)),
@@ -487,6 +493,7 @@ mod tests {
             "ssh://git@git.example.dev:2222/owner/repo.git",
             "git@git.example.dev:owner/repo.git",
             "[git@git.example.dev:2222]:owner/repo.git",
+            "git@[git.example.dev:2222]:owner/repo.git",
             "git.example.dev:owner/repo/",
         ];
         for url in same {
@@ -570,8 +577,8 @@ mod tests {
             ("[git@H.dev]:o/r.git", "h.dev", "git@h.dev:o/r.git"),
             ("[git@h.dev:2222]:o/r.git", "h.dev", "https://h.dev/o/r.git"),
             ("[h.dev:2222]:o/r", "h.dev", "https://h.dev/o/r"),
-            ("git@[::1]:o/r", "[::1]", "git@[::1]:o/r"),
-            ("[::1]:o/r", "[::1]", "https://[::1]/o/r"),
+            ("git@[h.dev:2222]:o/r.git", "h.dev", "https://h.dev/o/r.git"),
+            ("git@[h.dev]:o/r.git", "h.dev", "git@h.dev:o/r.git"),
             ("ssh://git:pw@H.dev/o/r", "h.dev", "ssh://git@h.dev/o/r"),
             (
                 "ssh://git@h.dev:2222/o/r.git",
@@ -623,6 +630,21 @@ mod tests {
         let cleared = url(&["h.dev:o/a", "", "h.dev:o/new", "h.dev:o/mirror"]);
         assert_eq!(cleared.unwrap(), "h.dev:o/new");
         assert_eq!(url(&["h.dev:o/a", ""]), None);
+    }
+
+    #[test]
+    fn a_branchs_remote_is_the_last_one_written() {
+        let common = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| std::fs::write(common.path().join(name), text);
+        write("HEAD", "ref: refs/heads/main\n").unwrap();
+        write(
+            "config",
+            "[remote \"old\"]\n\turl = h.dev:o/old\n[remote \"new\"]\n\turl = h.dev:o/new\n\
+             [branch \"main\"]\n\tremote = old\n\tremote = new\n",
+        )
+        .unwrap();
+        assert_eq!(remote_name(common.path()).as_deref(), Some("new"));
+        assert_eq!(remote_url(common.path()).as_deref(), Some("h.dev:o/new"));
     }
 
     #[test]

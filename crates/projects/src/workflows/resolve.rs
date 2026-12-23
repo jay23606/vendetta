@@ -602,14 +602,14 @@ fn scoped(loaded: &[Loaded]) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// Every workflow's source, as the config names it, then as it was installed.
-pub fn sources() -> Vec<Source> {
-    let loaded = loaded();
-    let configured = loaded.iter().filter_map(|l| l.configured.source());
-    let installed = loaded.iter().filter_map(|l| l.record.as_ref());
-    configured
-        .chain(installed.map(|record| record.source.clone()))
-        .collect()
+/// What every workflow was given with, for [`Source::signed_in`].
+pub fn sources() -> Vec<(Source, i64)> {
+    let known = |loaded: &Loaded| {
+        let record = loaded.record.as_ref();
+        let installed = record.map(|record| (record.source.clone(), record.installed_ms));
+        Source::known(loaded.configured.source(), installed)
+    };
+    loaded().iter().flat_map(known).collect()
 }
 
 /// Every configured workflow as the apps and `vendetta workflow list` show it.

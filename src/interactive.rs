@@ -800,6 +800,8 @@ mod tests {
         assert_eq!(said(&parts, node, &written), "https://h.dev/o/notes");
         assert!(hidden(&parts, node, &written));
         assert!(!hidden(&parts, node, &"git@h.dev:o/notes".into()));
+        let spaced = toml::Value::from("https://me:p w@h.dev/o/notes");
+        assert_eq!(said(&parts, node, &spaced), "set, hidden");
     }
 
     #[test]

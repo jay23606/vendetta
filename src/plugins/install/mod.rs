@@ -21,6 +21,7 @@ use manifest::Manifest;
 use serde::{Deserialize, Serialize};
 use source::Source;
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -329,18 +330,35 @@ pub fn turned_on(name: &str, config_path: &Path) -> bool {
         == Some(true)
 }
 
-/// Every plugin's source, as this worker's own config names it, then as it was
-/// installed: [`Source::signed_in`]'s. A shared one never has a login, so it
-/// says nothing of a record's.
-pub fn sources(config_path: &Path) -> Vec<Source> {
+/// What every plugin was given with, for [`Source::signed_in`]; `name` alone
+/// where that is installed. By this worker's own config: a shared source never
+/// has a login, so it says nothing of a record's.
+pub fn sources(config_path: &Path, name: Option<&str>) -> Vec<(Source, i64)> {
     let layers = vendetta_base::settings::shared::Layers::read(config_path).unwrap_or_default();
     let plugins = layers.own.get("plugins").and_then(toml::Value::as_table);
-    let configured = plugins
+    let mut records: BTreeMap<String, Record> = list()
         .into_iter()
-        .flat_map(toml::Table::values)
-        .filter_map(|table| Source::parse(table.get("source")?.as_str()?, None).ok());
-    let installed = list().into_iter().map(|record| record.source);
-    configured.chain(installed).collect()
+        .map(|record| (record.name.clone(), record))
+        .collect();
+    let only = name.filter(|name| records.contains_key(*name));
+    let names: BTreeSet<String> = plugins
+        .into_iter()
+        .flat_map(toml::Table::keys)
+        .chain(records.keys())
+        .filter(|name| only.is_none_or(|only| only == name.as_str()))
+        .cloned()
+        .collect();
+    let known = |name: &String| {
+        let configured = plugins.and_then(|plugins| {
+            Source::parse(plugins.get(name)?.get("source")?.as_str()?, None).ok()
+        });
+        let installed = records.remove(name);
+        Source::known(
+            configured,
+            installed.map(|record| (record.source, record.installed_ms)),
+        )
+    };
+    names.iter().flat_map(known).collect()
 }
 
 /// Removes clones and downloads a run that ended left behind.
@@ -357,18 +375,21 @@ pub(super) mod tests {
     pub(crate) const RENEWED: &str = "https://me:renewed-pw@git.example.test/o/notes.git";
     pub(crate) const ELSEWHERE: &str = "https://me:invented-pw@git.example.test/o/other.git";
 
-    /// Runs `check` where git finds the plugin `notes` at the URLs above alone,
-    /// their user info too, and nothing is installed; it gets a config's path.
+    /// Runs `check` where git finds the plugin `notes`, and `a` and `b` in their
+    /// own folders, at the URLs above alone, their user info too, and nothing is
+    /// installed; it gets a config's path.
     pub(crate) fn with_notes(check: impl FnOnce(&Path)) {
         let temp = tempfile::tempdir().unwrap();
         let repo = temp.path().join("repo");
-        std::fs::create_dir(&repo).unwrap();
-        std::fs::write(
-            repo.join(manifest::FILE),
-            "name = \"notes\"\nversion = \"0.1.0\"\ndescription = \"Notes\"\ncommand = [\"./run\"]\n",
-        )
-        .unwrap();
-        std::fs::write(repo.join("run"), "").unwrap();
+        for (name, folder) in [("notes", ""), ("a", "a"), ("b", "b")] {
+            let folder = repo.join(folder);
+            std::fs::create_dir(&folder).unwrap();
+            let manifest = format!(
+                "name = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"Notes\"\ncommand = [\"./run\"]\n"
+            );
+            std::fs::write(folder.join(manifest::FILE), manifest).unwrap();
+            std::fs::write(folder.join("run"), "").unwrap();
+        }
         let config = temp.path().join("config.toml");
         git(&config, &["init", "-q", "-b", "main"]);
         git(&config, &["add", "."]);

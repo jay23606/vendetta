@@ -192,16 +192,32 @@ impl Source {
         })
     }
 
-    /// Without a login of its own, it has the one the first of `known` names
-    /// the same repository with.
-    pub fn signed_in(mut self, known: impl IntoIterator<Item = Self>) -> Self {
+    /// Without a login of its own, it has what an item of the same repository
+    /// was given with ([`Source::known`]): one of its own folder before any
+    /// other, and of those the newest with a login.
+    pub fn signed_in(mut self, known: impl IntoIterator<Item = (Self, i64)>) -> Self {
         if self.login.is_none() {
             self.login = known
                 .into_iter()
-                .find(|known| known.url == self.url)
-                .and_then(|known| known.login);
+                .filter(|(known, _)| known.url == self.url)
+                .max_by_key(|(known, at)| (known.subdir == self.subdir, known.login.is_some(), *at))
+                .and_then(|(known, _)| known.login);
         }
         self
+    }
+
+    /// What one plugin or workflow was given with, and when it was installed:
+    /// the source its config names, and the one it was `installed` from unless
+    /// the config names that repository, with a login or none.
+    pub fn known(configured: Option<Self>, installed: Option<(Self, i64)>) -> Vec<(Self, i64)> {
+        let at = installed.as_ref().map_or(0, |(_, at)| *at);
+        let installed = installed.filter(|(installed, _)| {
+            configured
+                .as_ref()
+                .is_none_or(|configured| configured.url != installed.url)
+        });
+        let configured = configured.map(|configured| (configured, at));
+        configured.into_iter().chain(installed).collect()
     }
 
     /// As the owner gave it, its login too: for a record and the config.
@@ -343,19 +359,44 @@ mod tests {
     }
 
     #[test]
-    fn a_source_without_a_login_has_the_first_ones_that_names_its_repository() {
+    fn a_source_without_a_login_has_its_own_folders_then_the_newest_of_its_repository() {
         let known = || {
             [
-                "https://me:other@h.dev/o/other",
-                "https://me:new@h.dev/o/r//docs",
-                "https://me:old@h.dev/o/r",
+                ("https://me:other@h.dev/o/other", 9),
+                ("https://me:new@h.dev/o/r//a", 2),
+                ("https://me:old@h.dev/o/r//a", 1),
+                ("https://h.dev/o/r//a", 3),
+                ("https://me:b@h.dev/o/r//b", 4),
+                ("https://h.dev/o/r//none", 5),
             ]
-            .map(parse)
+            .map(|(text, at)| (parse(text), at))
         };
-        let fetched = |text: &str| parse(text).signed_in(known()).fetched();
-        assert_eq!(fetched("h.dev/o/r"), "https://h.dev/o/r.git");
-        assert_eq!(fetched("https://h.dev/o/r"), "https://me:new@h.dev/o/r");
-        assert_eq!(fetched("https://a:b@h.dev/o/r"), "https://a:b@h.dev/o/r");
+        for (text, login) in [
+            ("https://h.dev/o/r//a", Some("me:new")),
+            ("https://h.dev/o/r//b", Some("me:b")),
+            ("https://h.dev/o/r//none", None),
+            ("https://h.dev/o/r//c", Some("me:b")),
+            ("https://me:mine@h.dev/o/r//a", Some("me:mine")),
+            ("h.dev/o/r", None),
+        ] {
+            let source = parse(text).signed_in(known());
+            assert_eq!(source.login.as_deref(), login, "{text}");
+        }
+    }
+
+    #[test]
+    fn an_items_config_says_the_login_of_the_repository_it_names() {
+        let known = |configured: Option<&str>| {
+            let installed = parse("https://me:kept@h.dev/o/r");
+            Source::known(configured.map(parse), Some((installed, 7)))
+        };
+        let kept = (parse("https://me:kept@h.dev/o/r"), 7);
+        assert_eq!(known(None), std::slice::from_ref(&kept));
+        for same in ["https://me:new@h.dev/o/r", "https://h.dev/o/r"] {
+            assert_eq!(known(Some(same)), [(parse(same), 7)]);
+        }
+        let other = "https://me:new@h.dev/o/other";
+        assert_eq!(known(Some(other)), [(parse(other), 7), kept]);
     }
 
     #[test]
