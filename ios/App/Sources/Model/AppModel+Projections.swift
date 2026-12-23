@@ -83,12 +83,9 @@ extension AppModel {
         listing = late
         listingShown = .now
     }
-    /// The first full state has arrived from Vendetta, now or on an earlier launch.
 
     // MARK: Projections
 
-    /// A chat's part of the state, which its views read so they redraw only
-    /// when that chat changes.
     /// What a chat draws of its messages, from the state as it is: a view
     /// that calls it redraws with the chat's feed, not with every change.
     func rows(_ topic: String?, _ options: RowsOptions) -> ChatRows {
@@ -126,6 +123,8 @@ extension AppModel {
         chat.rowCount(topic, from: index, options)
     }
 
+    /// A chat's part of the state, which its views read so they redraw only
+    /// when that chat changes.
     func feed(_ topic: String?) -> ChatFeed {
         let key = ChatState.key(topic)
         if let feed = feeds[key] { return feed }
@@ -457,8 +456,4 @@ extension AppModel {
         for topic in recent { messages += chat.rows(topic.id, Prerender.options).shown }
         Prerender.soon(messages)
     }
-
-    // MARK: Connection
-
-    /// The lock screen's answers run here, even when iOS started the app only for
 }
