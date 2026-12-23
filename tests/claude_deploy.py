@@ -367,14 +367,21 @@ def main():
         assert receipt.get('submitted') is True, receipt
         wait(lambda: 'task' in kinds, f'The background subagent never ran its command:\n{screen("idle")}\n{kinds}',
              timeout=60)
-        wait(lambda: BACKGROUND_REPLY in screen('idle'), f'The background turn did not finish:\n{screen("idle")}',
-             timeout=60)
         before = own()
         bridge.write_text(bridge.read_text() + '\n// A last owned test change.\n')
-        rewritten = time.monotonic()
+        wait(lambda: BACKGROUND_REPLY in screen('idle'), f'The background turn did not finish:\n{screen("idle")}',
+             timeout=60)
+        ended = time.monotonic()
         # When Claude reloads the Mod is its own, 9 s late at times, the old one at work until
         # then: what counts is how long nobody reports the session.
         unread = []
+
+        def reported(path):
+            """Whether a helper's own record holds what its Mod told it; the worker shows the old one's until then."""
+            try:
+                return json.loads(path.read_text()).get('state') not in (None, 'unknown')
+            except FileNotFoundError:
+                return False
 
         def taken_over():
             if states()['idle'] in (None, 'unknown'):
@@ -383,16 +390,17 @@ def main():
                     f'The session read unknown for {TAKEOVER_S:g}s after the reload:\n{screen("idle")}'
                 return False
             unread.clear()
-            return own() - before
+            return any(reported(path) for path in own() - before)
 
         wait(taken_over, lambda: 'The reloaded Mod\'s helper did not take over while the old Mod held a call:\n'
              + screen('idle'), timeout=60, every=.05)
-        took = time.monotonic() - rewritten
+        took = time.monotonic() - ended
         assert not GATE.exists() and 'report' not in kinds, kinds
         GATE.touch()
         wait(lambda: 'report' in kinds, f'The subagent never reported:\n{screen("idle")}\n{kinds}', timeout=60)
         wait(idle, f'Claude did not read idle once the subagent ended:\n{screen("idle")}', timeout=60)
-        print(f'PASS a reloaded Mod reports {took:.1f}s after it was rewritten while the old one holds a background call')
+        print(f'PASS a reloaded Mod reports {took:.1f}s after the turn it was rewritten in, while the old one holds a '
+              'background call')
 
     finally:
         release.set()
