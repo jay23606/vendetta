@@ -858,6 +858,7 @@ fn a_system_message_opens_a_turn_unless_it_ends_a_task_of_the_same_one() {
         ))
     };
     let failed = || ("SYSTEM", "ERROR_MESSAGE", "DONE", String::new());
+    let canceled = || ("MODEL", "GENERIC", "CANCELED", String::new());
     let records = [
         asks("Run it"),
         started(1),
@@ -875,6 +876,17 @@ fn a_system_message_opens_a_turn_unless_it_ends_a_task_of_the_same_one() {
         replies("Not yet"),
         told("Stop hook blocked termination: go on"),
         replies("Whole"),
+        // A step stopped, one of the turn's own tasks ending with it.
+        asks("Stop it"),
+        started(2),
+        canceled(),
+        ended(2),
+        replies("Stopped it"),
+        // Another agent's message, after a stop that may have been the owner's.
+        asks("And that"),
+        canceled(),
+        told("[Message] sender=another content=PRIVATE_MAIL"),
+        replies("PRIVATE_REPLY"),
         // A request tried again, and one given up.
         asks("Go on"),
         failed(),
@@ -885,7 +897,7 @@ fn a_system_message_opens_a_turn_unless_it_ends_a_task_of_the_same_one() {
         replies("PRIVATE_REPLY"),
     ];
     assert_eq!(
-        history_texts(CONV, &records, 20, true),
+        history_texts(CONV, &records, 30, true),
         [
             "Run it",
             "Started",
@@ -897,6 +909,11 @@ fn a_system_message_opens_a_turn_unless_it_ends_a_task_of_the_same_one() {
             "And this",
             "Not yet",
             "Whole",
+            "Stop it",
+            "Stopped it",
+            "And that",
+            "",
+            "PRIVATE_REPLY",
             "Go on",
             "Went on",
             "Once more",

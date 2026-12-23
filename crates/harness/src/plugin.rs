@@ -144,6 +144,16 @@ pub enum HiddenInput {
     Wake,
     /// The owner's, stopping the agent's turn, unless the agent works on after it.
     Interrupt,
+    /// The stopping of one step, by the owner or the agent itself: of the turn too, if a prompt
+    /// or nothing comes next.
+    StepStop,
+}
+
+impl HiddenInput {
+    /// Whether it may have stopped the turn.
+    pub fn stops(&self) -> bool {
+        matches!(self, Self::Interrupt | Self::StepStop)
+    }
 }
 
 pub trait Plugin: Send + Sync {

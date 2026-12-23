@@ -435,8 +435,14 @@ impl Plugin for Agy {
                 HiddenInput::FollowUp(ended)
             });
         }
-        (value["source"] == "MODEL" && value["status"] == "CANCELED")
-            .then_some(HiddenInput::Interrupt)
+        // agy stops a step of its own too, as where it ends a task.
+        (value["source"] == "MODEL" && value["status"] == "CANCELED").then(|| {
+            if value["type"] == "GENERIC" {
+                HiddenInput::StepStop
+            } else {
+                HiddenInput::Interrupt
+            }
+        })
     }
 
     /// agy tries most failed requests again itself.

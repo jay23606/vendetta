@@ -189,6 +189,8 @@ fn scan_history(
     let mut entries: Vec<HistoryEntry> = Vec::new();
     // Where the agent was stopped, or failed: shown once what follows it isn't more of its work.
     let mut ended: Option<HistoryEntry> = None;
+    // That was a step's stop, so more than a prompt may follow within the turn.
+    let mut step_stopped = false;
     // Input that came since: shown once the agent works on it, dropped if a prompt comes first.
     let mut woken: Option<HistoryEntry> = None;
     let mut stage = Stage::Prompted;
@@ -230,16 +232,17 @@ fn scan_history(
             .hidden
             .then(|| provider.hidden_input(&value))
             .flatten();
-        let left = exited && input == Some(HiddenInput::Interrupt);
+        let left = exited && input.as_ref().is_some_and(HiddenInput::stops);
         if left {
             input = None;
         }
         let is_error = left || provider.is_error(&value);
-        let ends = is_error || input == Some(HiddenInput::Interrupt);
+        let ends = is_error || input.as_ref().is_some_and(HiddenInput::stops);
+        let is_step = input == Some(HiddenInput::StepStop);
         let mut shown: Vec<HistoryEntry> = Vec::new();
         if works || ends {
             if let Some(woken) = woken.take() {
-                shown.extend(ended.take());
+                shown.extend(ended.take().filter(|_| !step_stopped));
                 shown.push(woken);
             } else if works {
                 // One tool call can be stopped, or one request fail, and the turn go on.
@@ -280,20 +283,24 @@ fn scan_history(
                 ts_ms,
                 key,
                 hidden: true,
-                interrupted: input == HiddenInput::Interrupt,
+                interrupted: input.stops(),
                 ..Default::default()
             };
             match input {
                 HiddenInput::Owner => Some(entry),
-                HiddenInput::Interrupt => {
+                HiddenInput::Interrupt | HiddenInput::StepStop => {
                     mark = Some(entry);
                     None
                 }
                 HiddenInput::FollowUp(calls) => {
-                    let continues = ended.is_none()
+                    let continues = (ended.is_none() || step_stopped)
                         && !calls.is_empty()
                         && calls.iter().all(|call| calls_since_prompt.contains(call));
-                    (stage == Stage::Over && !continues).then_some(entry)
+                    let opens = stage == Stage::Over && !continues;
+                    if opens && step_stopped {
+                        ended = None;
+                    }
+                    opens.then_some(entry)
                 }
                 HiddenInput::Wake => {
                     let opens = matches!(
@@ -376,6 +383,7 @@ fn scan_history(
         }
         if mark.is_some() {
             ended = mark;
+            step_stopped = is_step;
         }
         let prompted = shown.iter().any(|entry| entry.owner && !entry.response);
         if prompted {
@@ -412,7 +420,9 @@ fn scan_history(
 
 /// Whether a record is the agent's own work, not the stopping or failing of it.
 fn works_on(provider: &Kit, value: &Value) -> bool {
-    provider.hidden_input(value) != Some(HiddenInput::Interrupt)
+    !provider
+        .hidden_input(value)
+        .is_some_and(|input| input.stops())
         && !provider.is_error(value)
         && (provider.is_final_record(value)
             || !provider.calls(value).is_empty()
