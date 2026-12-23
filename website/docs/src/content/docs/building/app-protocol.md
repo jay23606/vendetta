@@ -561,7 +561,8 @@ another worker's are. `create` and `project_set` take those names back.
 the worker's (`linux`, `macos`, …). `icon` is the owner's pick: one of `linux`, `apple`,
 `desktop`, `laptop`, `server`, `raspberry-pi`, `cloud`, or one emoji; absent, clients draw
 `apple` for `macos` and `linux` for any other. `url` is its endpoint's `wss://…/v1`, only
-on the coordinator's app, absent for a worker with no app endpoint; `state` is `linked` or
+on the coordinator's app, absent for a worker with no app endpoint and for a
+[host](/running/hosts/) a worker made; `state` is `linked` or
 `unreachable`, as the coordinator's registry has it. A worker's app serves the list it last
 heard from the coordinator: while its link is down, every other worker reads `unreachable`.
 A `workers` event carries the whole list again whenever it changes, as a worker links or
@@ -574,8 +575,9 @@ A device paired with the coordinator is paired with each worker too: while the c
 does not answer, a client connects to a worker's `url` (never to one without) with the same
 token, takes a snapshot there, and returns to the coordinator once it answers again. Time
 the client spent suspended or hidden is no silence: back, it tries the coordinator first. It
-keeps the coordinator's `workers` for that: a direct worker's list, which has no `url`,
-never replaces them.
+keeps the coordinator's last `workers` for that, across its own restarts too: a worker that
+list gives no `url` is not tried any more, and a direct worker's list, which has none,
+neither takes a `url` away nor adds one.
 
 Each endpoint numbers its chats itself, so one conversation's topic has another `id`
 on the coordinator than on a worker. A topic's `fleet_key` names its conversation alike
