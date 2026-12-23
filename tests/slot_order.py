@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""tests/slot gives a free slot to whoever has waited longest, and says how many are before a waiter.
+"""tests/slot gives a free slot to whoever has waited longest, and says what a waiter waits for.
 
 With lock folders of the test's own, whose locks the test holds as a tests/slot that knows no line
 does. A build waits behind one that is killed and one that is stopped: both are passed, and the
-stopped one still has its turn once it goes on. One that came when there were fewer slots is not
-passed by one that came when there were more. Among integration tests one that wants a taken
+stopped one still has its turn once it goes on. Each goes by the number of slots it came with: one with
+more takes those beyond, and changes nothing for the others. Among integration tests one that wants a taken
 resource holds up nobody; one that runs alone keeps its turn, and the older tests/slot out, but not
-while it is stopped. A check run inside a check, and a build in one, wait for nobody.
+while it is stopped. A check run inside one of its kind waits only for a resource it names.
 
 It signals only the tests/slot it started.
 
@@ -39,6 +39,8 @@ def environment(locks, slots=1):
            'VENDETTA_INTEGRATION_SLOTS': '1', 'VENDETTA_TEST_SLOT_ASK_MS': '50', 'VENDETTA_TEST_SLOT_SILENT_MS': '3000'}
     for name in ('VENDETTA_SLOT_HELD', 'VENDETTA_CHECK_HELD', 'VENDETTA_TEST_RUN', 'VENDETTA_SLOT_TOKEN'):
         env.pop(name, None)
+    if slots is None:
+        env.pop('VENDETTA_SLOTS')
     return env
 
 
@@ -46,7 +48,7 @@ def environment(locks, slots=1):
 def holding(path, how=fcntl.LOCK_EX):
     with open(path, 'a') as file:
         fcntl.flock(file, how)
-        yield
+        yield file
 
 
 class Waiters:
@@ -57,7 +59,8 @@ class Waiters:
         self.folder, self.locks, self.started = folder, folder / 'locks', []
         self.locks.mkdir()
         os.mkfifo(folder / 'ran')
-        self.ran = os.open(folder / 'ran', os.O_RDWR)
+        # For both, so it never ends when no one writes.
+        self.ran = open(os.open(folder / 'ran', os.O_RDWR), encoding='utf-8')
 
     def __enter__(self):
         return self
@@ -67,50 +70,62 @@ class Waiters:
             if process.poll() is None:
                 process.kill()
             process.communicate()
-        os.close(self.ran)
+        self.ran.close()
 
-    def add(self, name, *flags, before=None, slots=1):
+    def add(self, name, *flags, says=None, slots=1):
+        """Starts one; with `says` returns once it has said it waits for that."""
         process = subprocess.Popen([SLOT, *flags, 'sh', '-c', f'echo {name} > {self.folder}/ran'], cwd=self.folder,
                                    env=environment(self.locks, slots),
                                    stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         self.started.append(process)
-        said = before is None or process.stderr.readline()
-        assert before is None or said.startswith('tests/slot: waiting') and said.endswith(f', {before} before this one\n'), (name, said)
+        if says:
+            said = process.stderr.readline()
+            assert said == f'tests/slot: waiting for {says}\n', (name, said)
         return process
 
     def next(self):
-        return os.read(self.ran, 64).decode().split()
+        return self.ran.readline().strip()
 
 
 def builds(temp):
     with Waiters(temp / 'builds') as line:
         with holding(line.locks / 'slot1'):
-            killed = line.add('killed', before=0)
-            stopped = line.add('stopped', before=1)
-            line.add('third', before=2)
-            line.add('fourth', before=3)
+            killed = line.add('killed', says='a slot (slot)')
+            stopped = line.add('stopped', says='a slot (slot), 1 before this one')
+            line.add('third', says='a slot (slot), 2 before this one')
+            line.add('fourth', says='a slot (slot), 3 before this one')
             killed.kill()
             stopped.send_signal(signal.SIGSTOP)
-        assert line.next() == ['third'] and line.next() == ['fourth']
+        assert [line.next(), line.next()] == ['third', 'fourth']
         stopped.send_signal(signal.SIGCONT)
-        assert line.next() == ['stopped']
+        assert line.next() == 'stopped'
 
 
 def counts(temp):
+    """With VENDETTA_SLOTS=4 and without it, side by side: the last to come changes nothing for the others."""
     with Waiters(temp / 'counts') as line:
-        with holding(line.locks / 'slot1'), holding(line.locks / 'slot2'), holding(line.locks / 'slot4'):
-            line.add('two', before=0, slots=2)
-            line.add('four', slots=4)
-            assert line.next() == ['two'] and line.next() == ['four']
+        with holding(line.locks / 'slot2'), holding(line.locks / 'slot1') as first:
+            with holding(line.locks / 'slot3'), holding(line.locks / 'slot4'):
+                line.add('four', slots=4, says='a slot (slot)')
+                line.add('two', slots=None, says='a slot (slot), 1 before this one')
+            assert line.next() == 'four'
+            six = [f'two{number}' for number in range(6)]
+            for number, name in enumerate(six, 1):
+                line.add(name, slots=None, says=f'a slot (slot), {number} before this one')
+            assert line.add('eight', slots=8).wait(timeout=PATIENCE) == 0
+            assert line.next() == 'eight' and len(list(line.locks.glob('line-slot/*'))) == 7
+            # One slot at a time, so that they write in turn.
+            fcntl.flock(first, fcntl.LOCK_UN)
+            assert [line.next() for _ in range(7)] == ['two', *six]
 
 
 def integration(temp):
     with Waiters(temp / 'integration') as line:
         with holding(line.locks / 'resource-desk'):
             with holding(line.locks / 'integration', fcntl.LOCK_SH):
-                line.add('desk', '--integration', '--exclusive=desk', before=0)
-                alone = line.add('alone', '--integration', '--exclusive', before=0)
-                line.add('parallel', '--integration', before=1)
+                line.add('desk', '--integration', '--exclusive=desk', says='the desk, which one check at a time may use')
+                alone = line.add('alone', '--integration', '--exclusive', says='the running tests to end, to run alone')
+                line.add('parallel', '--integration', says='a test that runs alone to end')
                 with open(line.locks / 'integration-gate', 'a') as gate:
                     try:
                         fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -118,23 +133,46 @@ def integration(temp):
                     except BlockingIOError:
                         pass
                 alone.send_signal(signal.SIGSTOP)
-                assert line.next() == ['parallel']
+                assert line.next() == 'parallel'
                 alone.send_signal(signal.SIGCONT)
-            assert line.next() == ['alone']
-        assert line.next() == ['desk']
+            assert line.next() == 'alone'
+        assert line.next() == 'desk'
         for process in line.started:
             assert process.wait(timeout=PATIENCE) == 0
         assert not list(line.locks.glob('line-*/*')), 'left in the line'
 
 
 def nested(temp):
-    locks = temp / 'nested'
-    locks.mkdir()
-    with holding(locks / 'slot1'):
-        inner = f'"{SLOT}" --integration --exclusive echo check && "{SLOT}" echo build'
-        done = subprocess.run([SLOT, '--integration', 'sh', '-c', inner], cwd=temp, env=environment(locks),
-                              capture_output=True, text=True, timeout=PATIENCE)
-    assert done.returncode == 0 and done.stdout.split() == ['check', 'build'], done
+    """A check in a check runs in place when it is of the same kind, but waits for a resource it names."""
+    folder, locks = temp / 'nested', temp / 'nested/locks'
+    locks.mkdir(parents=True)
+    env = environment(locks)
+    # No locale: the command gets none either.
+    for name in ('LANG', 'LC_ALL', 'LC_CTYPE', 'E2E_MOCK_PORT', 'E2E_WEB_PORT', 'E2E_WEBKIT_PORT'):
+        env.pop(name, None)
+
+    def script(name, *lines):
+        (folder / name).write_text('\n'.join(('#!/bin/sh', *lines, '')))
+        (folder / name).chmod(0o755)
+        return str(folder / name)
+    # By a script of its own, as tests/slot tells the kind by the command's words.
+    kinds = script('kinds', f'"{SLOT}" --integration --exclusive echo check',
+                   f'"{SLOT}" --integration sh -c \'echo "$E2E_WEB_PORT" # bun run e2e\'')
+    with holding(locks / 'web'):
+        done = subprocess.run([SLOT, '--integration', kinds], cwd=temp, env=env, capture_output=True, text=True, timeout=PATIENCE)
+    assert done.returncode == 0 and done.stdout.splitlines() == ['check', '5191'], done
+    done = subprocess.run([SLOT, 'sh', '-c', 'echo "[$LC_CTYPE]"'], cwd=temp, env=env, capture_output=True, text=True, timeout=PATIENCE)
+    assert done.stdout == '[]\n', done
+    desk = script('desk', f'"{SLOT}" --integration --exclusive=desk echo desk')
+    done = subprocess.run([SLOT, '--integration', '--exclusive=desk', desk], cwd=temp, env=env, capture_output=True,
+                          text=True, timeout=PATIENCE)
+    assert done.returncode == 0 and done.stdout == 'desk\n', done
+    with holding(locks / 'resource-desk'):
+        waiter = subprocess.Popen([SLOT, '--integration', desk], cwd=temp, env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True)
+        said = waiter.stderr.readline()
+        assert said == 'tests/slot: waiting for the desk, which one check at a time may use\n', said
+    assert waiter.communicate(timeout=PATIENCE)[0] == 'desk\n' and waiter.returncode == 0
 
 
 def main():

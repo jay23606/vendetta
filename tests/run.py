@@ -466,8 +466,8 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
     asked = time.time()
     # tests/slot marks the check with it, and ends what the check leaves before its slot is free.
     token = uuid.uuid4().hex
-    timed_out, killed, told, ending = False, False, 0, None
-    process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, 'VENDETTA_SLOT_TOKEN': token, 'PYTHONUNBUFFERED': '1'}, start_new_session=True,
+    timed_out, killed, told, ending, waits = False, False, 0, None, ''
+    process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, 'VENDETTA_SLOT_TOKEN': token, 'VENDETTA_SLOT_SAYS': str(started), 'PYTHONUNBUFFERED': '1'}, start_new_session=True,
                                **({'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if capture else {}))
     began, own_seconds = asked, None
     try:
@@ -477,8 +477,18 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
                 break
             except subprocess.TimeoutExpired:
                 now = time.time()
-                with contextlib.suppress(OSError, ValueError):
-                    if timeout and ending is None and now - float(started.read_text()) > timeout:
+                # What tests/slot waits for, until the command writes when it started.
+                with contextlib.suppress(OSError):
+                    says = started.read_text()
+                    try:
+                        late = timeout and ending is None and now - float(says) > timeout
+                    except ValueError:
+                        late = False
+                        if says not in ('', waits):
+                            with PRINTING:
+                                print(f'(waiting for {says}: {command})', flush=True)
+                            waits = says
+                    if late:
                         relay.send(process, signal.SIGTERM)
                         timed_out, ending = True, now
                 if told < (told := relay.pass_on(process, told)):

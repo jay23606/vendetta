@@ -218,6 +218,7 @@ def leaves(directory, kind):
         alive = {name for name, pid in pids.items() if procs.alive(pid)}
         assert alive == {'kept', 'shared', 'network'} | (set() if ends else {'left'}), (kind, alive, err, time.monotonic() - began)
         assert (f'{pids["left"]} ' in err) == ends, (kind, err)
+        assert kind != 'web' or "stopped what 'sh -c " in err, err
     finally:
         for pid in pids.values():
             if procs.alive(pid):
@@ -265,6 +266,7 @@ folder, check, limit, jobs = sys.argv[1:]
 run.slot = lambda: {str(ROOT / 'tests/slot')!r}
 run.ROOT, run.MAP = Path(folder), Path(folder, "map.toml")
 run.record, run.sweep = lambda timing: None, lambda: None
+run.keep_run = lambda *_, **__: None
 run.MAP.write_text(f"[before]\\n[helpers]\\nfiles = []\\n[[test]]\\nrun = {{json.dumps(check)}}\\npaths = ['x']\\ntier = 'nightly'\\n")
 sys.argv[1:] = ["--tier", "nightly", "--run", "--jobs", jobs, "x"]
 run.run(check, True, [], timeout=float(limit)) if float(limit) else run.main()
@@ -340,6 +342,22 @@ def stuck(directory):
         assert process.returncode == -signal.SIGTERM, process.returncode
         assert 'said' in out.splitlines() and f'(killed {check!r}: ' in out, out
     freed(locks)
+
+
+def waits(directory):
+    """tests/run.py says at once what a check waits for, also when it runs several."""
+    folder, locks = directory / 'waits', directory / 'locks-waits'
+    folder.mkdir()
+    locks.mkdir()
+    with open(locks / 'integration-gate', 'a') as gate:
+        fcntl.flock(gate, fcntl.LOCK_EX)
+        with Started([sys.executable, '-c', RUN, str(folder), 'echo ran', '0', '2'], env=slot_env(locks),
+                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True) as process:
+            said = next(line for line in process.stdout if 'waiting' in line)
+            assert said == '(waiting for a test that runs alone to end: echo ran)\n', said
+            fcntl.flock(gate, fcntl.LOCK_UN)
+            out = process.stdout.read()
+            assert process.wait(timeout=PATIENCE) == 0 and 'ran' in out.splitlines(), (process.returncode, out)
 
 
 # Has a port, and is slow to end (`large`, `killed`) or has a name cut in the middle of a letter.
@@ -575,7 +593,7 @@ def checks():
                 # Not `--gate`: there `timeout` signals the command itself, twice.
                 cases += [pool.submit(cut_off, temp, f'timeout-term{again}', ['--integration']) for again in range(4)
                           if shutil.which('timeout')]
-                cases += [pool.submit(nested, temp), pool.submit(stuck, temp)]
+                cases += [pool.submit(nested, temp), pool.submit(stuck, temp), pool.submit(waits, temp)]
         for case in cases:
             case.result()
         print('PASS a slot is held until its command and what a check left ended, also when cut off, and free after')

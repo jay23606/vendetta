@@ -197,7 +197,7 @@ given() { [ $# -gt 0 ] || { echo "tests/slot: no command" >&2; exit 64; }; }
 # run CMD...: becomes the command. The locks stay with a holder (tests/fixtures/slot_hold.py) until
 # it and what it left have ended; without one nothing runs.
 # ${queue[@]+...}: macOS's bash 3.2 calls an empty array unbound under set -u.
-run() { exec python3 "$here/slot_queue.py" "$token" ${queue[@]+"${queue[@]}"} -- "$@"; }
+run() { exec python3 "$here/slot_queue.py" "$token" ${LC_CTYPE+--ctype} ${queue[@]+"${queue[@]}"} -- "$@"; }
 # A gate check that builds nothing and starts no worker, browser, or container (tests/run.py's
 # light checks: a type check, unit tests, a docs check) runs at once, in the slice, without a slot,
 # with folders of its own as an integration test's (the web's unit tests start their own mocks).
@@ -223,11 +223,6 @@ if [ "${1:-}" = "--integration" ]; then
   done
   given "$@"
   check
-  # A check run by a check runs in place, as a build does: the outer one keeps its slot until this one
-  # ends, so waiting behind one that waits for the outer would never end. The mark names the locks,
-  # as a test of tests/slot has its own.
-  nested=${VENDETTA_CHECK_HELD:-}
-  export VENDETTA_CHECK_HELD=$dir
   case "$*" in
     *isim*|*swift*|*xcodebuild*) lock=ios ;;
     # A Python check (a .py file however it is run, or pytest) is an integration test with
@@ -237,6 +232,15 @@ if [ "${1:-}" = "--integration" ]; then
     *e2e*|*playwright*|*"bun run"*) lock=web ;;
     *) lock=integration ;;
   esac
+  # A check run by one of its kind runs in place, as a build does: the outer one keeps its slot until
+  # this one ends, so waiting behind one that waits for the outer would never end. The mark names the
+  # locks' folder, as a test of tests/slot has its own, and what is held there.
+  held= inside=
+  case "${VENDETTA_CHECK_HELD:-}" in "$dir:"*) held=${VENDETTA_CHECK_HELD#"$dir:"} ;; esac
+  case " $held " in *" $lock "*) inside=1 ;; esac
+  # A resource it names is taken all the same, unless the outer one has it.
+  case " $held " in *" resource-$resource "*) resource= ;; esac
+  export VENDETTA_CHECK_HELD="$dir:$held $lock ${resource:+resource-$resource}"
   if [ "$lock" = web ]; then
     # A web check in a checkout without web/'s dependencies fails now, not after its wait.
     case "$*" in
@@ -246,16 +250,12 @@ if [ "${1:-}" = "--integration" ]; then
     if [ -f "$web/package.json" ] && [ -f "$web/scripts/deps.sh" ]; then
       sh "$web/scripts/deps.sh" || exit 1
     fi
-    [ "$nested" != "$dir" ] || run "$@"
-    # The first slot's file is `web`. Its number, once it is known, gives the ports.
-    line web web $(numbered web "${VENDETTA_WEB_SLOTS:-2}" | tail -n +2)
-    run bash -c 'off=$(( (VENDETTA_SLOT_NUMBER - 1) * 10 ))
-      export E2E_MOCK_PORT=${E2E_MOCK_PORT:-$((8798 + off))} E2E_WEB_PORT=${E2E_WEB_PORT:-$((5181 + off))} \
-        E2E_WEBKIT_PORT=${E2E_WEBKIT_PORT:-$((8796 + off))}
-      exec "$@"' ports "$@"
+    # The first slot's file is `web`.
+    [ -n "$inside" ] || line web --ports web $(numbered web "${VENDETTA_WEB_SLOTS:-2}" | tail -n +2)
+    run "$@"
   fi
   if [ "$lock" = ios ]; then
-    [ "$nested" != "$dir" ] || run "$@"
+    [ -z "$inside" ] || run "$@"
     # One iOS check at a time per checkout: its build, device data, and results share the
     # checkout's target/ios-linux (or LINUX_CHECK_OUT).
     top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
@@ -266,7 +266,10 @@ if [ "${1:-}" = "--integration" ]; then
     run "$@"
   fi
   set -- "${own[@]}" "$@"
-  [ "$nested" != "$dir" ] || run "$@"
+  if [ -n "$inside" ]; then
+    [ -z "$resource" ] || line "resource-$resource" "resource-$resource"
+    run "$@"
+  fi
   if [ "$exclusive" = 1 ]; then
     # No test runs beside it: it takes alone what they share.
     line integration --first integration-gate integration
@@ -310,8 +313,8 @@ if [ -n "$top" ] && [ -d "$top/target/debug" ]; then
 fi
 # A command run inside a slot already holds one: a second it waits for could be held by another
 # such command waiting for this one's (two `tests/config_docs.py --write` held both build slots,
-# each waiting on its own cargo test), so it runs in place; one inside a check too.
-if [ -n "${VENDETTA_SLOT_HELD:-}" ] || [ "${VENDETTA_CHECK_HELD:-}" = "$dir" ]; then
+# each waiting on its own cargo test), so it runs in place.
+if [ -n "${VENDETTA_SLOT_HELD:-}" ]; then
   run "$@"
 fi
 # A Deploy round's builds (its itest build, clippy, the release builds) take no shared slot: other
