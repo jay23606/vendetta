@@ -1034,6 +1034,44 @@ both! {
 }
 
 both! {
+    fn a_goals_turn_is_its_own_after_a_reply_and_after_an_error() {
+        let event = |payload: Value| json!({"type":"event_msg","payload":payload});
+        let reply = |text: &str| {
+            json!({"type":"response_item","payload":{"type":"message","role":"assistant",
+                "phase":"final_answer","id":text,"content":[{"type":"output_text","text":text}]}})
+        };
+        let goal = "<codex_internal_context source=\"goal\">PRIVATE</codex_internal_context>";
+        let failed = event(json!({"type":"error","message":"PRIVATE"}));
+        for (ends, shown) in [(reply("Fixed"), "Fixed"), (failed, "")] {
+            let dir = tempdir();
+            let mut codex = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+            write!(codex, "{}", codex_header("codex-goal", dir.path())).unwrap();
+            for record in [
+                event(json!({"type":"task_started","turn_id":"t1"})),
+                event(json!({"type":"user_message","message":"Fix it"})),
+                ends,
+                event(json!({"type":"task_complete","turn_id":"t1"})),
+                event(json!({"type":"task_started","turn_id":"t2"})),
+                json!({"type":"response_item","payload":{"type":"message","role":"user",
+                    "content":[{"type":"input_text","text":goal}]}}),
+                json!({"type":"response_item","payload":{"type":"function_call","name":"shell",
+                    "arguments":"{}","call_id":"c"}}),
+                reply("PRIVATE_GOAL"),
+            ] {
+                writeln!(codex, "{record}").unwrap();
+            }
+            let content = HistoryContent { responses: false, reasoning: false, hidden: true };
+            let entries = history_of("codex", "codex-goal", Some(codex.path()), 10, content);
+            let entries = entries.unwrap().unwrap();
+            let texts: Vec<_> = entries.iter().map(|entry| entry.text.as_str()).collect();
+            assert_eq!(texts, ["Fix it", shown, "", "PRIVATE_GOAL"]);
+            assert_eq!(entries[1].error, shown.is_empty());
+            assert!(entries[2].owner && entries[2].hidden && !entries[2].error);
+        }
+    }
+}
+
+both! {
     fn a_turn_without_a_prompt_is_hidden_input() {
         let dir = tempdir();
         let mut codex = tempfile::NamedTempFile::new_in(dir.path()).unwrap();

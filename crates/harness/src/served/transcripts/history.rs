@@ -193,7 +193,7 @@ fn scan_history(
     let mut step_stopped = false;
     // Input that came since: shown once the agent works on it, dropped if a prompt comes first.
     let mut woken: Option<HistoryEntry> = None;
-    // That is work by itself, not only context.
+    // That is work by itself, or opened a turn: not only context for what comes next.
     let mut woken_goes_on = false;
     // The turn is over, but the agent was given something to go on with since.
     let mut goes_on = false;
@@ -327,7 +327,7 @@ fn scan_history(
                     );
                     if stage == Stage::Over && (is_work || !goes_on) || opens {
                         woken.get_or_insert(entry);
-                        woken_goes_on |= is_work;
+                        woken_goes_on |= is_work || opens;
                     }
                     None
                 }
