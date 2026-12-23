@@ -2714,7 +2714,7 @@ than this install's `outdated`.
 
 On the link, `release publish` sends `upload {worker_id, token, release}`, the archive
 as binary messages, and `upload_end`; the coordinator keeps only a release its uploader
-signed, whose archive matches. A worker told `update {revision}` on its link fetches it
+signed, whose archive matches, and none of a [host](#hosts) a worker made (`provisioned_host`). A worker told `update {revision}` on its link fetches it
 on a connection of its own (`fetch {worker_id, token, revision}`: `release`, the archive,
 `fetch_end`), applies it apart from its worker, and sends `update_report {worker_id,
 token, revision, state, error?}`, `state` `applied`, `rolled_back`, `rollback_failed`, or

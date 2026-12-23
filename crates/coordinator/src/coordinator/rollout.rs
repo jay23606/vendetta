@@ -262,6 +262,7 @@ impl Rollouts {
                 let keys: Vec<String> = registry
                     .records()
                     .into_iter()
+                    .filter(|record| record.provisioned_by.is_none())
                     .map(|record| record.identity_pub)
                     .collect();
                 let own = self.folder(&rollout.revision, &crate::update::layout::platform());
@@ -415,6 +416,7 @@ impl Rollouts {
         release: Release,
         socket: &mut WebSocket<TcpStream>,
     ) -> Result<String> {
+        registry.refuse_provisioned(&record.id, "publishes no release")?;
         let manifest = &release.manifest;
         ensure!(
             manifest.publisher == record.identity_pub,
