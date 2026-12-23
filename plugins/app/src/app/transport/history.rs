@@ -19,12 +19,12 @@ fn joined_sends<'a>(messages: impl IntoIterator<Item = &'a wire::Message>, text:
     if !text.contains('\n') {
         return false;
     }
-    let sends: Vec<&str> = messages
+    let sends: Vec<String> = messages
         .into_iter()
         .filter(|shown| !shown.history && shown.from == Sender::Owner && shown.origin.is_none())
         .map(|shown| match (shown.kind, &shown.transcript) {
-            (Kind::Voice, Some(transcript)) => transcript.trim(),
-            _ => shown.text.trim(),
+            (Kind::Voice, Some(transcript)) => crate::app_wire::as_sent(transcript.trim()),
+            _ => crate::app_wire::as_sent(shown.text.trim()),
         })
         .collect();
     (0..sends.len()).any(|start| {

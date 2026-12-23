@@ -15,7 +15,7 @@ pub(crate) const MAX_NOTE: usize = 1000;
 const MAX_POINTS: usize = 64;
 const MAX_STROKE_WIDTH: f64 = 0.25;
 /// What the block begins with, after the owner's text and a blank line.
-pub(crate) const START: &str = "Vendetta marks: ";
+pub(crate) const START: &str = vendetta_app_wire::MARKS_START;
 const EPSILON: f64 = 1e-6;
 
 /// What the header says when the owner's message above the block was spoken.
