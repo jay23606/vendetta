@@ -55,11 +55,14 @@ The owner's rules: change them only when asked; add new ones here.
   place once it names the conversation.
 - `--vendetta-name=NAME` (one token) is given to a new root session once with
   `setSessionName`, unless it has a name.
-- The model picker: `ctx.models.list()` at each start, kept per login and source in
-  `omp-models.json` (512 each); `anthropic` is Claude, `openai-codex` ChatGPT, `google-*`
-  Google, the rest `native`. A routed provider's list is the coordinator's. A session replaces
-  only its own logins' lists, an empty one too. Each list names omp's default
-  (`DEFAULT_MODEL_PER_PROVIDER`), run by a start with no model (`agents::harnesses::login_model`).
+- The model picker: `ctx.models.list()` once per process, after omp's own refresh behind its
+  start (before that it is omp's old list), and at the end of `omp models refresh`, which
+  `src/models.rs` runs once the list is an hour old (`VENDETTA_OMP_RENEWS_MODELS`; only that
+  sets a list's `as_of_ms`). Kept per login and source in `omp-models.json` (512 each);
+  `anthropic` is Claude, `openai-codex` ChatGPT, `google-*` Google, the rest `native`. A
+  routed provider's list is the coordinator's. A session replaces only its own logins' lists,
+  an empty one too. Each list names omp's default (`DEFAULT_MODEL_PER_PROVIDER`), run by a
+  start with no model (`agents::harnesses::login_model`).
 
 ## Shared logins
 

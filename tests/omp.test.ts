@@ -1930,6 +1930,14 @@ test("omp's models are kept by the login and source they run on", async () => {
     const again = JSON.parse(readFileSync(join(dir, "omp-models.json"), "utf8"));
     expect(again.claude.own.default).toBe("anthropic/opus");
     expect(again.claude.coordinator).toEqual({ models: [{ id: "anthropic/x", name: "X" }] });
+    // Asked for at a time, each list this session has says it; a later session's list keeps it.
+    const read = () => JSON.parse(readFileSync(join(dir, "omp-models.json"), "utf8"));
+    const none = async () => ({});
+    await writeModels(dir, [], routed, none, 5);
+    expect(read().claude).toEqual({ own: again.claude.own, coordinator: { as_of_ms: 5, models: [] } });
+    expect(read().native.own).toEqual({ as_of_ms: 5, models: [] });
+    await writeModels(dir, listed, routed, none);
+    expect(read().claude.coordinator).toMatchObject({ as_of_ms: 5, models: [{ id: "anthropic/sonnet" }, { id: "anthropic/opus" }] });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -1948,13 +1956,54 @@ test("omp offers its session's models to Vendetta's picker", async () => {
   delete global[ownerKey];
   const f = await interactiveFixture();
   try {
-    (f.ctx as Record<string, unknown>).models = { list: () => [{ provider: "openai", id: "fixture", name: "Fixture" }] };
-    await f.switchSession("listed");
+    await f.emit("session_shutdown");
+    let id = "cached";
+    let settle = () => {};
+    const ctx = f.ctx as Record<string, any>;
+    ctx.models = { list: () => [{ provider: "openai", id, name: "Fixture" }] };
+    ctx.modelRegistry.awaitInitialBackgroundRefresh = () => new Promise<void>(resolve => { settle = resolve; });
+    await f.emit("session_start");
     const path = join(f.dir, "vendetta", "omp-models.json");
+    const native = () => JSON.parse(readFileSync(path, "utf8")).native;
+    // omp starts on the list it kept, and asks for a newer one behind that.
+    await delay(20); // sleep-ok: nothing is written until omp's own list is renewed
+    expect(existsSync(path)).toBe(false);
+    id = "renewed";
+    settle();
     for (let i = 0; i < 200 && !existsSync(path); i++) await delay(10);
-    expect(JSON.parse(readFileSync(path, "utf8")).native)
-      .toEqual({ own: { models: [{ id: "openai/fixture", name: "Fixture" }] } });
+    expect(native()).toEqual({ own: { models: [{ id: "openai/renewed", name: "Fixture" }] } });
+    // A process that has run for days does not put its old list back.
+    id = "days-old";
+    ctx.modelRegistry.awaitInitialBackgroundRefresh = async () => {};
+    await f.switchSession("later");
+    await delay(20); // sleep-ok: nothing more is written
+    expect(native().own.models[0].id).toBe("openai/renewed");
   } finally { await f.close(); global[ownerKey] = owner; }
+});
+
+test("omp asked for its models by Vendetta writes them with no session, and only then", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "vendetta-omp-renews-"));
+  const previous = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = dir;
+  const handlers = new Map<string, Function>();
+  const api = { on: (event: string, handler: Function) => handlers.set(event, handler) };
+  const ctx = { cwd: dir, sessionManager: { getSessionId: () => "memory" }, models: { list: () => [{ provider: "openai", id: "new", name: "New" }] } };
+  const path = join(dir, "vendetta", "omp-models.json");
+  try {
+    extension(api as unknown as Parameters<typeof extension>[0]);
+    await handlers.get("session_shutdown")!({}, ctx);
+    expect(existsSync(path)).toBe(false);
+    process.env.VENDETTA_OMP_RENEWS_MODELS = "1";
+    const before = Date.now();
+    await handlers.get("session_shutdown")!({}, ctx);
+    const { own } = JSON.parse(readFileSync(path, "utf8")).native;
+    expect(own.models).toEqual([{ id: "openai/new", name: "New" }]);
+    expect(own.as_of_ms).toBeGreaterThanOrEqual(before);
+  } finally {
+    delete process.env.VENDETTA_OMP_RENEWS_MODELS;
+    if (previous === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("omp says a deploy replaced its extension only when nothing is typed", async () => {
