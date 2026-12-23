@@ -6,8 +6,17 @@ machine to run it: [machine-setup.md](machine-setup.md); build costs: [build-spe
 
 ## What it runs
 
-The header of `tests/run.py` says how it narrows the Rust and web checks to the change; beside them
-run `tests/agents_docs.py` and the light scripts at `tier = "gate"`.
+- `rustfmt --check` on the changed Rust files.
+- `cargo clippy --all-targets` and `tests/rust-tests --gate` on the packages holding a changed
+  file and their direct dependents. A fixture folder counts for the packages whose code names it.
+  Cargo.lock or the workspace manifest runs clippy over the workspace and no tests.
+- `--gate` is nextest's `gate` profile (`.config/nextest.toml`): every test less those marked slow,
+  which nightly runs.
+- Web: `bun run check:gate` (tsc against a debug build of the kit) and `bun run test:related FILES`
+  (an app-rendering `*.test.tsx` only when it changed itself).
+- `tests/agents_docs.py` and the light scripts at `tier = "gate"`. `run.py --check` refuses a gate
+  entry that needs an itest or release build, a fixed port, the desktop, a container or VM, isim,
+  or the e2e.
 
 Never in the gate: the `itest` build, tests that start a worker, web e2e, website or iOS builds, Podman,
 VMs. They are `tier = "nightly"`, or `"deploy"` for the smoke.
