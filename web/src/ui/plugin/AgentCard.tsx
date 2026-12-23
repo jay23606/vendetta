@@ -162,12 +162,12 @@ function allowOrDeny(asked: Message | undefined): [allow: Choice, deny: Choice] 
 
 /** A question's options or an approval's two answers, pressed on the card through the app's question path; anything more
  * opens the chat. Allow comes once all of what is `cut` was opened. */
-function Answers({ topic, asked, cut, onOpen, onPressed }: { topic?: string; asked?: Message; cut: boolean; onOpen: () => void; onPressed: () => void }) {
+function Answers({ topic, asked, cut, onOpen, onPressed }: { topic?: string; asked?: Message; cut: boolean; onOpen: () => void; onPressed: (message: string) => void }) {
   const approval = allowOrDeny(asked);
   // Allow in the place of Show all is an answer just come.
   const [held, answers] = useAnswerGuard(asked && (approval && cut ? `${asked.id}/cut` : asked.id));
   const press = (button: Choice, message: Message) => {
-    if (store.press(button, message)) onPressed();
+    if (store.press(button, message)) onPressed(message.id);
   };
   if (asked && approval) {
     const [allow, deny] = approval;
@@ -227,7 +227,8 @@ export interface CardProps {
   focused: boolean;
   onFocus: (key: string) => void;
   onConfirm: (c: Confirmation) => void;
-  onAnswered: (key: string) => void;
+  /** `message`: the one answered, which its topic may ask another after. */
+  onAnswered: (key: string, message: string) => void;
   onAction: (action: CardAction) => void;
   onNewAgent?: (project: string) => void;
 }
@@ -295,14 +296,14 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
     }
   }, [focused]);
 
-  const collapse = () => {
+  const collapse = (message: string) => {
     const el = ref.current;
-    if (!el) return onAnswered(cardKey);
+    if (!el) return onAnswered(cardKey, message);
     el.dataset.collapsing = "1";
     el.style.overflow = "hidden";
     const height = el.offsetHeight;
     const out = el.animate([{ height: `${height}px`, opacity: 1, marginBottom: "0px" }, { height: "0px", opacity: 0, marginBottom: `-${CARD_GAP}px`, paddingTop: "0px", paddingBottom: "0px" }], { duration: COLLAPSE_MS, easing: "ease-out", fill: "forwards" });
-    out.onfinish = () => onAnswered(cardKey);
+    out.onfinish = () => onAnswered(cardKey, message);
   };
 
   const reached = state !== "unknown";

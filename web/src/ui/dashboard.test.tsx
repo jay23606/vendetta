@@ -148,11 +148,13 @@ describe("desktop", () => {
     await mock(`/say?topic=t3&text=${encodeURIComponent("The changelog is tidy too.")}`);
     await waitFor(() => expect(cardEl("Release notes").querySelector(".dash-card__end")).toHaveTextContent("now"));
     expect(line()).toHaveTextContent(/^Wants to run git push origin main$/);
-    // A second request takes the card, buttons and all.
+    // A second request takes nothing from under a finger; it takes the card, buttons and all, once the first is answered.
     await mock("/command-approval?topic=t3");
+    await waitFor(() => expect(line()).toHaveTextContent(/^2 approvals · Wants to run git push origin main$/));
+    await user.click(all(".dash-answer", cardEl("Release notes"))[0]);
     await waitFor(() => expect(line()).toHaveTextContent(/^Wants to run \.\/deploy\.sh --env staging$/));
     await user.click(all(".dash-answer", cardEl("Release notes"))[0]);
-    await poll(() => presses.map((p) => p.data), (data) => expect(data).toEqual([expect.stringMatching(/^a:t3dialog\d+:allow$/)]));
+    await poll(() => presses.map((p) => p.data), (data) => expect(data).toEqual(["a:t3dialog:allow", expect.stringMatching(/^a:t3dialog\d+:allow$/)]));
   });
 
   test("an agent out of reach says so on its card, and takes no answer there", async () => {

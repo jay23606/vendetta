@@ -75,13 +75,55 @@ test("two subagents' dialogs open at once each have a card naming its subagent, 
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-subagents.png` });
   const review = cards.filter({ hasText: "Release notes review" });
   await expect(review.getByRole("button", { name: "Deny" })).not.toHaveAttribute("aria-disabled");
+  await expect(review).toHaveAccessibleName("Approval needed: subagent Release notes review, Bash, Clear the old draft");
+  const links = cards.filter({ hasText: "Link check" }).getByRole("button", { name: "Deny" });
+  const stood = (await links.boundingBox())!.y;
   await review.getByRole("button", { name: "Deny" }).click();
   await expect.poll(() => presses.length).toBe(1);
   // The main loop's and the other subagent's stay open.
   await expect(cards).toHaveCount(2);
   await expect(chat.getByTestId("approval-agent")).toHaveText(["Subagent: Link check"]);
   await expect(page.getByText(/^Working/)).toHaveCount(0);
+  await expect(chat.locator(".approval-card__line").last()).toHaveText("DeniedBash · Clear the old draft · Release notes review");
+  // The one beneath keeps its place on the screen.
+  await chatAtRest(page);
+  expect(Math.abs((await links.boundingBox())!.y - stood)).toBeLessThan(2);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-subagents-answered.png` });
+});
+
+test("Home shows each of one agent's approvals as a card naming its subagent, and counts them", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page, "#/");
+  const home = page.getByRole("main", { name: "Home" });
+  const needs = home.getByRole("region", { name: "Needs you" }).getByRole("heading").first();
+  await expect(needs).toHaveText("Needs you 3");
+  for (const call of ["review", "links"]) await fetch(`${MOCK}/command-approval?topic=t4&call=${call}`);
+  const cards = home.locator(".ask-card", { hasText: "Checkout copy" });
+  await expect(cards.getByTestId("approval-agent")).toHaveText(["Subagent: Release notes review", "Subagent: Link check"]);
+  await expect(needs).toHaveText("Needs you 5");
+  await expect(home.locator(".screen__sub")).toContainText("4 need you");
+  if (SHOTS) {
+    await cards.last().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/web-home.png` });
+  }
+});
+
+test("on the Overview the oldest approval shows first, and its answer brings the card back for the next", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const presses = sentFrames(page, ["press"]);
+  await open(page, "#/p/dashboard/overview");
+  const card = page.getByRole("group", { name: "Checkout copy" });
+  for (const call of ["review", "links"]) await fetch(`${MOCK}/command-approval?topic=t4&call=${call}`);
+  const says = card.locator(".dash-card__line.is-ask");
+  await expect(says).toHaveText("2 approvals · Subagent “Release notes review” wants to run rm -rf notes/draft && mkdir -p notes/draft");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-overview.png` });
+  await expect(card.locator('[data-answer="deny"]')).not.toHaveAttribute("aria-disabled");
+  await card.locator('[data-answer="deny"]').click();
+  await expect(says).toHaveText("Subagent “Link check” wants to run npx linkinator notes --recurse", { timeout: 4000 });
+  await expect(card.locator('[data-answer="deny"]')).not.toHaveAttribute("aria-disabled");
+  await card.locator('[data-answer="deny"]').click();
+  await expect(card.locator('[data-answer="deny"]')).toHaveCount(0);
+  expect(presses).toHaveLength(2);
 });
 
 /** Presses the first Allow once in `within` on the frame that shows it moved by `change`: the earliest a hand could. Says what the press landed on. */
