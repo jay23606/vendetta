@@ -150,8 +150,9 @@ pub enum Holds {
     /// else.
     Text,
     /// Its prompt, with something else in it; a `command`'s list takes Esc, and
-    /// one that `starts` the text asked about may be what is left of that.
-    Draft { command: bool, starts: bool },
+    /// one that `starts` the text asked about, by so many characters of it, may
+    /// be what is left of that.
+    Draft { command: bool, starts: usize },
     /// A permission prompt, which only the terminal answers.
     Approval,
     /// Anything else it shows: a menu, a question, a list.

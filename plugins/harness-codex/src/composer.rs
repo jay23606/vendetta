@@ -203,7 +203,7 @@ impl<'a> Screen<'a> {
         // The field of a view of its own stands at the edge too.
         if under
             .first()
-            .is_some_and(|line| crate::field::submits(line))
+            .is_some_and(|line| crate::field::submits(line) || crate::field::opens(line))
         {
             return None;
         }
@@ -289,32 +289,14 @@ fn scrolled(row: &str) -> String {
     solid(row.trim_end().trim_end_matches(['\u{2191}', '\u{2193}']))
 }
 
-/// Whether `mark` and the `rows` after it are the start of `text`, or as much
-/// of that start's end as a field shows of it.
-fn starts(rows: &[String], mark: &str, text: &str) -> bool {
+/// By how many characters `mark` and the `rows` after it are the start of
+/// `text`, or as much of that start's end as a field shows of it; else 0.
+fn starts(rows: &[String], mark: &str, text: &str) -> usize {
     let holds = mark.to_owned() + &rows.iter().map(|row| scrolled(row)).collect::<String>();
     let text = solid(text);
-    !holds.is_empty()
-        && (text.starts_with(&holds) || (rows.len() >= SCROLLS && text.contains(&holds)))
+    if text.starts_with(&holds) || (rows.len() >= SCROLLS && text.contains(&holds)) {
+        holds.chars().count()
+    } else {
+        0
+    }
 }
-
-fn text(cells: &[Cell]) -> String {
-    let text: String = cells.iter().map(|cell| cell.text).collect();
-    text.trim_end().to_owned()
-}
-
-/// Whether `line` is one of the rules around the composer.
-pub(crate) fn ruled(line: &str) -> bool {
-    let line = line.trim();
-    line.chars().count() > 1 && line.replace(RULE, "").is_empty()
-}
-
-/// `text` without its spaces, which wrapping changes, and what has no cell of
-/// its own.
-pub(crate) fn solid(text: &str) -> String {
-    let shown = |c: &char| !c.is_whitespace() && c.width().is_some_and(|width| width > 0);
-    text.chars().filter(shown).collect()
-}
-
-#[cfg(test)]
-pub(crate) mod tests;

@@ -250,6 +250,67 @@ fn any_other_view_is_its_text() {
     }
 }
 
+/// The transcript, whatever a message in it looks like, and a diff: closed by
+/// the key they list, as Esc goes back through the prompts there.
+#[test]
+fn a_text_over_the_whole_screen_asks_nothing() {
+    let message = "\n› 1. fix the first\n  2. fix the second\n\n";
+    let rule = "─".repeat(30);
+    for (title, keys, closes) in [
+        (
+            "T R A N S C R I P T",
+            " q close · f3 find · esc browse prompts",
+            Some('q'),
+        ),
+        (
+            "T R A N S C R I P T",
+            " q close · f3 find · esc browse prompts · → to edit next · enter to edit message",
+            Some('q'),
+        ),
+        (
+            "T R A N S C R I P T",
+            " q to quit   esc to edit prev",
+            Some('q'),
+        ),
+        ("D I F F", " x close", Some('x')),
+        ("D I F F", " ctrl + x close", None),
+    ] {
+        let screen = format!(
+            "/ {title} / / / / / / /\n{message}{rule} 100% ─\n ↑/↓ to scroll · pgup/pgdn to page\n{keys}\n"
+        );
+        let name = title.replace(' ', "");
+        let (text, key) = match read(&screen) {
+            Some(Holds::View(Blocker::Pager { text, key })) => (text, Some(key)),
+            Some(Holds::View(Blocker::Unknown { text })) => (text, None),
+            other => panic!("{other:?} on\n{screen}"),
+        };
+        assert_eq!(key, closes, "{screen}");
+        assert!(text.starts_with(&format!("{name}\n")), "{text}");
+        assert!(text.contains("2. fix the second"), "{text}");
+    }
+}
+
+/// A field that opens the next view is no composer: Esc there loses its words.
+#[test]
+fn the_editor_of_a_preset_is_a_view() {
+    for keys in [
+        "enter choose slot · esc back",
+        "enter review changes · esc back",
+    ] {
+        let editor = format!("  New preset\n\n› Review the changes\n  for safety\0\n\n  {keys}\n");
+        assert!(shows(&editor).starts_with("New preset"), "{keys}");
+    }
+    // A list under the composer keeps its text there.
+    for keys in ["enter insert · esc close", "enter/tab insert · esc close"] {
+        let screen = format!("≡\n› see @src\0\n≡\n  {keys}\n");
+        let held = read(&screen);
+        assert!(
+            matches!(held, Some(Holds::Draft { .. })),
+            "{keys}: {held:?}"
+        );
+    }
+}
+
 /// One too long keeps the title it is known by, as its rows change.
 #[test]
 fn a_long_view_keeps_its_title() {

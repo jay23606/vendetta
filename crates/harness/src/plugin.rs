@@ -572,7 +572,7 @@ pub trait Plugin: Send + Sync {
     }
 
     /// Prompts queued behind a turn are recorded as one, their texts joined
-    /// line by line (agy): a prompt then lands as a run of its lines.
+    /// line by line (agy, Codex as Esc sends them): a prompt then lands as a run of its lines.
     fn joins_queued(&self) -> bool {
         false
     }

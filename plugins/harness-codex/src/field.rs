@@ -8,6 +8,8 @@ use vendetta_harness::native::{Blocker, FieldText};
 
 /// What Enter does in one, as its last lines say it.
 const SUBMITS: &[&str] = &["enter submit", "enter to submit"];
+/// What Enter does in a list under the composer.
+const IN_COMPOSER: &[&str] = &["insert", "accept"];
 /// What stands between two keys there.
 const BETWEEN: &[&str] = &[" | ", " \u{b7} ", "   "];
 /// What 0.153.4 draws down the side of a view that is only a field, and what
@@ -20,7 +22,17 @@ pub(crate) fn submits(line: &str) -> bool {
     segments(line).any(|key| SUBMITS.iter().any(|submits| key.starts_with(submits)))
 }
 
-fn segments(line: &str) -> impl Iterator<Item = &str> {
+/// Whether `line` lists the keys of a view whose field opens the next one, not
+/// of a list under the composer, whose Enter goes on in there.
+pub(crate) fn opens(line: &str) -> bool {
+    let enter = |key: &str| {
+        key.strip_prefix("enter ")
+            .is_some_and(|does| !IN_COMPOSER.contains(&does))
+    };
+    segments(line).any(enter) && segments(line).any(|key| key.starts_with("esc "))
+}
+
+pub(crate) fn segments(line: &str) -> impl Iterator<Item = &str> {
     let mut parts = vec![line];
     for between in BETWEEN {
         parts = parts.iter().flat_map(|part| part.split(between)).collect();

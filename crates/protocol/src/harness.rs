@@ -1059,6 +1059,10 @@ impl Dialog {
     pub fn is_panel(&self) -> bool {
         matches!(self.answer, Some(DialogAnswer::Screen { panel: true, .. }))
     }
+    /// Whether `choice` closes the dialog, answering nothing.
+    pub fn cancels(&self, choice: &DialogChoice) -> bool {
+        matches!((self.answer, choice), (Some(DialogAnswer::Screen { picks, .. }), DialogChoice::Option(index)) if *index == picks)
+    }
     /// Whether `choice` leaves the dialog open, typing nothing.
     pub fn leaves(&self, choice: &DialogChoice) -> bool {
         matches!((self.answer, choice), (Some(DialogAnswer::Screen { picks, .. }), DialogChoice::Option(index)) if *index == picks + 1)
@@ -1104,6 +1108,8 @@ pub enum Blocker {
     },
     /// Anything else: the text the screen shows.
     Unknown { text: String },
+    /// The same, which `key` closes: Esc does something else there.
+    Pager { text: String, key: char },
 }
 
 /// What a dialog's field holds, against the text asked about.
@@ -1147,7 +1153,7 @@ impl Blocker {
             } if (1..=MAX_DIALOG_PICKS).contains(&options.len()) => (
                 question.clone().or(dialog.question.take()),
                 options.clone(),
-                DIALOG_CANCEL,
+                DIALOG_CANCEL.to_owned(),
             ),
             Blocker::Choice { .. } => return dialog,
             Blocker::Field {
@@ -1158,24 +1164,27 @@ impl Blocker {
                 (
                     (!lines.is_empty()).then(|| lines.join("\n")),
                     Vec::new(),
-                    DIALOG_CANCEL,
+                    DIALOG_CANCEL.to_owned(),
                 )
             }
             Blocker::Panel { name } => (
                 Some(format!("Its terminal shows {}.", panel(name))),
                 Vec::new(),
-                DIALOG_ESCAPE,
+                DIALOG_ESCAPE.to_owned(),
             ),
-            Blocker::Unknown { text } => (
+            Blocker::Unknown { text } | Blocker::Pager { text, .. } => (
                 Some(format!("Its terminal shows:\n{text}")),
                 Vec::new(),
-                DIALOG_ESCAPE,
+                match self {
+                    Blocker::Pager { key, .. } => format!("Dismiss ({key})"),
+                    _ => DIALOG_ESCAPE.to_owned(),
+                },
             ),
         };
         let picks = options.len();
-        for label in [escape, DIALOG_LEAVE] {
+        for label in [escape, DIALOG_LEAVE.to_owned()] {
             options.push(DialogOption {
-                label: label.into(),
+                label,
                 description: None,
             });
         }
@@ -1348,6 +1357,14 @@ mod dialog_tests {
         );
         assert_eq!(shown.keys(&DialogChoice::Option(0)).unwrap(), vec![Escape]);
         assert_eq!(shown.options[0].label, DIALOG_ESCAPE);
+        let pager = Blocker::Pager {
+            text: "DIFF".into(),
+            key: 'q',
+        }
+        .fill(form(DialogAnswer::Pick, &["x"]));
+        pager.validate().unwrap();
+        assert_eq!(pager.options[0].label, "Dismiss (q)");
+        assert!(pager.cancels(&DialogChoice::Option(0)) && !pager.is_panel());
         let panel = Blocker::Panel {
             name: "/mcp".into(),
         }

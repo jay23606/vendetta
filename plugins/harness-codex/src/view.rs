@@ -42,6 +42,8 @@ const COUNTS: &[(&str, &str)] = &[
 /// The first line of Codex's own screens as it starts; what is above it is its
 /// logo, which moves.
 const WELCOME: &str = "Welcome to Codex";
+/// What follows the key that closes a text over the whole screen.
+const CLOSES: &[&str] = &[" close", " to quit"];
 /// How what is left to answer ends.
 const LEFT: &str = " unanswered)";
 
@@ -52,6 +54,9 @@ pub(crate) type Row<'a> = Vec<&'a str>;
 pub(crate) fn view(drawn: &Drawn, text: &str) -> Option<Holds> {
     let screen = Screen::of(drawn);
     let rows = screen.texts();
+    if let Some(overlay) = overlay(&rows) {
+        return Some(Holds::View(overlay));
+    }
     if let Some(floating) = floating(&rows) {
         return Some(read(&floating));
     }
@@ -65,6 +70,39 @@ pub(crate) fn view(drawn: &Drawn, text: &str) -> Option<Holds> {
         return Some(Holds::View(field));
     }
     (listed.is_some() || choice(whole).is_some()).then(|| read(whole))
+}
+
+/// The transcript, a diff, or another text over the whole screen, whose first
+/// line is its title between slashes (`/ D I F F / / /`). What is in it is
+/// never asked, and only the key it lists closes it: Esc browses its prompts.
+fn overlay(rows: &[Row]) -> Option<Blocker> {
+    let lines: Vec<String> = rows.iter().map(line).collect();
+    let first = lines.iter().position(|line| !line.is_empty())?;
+    let header = &lines[first];
+    if !header.starts_with("/ ") || !header.ends_with(" /") {
+        return None;
+    }
+    let title: String = header.chars().filter(|c| !"/ ".contains(*c)).collect();
+    if title.is_empty() {
+        return None;
+    }
+    let shown: Vec<&str> = lines[first + 1..]
+        .iter()
+        .map(String::as_str)
+        .filter(|line| line.chars().any(char::is_alphanumeric))
+        .collect();
+    let last = text(&shown[shown.len().saturating_sub(VIEW_LINES)..]);
+    let text = format!("{title}\n{last}");
+    let closes = |key: &str| {
+        let key = CLOSES.iter().find_map(|closes| key.strip_suffix(closes))?;
+        let mut only = key.chars();
+        only.next().filter(|_| only.next().is_none())
+    };
+    let key = keys_lines(&lines).find_map(|at| crate::field::segments(&lines[at]).find_map(closes));
+    Some(match key {
+        Some(key) => Blocker::Pager { text, key },
+        None => Blocker::Unknown { text },
+    })
 }
 
 pub(crate) fn line(row: &Row) -> String {

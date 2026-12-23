@@ -12,7 +12,7 @@ pub(crate) mod transcripts;
 mod usage;
 mod watch;
 
-pub use fates::input_digest;
+pub use fates::{input_digest, input_lines};
 pub use sessions::find_session;
 pub use titles::TitleIndex;
 

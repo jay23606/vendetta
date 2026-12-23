@@ -356,6 +356,11 @@ impl Plugin for Codex {
         value["type"] == "event_msg" && value["payload"]["type"] == "turn_aborted"
     }
 
+    /// Esc has a turn end at once for all that waited behind it.
+    fn joins_queued(&self) -> bool {
+        true
+    }
+
     fn history_text(&self, value: &Value) -> Option<String> {
         questions::answered(&self.user_text(value)?)
     }

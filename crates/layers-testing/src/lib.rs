@@ -334,9 +334,13 @@ impl Plugin for Keyed {
             Some(own) if own == text => Holds::Text,
             Some(own) => Holds::Draft {
                 command: own.starts_with('/'),
-                starts: text.starts_with(own),
+                starts: text.strip_prefix(own).map_or(0, |_| own.len()),
             },
             None if shown.starts_with("approve") => Holds::Approval,
+            None if shown.starts_with("pages") => Holds::View(Blocker::Pager {
+                text: shown,
+                key: 'q',
+            }),
             None => {
                 let mut view = Screened.blocker(&shown.replace("\u{203a} ", ""))?;
                 if let Blocker::Choice {
