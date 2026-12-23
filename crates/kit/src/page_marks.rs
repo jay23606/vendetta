@@ -6,7 +6,7 @@
 use crate::ui::Page;
 use serde_json::Value;
 use std::{collections::HashMap, fmt::Write as _};
-use vendetta_app_wire::{LINE_BREAKS, PageMark, PageMarkShown, quoted_json as json};
+use vendetta_app_wire::{PageMark, PageMarkShown, quoted_json as json, single_line};
 
 pub const MAX_MARKS: usize = 20;
 pub const MAX_NOTE: usize = 1000;
@@ -24,15 +24,6 @@ const MAX_BLOCK: usize = 64 * 1024;
 pub struct Resolved {
     pub shown: Vec<PageMarkShown>,
     pub block: String,
-}
-
-fn single_line(text: &str) -> String {
-    text.chars()
-        .map(|ch| match ch.is_control() || LINE_BREAKS.contains(&ch) {
-            true => '?',
-            false => ch,
-        })
-        .collect()
 }
 
 /// A line of a node's `lines`: a text, or `[tag, text]`.

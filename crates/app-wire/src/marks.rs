@@ -19,6 +19,16 @@ pub fn quoted_json(text: &str) -> String {
     json
 }
 
+/// `text` on one line: `?` for each of [`LINE_BREAKS`] and control characters.
+pub fn single_line(text: &str) -> String {
+    text.chars()
+        .map(|ch| match ch.is_control() || LINE_BREAKS.contains(&ch) {
+            true => '?',
+            false => ch,
+        })
+        .collect()
+}
+
 /// What a cue mark suggests doing to its cue.
 #[typeshare]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

@@ -263,7 +263,7 @@ pub(super) fn with_references(
             }
             _ => bail!("Invalid mention"),
         };
-        let line = format!("- @{name}: {reference}");
+        let line = wire::single_line(&format!("- @{name}: {reference}"));
         if !name.is_empty() && names(text, &name) && !lines.contains(&line) {
             lines.push(line);
         }
