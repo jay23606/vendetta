@@ -244,19 +244,8 @@ pub fn run(
             app.worker_outdated = bg
                 .worker_outdated
                 .load(std::sync::atomic::Ordering::Relaxed);
-            if !matches!(
-                app.mode,
-                Mode::Jump { .. }
-                    | Mode::Kill { .. }
-                    | Mode::Stop(_)
-                    | Mode::Restart { .. }
-                    | Mode::Rename(_)
-                    | Mode::Name { .. }
-                    | Mode::Absorb { .. }
-                    | Mode::Release(_)
-                    | Mode::DeleteElsewhere(_)
-                    | Mode::ProjectFile(_)
-            ) {
+            app.settle_rows();
+            if !app.rows_held() {
                 while let Ok(schedules) = bg.schedules.try_recv() {
                     match schedules {
                         Ok((observed_at, snapshot)) => {
@@ -690,12 +679,10 @@ fn overview_outcome(
         }
         Outcome::Act(action, entry) => app.overview_action(action, entry, terminals.socket()),
         // The launch dialog, over the overview, in the project the page named.
-        Outcome::NewAgent { project, draft } => {
-            if let Some(project) = project {
-                app.select_session(&project);
-            }
-            keys::new_agent(app, launch_terminal, draft)?;
-        }
+        Outcome::NewAgent { project, draft } => match project {
+            Some(project) => keys::new_agent_in(app, launch_terminal, project, draft)?,
+            None => keys::new_agent(app, launch_terminal, draft)?,
+        },
         Outcome::Schedules => app.open_schedule_list(terminals.socket()),
         Outcome::Tasks => app.open_tasks(terminals.socket(), false),
         Outcome::Project(name) => app.open_project_named(&name),

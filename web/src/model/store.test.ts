@@ -77,9 +77,21 @@ import { persistence, writeLocal } from "./storage";
 import { AppStore, UNCONFIRMED, appLink, parseRoute, routePath } from "./store";
 import { uiBusyKey } from "./slices/ui";
 
+const made: AppStore[] = [];
+// A save a finished test still had due would count in a later test's.
+afterEach(() => {
+  for (const store of made.splice(0)) clearTimeout(store.saveTimer);
+});
+
+function newStore() {
+  const store = new AppStore();
+  made.push(store);
+  return store;
+}
+
 /** A store whose frames go to `sent` instead of a connection, and which takes frames as if from the server. */
 function connected() {
-  const store = new AppStore();
+  const store = newStore();
   const sent: Record<string, unknown>[] = [];
   Object.assign(store, { session: { send: (frame: Record<string, unknown>) => sent.push(frame) > 0, sendChecked: async (frame: Record<string, unknown>) => (sent.push(frame), "written"), nudge() {} } });
   const receive = (frame: Record<string, unknown>) => (store as unknown as { handle: (f: Record<string, unknown>) => void }).handle(frame);
@@ -311,7 +323,7 @@ describe("stopping an agent", () => {
   });
 
   it("fails offline without sending anything", async () => {
-    const store = new AppStore();
+    const store = newStore();
     expect(await store.stopAgent("t1")).toMatchObject({ kind: "failed" });
     expect(store.toast?.error).toBe(true);
     expect(store.stopping.size).toBe(0);
@@ -348,7 +360,7 @@ describe("interrupting an agent's turn", () => {
   });
 
   it("fails offline without sending anything", async () => {
-    const store = new AppStore();
+    const store = newStore();
     expect(await store.interruptAgent("t1")).toMatchObject({ kind: "failed" });
     expect(store.toast?.error).toBe(true);
     expect(store.interrupting.size).toBe(0);
@@ -459,7 +471,7 @@ describe("pages", () => {
     const refused = store.sendFromPage("t1", "hi", { blob: "b7", title: "Log" });
     receive({ type: "send_failed", client_id: refused.clientId, message: "Unknown page" });
     expect(await refused.accepted).toEqual({ kind: "failed", message: "Unknown page" });
-    const offline = new AppStore().sendFromPage("t1", "hi", { blob: "b7", title: "Log" });
+    const offline = newStore().sendFromPage("t1", "hi", { blob: "b7", title: "Log" });
     expect(await offline.accepted).toMatchObject({ kind: "failed" });
     expect(await store.sendFromPage("t1", "  ", { blob: "b7", title: "Log" }).accepted).toMatchObject({ kind: "failed" });
     expect(sent).toHaveLength(1);
@@ -633,14 +645,16 @@ describe("managers and their teams", () => {
     expect(sent[0].args).toEqual({ project: "vendetta", cwd: "/p/mux", manager: true });
   });
 
-  it("sends a manager's voice note as its request, and no photos", async () => {
+  it("sends a manager's request with its photos, or its voice note alone", async () => {
     const { store, sent } = synced();
-    const photo = { kind: "photo" as const, mime: "image/png", data: new Blob(["p"]) };
-    void store.createAgent({ project: "vendetta", cwd: "/p/mux", manager: true, members: [], attachments: [photo], voice: { kind: "voice", mime: "audio/mp4", data: new Blob(["voice"]), fileName: "note.m4a", duration: 2 } });
+    const manager = { project: "vendetta", cwd: "/p/mux", manager: true, members: [] };
+    void store.createAgent({ ...manager, task: "Crop it", attachments: [{ kind: "photo", mime: "image/png", data: new Blob(["p"]) }] });
     await vi.waitFor(() => expect(sent.length).toBe(1));
-    expect(sent[0].args).toMatchObject({ manager: true, attachments: [{ kind: "voice", mime: "audio/mp4", duration: 2 }] });
-    expect((sent[0].args as { attachments: unknown[] }).attachments).toHaveLength(1);
-    expect(sent[0].args).not.toHaveProperty("task");
+    expect(sent[0].args).toMatchObject({ manager: true, task: "Crop it", attachments: [{ kind: "photo", mime: "image/png" }] });
+    void store.createAgent({ ...manager, voice: { kind: "voice", mime: "audio/mp4", data: new Blob(["voice"]), fileName: "note.m4a", duration: 2 } });
+    await vi.waitFor(() => expect(sent.length).toBe(2));
+    expect(sent[1].args).toMatchObject({ manager: true, attachments: [{ kind: "voice", mime: "audio/mp4", duration: 2 }] });
+    expect(sent[1].args).not.toHaveProperty("task");
   });
 
   it("opens nothing for a refused create, and says why", async () => {
@@ -713,6 +727,55 @@ describe("managers and their teams", () => {
     receive({ type: "agents_result", request: second.request, action: "delete", ok: false, uncertain: false, message: "It is kept; stop keeping it first. Nothing was deleted." });
     await kept;
     expect(store.toast).toMatchObject({ text: "It is kept; stop keeping it first. Nothing was deleted.", error: true });
+  });
+
+  it("says when a deleted agent's turn may go on, naming the chat among several", async () => {
+    const { store, sent, receive } = synced();
+    const one = store.deleteAgents([{ topic: "a", title: "Alpha" }]);
+    receive({ type: "agents_result", request: sent[0].request, action: "delete", ok: true, value: { conversation_key: "k-a", continues: "Its turn may go on." } });
+    await one;
+    expect(store.toast).toMatchObject({ text: "Deleted Alpha. Its turn may go on.", warning: true, error: false });
+    const deletions = () => sent.filter((f) => f.action === "delete");
+    const several = store.deleteAgents([
+      { topic: "c", title: "Charlie" },
+      { conversationKey: "k-old", title: "Old" },
+    ]);
+    receive({ type: "agents_result", request: deletions()[1].request, action: "delete", ok: true, value: { conversation_key: "k-c", continues: "Its turn may go on." } });
+    await expect.poll(() => deletions().length).toBe(3);
+    receive({ type: "agents_result", request: deletions()[2].request, action: "delete", ok: true, value: { conversation_key: "k-old" } });
+    await several;
+    expect(store.toast).toMatchObject({ text: "Deleted 2 chats. Charlie: Its turn may go on.", warning: true });
+  });
+
+  it("keeps a refusal that says whose turn goes on as long as a warning", async () => {
+    const { store, sent, receive } = synced();
+    const deletions = () => sent.filter((f) => f.action === "delete");
+    const refuse = (request: unknown) => receive({ type: "agents_result", request, action: "delete", ok: false, uncertain: false, message: "It is kept." });
+    vi.useFakeTimers();
+    try {
+      const refused = store.deleteAgents([{ topic: "c", title: "Charlie" }]);
+      refuse(deletions()[0].request);
+      await refused;
+      expect(store.toast).toMatchObject({ text: "It is kept.", error: true });
+      vi.advanceTimersByTime(3000);
+      expect(store.toast).toBeUndefined();
+      const several = store.deleteAgents([
+        { topic: "a", title: "Alpha" },
+        { topic: "c", title: "Charlie" },
+      ]);
+      receive({ type: "agents_result", request: deletions()[1].request, action: "delete", ok: true, value: { conversation_key: "k-a", continues: "Its turn may go on." } });
+      await vi.waitFor(() => expect(deletions().length).toBe(3));
+      refuse(deletions()[2].request);
+      await several;
+      expect(store.toast).toMatchObject({ text: "Deleted 1 of 2; It is kept. Alpha: Its turn may go on.", error: true });
+      expect(store.toast?.warning).toBeUndefined();
+      vi.advanceTimersByTime(8000);
+      expect(store.toast).toBeDefined();
+      vi.advanceTimersByTime(2000);
+      expect(store.toast).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("deletes several chosen chats one at a time, in one toast", async () => {
@@ -851,7 +914,7 @@ describe("the owner's sends", () => {
 
   /** A store whose checked sends end as `delivery`. */
   function sending(delivery: string) {
-    const store = new AppStore();
+    const store = newStore();
     const checked: Record<string, unknown>[] = [];
     Object.assign(store, { session: { send: () => true, sendChecked: async (frame: Record<string, unknown>) => (checked.push(frame), delivery) } });
     (store as unknown as { handle: (f: Record<string, unknown>) => void }).handle(snapshot);
@@ -950,7 +1013,7 @@ describe("the owner's sends", () => {
   });
 
   it("upload under IDs made from their client ID, so sending again finds what Vendetta holds", async () => {
-    const store = new AppStore();
+    const store = newStore();
     const upload = vi.spyOn(store.videoUploads, "upload").mockResolvedValue();
     const video = { kind: "video" as const, mime: "video/mp4", data: new Blob(["v"]) };
     const file = { kind: "video" as const, mime: "video/mp4", data: new Blob(["w"]), upload: "kept" };
@@ -1032,7 +1095,7 @@ describe("the owner's sends", () => {
   });
 
   it("read as not sent without a session", async () => {
-    const store = new AppStore();
+    const store = newStore();
     (store as unknown as { handle: (f: Record<string, unknown>) => void }).handle(snapshot);
     const clientId = store.send("Hi", "t1")!;
     await settled();
@@ -1042,7 +1105,7 @@ describe("the owner's sends", () => {
 
 describe("network changes", () => {
   function watched() {
-    const store = new AppStore();
+    const store = newStore();
     const calls: string[] = [];
     Object.assign(store, { session: { reconnect: () => calls.push("reconnect"), down: () => calls.push("down"), probe: () => calls.push("probe"), nudge: () => calls.push("nudge") } });
     store.pathChanged({ online: true, via: "wifi" });

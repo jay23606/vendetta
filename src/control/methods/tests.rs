@@ -187,6 +187,22 @@ fn scan_at(at: std::time::Instant, server: &str) -> Arc<Scan> {
     })
 }
 
+/// An agent that asks as it starts is newer than the scan its call reuses.
+#[test]
+fn an_agent_newer_than_the_last_scan_learns_its_key() {
+    let world = crate::world::World::new();
+    let agent = world.spawn(&world.project("work"), "new");
+    let host = vendetta_agents::terminals::terminal::open(Some(world.socket.clone())).unwrap();
+    let shared = SharedScan::default();
+    shared.offer(&scan_at(std::time::Instant::now(), "before the agent"));
+    let mut control = Control::new(host)
+        .owner(Owner::Always)
+        .peer(agent.pid)
+        .sharing_scans(shared);
+    let told = crate::control::server::agent_key(&mut control, json!({})).unwrap();
+    assert_eq!(told["conversation_key"], json!(agent.key()));
+}
+
 #[test]
 fn reads_reuse_the_workers_newest_scan_while_it_is_recent() {
     vendetta_layers_testing::serve();
@@ -1625,6 +1641,8 @@ fn the_list_order_holds_live_agents_and_past_conversations_in_the_owners_order()
         json!({"conversation_key": "b", "project": "kit", "created_ms": 20}),
         json!({"conversation_key": "member", "project": "kit", "created_ms": 30, "managers": ["a"]}),
         json!({"conversation_key": "", "process_key": "loose", "project": "", "created_ms": 5}),
+        // Another person's project of the same name is a section of its own.
+        json!({"conversation_key": "theirs", "project": "kit", "created_ms": 8, "shared": {"by": "Ana"}}),
     ];
     let history = [
         // Held by a live agent: listed once, live.
@@ -1664,6 +1682,7 @@ fn the_list_order_holds_live_agents_and_past_conversations_in_the_owners_order()
                 "kit",
                 vec![("b", 0, "live"), ("a", 0, "live"), ("member", 1, "live")]
             ),
+            ("kit · Ana", vec![("theirs", 0, "live")]),
             ("", vec![("loose", 0, "live")]),
         ],
         "{shown}"

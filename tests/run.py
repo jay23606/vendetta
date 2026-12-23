@@ -20,8 +20,10 @@ With no paths, `--tier deploy` runs every gate and deploy check, `nightly` all. 
 runs every deploy check, those with `hosted = false` only when their paths match, and leaves out
 checks with `deploy = false` (the gate ran them on each branch) and `deploy = "after"` (they gate no
 server ship: the iOS app's Linux checks; `--after` runs them alone). `--hosted` leaves out those with
-`hosted = false`, which need the owner's host; `--group` keeps one nightly job's checks (run.py's
-GROUPS), `--shard K/N` the Kth of N parts of them by name. The gate and Deploy skip
+`hosted = false`, which need the owner's host; `--group` keeps one job's checks (run.py's GROUPS; give it
+again for more), `--shard K/N` the Kth of N parts of them by name. `--plan FILE` lists the checks,
+names those the change selects that a hosted gate leaves out, and writes FILE for ci.yml: the groups
+with checks, and those left (plan). The gate and Deploy skip
 `[quarantine]`'s checks, load flakes nightly still runs. A check whose `needs` is one
 program's name (`Swift`, `bwrap`) is skipped, said, where that program is not installed. A check
 that cannot run here now (every monitor asleep) prints `SKIP <why>` and exits 77: listed as
@@ -52,13 +54,15 @@ entry with `exclusive = true` alone; one whose `exclusive = "NAME"` another of i
 waits for it here, leaving its place to one that can run), the longest expected first by the timings file; the
 cargo checks wait for every build. A test's output prints when it ends. It goes on past
 failures, and stops a check running past its time limit (its entry's `timeout = SECONDS`, else three
-times its usual time and at least 30 minutes), which fails; then it runs each failed check once more, alone (outside the gate, its entry's
-`rerun` command instead when it has one: the tests that failed, not the whole suite again): one that passes is reported as a flake
+times its usual time and at least 30 minutes), which fails; then it runs each failed check once more, alone (its entry's
+`rerun` command instead when it has one: the tests that failed, not the whole suite again; a gate whose tests
+are over their time budget not at all, as it measured them again itself): one that passes is reported as a flake
 (add it to `[quarantine]` with its issue), one that fails again fails the run.
 
 The gate's budgets (docs/dev/gate.md): a light check over 20 s, or its entry's `budget`, runs again
-alone and fails the run if over there too (one that fails there is a flake); tests/rust-tests
---gate fails on a Rust test of 2 s or more. Each run is kept for the trend (tests/fixtures/trend.py),
+alone and fails the run if its own time, without its waits for a CPU or the disk, is over there too
+(tests/fixtures/own_time.py; one that fails there is a flake); tests/rust-tests
+--gate fails on a Rust test of 2 s or more likewise. Each run is kept for the trend (tests/fixtures/trend.py),
 with its checks' times in the run, not in reruns; a Deploy round (a whole `--tier deploy` run, or
 one with `--round`) ends with `slower:` lines for what grew 20% or more over the median of recent rounds.
 """
@@ -71,6 +75,7 @@ import os
 import re
 import shutil
 import shlex
+import signal
 import statistics
 import subprocess
 import sys
@@ -82,7 +87,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fixtures import gate_budget, reaper, real_harness, trend
+from fixtures import gate_budget, own_time, reaper, real_harness, relay, trend
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP = ROOT / 'tests/map.toml'
@@ -91,11 +96,12 @@ TIERS = ('gate', 'deploy', 'nightly')
 LIGHT_BEFORE = {'bun', 'web'}
 # The gate's Rust checks, which it cuts to what changed (narrow_rust).
 RUST_NARROWED = ('cargo fmt --all --check', 'tests/rust-tests', 'cargo clippy --workspace --all-targets --locked -- -D warnings')
+RUST_GATE = 'tests/rust-tests --gate'
 IMPACT_SPECS = 10
 # The lint of fixed sleeps in test code, given the change's base.
 SLEEPS = 'python3 tests/sleeps.py'
 # A light gate check (not cargo's) taking longer than this fails the gate, unless its map entry
-# gives its own `budget`; one over it runs again alone first, and fails only if over it there too.
+# gives its own `budget`; one over it runs again alone first, and fails only if its own time is over it there.
 LIGHT_BUDGET = float(os.environ.get('VENDETTA_GATE_CHECK_BUDGET') or 20)
 
 
@@ -354,7 +360,7 @@ def narrow_rust(entry, paths):
     why = f'{len(packages)} packages: {len(changed)} changed and their direct dependents'
     if clippy:
         return {**entry, 'run': f'cargo clippy --locked --all-targets{flags} -- -D warnings', 'impact': why}
-    return {**entry, 'run': entry['run'] + ' --gate' + flags,
+    return {**entry, 'run': RUST_GATE + flags,
             'impact': why + '; tests of 2 s or more run nightly (.config/nextest.toml)'}
 
 
@@ -423,6 +429,8 @@ STAMP = 'date +%s.%N' if sys.platform == 'linux' else 'python3 -c "import time; 
 # entry's `timeout = SECONDS`, else three times its usual time, at least TIMEOUT_FLOOR.
 TIMEOUT_FLOOR = 1800
 TIMED_OUT = 124
+# Seconds a check asked to end, by its limit or a signal to this process, has before it is killed.
+ENDING = float(os.environ.get('VENDETTA_TEST_ENDING_MS', '10000')) / 1000
 
 
 def time_limit(entry, seconds):
@@ -435,40 +443,58 @@ def held(entry, running):
     return isinstance(resource, str) and resource in running.values()
 
 
-def run(command, integration, timings, exclusive=False, capture=False, real_dirs=False, light=None, timeout=None):
+def run(command, integration, timings, exclusive=False, capture=False, real_dirs=False, light=None, timeout=None, own=False):
     """Runs `command` in a slot; returns its timing (`code`, `seconds`) and records it. The time
     counts from when the slot let it start, so waiting behind other checkouts is apart, as does
-    `timeout`, past which what it runs is stopped and it fails."""
+    `timeout`, past which what it runs is stopped and it fails. With `own`, its timing has its own
+    seconds too, less its waits for a CPU or the disk (tests/fixtures/own_time.py), where they can be measured.
+    Once this process is signalled it starts nothing, and what runs is sent the signal and waited for."""
+    relay.stop_if_heard()
     handle, name = tempfile.mkstemp(prefix='vendetta-run-')
     os.close(handle)
     started = Path(name)
-    marked = f'{STAMP} > {shlex.quote(str(started))}; {command}'
+    # The trap keeps bash until the command, sent the signal too, has cleaned up.
+    trap = 'trap "exit 143" TERM HUP; '
+    marked = f'{trap}{STAMP} > {shlex.quote(str(started))}; '
+    folder = tempfile.mkdtemp(prefix='vendetta-own-time-') if own else None
+    marked += shlex.join([sys.executable, own_time.__file__, folder, 'bash', '-c', trap + command]) if own else command
     flags = ['--light'] if light == 'light' else ['--gate'] if light == 'gate' else ['--integration', *([f'--exclusive={exclusive}' if isinstance(exclusive, str) else '--exclusive'] if exclusive else []),
              *(['--real-dirs'] if real_dirs else [])] if integration else []
     argv = [slot(), *flags, 'bash', '-c', marked]
     if not capture:
         print(f'\n$ {command}', flush=True)
     asked = time.time()
+    # tests/slot marks the check with it, and ends what the check leaves before its slot is free.
     token = uuid.uuid4().hex
-    timed_out = False
+    timed_out, told, ending = False, 0, None
+    process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, 'VENDETTA_SLOT_TOKEN': token, 'PYTHONUNBUFFERED': '1'}, start_new_session=True,
+                               **({'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if capture else {}))
+    began, own_seconds = asked, None
     try:
-        process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, reaper.RUN: token, 'PYTHONUNBUFFERED': '1'},
-                                   **({'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if capture else {}))
         while True:
             try:
-                output, _ = process.communicate(timeout=1)
+                output, _ = process.communicate(timeout=0.5)
                 break
             except subprocess.TimeoutExpired:
+                now = time.time()
                 with contextlib.suppress(OSError, ValueError):
-                    if timeout and not timed_out and time.time() - float(started.read_text()) > timeout:
-                        timed_out = True
-                        reaper.kill_marked(reaper.RUN, token)
+                    if timeout and ending is None and now - float(started.read_text()) > timeout:
+                        relay.send(process, signal.SIGTERM)
+                        timed_out, ending = True, now
+                if told < (told := relay.pass_on(process, told)):
+                    ending = ending or now
+                # tests/slot ends what it leaves.
+                if ending and now - ending > ENDING:
+                    relay.send(process, signal.SIGKILL)
+        relay.stop_if_heard()
+        with contextlib.suppress(OSError, ValueError):
+            began = float(started.read_text())
+        for path in Path(folder).glob('*.json') if own else ():
+            own_seconds = json.loads(path.read_text())['seconds']
     finally:
-        # What the check left running: a web server's grandchild, a tmux server it forgot.
-        left = reaper.kill_marked(reaper.RUN, token)
-    if left:
-        names = ', '.join(f'{pid} {comm}' for pid, comm in sorted(left.items()))
-        print(f'(stopped what {command!r} left running: {names})', flush=True)
+        started.unlink(missing_ok=True)
+        if own:
+            shutil.rmtree(folder, ignore_errors=True)
     code = TIMED_OUT if timed_out else process.returncode
     ended = time.time()
     if capture:
@@ -478,13 +504,10 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
             sys.stdout.flush()
     if timed_out:
         print(f'(stopped {command!r}: still running after {timeout:.0f} s, its time limit)', flush=True)
-    try:
-        began = float(started.read_text())
-    except (OSError, ValueError):
-        began = asked
-    started.unlink(missing_ok=True)
     timing = {'command': command, 'seconds': ended - began, 'waited': max(0.0, began - asked),
               'code': code, 'load': os.getloadavg()[0]}
+    if own_seconds is not None:
+        timing['own'] = own_seconds
     with PRINTING:
         timings.append(timing)
         outcome = 'ok' if code == 0 else 'skipped' if code == SKIPPED else f'exit {code}'
@@ -637,7 +660,10 @@ def gate(before):
     parser.add_argument('--trend', action='store_true', help='the last Deploy round against the rounds before it')
     parser.add_argument('--round', action='store_true', help="a Deploy round's run, kept as a round for the trend")
     parser.add_argument('--after', action='store_true', help='only the deploy checks with deploy = "after"')
-    parser.add_argument('--group', choices=GROUPS, help='only the checks of one group (nightly.yml\'s jobs)')
+    parser.add_argument('--group', choices=GROUPS, action='append',
+                        help='only the checks of this group (the jobs of ci.yml and nightly.yml); again for more')
+    parser.add_argument('--plan', metavar='FILE',
+                        help='with paths: list the checks and what a hosted gate leaves out, and write both to FILE (ci.yml)')
     parser.add_argument('--shard', type=shard, metavar='K/N', help='only the Kth of N parts of the checks, by name')
     parser.add_argument('--hosted', action='store_true', help='leave out the checks with `hosted = false`')
     parser.add_argument('paths', nargs='*')
@@ -655,6 +681,9 @@ def gate(before):
     paths = list(args.paths)
     if args.changed:
         paths += changed(args.changed)
+        if args.plan and not paths:  # a change of nothing has nothing to run
+            plan(Path(args.plan), paths, config, [], set(), 'gate')
+            return 0
     tier = 'nightly' if args.all else args.tier or 'gate'
     wanted = {'gate': {'gate'}, 'deploy': {'gate', 'deploy'}, 'nightly': set(TIERS)}[tier]
     quarantined = config.get('quarantine', {})
@@ -679,7 +708,8 @@ def gate(before):
         selected = [(entry, why) for entry, why in selected if entry['run'] not in skipped]
         for run_ in skipped:
             print(f'Quarantined, left to nightly: {run_} ({quarantined[run_]})')
-        selected = without_missing(selected)
+        if not args.plan:  # its groups run elsewhere, where the programs are
+            selected = without_missing(selected)
         chosen = {entry['run'] for entry, _ in selected}
         selected = [(entry, why) for entry, why in selected if entry.get('within') not in chosen]
         base = git('merge-base', args.changed, 'HEAD')[0] if args.changed else 'HEAD'
@@ -719,8 +749,10 @@ def gate(before):
             if entry.get('hosted') is False:
                 print(f'Skipped, not on a hosted runner: {entry["run"]}')
         selected = [(entry, why) for entry, why in selected if entry.get('hosted') is not False]
+    if args.plan:
+        plan(Path(args.plan), paths, config, [entry for entry, _ in selected], chosen, tier)
     if args.group:
-        selected = [(entry, why) for entry, why in selected if group(entry) == args.group]
+        selected = [(entry, why) for entry, why in selected if group(entry) in args.group]
     if args.shard:
         part, parts = args.shard
         selected = [pair for index, pair in enumerate(sorted(selected, key=lambda pair: pair[0]['run']))
@@ -761,26 +793,29 @@ def gate(before):
     over_budget = []
     timings = []
     began = time.time()
+    relay.listen()
     sweep()
     order_tests(selected, config)
     done = {}  # before name -> passed
     wake = threading.Condition()
 
     def builds():
-        for name in befores:
-            # Installs build nothing: no slot to wait for.
-            ok = run(config['before'][name], integration=False, timings=timings, light='light' if name in LIGHT_BEFORE else None)['code'] == 0
-            if not ok:
-                failed.append(config['before'][name])
-            with wake:
-                done[name] = ok
-                wake.notify_all()
-            if not ok:
-                break
-        with wake:
+        try:
             for name in befores:
-                done.setdefault(name, False)
-            wake.notify_all()
+                # Installs build nothing: no slot to wait for.
+                ok = run(config['before'][name], integration=False, timings=timings, light='light' if name in LIGHT_BEFORE else None)['code'] == 0
+                if not ok:
+                    failed.append(config['before'][name])
+                with wake:
+                    done[name] = ok
+                    wake.notify_all()
+                if not ok:
+                    break
+        finally:
+            with wake:
+                for name in befores:
+                    done.setdefault(name, False)
+                wake.notify_all()
 
     def light(entry):
         """'light' for a gate check that builds nothing heavy and starts no worker (no slot to wait
@@ -836,12 +871,14 @@ def gate(before):
         return None
 
     # Each test starts once its own [before] commands are built, not after all of them.
-    threading.Thread(target=builds, daemon=True).start()
+    threads = [threading.Thread(target=builds, daemon=True)]
+    threads[0].start()
     pending = [entry for entry, _ in selected]
     running = {}  # command -> its `exclusive`
-    threads = []
     with wake:
         while pending or running:
+            if relay.heard:
+                pending.clear()
             entry = ready() if len(running) < max(1, args.jobs) else None
             if entry is None:
                 if pending or running:
@@ -853,36 +890,42 @@ def gate(before):
             threads[-1].start()
     for thread in threads:
         thread.join()
-    # Each failed check once more, alone: one that then passes failed only under load.
+    relay.stop_if_heard()
+    # Each failed check once more, alone: one that then passes failed only under load. Not one that
+    # failed on its tests' time: the budget has measured those again already.
     flakes = []
     entries = {entry['run']: entry for entry, _ in selected}
-    retry = [command for command in failed if command in entries and not skipped_build(entries[command], done)]
+    codes = {timing['command']: timing['code'] for timing in timings}
+    timed = {command for command, code in codes.items() if code == gate_budget.OVER and command.startswith(RUST_GATE)}
+    retry = [command for command in failed if command in entries and not skipped_build(entries[command], done)
+             and command not in timed]
     if retry:
         print(f'\nRunning the {len(retry)} failed check{"s" * (len(retry) > 1)} again, alone:', flush=True)
     for command in retry:
         entry = entries[command]
-        # A whole run's failures alone (its entry's `rerun`), not the whole of it again.
-        again = run(entry['rerun'] if tier != 'gate' and entry.get('rerun') else command, not builds_rust_tests(entry),
+        again = run(rerun(entry, codes.get(command)), not builds_rust_tests(entry),
                     timings, exclusive=entry.get('exclusive') or True,
                     real_dirs=entry.get('dirs') == 'real', light=light(entry), timeout=time_limit(entry, usual))
         again['rerun'] = True
         if again['code'] == 0:
             failed.remove(command)
             flakes.append((command, 'failed, then passed alone'))
-    # Each check over its budget once more, alone: load stretches a check, rarely alone.
+    # Each check over its budget once more, alone, by its own time: load stretches a check's wall time.
     over = []
     if over_budget:
         print(f'\nRunning the {len(over_budget)} check{"s" * (len(over_budget) > 1)} over budget again, alone:', flush=True)
     for command in over_budget:
         entry = entries[command]
-        again = run(command, True, timings, exclusive=True, light=light(entry), timeout=time_limit(entry, usual))
+        again = run(command, True, timings, exclusive=True, light=light(entry), timeout=time_limit(entry, usual), own=True)
         again['rerun'] = True
         if again['code']:
             # It passed in the gate: a flake, as one that failed and then passed; its time alone is unknown.
             flakes.append((command, 'passed, then failed alone in its budget rerun'))
-        elif again['seconds'] > budget(entry):
+        elif (seconds := again.get('own', again['seconds'])) > budget(entry):
             failed.append(command)
-            over.append((command, again['seconds'], budget(entry)))
+            over.append((command, seconds, budget(entry)))
+        elif again['seconds'] > budget(entry):
+            print(gate_budget.not_judged(command, again['seconds'], seconds))
     summary(timings)
     sweep()
     ran = [entry for entry, _ in selected if entry['run'] not in skipped_now]
@@ -916,17 +959,50 @@ def missing_program(entry):
     return None if any(shutil.which(command) for command in commands) else needs
 
 
-# The nightly workflow's jobs (.github/workflows/nightly.yml), one group each.
-GROUPS = ('rust', 'web', 'vm', 'containers', 'desktop', 'other')
+# The jobs of .github/workflows/{ci,nightly}.yml, a group or two each.
+GROUPS = ('lint', 'rust', 'web', 'vm', 'containers', 'desktop', 'other')
+
+
+def left_out(paths, config, chosen, tier):
+    """The checks changing `paths` selects that a hosted run of `tier` leaves out, by who runs them:
+    `here` (of this tier, but only the owner's host can: whoever merges), `deploy`, or `nightly`."""
+    left = {'here': [], 'deploy': [], 'nightly': []}
+    for entry, _ in select(paths, config):
+        run_, own = entry['run'], entry.get('tier', 'gate')
+        if not entry['paths'] or entry.get('within') in chosen:
+            continue
+        if run_ in config.get('quarantine', {}):
+            left['nightly'].append(run_)
+        elif TIERS.index(own) > TIERS.index(tier):
+            left[own].append(run_)
+        elif entry.get('hosted') is False:
+            left['here'].append(run_)
+    return left
+
+
+def plan(file, paths, config, selected, chosen, tier):
+    """Writes what ci.yml's jobs need to `file`: `groups` with a check to run, and the checks left out
+    (left_out), which it names too."""
+    left = left_out(paths, config, chosen, tier)
+    file.write_text(json.dumps({'groups': [name for name in GROUPS if any(group(entry) == name for entry in selected)],
+                                **left}) + '\n')
+    for title, runs in (("To run on the owner's host before merging", left['here']), ('Left to Deploy', left['deploy']),
+                        ('Left to nightly', left['nightly'])):
+        if runs:
+            print(f'{title}:')
+            for run_ in runs:
+                print(f'  {run_}')
 
 
 def group(entry):
-    """The nightly job a check runs in: the Rust checks, the web's and website's, the VMs (KVM),
-    the containers (the sandbox image, rootless Podman), the desktop (Kitty), or the rest."""
+    """The job a check runs in: rustfmt and clippy, the other Rust checks, the web's and website's, the
+    VMs (KVM), the containers (the sandbox image, rootless Podman), the desktop (Kitty), or the rest."""
     run = entry['run']
+    if run.startswith(('cargo fmt', 'rustfmt', 'cargo clippy')):
+        return 'lint'
     if run.startswith(('cargo ', 'tests/rust-tests', 'swift ')):
         return 'rust'
-    if run.startswith(('cd web', 'cd website', 'bun ', 'node ')):
+    if run.startswith(('cd web', 'cd website', 'bun ', 'node ')) and not run.startswith('node tests/'):
         return 'web'
     if entry.get('exclusive') == 'kvm' or '/dev/kvm' in entry.get('needs', ''):
         return 'vm'
@@ -1000,13 +1076,23 @@ def print_trend():
     return 0
 
 
+def rerun(entry, code=None):
+    """What runs a check that failed with `code` again: its entry's `rerun` with its flags (--gate,
+    -p PACKAGE), which runs a whole run's failures alone; all of it without one, or when the run was
+    stopped at its time limit, with tests it had not reached."""
+    whole = entry['run']
+    if code == TIMED_OUT:
+        return whole
+    return whole.replace(RUST_GATE, f'{RUST_GATE} --failed', 1) if whole.startswith(RUST_GATE) else entry.get('rerun', whole)
+
+
 def budget(entry):
     """A light gate check's budget in seconds: its map entry's `budget`, or LIGHT_BUDGET."""
     return float(entry.get('budget', LIGHT_BUDGET))
 
 
 def over_budget_message(over):
-    lines = ['Over the gate\'s budget, in the gate and again alone:']
+    lines = ['Over the gate\'s budget, in the gate and again alone, by its own time (waits for a CPU or the disk left out):']
     lines += [f'  {seconds:.1f} s of {limit:g} s: {command}' for command, seconds, limit in over]
     lines += ['Every member\'s gate runs these. Make each faster: wait on events instead of fixed sleeps, shorten',
               'the timers it waits out (VENDETTA_TEST_<NAME>_MS), start less. Or move it to nightly: tier = "nightly"',
@@ -1028,6 +1114,8 @@ def main():
         for name in real_harness.changed(before):
             print(f'failed: a check changed {name}, which no test may touch (tests/fixtures/real_harness.py)',
                   file=sys.stderr)
+        if relay.heard:
+            relay.end(relay.heard[0])
         raise
 
 

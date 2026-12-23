@@ -8,9 +8,12 @@ exception, Ctrl-C, or SIGKILL, the pipe closes, and the reaper stops every proce
 carries the token. A process started with a scrubbed environment carries no token, so the
 test still stops what it started in `finally`; the reaper is for what that misses.
 
+`at_end(COMMAND)` has a second such process run COMMAND once the test is gone, for what outlives
+its processes: containers, their volumes and network (tests/fixtures/cluster.py).
+
 `kill_marked(name, token)` stops every process whose environment has `name=token`; the test
-runner marks each check with `VENDETTA_TEST_RUN`, which tests leave alone, and stops what
-remains when it ends.
+slots (tests/slot) mark each check with `VENDETTA_TEST_RUN`, which tests leave alone, and stop
+what remains when it ends, but the `SHARED` ones.
 
 `sweep()` stops the tmux servers whose `-S` socket, and the SSH master connections whose
 control socket, lies under a /tmp/vendetta-* or /tmp/vt-* folder that no longer exists:
@@ -21,7 +24,8 @@ worker reach a host over SSH ends its masters itself (`end_ssh_masters`).
 
     python3 tests/fixtures/reaper.py sweep   lists and stops those servers and masters
 
-Processes are read from /proc; without it (macOS) from `ps` (tests/fixtures/procs.py).
+Processes are read from /proc; without it (macOS) from `ps` (tests/fixtures/procs.py),
+which shows no environment, so no mark, of macOS's own programs.
 """
 
 import os
@@ -43,6 +47,15 @@ except ImportError:
 
 OWNER = 'VENDETTA_TEST_OWNER'
 RUN = 'VENDETTA_TEST_RUN'
+# Daemons one command starts and other checkouts' use from then on (the compile cache's server,
+# GnuPG's, libvirt's, rootless Podman's network and pause processes), and what serves one container
+# (conmon, rootlessport): that ends with the container, which who started it removes.
+SHARED = {'sccache', 'gpg-agent', 'keyboxd', 'scdaemon', 'dirmngr',
+          'libvirtd', 'virtqemud', 'virtlogd', 'virtlockd', 'virtnetworkd', 'virtstoraged',
+          'catatonit', 'conmon', 'rootlessport', 'aardvark-dns', 'slirp4netns', 'pasta'}
+
+# Seconds from SIGTERM to SIGKILL.
+GRACE = float(os.environ.get('VENDETTA_TEST_GRACE_MS', '3000')) / 1000
 
 # The write end of the reaper's pipe, held open for this process's life.
 _pipe = None
@@ -55,27 +68,44 @@ def start():
     if _pipe is not None:
         return
     token = uuid.uuid4().hex
+    _pipe = _watch('reap', OWNER, token)
+    os.environ[OWNER] = token
+
+
+def _watch(*words):
+    """Starts a detached `reaper.py WORDS` that acts once the pipe whose write end this returns
+    closes: once this process and its forks are gone."""
     read, write = os.pipe()
-    env = {key: value for key, value in os.environ.items() if key not in (OWNER, RUN)}
-    subprocess.Popen([sys.executable, '-I', __file__, 'reap', OWNER, token], pass_fds=(read,),
-                     env={**env, 'VENDETTA_REAPER_FD': str(read)}, start_new_session=True,
+    subprocess.Popen([sys.executable, '-I', __file__, *words], pass_fds=(read,),
+                     env={**unmarked(), 'VENDETTA_REAPER_FD': str(read)}, start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      close_fds=True).wait()
     os.close(read)
     # Not inherited across exec, so only this process and its forks hold the pipe open.
     os.set_inheritable(write, False)
-    _pipe = write
-    os.environ[OWNER] = token
+    return write
+
+
+def unmarked():
+    """The environment without the marks a test's processes are stopped by."""
+    return {key: value for key, value in os.environ.items() if key not in (OWNER, RUN)}
+
+
+def at_end(command):
+    """Runs `command` once this process and its forks are gone, however they end."""
+    _watch('then', *command)
 
 
 def _marked(name, token):
+    """The command name of each process marked so, by PID, less the shared ones."""
     if not procs.PROCFS:
         word = f'{name}={token}'
-        return [pid for pid, words in procs.listed(environ=True) if word in words[1:]]
+        return {pid: comm for pid, words in procs.listed(environ=True)
+                if word in words[1:] and (comm := procs.comm(words)) not in SHARED}
     marker = f'{name}={token}'.encode()
     me = os.getpid()
     uid = os.getuid()
-    found = []
+    found = {}
     for entry in os.scandir('/proc'):
         if not entry.name.isdigit() or int(entry.name) == me:
             continue
@@ -84,43 +114,53 @@ def _marked(name, token):
                 continue
             with open(f'/proc/{entry.name}/environ', 'rb') as file:
                 environ = file.read()
+            if marker not in environ.split(b'\0'):
+                continue
+            comm = Path(f'/proc/{entry.name}/comm').read_text(errors='replace').strip()
+            called = os.path.basename(Path(f'/proc/{entry.name}/cmdline').read_bytes().split(b'\0')[0]).decode(errors='replace')
         except OSError:
             continue
-        if marker in environ.split(b'\0'):
-            found.append(int(entry.name))
+        # Podman's pasta runs as `passt.avx2`, called `pasta`; a passt called so is a test VM's own.
+        if not {comm, called} & SHARED:
+            found[int(entry.name)] = comm
     return found
 
 
-def kill_marked(name, token, grace=3.0):
-    """Stops every process of this user whose environment has `name=token`: SIGTERM, then
-    SIGKILL after `grace` seconds. Returns the command name of each process it signalled, by PID."""
-    signalled = {}
-    deadline = time.monotonic() + grace
+def kill_marked(name, token, grace=GRACE):
+    """Stops every process of this user whose environment has `name=token`: SIGTERM once,
+    as a second one cuts some programs' cleaning up short, then SIGKILL `grace` seconds later.
+    Returns the command name of each process it signalled, by PID, once they have ended and what they
+    held is free. After `grace` twenty times over, a minute, it names those that do not end, or that
+    something without the mark keeps starting, and leaves them."""
+    signalled, asked, killed, began = {}, {}, {}, None
     while True:
-        if procs.PROCFS:
-            pids = _marked(name, token)
-        else:
-            found = {pid: procs.comm(words) for pid, words in procs.listed(environ=True)
-                     if f'{name}={token}' in words[1:]}
-            pids = list(found)
-            for pid, comm in found.items():
-                signalled.setdefault(pid, comm)
-        if not pids:
-            return signalled
-        number = signal.SIGTERM if time.monotonic() < deadline else signal.SIGKILL
-        for pid in pids:
-            if pid not in signalled:
-                try:
-                    signalled[pid] = Path(f'/proc/{pid}/comm').read_text().strip()
-                except OSError:
-                    signalled[pid] = '?'
+        found = _marked(name, token)
+        # Each has its own time: `ps` can take seconds on a loaded Mac, and miss one at first.
+        now = time.monotonic()
+        if began is None:
+            # One of these may have had the mark. Others that are not to be read have not: a container's, the session's.
+            began, ending = now, procs.ending()
+        # One that is ending shows no mark, and still has its ports.
+        left = {pid: comm for pid, comm in signalled.items() if pid not in found and procs.alive(pid)} | found
+        if not left and not (now - began <= grace and any(map(procs.alive, ending))):
+            break
+        if now - began > 20 * grace:
+            print(f'gave up on processes that do not end or keep coming: {", ".join(sorted(set(left.values())))}', file=sys.stderr)
+            break
+        for pid, comm in found.items():
+            if pid not in asked:
+                number, asked[pid] = signal.SIGTERM, now
+            elif pid not in killed and now - asked[pid] >= grace:
+                number, killed[pid] = signal.SIGKILL, now
+            else:
+                continue
+            signalled[pid] = comm
             try:
                 os.kill(pid, number)
             except OSError:
                 pass
-        if number == signal.SIGKILL and time.monotonic() > deadline + 2:
-            return signalled
         time.sleep(0.1)
+    return signalled
 
 
 def _tmux_socket(argv):
@@ -158,7 +198,7 @@ def _sockets():
         try:
             if entry.stat().st_uid != uid:
                 continue
-            comm = Path(f'/proc/{entry.name}/comm').read_text().strip()
+            comm = Path(f'/proc/{entry.name}/comm').read_text(errors='replace').strip()
             if comm not in ('tmux: server', 'ssh'):
                 continue
             argv = [os.fsdecode(word) for word in
@@ -193,20 +233,16 @@ def ssh_masters(folder):
 
 
 def _stop(pids, grace=3.0):
-    """SIGTERM, then SIGKILL to those still running after `grace` seconds."""
-    for pid in pids:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            pass
-    deadline = time.monotonic() + grace
-    while time.monotonic() < deadline and any(procs.alive(pid) for pid in pids):
-        time.sleep(0.1)
-    for pid in pids:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except OSError:
-            pass
+    """SIGTERM, then SIGKILL to those still running after `grace` seconds, which have as long to end."""
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        for pid in pids:
+            try:
+                os.kill(pid, number)
+            except OSError:
+                pass
+        deadline = time.monotonic() + grace
+        while (pids := [pid for pid in pids if procs.alive(pid)]) and time.monotonic() < deadline:
+            time.sleep(0.1)
 
 
 def end_ssh_masters(folder, grace=5.0):
@@ -218,7 +254,7 @@ def end_ssh_masters(folder, grace=5.0):
         subprocess.run(['ssh', '-F', '/dev/null', '-o', f'ControlPath={socket}', '-O', 'exit', 'fixture'],
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False)
     deadline = time.monotonic() + grace
-    while time.monotonic() < deadline and ssh_masters(folder):
+    while time.monotonic() < deadline and (any(procs.alive(pid) for pid, _ in found) or ssh_masters(folder)):
         time.sleep(0.1)
     stopped = ssh_masters(folder)
     _stop([pid for pid, _ in stopped])
@@ -248,25 +284,29 @@ def sweep(verbose=False):
     return [(pid, socket) for pid, socket, _ in found]
 
 
-def _reap(name, token):
-    read = int(os.environ['VENDETTA_REAPER_FD'])
+def _until_gone():
+    """Returns once every holder of the pipe's other end is gone."""
+    read = int(os.environ.pop('VENDETTA_REAPER_FD'))
     while True:
         try:
             if not os.read(read, 1):
                 break
         except InterruptedError:
             continue
-    kill_marked(name, token)
 
 
 if __name__ == '__main__':
-    if sys.argv[1:2] == ['reap']:
+    if sys.argv[1:2] in (['reap'], ['then']):
         # Detached, so the test has no child of its own to account for.
         if os.fork():
             os._exit(0)
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        _reap(*sys.argv[2:4])
+        _until_gone()
+        if sys.argv[1] == 'reap':
+            kill_marked(*sys.argv[2:4])
+        else:
+            os.execvp(sys.argv[2], sys.argv[2:])
     elif sys.argv[1:] == ['sweep']:
         if not sweep(verbose=True):
             print('no orphaned fixture tmux servers or SSH masters')

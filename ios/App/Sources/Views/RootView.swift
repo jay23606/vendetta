@@ -36,6 +36,8 @@ struct RootView: View {
                 }
             }
             .fullScreenCover(item: newAgentAsk) { ask in NewChatScreen(project: ask.project, draft: ask.draft).environment(model) }
+            .onChange(of: model.sharesCame, initial: true) { model.openShared() }
+            .onChange(of: model.coverAsked) { _, asked in if !asked { model.openSharedAfterLink() } }
             .sheet(item: forwardAsk) { ask in ForwardSheet(draft: ask.draft).environment(model) }
             .sheet(item: snoozeAsk) { SnoozeSheet(pick: $0).environment(model) }
             .fullScreenCover(item: pageViewAsk) { view in AppPageScreen(view: view).environment(model) }
@@ -160,6 +162,13 @@ struct RootView: View {
             // (TOPIC "root" for the root chat), as the notification center hands it over.
             if VendettaApp.testing, url.scheme == "vendetta", url.host() == "mock-push-tap" {
                 model.openPush(UITestScenario.pushTap(url.lastPathComponent, fleet: url.query()))
+                return true
+            }
+            // vendetta://mock-share/NAME: another app shares a text file of that name for a new chat.
+            if VendettaApp.testing, url.scheme == "vendetta", url.host() == "mock-share" {
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
+                try? Data("Shared".utf8).write(to: file)
+                model.receiveShared(file)
                 return true
             }
             // vendetta://mock-previews: every official app's preview, as a gallery draws them.
@@ -401,7 +410,7 @@ struct ToastView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .accessibilityIdentifier("toast")
                 .task(id: toast.id) {
-                    try? await Task.sleep(nanoseconds: toast.isWarning ? 6_000_000_000 : 2_600_000_000)
+                    try? await Task.sleep(for: .seconds(toast.shownFor))
                     // A newer toast cancels this one's wait; it must not clear the newer one.
                     guard !Task.isCancelled else { return }
                     withAnimation(.snappy) { model.toast = nil }

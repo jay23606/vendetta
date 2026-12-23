@@ -319,7 +319,12 @@ pub(super) fn delete_agent(shared: &Shared, conversation: &str) -> Result<Value>
         bail!("{reason}. Nothing was deleted.");
     }
     ensure!(reply["deleted"] == true, "Invalid deletion receipt");
-    Ok(json!({"conversation_key": reply["agent"]}))
+    let mut deleted = json!({"conversation_key": reply["agent"]});
+    // Why what it was doing goes on without it.
+    if reply["continues"].is_string() {
+        deleted["continues"] = reply["continues"].clone();
+    }
+    Ok(deleted)
 }
 
 /// A new agent's first message, checked: its caption, its photos (also in
@@ -354,7 +359,13 @@ pub(super) fn create_with_attachments(
         "A new agent's first message has no marks"
     );
     ensure!(attachments.len() <= 10, "At most ten attachments");
-    let text = args["prompt"]
+    // A manager's first message is its request.
+    let words = if args["manager"] == true {
+        "task"
+    } else {
+        "prompt"
+    };
+    let text = args[words]
         .as_str()
         .filter(|text| !text.trim().is_empty())
         .map(str::to_owned);
@@ -364,10 +375,6 @@ pub(super) fn create_with_attachments(
     ensure!(
         !voice || (attachments.len() == 1 && text.is_none()),
         "A voice note must be sent on its own"
-    );
-    ensure!(
-        args["manager"] != true || voice,
-        "A manager's first message is its request: text or one voice note"
     );
     ensure!(
         attachments
