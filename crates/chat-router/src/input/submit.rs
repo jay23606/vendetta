@@ -390,7 +390,7 @@ impl Router {
                 );
             }
             let author = if reply.owner { "the user" } else { "the agent" };
-            let quote = serde_json::to_string(&quote)?;
+            let quote = vendetta_app_wire::quoted_json(&quote);
             if number == 0 {
                 prompt = format!(
                     "Replied-to message from {author} (quoted context):\n{quote}\n\nCurrent message:\n{prompt}"
