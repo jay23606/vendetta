@@ -6,7 +6,7 @@ pub mod config;
 pub mod fetch;
 pub mod index;
 pub mod record;
-use crate::{git_ssh, source};
+use crate::source;
 
 use anyhow::{Context, Result, bail};
 use std::{
@@ -33,9 +33,6 @@ pub fn run(argv: &[String], cwd: Option<&Path>, limit: Duration, quiet: bool) ->
         .args(args)
         .stdin(std::process::Stdio::null())
         .env("GIT_TERMINAL_PROMPT", "0");
-    if let Some(ssh) = git_ssh::command() {
-        command.env(git_ssh::VARIABLE, ssh);
-    }
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
@@ -143,12 +140,10 @@ mod tests {
     #[test]
     fn a_command_stays_in_the_group_that_runs_it() {
         let temp = tempfile::tempdir().unwrap();
-        let script = "ps -o pgid= -p $$ >group; printf %s \"$GIT_SSH_COMMAND\" >ssh";
-        let argv = ["/bin/sh", "-c", script].map(str::to_owned);
+        let argv = ["/bin/sh", "-c", "ps -o pgid= -p $$ >group"].map(str::to_owned);
         run(&argv, Some(temp.path()), Duration::from_secs(60), false).unwrap();
-        let read = |name: &str| std::fs::read_to_string(temp.path().join(name)).unwrap();
+        let group = std::fs::read_to_string(temp.path().join("group")).unwrap();
         // SAFETY: getpgrp has no failure mode and reads no memory.
-        assert_eq!(read("group").trim(), unsafe { libc::getpgrp() }.to_string());
-        assert_eq!(read("ssh"), git_ssh::command().unwrap_or_default());
+        assert_eq!(group.trim(), unsafe { libc::getpgrp() }.to_string());
     }
 }

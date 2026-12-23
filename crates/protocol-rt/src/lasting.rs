@@ -50,22 +50,28 @@ impl LastingChild {
             return;
         }
         // Held from before it is told: what it leaves as it ends is no descendant.
-        let started = stopped(self.0.id());
-        for process in &started {
+        let started = self.stopped();
+        for process in started.values() {
             let _ = process.terminate();
             let _ = process.resume();
         }
         let _ = self.wait_until(Instant::now() + grace);
-        for process in &started {
+        // Looked for again: those that go on may have started others since.
+        for process in stopped(started).values() {
             let _ = process.kill();
         }
+    }
+
+    fn stopped(&self) -> HashMap<u32, Pinned> {
+        let root = self.0.id();
+        stopped(Pinned::pin(root).map(|it| (root, it)).into_iter().collect())
     }
 }
 
 impl Drop for LastingChild {
     fn drop(&mut self) {
         if self.runs() {
-            for process in stopped(self.0.id()) {
+            for process in self.stopped().values() {
                 let _ = process.kill();
             }
             let _ = self.0.kill();
@@ -74,26 +80,29 @@ impl Drop for LastingChild {
     }
 }
 
-/// `root`, not waited for yet, and every process that descends from it, each
+/// Those `held` that still run and every process that descends from them, each
 /// stopped, so none starts another while the rest are looked for.
-fn stopped(root: u32) -> Vec<Pinned> {
+fn stopped(mut held: HashMap<u32, Pinned>) -> HashMap<u32, Pinned> {
     /// One that cannot be stopped, as another user's, may start more for ever.
     const LONGEST: Duration = Duration::from_secs(5);
     let started = Instant::now();
-    let mut held = HashMap::new();
-    let hold = |held: &mut HashMap<u32, Pinned>, pid: u32, parent: Option<u32>| {
+    // The pid of one that is gone may be another's by now.
+    held.retain(|_, process| {
+        let stopped = process.stop().map_err(|error| error.raw_os_error());
+        stopped != Err(Some(libc::ESRCH))
+    });
+    let hold = |held: &mut HashMap<u32, Pinned>, pid: u32, parent: u32| {
         let Ok(process) = Pinned::pin(pid) else {
             return false;
         };
         // Looked at once pinned: its pid may have become another's since.
-        if parent.is_some() && info(pid).map(|(parent, _)| parent) != parent {
+        if info(pid).is_none_or(|(now, _)| now != parent) {
             return false;
         }
         let _ = process.stop();
         held.insert(pid, process);
         true
     };
-    hold(&mut held, root, None);
     loop {
         let table = table();
         let mut any = false;
@@ -105,7 +114,7 @@ fn stopped(root: u32) -> Vec<Pinned> {
                 .collect();
             let mut more = false;
             for (pid, parent) in new {
-                more |= hold(&mut held, pid, Some(parent));
+                more |= hold(&mut held, pid, parent);
             }
             if !more {
                 break;
@@ -113,7 +122,7 @@ fn stopped(root: u32) -> Vec<Pinned> {
             any = true;
         }
         if !any || started.elapsed() > LONGEST {
-            return held.into_values().collect();
+            return held;
         }
     }
 }
@@ -180,6 +189,21 @@ mod tests {
             sh("trap '' TERM; exec 3<&0; (cat <&3; cat <&3) & echo up; wait; wait");
         child.end(Duration::from_millis(20));
         assert_eq!(rest(stdout), "");
+    }
+
+    #[test]
+    fn what_is_started_after_it_was_told_is_killed() {
+        // Told to end, this starts another and goes on.
+        let goes_on = "trap 'cat <&3 &' TERM; cat <&3 & echo up; while :; do wait; done";
+        for script in [
+            format!("exec 3<&0; {goes_on}"),
+            // And here what started that one ends.
+            format!("exec 3<&0; trap 'sleep 0.2; exit' TERM; ({goes_on}) & wait"),
+        ] {
+            let (child, _stdin, stdout) = sh(&script);
+            child.end(Duration::from_millis(400));
+            assert_eq!(rest(stdout), "", "{script}");
+        }
     }
 
     /// In its group still, as git's credential cache is, but nobody's child.

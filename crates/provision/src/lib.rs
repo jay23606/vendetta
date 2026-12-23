@@ -916,8 +916,8 @@ fn bounded_input(
 }
 
 /// The end of what a command killed past its deadline printed: its readers
-/// finish once the group is gone, unless something that left the group still
-/// holds a pipe, when what it printed is left unread.
+/// finish once all that descends from it is gone, unless a daemon it left
+/// still holds a pipe, when what it printed is left unread.
 fn ended_with(
     out: std::thread::JoinHandle<Vec<u8>>,
     err: Option<std::thread::JoinHandle<Vec<u8>>>,

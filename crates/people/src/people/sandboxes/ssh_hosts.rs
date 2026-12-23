@@ -29,8 +29,8 @@ const SYNC_TIME: Duration = Duration::from_secs(30);
 /// The most one copied folder holds.
 const MAX_SYNC: u64 = 16 << 20;
 
-/// Runs `command` with these ends, killing its process group past
-/// `deadline`; an error carries the last line it said.
+/// Runs `command` with these ends, ending it with all it started
+/// past `deadline`; an error carries the last line it said.
 fn run(
     mut command: Command,
     stdin: Stdio,

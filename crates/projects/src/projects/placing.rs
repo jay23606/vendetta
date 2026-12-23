@@ -14,7 +14,6 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use vendetta_base::git_ssh;
 use vendetta_protocol::rpc::projects::{CheckoutState, HOST, PlaceChoice, ProjectRecord, refusals};
 
 /// How long a remote has to answer `ls-remote` before a clone.
@@ -412,9 +411,6 @@ fn reachable(url: &str) -> Result<()> {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE");
-    if let Some(ssh) = git_ssh::command() {
-        command.env(git_ssh::VARIABLE, ssh);
-    }
     let ran = vendetta_people::people::sandboxes::provisioner::bounded(command, REACH)
         .map_err(|error| refused(refusals::UNREACHABLE, format!("{url}: {error:#}")))?;
     if !ran.success() {
@@ -607,11 +603,7 @@ fn clone_on_host(record: &ProjectRecord, url: &str, into: &Path) -> Result<Value
     if let Some(parent) = into.parent() {
         std::fs::create_dir_all(parent).with_context(|| format!("Making {}", parent.display()))?;
     }
-    let mut argv: Vec<OsString> = match git_ssh::command() {
-        Some(ssh) => vec!["env".into(), format!("{}={ssh}", git_ssh::VARIABLE).into()],
-        None => Vec::new(),
-    };
-    let clone: [OsString; 6] = [
+    let argv: Vec<OsString> = vec![
         "git".into(),
         "clone".into(),
         "--quiet".into(),
@@ -619,7 +611,6 @@ fn clone_on_host(record: &ProjectRecord, url: &str, into: &Path) -> Result<Value
         url.into(),
         into.into(),
     ];
-    argv.extend(clone);
     let job = jobs::begin(jobs::Kind::ProjectClone, None, &record.name, &["clone"])?;
     let folder = into.to_path_buf();
     let expected = record.id.clone();
