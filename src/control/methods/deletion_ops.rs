@@ -56,6 +56,17 @@ pub(super) fn replaced_process_exited(previous: &str, current: &str) -> bool {
 /// A history entry's process (boot, provider, pid, start) and conversation.
 pub(super) type ArchiveKey = ((String, String, u32, String), String);
 
+/// Whether the coordinator knows of a deletion, whose app may hold more chats
+/// of the conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Told {
+    /// It asked for this one: telling it again would go round for ever.
+    Already,
+    /// Deleted here, whoever asked, over the coordinator's link too: this
+    /// worker tells it.
+    NotYet,
+}
+
 impl Control {
     /// Deletes an agent: the owner any but the Master, a manager a member of
     /// its own team it no longer needs. Stops it, if live, with one SIGTERM
@@ -113,7 +124,7 @@ impl Control {
             // Its chats on this worker's own plugins are this worker's to
             // delete once that worker deleted it.
             if deleted.deleted
-                && let Some(topics) = self.delete_orphaned_chats(&deleted.agent)?
+                && let Some(topics) = self.delete_orphaned_chats(&deleted.agent, Told::NotYet)?
             {
                 deleted.topics = Some(deleted.topics.unwrap_or(0) + topics);
             }
@@ -267,7 +278,7 @@ impl Control {
                     // Its history entry is gone, aged out or deleted, but
                     // chats are still bound to it: they go as an exited
                     // conversation's do.
-                    if let Some(topics) = self.delete_orphaned_chats(conversation)? {
+                    if let Some(topics) = self.delete_orphaned_chats(conversation, Told::NotYet)? {
                         return Ok(Ok((topics, continues)));
                     }
                     let processes: Vec<String> = running
@@ -301,7 +312,11 @@ impl Control {
     /// Deletes the chats still bound to `conversation`, which no live agent
     /// or history entry here knows, as an exited conversation's: the number
     /// of chats and topics, or `None` when none are, or all are being deleted.
-    pub(super) fn delete_orphaned_chats(&mut self, conversation: &str) -> Result<Option<usize>> {
+    pub(super) fn delete_orphaned_chats(
+        &mut self,
+        conversation: &str,
+        told: Told,
+    ) -> Result<Option<usize>> {
         let orphaned = vendetta_agents::agents::lifecycle::orphaned(conversation)?;
         if orphaned.is_empty() {
             return Ok(None);
@@ -321,8 +336,7 @@ impl Control {
             return Ok(None);
         }
         let topics = plan.entries.iter().map(|(_, bound)| bound.len()).sum();
-        if self.is_coordinator_link() {
-            // Told by the coordinator: never told back.
+        if told == Told::Already {
             vendetta_agents::agents::deletion::carry_out_told(
                 &plan,
                 &self.terminals,

@@ -575,10 +575,26 @@ pub(crate) fn others_running() -> OthersRunning {
     OthersRunning {
         listed: answered
             .into_iter()
-            .map(|(id, _, listing)| (id, running(&listing)))
+            .map(|(id, _, listing)| {
+                let own = unwrapped(running(&listing));
+                (id, own)
+            })
             .collect(),
         silent: unanswered.into_iter().map(|worker| worker.id).collect(),
     }
+}
+
+/// What a worker runs, as it names it itself: the coordinator hands its
+/// listing on with each key wrapped as that worker's.
+fn unwrapped(running: Vec<(String, String)>) -> Vec<(String, String)> {
+    let own = |key: String| match worker_identity(&key) {
+        Some((_, inner)) => inner.to_owned(),
+        None => key,
+    };
+    running
+        .into_iter()
+        .map(|(conversation, process)| (own(conversation), own(process)))
+        .collect()
 }
 
 /// Every enrolled worker as unanswered, for a worker whose link to the

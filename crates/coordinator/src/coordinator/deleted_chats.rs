@@ -17,7 +17,8 @@ use vendetta_protocol::rpc::deletions::DeletedConversation;
 const CHUNK: usize = 32;
 /// The most conversations kept; the oldest go past it.
 const MAX: usize = 16_384;
-/// The pauses between tries that delete nothing: the first, doubled up to the last.
+/// The pauses between passes over all that wait: the first, doubled up to the
+/// last while a pass deletes nothing.
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
 const LAST_PAUSE: Duration = Duration::from_secs(300);
 
@@ -74,16 +75,25 @@ impl DeletedChats {
     }
 
     /// Has `delete` take the waiting conversations, a chunk at a time, for as
-    /// long as the coordinator runs. It gives the keys left to try again.
+    /// long as the coordinator runs. It gives the keys left to try again. The
+    /// pause comes once each was tried, so those of a worker that is away hold
+    /// up no other's.
     pub fn run(&self, mut delete: impl FnMut(&[DeletedConversation]) -> Result<Vec<String>>) {
+        let first = vendetta_protocol::timer("DELETED_CHATS", FIRST_PAUSE);
         let mut pause = Duration::ZERO;
+        // Of this pass: how many are still to try, and whether any went.
+        let (mut rest, mut went) = (0, false);
         let mut said = None;
         loop {
-            let (chunk, woken) = self.next(pause);
+            let (chunk, woken, waiting) = self.next(if rest > 0 { Duration::ZERO } else { pause });
             if woken {
                 pause = Duration::ZERO;
             }
+            if woken || rest == 0 {
+                (rest, went) = (waiting, false);
+            }
             let tried = chunk.len();
+            rest = rest.saturating_sub(tried);
             let left: Vec<_> = match delete(&chunk) {
                 Ok(left) => {
                     said = None;
@@ -97,33 +107,35 @@ impl DeletedChats {
                         eprintln!("Coordinator: its app's chats of deleted agents wait: {reason}");
                         said = Some(reason);
                     }
+                    // No app or no worker to ask: none of the others goes either.
+                    rest = 0;
                     chunk
                 }
             };
-            pause = if left.len() < tried {
-                Duration::ZERO
-            } else {
-                (pause * 2).clamp(
-                    vendetta_protocol::timer("DELETED_CHATS", FIRST_PAUSE),
-                    LAST_PAUSE,
-                )
-            };
+            went |= left.len() < tried;
+            if rest == 0 {
+                pause = if went {
+                    first
+                } else {
+                    (pause * 2).clamp(first, LAST_PAUSE)
+                };
+            }
             self.settle(left);
         }
     }
 
     /// The next to try, once there are any and `pause` passed or something
-    /// woke it, and whether it was woken.
-    fn next(&self, pause: Duration) -> (Vec<DeletedConversation>, bool) {
+    /// woke it; whether it was woken; and how many wait, these among them.
+    fn next(&self, pause: Duration) -> (Vec<DeletedConversation>, bool, usize) {
         let until = Instant::now() + pause;
         let mut state = self.lock();
         loop {
             let left = until.saturating_duration_since(Instant::now());
             if !state.waiting.is_empty() && (state.woken || left.is_zero()) {
                 let woken = std::mem::take(&mut state.woken);
-                let chunk = state.waiting.len().min(CHUNK);
-                state.trying = state.waiting.drain(..chunk).collect();
-                return (state.trying.clone(), woken);
+                let waiting = state.waiting.len();
+                state.trying = state.waiting.drain(..waiting.min(CHUNK)).collect();
+                return (state.trying.clone(), woken, waiting);
             }
             state = if state.waiting.is_empty() {
                 self.changed.wait(state).unwrap_or_else(|p| p.into_inner())
@@ -272,5 +284,36 @@ mod tests {
         chats.add(deleted(9..10)).unwrap();
         assert_eq!(next(), deleted(9..10));
         assert_eq!(waiting(&DeletedChats::open(path).unwrap()), deleted(9..10));
+    }
+
+    #[test]
+    fn those_of_a_worker_that_is_away_hold_up_no_others() {
+        // Longer than the test waits: one pause between two chunks fails it.
+        // SAFETY: first in the test; nextest runs each in a process of its own.
+        unsafe { std::env::set_var("VENDETTA_TEST_DELETED_CHATS_MS", "250000") };
+        let directory = tempfile::tempdir().unwrap();
+        let chats = Arc::new(DeletedChats::open(directory.path().join("chats.json")).unwrap());
+        // Ten chunks that stay, and one behind them that goes.
+        let away = 10 * CHUNK;
+        chats.add(deleted(0..away + 1)).unwrap();
+        let (tried, tries) = mpsc::channel();
+        let running = chats.clone();
+        std::thread::spawn(move || {
+            running.run(|chunk| {
+                let keys: Vec<String> = chunk.iter().map(|one| one.conversation.clone()).collect();
+                tried.send(keys.clone()).unwrap();
+                Ok(keys
+                    .into_iter()
+                    .filter(|key| *key != format!("k{away}"))
+                    .collect())
+            });
+        });
+        let mut seen = Vec::new();
+        while seen.len() <= away {
+            seen.extend(tries.recv_timeout(Duration::from_secs(30)).unwrap());
+        }
+        assert_eq!(seen.last().unwrap(), &format!("k{away}"));
+        // All were tried: only now does it pause.
+        assert!(tries.recv_timeout(Duration::from_millis(300)).is_err());
     }
 }

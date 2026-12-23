@@ -479,6 +479,20 @@ pub fn chats_deleted(coordinator: &Coordinator, caller: &str, params: &Value) ->
 /// The app stays on it as another worker, the Master's too, links later.
 pub type AppRelay = Arc<(String, Arc<super::link::Link>)>;
 
+/// Whether a request of the app's declares which of its chats are bound. Its
+/// other connections, such as the voice one, declare theirs too, and each may
+/// go to another worker.
+fn declares_chats(method: &str, params: &Value) -> bool {
+    method == "set_services"
+        && params["services"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|service| service["methods"].as_array())
+            .flatten()
+            .any(|method| method["name"] == vendetta_protocol::services::BOUND_TOPICS)
+}
+
 /// Has the worker the app is relayed to, which alone asks the app which chats
 /// are bound, delete those of `deleted` there (`delete_bound_chats`); without
 /// an app, the worker plugins are relayed to. The keys left to try again.
@@ -578,7 +592,7 @@ pub fn relay(stream: UnixStream, plugin: &str, coordinator: &Coordinator) -> Res
                 let _ = vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame);
                 continue;
             }
-            declares = plugin == vendetta_plugins::APP && method == "set_services";
+            declares = plugin == vendetta_plugins::APP && declares_chats(&method, &params);
         }
         if to_worker
             .write_all(&line)

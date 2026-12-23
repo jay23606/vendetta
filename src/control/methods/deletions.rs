@@ -1,5 +1,6 @@
 //! Deletions: the owner's confirmed deletions, the core's journal, and the auto-delete plan.
 
+use super::deletion_ops::Told;
 use super::*;
 use vendetta_protocol::rpc::control::Done;
 use vendetta_protocol::rpc::deletions::{
@@ -57,10 +58,15 @@ fn delete_bound_chats(control: &mut Control, name: &str, arguments: Value) -> Re
         match fate(key, processes, listed) {
             Fate::Resumed => Ok(Some(0)),
             Fate::Unsure => Ok(None),
-            Fate::Gone if mine => Ok(Some(control.delete_orphaned_chats(key)?.unwrap_or(0))),
+            Fate::Gone if mine => Ok(Some(
+                control
+                    .delete_orphaned_chats(key, Told::Already)?
+                    .unwrap_or(0),
+            )),
             Fate::Gone => {
                 let wrapped = vendetta_protocol::worker_key(worker, key).context("Invalid key")?;
-                Ok(Some(control.delete_orphaned_chats(&wrapped)?.unwrap_or(0)))
+                let topics = control.delete_orphaned_chats(&wrapped, Told::Already)?;
+                Ok(Some(topics.unwrap_or(0)))
             }
         }
     });

@@ -3,7 +3,8 @@
 //! Delete through the worker it is relayed to deletes its chat too, another
 //! worker's agent as well as that worker's own. A stand-in app, supervised by
 //! the coordinator as its `app` plugin, answers for a chat of each. Deleted while
-//! that app is away, their chats go once it is back, through the worker it is on.
+//! that app is away, their chats go once it is back, through the worker it is on,
+//! but those of a conversation that runs again by then.
 
 use super::*;
 use std::os::unix::net::UnixStream;
@@ -46,6 +47,9 @@ os._exit(0)
 /// The coordinator's app's chats: `(conversation_key, process_key, thread)`.
 type Chats = Arc<Mutex<Vec<(String, String, String)>>>;
 
+/// What the coordinator's app's chats are bound through.
+const APP: &str = "coordinator-app";
+
 /// A connection of the coordinator's app, through the coordinator to the
 /// worker it is relayed to.
 fn connect(socket: &std::path::Path) -> vendetta_protocol_rt::Client {
@@ -58,9 +62,8 @@ fn connect(socket: &std::path::Path) -> vendetta_protocol_rt::Client {
     )
 }
 
-/// A connection declaring `coordinator-app`'s `bound_topics`, as the app's
-/// router service does.
-fn serve_bound_topics(socket: &std::path::Path) -> vendetta_protocol_rt::Client {
+/// A connection declaring `service`'s `bound_topics`, as a router service does.
+fn serve_bound_topics(socket: &std::path::Path, service: &str) -> vendetta_protocol_rt::Client {
     let client = connect(socket);
     client
         .subscribe(&[vendetta_protocol::Topic::ServiceCalls])
@@ -68,7 +71,7 @@ fn serve_bound_topics(socket: &std::path::Path) -> vendetta_protocol_rt::Client 
     client
         .call(
             "set_services",
-            json!({"services": [{"name": "coordinator-app", "methods": [
+            json!({"services": [{"name": service, "methods": [
                 {"name": "bound_topics", "callers": ["owner"], "deadline_ms": 5000, "max_calls": 4}
             ]}]}),
         )
@@ -76,13 +79,13 @@ fn serve_bound_topics(socket: &std::path::Path) -> vendetta_protocol_rt::Client 
     client
 }
 
-fn answer_calls(client: &vendetta_protocol_rt::Client, chats: &Chats) {
+fn answer_calls(client: &vendetta_protocol_rt::Client, name: &str, chats: &Chats) {
     let Ok(Some(vendetta_protocol::Event::ServiceCall { call, service })) =
         client.next_event(Duration::from_millis(100))
     else {
         return;
     };
-    assert_eq!(service, "coordinator-app");
+    assert_eq!(service, name);
     let taken = client.call("service_take", json!({"call": call})).unwrap();
     let args = &taken["args"];
     let topics: Vec<Value> = chats
@@ -134,10 +137,10 @@ fn the_coordinators_app_chat_of_a_deleted_agent_is_deleted_on_its_worker() {
         let (chats, stop) = (chats.clone(), stop.clone());
         let socket = socket.clone();
         // Its own connection, as the router's service is apart from the router.
-        let service = serve_bound_topics(&socket);
+        let service = serve_bound_topics(&socket, APP);
         thread::spawn(move || {
             while !stop.load(Ordering::Acquire) {
-                answer_calls(&service, &chats);
+                answer_calls(&service, APP, &chats);
             }
         })
     };
@@ -314,11 +317,11 @@ fn chats_of_agents_deleted_while_the_coordinators_app_is_away_go_once_it_is_back
 
     // The app comes back, its chats of both with it.
     let app = connect(&socket);
-    let service = serve_bound_topics(&socket);
+    let service = serve_bound_topics(&socket, APP);
     let requests = wait(
         || "A's journal holds the app's chats of both deletions".into(),
         || {
-            answer_calls(&service, &chats);
+            answer_calls(&service, APP, &chats);
             let listed = app.call("deletions_list", json!({})).unwrap();
             gone.iter()
                 .map(|(conversation, _)| {
@@ -366,8 +369,16 @@ fn chats_go_through_the_worker_the_app_is_on_though_the_masters_links_later() {
     // Master's worker, which a new connection would go to, links.
     b.join(&coordinator, "b");
     let app = connect(&socket);
-    let service = serve_bound_topics(&socket);
+    let service = serve_bound_topics(&socket, APP);
     let a_id = a.join(&coordinator, "a");
+    // The app's voice connection, opened now, goes to A: its chats stay on B's.
+    let voice = connect(&socket);
+    voice
+        .call(
+            "set_services",
+            json!({"services": [{"name": "voice", "methods": [{"name": "start"}]}]}),
+        )
+        .unwrap();
 
     let agent = a.0.start_agent(&a.0.dir, "app-delete-late");
     let listed = wait(
@@ -394,7 +405,7 @@ fn chats_go_through_the_worker_the_app_is_on_though_the_masters_links_later() {
     let request = wait(
         || "B's journal holds the app's chat of A's deletion".into(),
         || {
-            answer_calls(&service, &chats);
+            answer_calls(&service, APP, &chats);
             app.call("deletions_list", json!({})).unwrap()["requests"]
                 .as_array()?
                 .iter()
@@ -404,6 +415,172 @@ fn chats_go_through_the_worker_the_app_is_on_though_the_masters_links_later() {
     );
     assert_eq!(
         request["topics"][0]["service"], "coordinator-app",
+        "{request}"
+    );
+}
+
+/// The conversations the coordinator keeps until its app's chats of them are
+/// deleted.
+fn waiting(coordinator: &Coordinator) -> Vec<String> {
+    let path = coordinator
+        .world
+        .run(vendetta_coordinator::coordinator::state_directory)
+        .join("deleted-chats.json");
+    let kept: Vec<Value> = std::fs::read(path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+        .unwrap_or_default();
+    kept.iter()
+        .map(|one| one["conversation"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_conversation_resumed_on_its_worker_before_the_app_is_back_keeps_its_chat() {
+    let scratch = vendetta_layers_testing::tempdir().unwrap();
+    let (bridge, socket) = (
+        scratch.path().join("bridge.py"),
+        scratch.path().join("app.sock"),
+    );
+    std::fs::write(&bridge, BRIDGE).unwrap();
+    let coordinator = Coordinator::start(&format!(
+        "[plugins.app]\ncommand = [\"python3\", {:?}, {:?}]\n",
+        bridge.to_str().unwrap(),
+        socket.to_str().unwrap()
+    ));
+    let (a, b) = (Worker::start("a", ""), Worker::start("b", ""));
+    a.join(&coordinator, "a");
+    let b_id = b.join(&coordinator, "b");
+    let project = b.0.dir.join("b-project");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    // As A lists B's agent, once idle.
+    let listed = |pid: u32| {
+        wait(
+            || "A lists B's agent idle".into(),
+            || {
+                a.call("list_agents", json!({}))["agents"]
+                    .as_array()?
+                    .iter()
+                    .find(|listed| {
+                        listed["worker"]["id"] == b_id.as_str() && listed["worker"]["pid"] == pid
+                    })
+                    .filter(|listed| listed["state"] == "idle")
+                    .cloned()
+            },
+        )
+    };
+
+    let first = b.0.start_agent(&project, "app-delete-resumed");
+    let conversation = listed(first.pid)["conversation_key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let own = vendetta_protocol::worker_identity(&conversation).unwrap().1;
+    let deleted = b.owner("delete_agent", json!({"agent": own}));
+    assert_eq!(deleted["deleted"], true, "{deleted}");
+    wait(
+        || "the coordinator keeps the deletion".into(),
+        || (waiting(&coordinator) == [conversation.clone()]).then_some(()),
+    );
+    // Resumed on B while the app is still away, with a chat of its own.
+    let again = b.0.start_agent(&project, "app-delete-resumed");
+    let resumed = listed(again.pid);
+    assert_eq!(resumed["conversation_key"], conversation.as_str());
+    let chats: Chats = Arc::new(Mutex::new(vec![(
+        conversation.clone(),
+        resumed["process_key"].as_str().unwrap().to_owned(),
+        "t1".into(),
+    )]));
+
+    let app = connect(&socket);
+    let service = serve_bound_topics(&socket, APP);
+    wait(
+        || "the coordinator settles the deletion".into(),
+        || {
+            answer_calls(&service, APP, &chats);
+            waiting(&coordinator).is_empty().then_some(())
+        },
+    );
+    let requests = app.call("deletions_list", json!({})).unwrap();
+    assert!(
+        !requests["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|request| request["conversation_key"] == conversation.as_str()),
+        "{requests}"
+    );
+}
+
+/// B is asked to delete it over the coordinator's link, and tells of it all the
+/// same: the coordinator only passed on another worker's Delete.
+#[test]
+fn a_delete_from_another_worker_of_a_conversation_with_chats_alone_reaches_the_app() {
+    let scratch = vendetta_layers_testing::tempdir().unwrap();
+    let path = |name: &str| scratch.path().join(name);
+    let (bridge, socket, theirs) = (path("bridge.py"), path("app.sock"), path("chats.sock"));
+    std::fs::write(&bridge, BRIDGE).unwrap();
+    let plugin = |name: &str, socket: &std::path::Path| {
+        format!(
+            "[plugins.{name}]\ncommand = [\"python3\", {:?}, {:?}]\n",
+            bridge.to_str().unwrap(),
+            socket.to_str().unwrap()
+        )
+    };
+    let coordinator = Coordinator::start(&plugin("app", &socket));
+    let (a, b) = (
+        Worker::start("a", ""),
+        Worker::start("b", &plugin("chats", &theirs)),
+    );
+    a.join(&coordinator, "a");
+    let b_id = b.join(&coordinator, "b");
+
+    // Its agent and history entry are gone; B's own plugin holds a chat of it,
+    // and so does the coordinator's app, which is away.
+    let own = vendetta_protocol::conversation_key("boot", "fixture", 7, "11", "aged-out");
+    let process = vendetta_protocol::process_key("boot", "fixture", 7, "11");
+    let wrapped = |key: &str| vendetta_protocol::worker_key(&b_id, key).unwrap();
+    let on_b: Chats = Arc::new(Mutex::new(vec![(
+        own.clone(),
+        process.clone(),
+        "t1".into(),
+    )]));
+    let stop = Arc::new(AtomicBool::new(false));
+    let answering = {
+        let (stop, service) = (stop.clone(), serve_bound_topics(&theirs, "chats"));
+        thread::spawn(move || {
+            while !stop.load(Ordering::Acquire) {
+                answer_calls(&service, "chats", &on_b);
+            }
+        })
+    };
+    let deleted = a.owner("delete_agent", json!({"agent": wrapped(&own)}));
+    assert_eq!(deleted["deleted"], true, "{deleted}");
+    assert_eq!(deleted["topics"], 1, "{deleted}");
+    stop.store(true, Ordering::Release);
+    answering.join().unwrap();
+
+    let chats: Chats = Arc::new(Mutex::new(vec![(
+        wrapped(&own),
+        wrapped(&process),
+        "t2".into(),
+    )]));
+    let app = connect(&socket);
+    let service = serve_bound_topics(&socket, APP);
+    let request = wait(
+        || "A's journal holds the app's chat of it".into(),
+        || {
+            answer_calls(&service, APP, &chats);
+            app.call("deletions_list", json!({})).unwrap()["requests"]
+                .as_array()?
+                .iter()
+                .find(|request| request["conversation_key"] == wrapped(&own).as_str())
+                .cloned()
+        },
+    );
+    assert_eq!(request["topics"][0]["service"], APP, "{request}");
+    assert_eq!(
+        request["topics"][0]["destination"]["thread"], "t2",
         "{request}"
     );
 }
