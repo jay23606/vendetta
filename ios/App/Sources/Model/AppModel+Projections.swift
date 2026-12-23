@@ -95,7 +95,6 @@ extension AppModel {
         chat.rows(topic, options)
     }
 
-    /// How many rows a chat's messages from `index` on draw.
     /// Asks for the chat's messages before the oldest held, as the owner
     /// scrolls up to it; nothing while some are on their way.
     func loadOlder(_ topic: String?) {
@@ -122,6 +121,7 @@ extension AppModel {
         send(["type": "retry_history", "topic": .string(topic)])
     }
 
+    /// How many rows a chat's messages from `index` on draw.
     func rowCount(_ topic: String?, from index: Int, _ options: RowsOptions) -> Int {
         chat.rowCount(topic, from: index, options)
     }
