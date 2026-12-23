@@ -259,12 +259,7 @@ impl Rollouts {
     fn coordinator(&self, registry: &Registry, rollout: &mut Rollout) -> bool {
         match rollout.coordinator {
             UpdateState::Waiting => {
-                let keys: Vec<String> = registry
-                    .records()
-                    .into_iter()
-                    .filter(|record| record.provisioned_by.is_none())
-                    .map(|record| record.identity_pub)
-                    .collect();
+                let keys = registry.release_keys();
                 let own = self.folder(&rollout.revision, &crate::update::layout::platform());
                 match crate::update::coordinator_place(&own, &keys) {
                     Ok(()) => {
@@ -416,7 +411,12 @@ impl Rollouts {
         release: Release,
         socket: &mut WebSocket<TcpStream>,
     ) -> Result<String> {
-        registry.refuse_provisioned(&record.id, "publishes no release")?;
+        ensure!(
+            !record.made(),
+            "{}: worker {} runs on a host another worker made, and publishes no release",
+            vendetta_protocol::rpc::hosts::PROVISIONED_HOST,
+            record.id
+        );
         let manifest = &release.manifest;
         ensure!(
             manifest.publisher == record.identity_pub,

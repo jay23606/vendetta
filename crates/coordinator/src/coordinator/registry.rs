@@ -80,7 +80,7 @@ pub struct Record {
 
 impl Record {
     /// Whether it runs on a host another worker made.
-    fn made(&self) -> bool {
+    pub(super) fn made(&self) -> bool {
         self.provisioned_by.is_some()
     }
 }
@@ -189,6 +189,18 @@ impl Registry {
                     record.seal_pub.clone(),
                 )
             })
+            .collect()
+    }
+
+    /// The keys the coordinator's own release may be signed with: the owner's
+    /// own workers', never a host's that another worker made.
+    pub(super) fn release_keys(&self) -> Vec<String> {
+        self.records
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|record| !record.made())
+            .map(|record| record.identity_pub.clone())
             .collect()
     }
 
@@ -643,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    fn a_made_host_has_no_app_address_nor_one_kept_from_before() {
+    fn a_made_host_has_no_app_address_nor_release_key() {
         let dir = tempfile::tempdir().unwrap();
         let (registry, _) = registry(dir.path());
         let (owner, host) = ("00112233aabbccdd", "ffeeddccbbaa9988");
@@ -673,7 +685,9 @@ mod tests {
             ),
         ];
         assert_eq!(addresses(&registry), only_the_owners);
-        // One a file still holds is neither listed nor kept.
+        // Nor does its key sign what the coordinator installs.
+        assert_eq!(registry.release_keys(), ["id-owner"]);
+        // An address a file still holds is neither listed nor kept.
         let path = dir.path().join("workers.json");
         let mut file: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();

@@ -754,8 +754,8 @@ pub fn adopt(
 type Told = (Value, Vec<String>, Option<String>);
 
 /// Copies the devices to each linked worker of the owner's own: at its link,
-/// and again on every change. A host another worker made gets none: no device
-/// connects to it, and it pushes to none. Runs for the coordinator's life.
+/// and again on every change. A host another worker made gets no device, only
+/// which are revoked: one its app holds goes too. Runs for the coordinator's life.
 pub(crate) fn copy_devices(coordinator: Arc<Coordinator>) -> Result<()> {
     let every = vendetta_protocol::timer("COORDINATOR_POLL", Duration::from_secs(2));
     vendetta_instance::Builder::new()
@@ -792,13 +792,14 @@ pub(crate) fn copy_devices(coordinator: Arc<Coordinator>) -> Result<()> {
                 }
                 if let Some(devices) = &current {
                     for (id, _, link) in coordinator.router.all() {
+                        let mut devices = devices.clone();
                         if !coordinator.registry.is_owner_worker(&id) {
-                            continue;
+                            devices.0 = Value::Array(Vec::new());
                         }
                         let key = Arc::as_ptr(&link) as usize;
                         if sent
                             .get(&id)
-                            .is_some_and(|(at, value)| *at == key && value == devices)
+                            .is_some_and(|(at, value)| *at == key && *value == devices)
                         {
                             continue;
                         }
@@ -810,7 +811,7 @@ pub(crate) fn copy_devices(coordinator: Arc<Coordinator>) -> Result<()> {
                             }))
                             .is_ok()
                         {
-                            sent.insert(id, (key, devices.clone()));
+                            sent.insert(id, (key, devices));
                         }
                     }
                 }

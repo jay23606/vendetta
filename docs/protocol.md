@@ -2497,12 +2497,12 @@ A linked worker tells the coordinator its own paired devices at link and on ever
 change, as `{"paired": {"devices": [...], "web_push": KEY}}` (its app's `app-devices.json`
 devices and `web-push.json`); the coordinator adopts every linked worker's into its own
 app, but not those of a [host](#hosts) a worker made. The coordinator sends each linked
-worker but such a host the `devices` of its own app
+worker the `devices` of its own app
 (`{"devices": {"devices": [...], "revoked": [DIGEST, ...], "web_push_key": KEY}}`, token
 digests and push tokens, and the public key its app pushes with) at link and on every
-change. A browser subscription names the key it was made with; only that key's holder
-pushes to it, so a linked worker still pushes to its own key's subscriptions when the
-coordinator's key differs.
+change; to such a host with `devices` empty. A browser subscription names the key it was
+made with; only that key's holder pushes to it, so a linked worker still pushes to its
+own key's subscriptions when the coordinator's key differs.
 The worker merges them into its own app's store: a device it holds stays unless its
 digest is in `revoked`, and of a device both hold the one seen later wins. A pairing
 pending there is kept. While a worker is linked, its own app and
@@ -2707,8 +2707,9 @@ than this install's `outdated`.
 
 On the link, `release publish` sends `upload {worker_id, token, release}`, the archive
 as binary messages, and `upload_end`; the coordinator keeps only a release its uploader
-signed, whose archive matches, and none of a [host](#hosts) a worker made (`provisioned_host`). A worker told `update {revision}` on its link fetches it
-on a connection of its own (`fetch {worker_id, token, revision}`: `release`, the archive,
+signed, whose archive matches, and none of a [host](#hosts) a worker made
+(`provisioned_host`). A worker told `update {revision}` on its link fetches it on a
+connection of its own (`fetch {worker_id, token, revision}`: `release`, the archive,
 `fetch_end`), applies it apart from its worker, and sends `update_report {worker_id,
-token, revision, state, error?}`, `state` `applied`, `rolled_back`, `rollback_failed`, or
-`refused`; told `rollback {revision}`, it returns to what it replaced and reports.
+token, revision, state, error?}`, `state` `applied`, `rolled_back`, `rollback_failed`,
+or `refused`; told `rollback {revision}`, it returns to what it replaced and reports.

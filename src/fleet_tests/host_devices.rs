@@ -1,6 +1,6 @@
 //! The owner's app devices and the hosts their workers make: the coordinator
 //! lists no app address for such a host, takes no devices from it, and sends
-//! it none. Nor does it keep a release from one.
+//! it none, only which are revoked. Nor does it keep a release from one.
 
 use super::*;
 
@@ -10,7 +10,7 @@ fn device(id: &str, digit: &str) -> Value {
         "last_seen_ms": 1, "push": {"token": digit.repeat(64), "sandbox": true}})
 }
 
-/// The device lists a link was sent.
+/// Every device a link was sent.
 fn devices_heard(link: &Linked) -> Vec<Value> {
     link.heard
         .0
@@ -18,9 +18,10 @@ fn devices_heard(link: &Linked) -> Vec<Value> {
         .unwrap()
         .iter()
         .filter_map(|own| match own {
-            Own::Devices { devices, .. } => Some(devices.clone()),
+            Own::Devices { devices, .. } => devices.as_array().cloned(),
             _ => None,
         })
+        .flatten()
         .collect()
 }
 
@@ -71,7 +72,15 @@ fn a_made_host_has_no_part_in_the_apps_devices() {
         Own::Devices { devices, .. } => devices.to_string().contains("phone").then_some(()),
         _ => None,
     });
-    lab_link.call("list_workers", json!({})).unwrap();
+    // One revoked is told the host too: its app may hold it.
+    coordinator
+        .world
+        .run(|| vendetta_coordinator::coordinator::plugins::revoke("phone"))
+        .unwrap();
+    lab_link.heard(|own| match own {
+        Own::Devices { revoked, .. } => revoked.contains(&"a".repeat(64)).then_some(()),
+        _ => None,
+    });
     let host_heard = devices_heard(&lab_link);
 
     // Each names an app address, as a hello does.
