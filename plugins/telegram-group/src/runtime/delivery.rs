@@ -338,8 +338,10 @@ pub(super) fn deliver_for_conversation(
         }
     } else {
         match replies.first {
-            // One step can be stopped, and the agent work on.
-            Some(First::Interrupt) if !is_busy_or_waiting => active_turns.settle(key),
+            // One step can be stopped, and the agent work on, until something else follows.
+            Some(First::Interrupt { last }) if !(last && is_busy_or_waiting) => {
+                active_turns.settle(key);
+            }
             Some(First::Another) => active_turns.give_up(key),
             // Shown, yet the read went past it: a cursor reset skipped it.
             Some(First::Group) if replies.passed => active_turns.give_up(key),
@@ -380,8 +382,8 @@ enum First {
     /// A reply to a later prompt, which may answer the group's too, or the owner stopping one
     /// given once the group's turn was over.
     Another,
-    /// The owner stopping the agent at work on it.
-    Interrupt,
+    /// The owner stopping the agent at work on it: the `last` thing shown?
+    Interrupt { last: bool },
 }
 
 /// History entries read first; a group prompt further back reads the most there are.
@@ -629,7 +631,9 @@ fn group_replies(
         let first = after.iter().enumerate().find_map(|(at, entry)| {
             let is_later = end.is_some_and(|end| at > end);
             if entry.interrupted && !(is_later && stopped) {
-                Some(First::Interrupt)
+                Some(First::Interrupt {
+                    last: at + 1 == after.len(),
+                })
             } else if entry.interrupted {
                 Some(First::Another)
             } else if entry.owner || entry.response || entry.error {

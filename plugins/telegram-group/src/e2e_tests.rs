@@ -3792,6 +3792,16 @@ const ENDINGS: &[Ending] = &[
         t.writes(OWNERS);
         t.idle();
     }),
+    ending(
+        "interrupted for a prompt at once worked on",
+        false,
+        0,
+        |t| {
+            t.interrupted();
+            t.owner_prompts();
+            t.writes(OWNERS);
+        },
+    ),
     ending("steered, then interrupted", false, 0, |t| {
         t.owner_prompts();
         t.interrupted();
