@@ -317,6 +317,7 @@ fn a_root_message_waits_for_a_restarting_master() {
             continue;
         }
         // One that never comes back is started after a while.
+        router.master_start_timeout = Duration::ZERO;
         harness.lock().agents.clear();
         router.lost_wait = Duration::ZERO;
         update(&mut router, &harness, 2, "much later", true);
