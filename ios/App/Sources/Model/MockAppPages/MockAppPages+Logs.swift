@@ -3,7 +3,7 @@
 extension MockAppPages {
     static let gymLogPage = Page(
         name: "Gym log", icon: "list",
-        summary: "Log a session set by set; rest timers and the session sent to your trainer.", version: "1.2.0",
+        summary: "Log a session set by set; rest timers and the session sent to your trainer.", version: "1.2.1",
         html: #"""
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">

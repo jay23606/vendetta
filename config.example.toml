@@ -717,7 +717,7 @@ skip_projects = [] # regexes; a match is never auto-deleted, whatever projects s
 ephemeral_after = "30m" # 1m to 6d
 
 # Sandboxes (docs/sandboxes.md): a sandbox project runs its agents in its
-# sandbox, a container on a private clone. `vendetta sandbox project add` and the apps make them.
+# sandbox, a container on a private clone. `vendetta sandbox project add` makes them.
 # [sandboxes]
 # runtime = "docker" # new projects': "podman" (rootless), "vm", "microvm", or "none": the provisioner vendetta-provision-NAME
 # memory = "2g"      # each sandbox's limit
