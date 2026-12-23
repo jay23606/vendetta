@@ -2060,7 +2060,7 @@ test("omp asked for its models by Vendetta writes them with no session, and only
   }
 });
 
-test("a renewal no provider answered leaves the list and its time as they were", async () => {
+test("a renewal no provider surely answered leaves the list its time", async () => {
   const listed = [{ provider: "anthropic" }, { provider: "anthropic" }, { provider: "openai" }, { provider: "local" }];
   // As omp leaves them once it has written what it got: `idle` is a provider nothing is kept of.
   const fresh = { status: "cached", stale: false, models: ["x"] }, stale = { ...fresh, stale: true };
@@ -2081,17 +2081,25 @@ test("a renewal no provider answered leaves the list and its time as they were",
   process.env.VENDETTA_OMP_RENEWS_MODELS = "1";
   const handlers = new Map<string, Function>();
   const api = { on: (event: string, handler: Function) => handlers.set(event, handler) };
-  let state = stale;
+  let state = fresh, id = "one";
   const ctx = { cwd: dir, sessionManager: { getSessionId: () => "memory" }, modelRegistry: { getProviderDiscoveryState: () => state },
-    models: { list: () => [{ provider: "openai", id: "new", name: "New" }] } };
-  const path = join(dir, "vendetta", "omp-models.json");
+    models: { list: () => [{ provider: "openai", id, name: "Model" }] } };
+  const own = () => JSON.parse(readFileSync(join(dir, "vendetta", "omp-models.json"), "utf8")).native.own;
   try {
     extension(api as unknown as Parameters<typeof extension>[0]);
+    state = stale;
     await handlers.get("session_shutdown")!({}, ctx);
-    expect(existsSync(path)).toBe(false);
+    expect(own()).toEqual({ models: [{ id: "openai/one", name: "Model" }] });
     state = fresh;
     await handlers.get("session_shutdown")!({}, ctx);
-    expect(existsSync(path)).toBe(true);
+    const { as_of_ms } = own();
+    expect(as_of_ms).toBeGreaterThan(0);
+    // omp's own Claude login reads so when only its shared catalog is out of reach.
+    state = stale;
+    id = "two";
+    await delay(2); // sleep-ok: a time of its own, were it to get one
+    await handlers.get("session_shutdown")!({}, ctx);
+    expect(own()).toEqual({ as_of_ms, models: [{ id: "openai/two", name: "Model" }] });
   } finally {
     delete process.env.VENDETTA_OMP_RENEWS_MODELS;
     if (previous === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = previous;

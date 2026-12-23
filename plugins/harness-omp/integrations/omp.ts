@@ -808,8 +808,9 @@ const builtinDefaults: Defaults = async () =>
   ((await import("@oh-my-pi/pi-catalog/provider-models")) as { DEFAULT_MODEL_PER_PROVIDER?: Record<string, string> })
     .DEFAULT_MODEL_PER_PROVIDER ?? {};
 
-/** Whether any provider of `listed` answered omp's last refresh, or none was
- * there to ask: omp keeps the models of one that did not, and calls them stale. */
+/** Whether any provider of `listed` surely answered omp's last refresh, or none
+ * was there to ask: omp keeps the models of one that did not, and calls them
+ * stale. It says the same of one that did while its shared catalog did not. */
 export function providersReached(listed: Array<{ provider?: unknown }>, registry: unknown): boolean {
   type State = { stale?: boolean; models?: unknown[] };
   const states = registry as { getProviderDiscoveryState?: (provider: string) => State | undefined } | undefined;
@@ -1703,13 +1704,13 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   });
   pi.on("session_shutdown", async (_event, ctx) => {
     // Vendetta's `omp models refresh` ends without a session, its models just
-    // asked for: none at all is its answer too. With no provider reached the
-    // list stays as it was, and Vendetta soon asks again.
+    // asked for: none at all is its answer too. Unless a provider surely
+    // answered the list keeps its time, and Vendetta soon asks again.
     if (process.env.VENDETTA_OMP_RENEWS_MODELS && !session) {
       const listed = ctx.models?.list?.();
-      if (Array.isArray(listed) && providersReached(listed, ctx.modelRegistry)) {
-        await writeModels(dir, listed, process.env, builtinDefaults, Date.now());
-      }
+      if (!Array.isArray(listed)) return;
+      const asOf = providersReached(listed, ctx.modelRegistry) ? Date.now() : undefined;
+      await writeModels(dir, listed, process.env, builtinDefaults, asOf);
       return;
     }
     if (!root(ctx)) return;

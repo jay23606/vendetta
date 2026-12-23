@@ -77,7 +77,7 @@ impl Listing for List {
     /// as a start does with an old list, and runs none. omp's own list, which
     /// it starts from, is renewed with it, so it takes the models offered
     /// here. With no provider reached omp exits well too, and its extension
-    /// leaves the list as it was: that counts as failed.
+    /// leaves the list its time: that counts as failed.
     fn renew(&self) -> Result<()> {
         let arguments = ["models", "refresh", "--json"];
         let mut command = self.request.command("omp", &arguments, &UNSET);
