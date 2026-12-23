@@ -284,7 +284,7 @@ pub(super) fn deliver_for_conversation(
     // Replies past a later prompt answer that prompt, not the group. Until the transcript says
     // which these are, they stay unread and the turn reads them again.
     let group_replies = match active_turns.get_mut(key) {
-        Some(turn) if !collected.is_empty() && !turn.prompt_hashes.is_empty() => {
+        Some(turn) if !collected.is_empty() && turn.prompt_hash.is_some() => {
             // Only final replies name a place in history; a tool's images don't.
             let finals: Vec<String> = reply_anchors_of(&collected)
                 .into_iter()
@@ -388,17 +388,35 @@ pub(super) fn deliver_for_conversation(
     }
 }
 
-/// The `prompt_hash`es a prompt can show as in a transcript: as sent, and with lines that
-/// could pass for a sender line quoted, as a sandbox's agent gets it.
-pub(super) fn prompt_hashes(prompt: &str) -> Vec<String> {
-    let mut hashes = vec![vendetta_protocol::reference::prompt_hash(prompt)];
-    let escaped = vendetta_protocol::reference::prompt_hash(
-        &vendetta_protocol::sharing::escape_sender_lines(prompt),
-    );
-    if escaped != hashes[0] {
-        hashes.push(escaped);
-    }
-    hashes
+/// The `prompt_hash` of the group's prompt as its agent got it: what the worker lists under
+/// `id`, else of `prompt` as the worker writes a plugin's.
+pub(super) fn sent_hash(
+    client: &dyn WorkerClient,
+    key: &str,
+    id: Option<&str>,
+    prompt: &str,
+) -> String {
+    use vendetta_protocol::{
+        prompt_lines::written,
+        rpc::conversation::{Origin, OriginKind},
+    };
+    id.and_then(|id| {
+        let listed = worker_request(
+            client,
+            &ListPrompts {
+                conversation_key: Some(key.to_owned()),
+            },
+            RPC_TIMEOUT,
+        )
+        .ok()?;
+        (listed.prompts.into_iter())
+            .find(|prompt| prompt.prompt == id)
+            .map(|prompt| prompt.text_hash)
+    })
+    .unwrap_or_else(|| {
+        let plugin = Origin::of(OriginKind::Plugin, None);
+        vendetta_protocol::reference::prompt_hash(&written(&plugin, prompt))
+    })
 }
 
 /// Which replies a group turn's transcript gives the group.
@@ -522,7 +540,7 @@ fn listed_around(
         } else if order < ours
             && taken(prompt)
             && before.is_some_and(|before| order > before)
-            && turn.prompt_hashes.contains(&prompt.text_hash)
+            && turn.prompt_hash.as_ref() == Some(&prompt.text_hash)
         {
             copies += 1;
         }
@@ -565,8 +583,8 @@ fn reply_anchors_of(collected: &[AgentMessage]) -> Vec<(String, bool)> {
     anchors
 }
 
-/// What the transcript says of the replies to the group's prompt: the first prompt with one of
-/// its hashes after the prompt before it (by the turn's start when that isn't known), up to the
+/// What the transcript says of the replies to the group's prompt: the first prompt with
+/// its hash after the prompt before it (by the turn's start when that isn't known), up to the
 /// next prompt of any kind. `collected` are the anchors about to be posted: one the first read
 /// doesn't place reads the most there are.
 fn group_replies(
@@ -586,7 +604,13 @@ fn group_replies(
             return GroupReplies::Unknown;
         }
     };
-    let ours = |entry: &HistoryMessage| turn.prompt_hashes.contains(&shown_hash(entry));
+    // A shared chat's prompt is listed with its sender line, or hashed here without.
+    let ours = |entry: &HistoryMessage| {
+        turn.prompt_hash.as_ref().is_some_and(|hash| {
+            *hash == shown_hash(entry)
+                || *hash == vendetta_protocol::reference::prompt_hash(&entry.text)
+        })
+    };
     let mut another_since = false;
     for (round, limit) in HISTORY_READS.into_iter().enumerate() {
         heartbeat.beat();

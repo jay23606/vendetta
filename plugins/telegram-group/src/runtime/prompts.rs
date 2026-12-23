@@ -310,7 +310,7 @@ fn start_group_prompt(
                     seen_busy: false,
                     replied: false,
                     started_ms: now_ms(),
-                    prompt_hashes: Vec::new(),
+                    prompt_hash: None,
                     prompt_before: None,
                     listed: Listed::default(),
                     read_deferred_at: None,
