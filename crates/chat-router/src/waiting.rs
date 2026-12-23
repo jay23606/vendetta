@@ -36,16 +36,31 @@ fn outlived_stop(agent: &Agent) -> bool {
 }
 
 impl Router {
-    /// Whether a Stop ended `process`, or is ending it now.
+    /// Whether a Stop ended `process`, or is ending it now. One that outlived
+    /// its stop is not being ended, also while a listing misses it.
     pub(super) fn stopped(&mut self, process: &str) -> bool {
         let gone = self.control.process_gone(process);
         gone.ended == Some(EndedBy::Stopped)
             && (gone.gone
-                || !self.discover().is_ok_and(|agents| {
-                    agents
-                        .iter()
-                        .any(|agent| agent.process_key == process && outlived_stop(agent))
-                }))
+                || !(self.outlived.contains(process)
+                    || self.discover().is_ok_and(|agents| {
+                        agents
+                            .iter()
+                            .any(|agent| agent.process_key == process && outlived_stop(agent))
+                    })))
+    }
+
+    /// Whether a restart is bringing the conversation of topic `index` back: its
+    /// process is no longer listed, and the new one not yet. Resuming it here
+    /// would compete. Not one that was waited for in vain.
+    pub(super) fn restarting(&mut self, index: usize) -> bool {
+        let topic = &self.state.topics[index];
+        let (key, process) = (topic.conversation_key.clone(), topic.process_key.clone());
+        !self.failed_restarts.contains(&process)
+            && self.control.process_gone(&process).ended == Some(EndedBy::Restarted)
+            && !self
+                .discover()
+                .is_ok_and(|agents| agents.iter().any(|agent| agent.conversation_key == key))
     }
 
     /// Whether an earlier message to this chat is still being sent, for later
@@ -192,6 +207,14 @@ impl Router {
         keys.extend(self.sending.iter().map(|send| send.key.clone()));
         keys.sort();
         keys.dedup();
+        let waited: Vec<String> = keys
+            .iter()
+            .flat_map(|key| self.waited_processes(key))
+            .collect();
+        self.outlived.retain(|process| waited.contains(process));
+        for agent in agents.iter().filter(|agent| outlived_stop(agent)) {
+            self.outlived.insert(agent.process_key.clone());
+        }
         let mut result = Ok(());
         for key in keys {
             let runs = self.waited_processes(&key).iter().all(|process| {
@@ -260,7 +283,7 @@ impl Router {
         let held = &self.held_prompts[key];
         let (process, after_exit) = (held.process_key.clone(), held.after_exit);
         let gone = self.control.process_gone(&process);
-        if gone.ended == Some(EndedBy::Stopped) && !after_exit {
+        if !after_exit && self.stopped(&process) {
             return Lost::Drop("The agent was stopped.");
         }
         let restarted = gone.ended == Some(EndedBy::Restarted);
@@ -340,6 +363,11 @@ impl Router {
                 Ok(true)
             }
             Lost::Send => {
+                let topics = &self.state.topics;
+                self.failed_restarts
+                    .retain(|process| topics.iter().any(|topic| topic.process_key == *process));
+                let process = topics[index].process_key.clone();
+                self.failed_restarts.insert(process);
                 self.unblock_resume(index);
                 self.save()?;
                 self.send_held(index)?;

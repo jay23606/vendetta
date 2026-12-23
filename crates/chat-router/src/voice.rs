@@ -382,6 +382,22 @@ impl Router {
         {
             agent = identity(fresh);
         }
+        // A restart is ending the agent, or brings the new one: it waits as it
+        // came, to be transcribed again once it goes.
+        let index = self
+            .state
+            .topics
+            .iter()
+            .position(|topic| topic.conversation_key == key && !topic.deleted);
+        if let Some(index) = index
+            && self.holds_behind_approval(index, &update)
+            && match &fresh {
+                Ok(fresh) => fresh.process_key == agent.1 && waiting::stopping(fresh),
+                Err(_) => self.restarting(index),
+            }
+        {
+            return self.hold_for_exit(&update, key, &agent.1);
+        }
         let question = match &fresh {
             Ok(fresh) => {
                 fresh.question_pending

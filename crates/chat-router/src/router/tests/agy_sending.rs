@@ -87,6 +87,8 @@ struct ServerState {
     agy_gone: bool,
     /// agy's conversation was resumed since, in a new process.
     agy_resumed: bool,
+    /// The resumed agy's sends wait for this gate, not for `agy_gate`.
+    resumed_gate: Arc<(std::sync::Mutex<bool>, Condvar)>,
     conn_seq: usize,
 }
 
@@ -219,7 +221,12 @@ fn serve_connection(stream: UnixStream, shared: Arc<std::sync::Mutex<ServerState
                 if target.starts_with("agy-") {
                     let (started, gate, fail) = {
                         let s = shared.lock().unwrap();
-                        (s.agy_started.clone(), s.agy_gate.clone(), s.agy_fail)
+                        let gate = if s.agy_resumed {
+                            &s.resumed_gate
+                        } else {
+                            &s.agy_gate
+                        };
+                        (s.agy_started.clone(), gate.clone(), s.agy_fail)
                     };
                     let _ = started.send(text.clone());
                     let (open, cv) = &*gate;
@@ -290,6 +297,7 @@ fn spawn_server(path: &Path, agy_fail: bool) -> TestServer {
         agy_stopping: false,
         agy_gone: false,
         agy_resumed: false,
+        resumed_gate: Arc::new((std::sync::Mutex::new(true), Condvar::new())),
         conn_seq: 0,
     }));
     let server_state = state.clone();
@@ -834,6 +842,8 @@ fn a_message_after_a_stop_does_not_wait_behind_a_send_still_confirming() {
         } else {
             server.lock().unwrap().agy_stopping = true;
         }
+        let resumed_gate = server.lock().unwrap().resumed_gate.clone();
+        *resumed_gate.0.lock().unwrap() = false;
         send(3, "after");
         router.tick().unwrap();
         if !typed {
@@ -849,20 +859,36 @@ fn a_message_after_a_stop_does_not_wait_behind_a_send_still_confirming() {
             "typed={typed} {:?}",
             sent_text(&harness)
         );
-        let before = inbox.generation();
+        // What waits behind the new send stays behind it, not the stopped one.
+        for (sequence, text) in [(4, "two"), (5, "three"), (6, "four")] {
+            send(sequence, text);
+        }
+        router.tick().unwrap();
+        let settle = |router: &mut Router, left: usize| {
+            let deadline = Instant::now() + DETACHED;
+            while router.sending.len() > left && Instant::now() < deadline {
+                let seen = inbox.generation();
+                router.tick().unwrap();
+                if router.sending.len() > left {
+                    inbox.wait(seen, Duration::from_millis(100));
+                }
+            }
+            assert_eq!(router.sending.len(), left);
+        };
+        *resumed_gate.0.lock().unwrap() = true;
+        resumed_gate.1.notify_all();
+        settle(&mut router, 1);
         *agy_gate.0.lock().unwrap() = true;
         agy_gate.1.notify_all();
-        assert_ne!(inbox.wait(before, DETACHED), before);
-        let deadline = Instant::now() + DETACHED;
-        while !router.sending.is_empty() && Instant::now() < deadline {
-            let seen = inbox.generation();
-            router.tick().unwrap();
-            if !router.sending.is_empty() {
-                inbox.wait(seen, DETACHED);
-            }
-        }
-        assert!(router.sending.is_empty() && router.held_prompts.is_empty());
-        assert_eq!(server.lock().unwrap().delivered.len(), 2, "typed={typed}");
+        settle(&mut router, 0);
+        assert!(router.held_prompts.is_empty());
+        let delivered = server.lock().unwrap().delivered.clone();
+        let delivered: Vec<_> = delivered.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(
+            delivered,
+            ["after", "two", "three", "four", "slow"],
+            "typed={typed}"
+        );
         let said = sent_text(&harness);
         assert!(
             !said.iter().any(|text| text.contains("dropped")),

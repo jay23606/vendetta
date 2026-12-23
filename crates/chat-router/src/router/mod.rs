@@ -291,6 +291,10 @@ pub struct Router {
     pub(crate) unread_wait: std::time::Duration,
     /// How long held input waits for an agent nothing lists or proves gone.
     pub(crate) lost_wait: std::time::Duration,
+    /// Processes that outlived a stop, listed as such lately (`waiting.rs`).
+    outlived: HashSet<String>,
+    /// Restarted processes whose new process was waited for in vain.
+    failed_restarts: HashSet<String>,
     /// Dialogs no card can show yet, by conversation: their id and when
     /// first seen, looked at each tick until drawn or told.
     young_dialogs: HashMap<String, (String, std::time::Instant)>,
@@ -499,6 +503,8 @@ impl Router {
             unread_held: HashMap::new(),
             unread_wait: std::time::Duration::from_secs(15),
             lost_wait: waiting::LOST_WAIT,
+            outlived: HashSet::new(),
+            failed_restarts: HashSet::new(),
             young_dialogs: HashMap::new(),
             dialog_drawn_wait: std::time::Duration::from_secs(3),
             answered: HashSet::new(),

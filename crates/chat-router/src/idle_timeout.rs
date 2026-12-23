@@ -837,10 +837,6 @@ impl Router {
             }
             let held = self.held_prompts.get_mut(&key).unwrap();
             held.lost = None;
-            if std::mem::take(&mut held.after_exit) && agent.stopping_ms.is_some() {
-                self.notice(&destination, "The agent was told to stop 15 minutes ago and still runs. What waited here goes to it now.")?;
-            }
-            let held = &self.held_prompts[&key];
             let update = held.updates.front().context("Empty held prompt queue")?;
             let resuming = match self.state.topics[index].pending {
                 None => false,
@@ -866,7 +862,11 @@ impl Router {
                 self.active()?;
                 continue;
             }
+            if self.held_prompts[&key].after_exit && agent.stopping_ms.is_some() {
+                self.notice(&destination, "The agent was told to stop 15 minutes ago and still runs. What waited here goes to it now.")?;
+            }
             let mut held = self.held_prompts.remove(&key).unwrap();
+            held.after_exit = false;
             let update = held.updates.pop_front().unwrap();
             if let Some(receipt) = self
                 .state

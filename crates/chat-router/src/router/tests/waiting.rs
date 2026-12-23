@@ -220,6 +220,66 @@ fn a_message_sent_during_a_restart_does_not_resume_the_conversation_itself() {
     assert!(resume_calls(&harness).is_empty());
 }
 
+/// Nor does one sent after the old process exited, before the new one is
+/// listed. A restart that never brings it back is not waited for twice.
+#[test]
+fn a_message_between_the_two_processes_of_a_restart_waits_for_the_new_one() {
+    for comes_back in [true, false] {
+        let (_directory, harness, mut router) = platform_fixture("running", true);
+        router.tick().unwrap();
+        ending(&harness, "restarted");
+        router.tick().unwrap();
+        exited(&harness);
+        say(&harness, &router, 1, "in the gap");
+        router.tick().unwrap();
+        assert!(resume_calls(&harness).is_empty(), "{comes_back}");
+        assert_eq!(router.held_prompts["conversation-a"].len(), 1);
+        if comes_back {
+            runs_again(&harness);
+        } else {
+            router.lost_wait = Duration::ZERO;
+        }
+        for _ in 0..4 {
+            router.tick().unwrap();
+        }
+        assert_eq!(sent_prompts(&harness), ["in the gap"], "{comes_back}");
+        assert_eq!(resume_calls(&harness).len(), usize::from(!comes_back));
+    }
+}
+
+/// An agent that outlived its stop, and that a listing misses or cannot name
+/// for a moment, keeps what waits for it.
+#[test]
+fn what_waits_for_an_agent_that_outlived_a_stop_survives_a_missed_listing() {
+    for fails in [false, true] {
+        let (_directory, harness, mut router) = waiting(true, &["first"]);
+        {
+            let mut h = harness.lock();
+            h.ended.insert("process-a".into(), "stopped");
+            let long_ago = vendetta_protocol::now_ms_i64() - 16 * 60 * 1000;
+            h.agents[0]["stopping_ms"] = json!(long_ago);
+        }
+        router.tick().unwrap();
+        let listed = harness.lock().agents.clone();
+        if fails {
+            harness.lock().fail_discovery = true;
+            say(&harness, &router, 2, "second");
+        } else {
+            harness.lock().agents.clear();
+        }
+        let _ = router.tick();
+        assert_eq!(said(&harness, "dropped"), 0, "fails={fails}");
+        assert!(router.held_prompts.contains_key("conversation-a"));
+        harness.lock().fail_discovery = false;
+        harness.lock().agents = listed;
+        harness.lock().agents[0]["state"] = json!("idle");
+        for _ in 0..3 {
+            let _ = router.tick();
+        }
+        assert_eq!(sent_prompts(&harness)[0], "first", "fails={fails}");
+    }
+}
+
 /// What cannot restore the conversation is not promised to wait for a Stop.
 #[test]
 fn a_queued_prompt_is_refused_while_a_stop_from_elsewhere_ends_the_agent() {
@@ -245,6 +305,11 @@ fn an_agent_that_outlives_a_stop_takes_messages_and_another_stop() {
     assert!(sent_prompts(&harness).is_empty());
     let long_ago = vendetta_protocol::now_ms_i64() - 16 * 60 * 1000;
     harness.lock().agents[0]["stopping_ms"] = json!(long_ago);
+    // Said once it goes, not while something else holds it.
+    harness.lock().agents[0]["state"] = json!("approval");
+    router.tick().unwrap();
+    assert_eq!(said(&harness, "What waited here goes to it now."), 0);
+    harness.lock().agents[0]["state"] = json!("running");
     router.tick().unwrap();
     assert_eq!(said(&harness, "What waited here goes to it now."), 1);
     say(&harness, &router, 2, "after");
@@ -388,6 +453,39 @@ fn a_voice_note_goes_to_the_agent_restarted_meanwhile() {
         router.tick().unwrap();
     }
     assert_eq!(sent_prompts(&harness), ["spoken", "behind it"]);
+}
+
+/// A voice note heard while the restart still ends the agent, or before its new
+/// process is listed, goes to that one.
+#[test]
+fn a_voice_note_heard_during_a_restart_waits_for_the_new_process() {
+    for gone in [false, true] {
+        let (_directory, harness, mut router, gate) = transcribing();
+        ending(&harness, "restarted");
+        if gone {
+            exited(&harness);
+        }
+        gate.store(true, Ordering::SeqCst);
+        settle_voice(&mut router).unwrap();
+        router.tick().unwrap();
+        assert!(sent_prompts(&harness).is_empty(), "gone={gone}");
+        assert_eq!(router.held_prompts["conversation-a"].len(), 2);
+        if !gone {
+            exited(&harness);
+        }
+        runs_again(&harness);
+        for _ in 0..3 {
+            router.tick().unwrap();
+            let _ = settle_voice(&mut router);
+        }
+        assert_eq!(
+            sent_prompts(&harness),
+            ["spoken", "behind it"],
+            "gone={gone} {:?}",
+            sent_text(&harness)
+        );
+        assert!(resume_calls(&harness).is_empty());
+    }
 }
 
 /// A conversation restored by a message that its agent does not take yet.

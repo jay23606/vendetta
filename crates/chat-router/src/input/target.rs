@@ -127,6 +127,16 @@ impl Router {
                     .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
                 && (update.voice.is_none() || self.transcriber.is_some())
             {
+                // The Master's own restart brings it back.
+                if let Some(index) = self.state.topics.iter().position(|topic| {
+                    topic.destination.as_ref() == Some(&update.destination) && !topic.deleted
+                }) && self.restarting(index)
+                {
+                    let topic = &self.state.topics[index];
+                    let (key, process) =
+                        (topic.conversation_key.clone(), topic.process_key.clone());
+                    return done(self.hold_for_exit(update, &key, &process));
+                }
                 match self.start_root_master() {
                     Ok(master) => master.conversation_key,
                     Err(error) => return done(self.rejected_input(

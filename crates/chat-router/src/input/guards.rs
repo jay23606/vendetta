@@ -22,6 +22,10 @@ impl Router {
         let index = target.index;
         let ordinary_prompt = target.ordinary_prompt;
         let restore_prompt = ordinary_prompt && self.state.topics[index].session_known;
+        if restore_prompt && initial.is_none() && self.restarting(index) {
+            let process = self.state.topics[index].process_key.clone();
+            return done(self.hold_for_exit(update, &key, &process));
+        }
         let agent =
             if restore_prompt {
                 match self.prompt_target(

@@ -128,13 +128,15 @@ impl Router {
                 let send = self.sending.remove(index);
                 self.release_held_input(&send.key, update.sequence);
                 result = result.and(self.dispatch_collected_input(&update));
-                if let Some(next) = self
-                    .sending
-                    .iter_mut()
-                    .find(|next| next.update.destination == send.update.destination)
-                {
+                // Never behind one to an agent stopped since.
+                let ahead = self.sending_ahead(&send.update.destination);
+                let ahead = ahead.unwrap_or_else(|error| {
+                    result = std::mem::replace(&mut result, Ok(())).and(Err(error));
+                    None
+                });
+                if let Some(next) = ahead {
                     for held in send.held.into_iter().rev() {
-                        next.held.push_front(held);
+                        self.sending[next].held.push_front(held);
                     }
                     continue 'sends;
                 }
@@ -376,7 +378,9 @@ impl Router {
         }
         if !(receipt["id"] == current.id && receipt["submitted"] == true) {
             let error = anyhow::anyhow!("Invalid agent input receipt; outcome is uncertain");
-            self.release_unconfirmed(update, &error)?;
+            if !self.release_unconfirmed(update, &error)? {
+                self.settle_unconfirmed(update, &error, deleted)?;
+            }
             return Ok(());
         }
         if self.has(current.provider.as_str(), Capability::Transcripts) {
