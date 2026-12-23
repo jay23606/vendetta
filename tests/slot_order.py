@@ -127,30 +127,32 @@ def counts(temp):
             assert [line.next() for _ in range(7)] == ['two', *six]
 
 
-def alone(temp):
+KINDS = ('integration', '', 'integration'), ('web', '# bun run e2e', 'web-checks'), ('ios', '# isim', 'ios')
+
+
+def alone(temp, kind, mark, lock):
     """A check of any kind that runs alone does so among its kind. It keeps its turn, but not while it is
     stopped, or waits for a resource as others do: then it holds up nobody."""
-    for kind, mark, lock in (('integration', '', 'integration'), ('web', '# bun run e2e', 'web-checks'), ('ios', '# isim', 'ios')):
-        with Waiters(temp / f'alone-{kind}') as line:
-            desk = 'the desk, which one check at a time may use'
-            with holding(line.locks / 'resource-desk'):
-                with holding(line.locks / lock, fcntl.LOCK_SH):
-                    line.add('desk', '--integration', '--exclusive=desk', mark=mark, says=desk)
-                    line.add('both', '--integration', '--exclusive', '--exclusive=desk', mark=mark, says=desk)
-                    line.add('plain', '--integration', mark=mark)
-                    assert line.next() == 'plain'
-                    first = line.add('alone', '--integration', '--exclusive', mark=mark, says='the running tests to end, to run alone')
-                    line.add('after', '--integration', mark=mark, says=f'a slot ({kind}), 1 before this one')
-                    line.add('other', '--integration', mark='# isim' if kind == 'web' else '# bun run e2e')
-                    assert line.next() == 'other'
-                    first.send_signal(signal.SIGSTOP)
-                    assert line.next() == 'after'
-                    first.send_signal(signal.SIGCONT)
-                assert line.next() == 'alone'
-            assert [line.next(), line.next()] == ['desk', 'both']
-            for process in line.started:
-                assert process.wait(timeout=PATIENCE) == 0
-            assert not list(line.locks.glob('line-*/*')), 'left in the line'
+    with Waiters(temp / f'alone-{kind}') as line:
+        desk = 'the desk, which one check at a time may use'
+        with holding(line.locks / 'resource-desk'):
+            with holding(line.locks / lock, fcntl.LOCK_SH):
+                line.add('desk', '--integration', '--exclusive=desk', mark=mark, says=desk)
+                line.add('both', '--integration', '--exclusive', '--exclusive=desk', mark=mark, says=desk)
+                line.add('plain', '--integration', mark=mark)
+                assert line.next() == 'plain'
+                first = line.add('alone', '--integration', '--exclusive', mark=mark, says='the running tests to end, to run alone')
+                line.add('after', '--integration', mark=mark, says=f'a slot ({kind}), 1 before this one')
+                line.add('other', '--integration', mark='# isim' if kind == 'web' else '# bun run e2e')
+                assert line.next() == 'other'
+                first.send_signal(signal.SIGSTOP)
+                assert line.next() == 'after'
+                first.send_signal(signal.SIGCONT)
+            assert line.next() == 'alone'
+        assert [line.next(), line.next()] == ['desk', 'both']
+        for process in line.started:
+            assert process.wait(timeout=PATIENCE) == 0
+        assert not list(line.locks.glob('line-*/*')), 'left in the line'
 
 
 def crossed(temp):
@@ -167,8 +169,8 @@ def crossed(temp):
         assert line.next() == 'up'
         jobs = [start('sh', '-c', f'"{SLOT}" --integration true') for _ in range(2)]
         for job in jobs:
-            said = job.stderr.readline()
-            assert said == 'tests/slot: waiting for a test that runs alone to end\n', said
+            # The one that came second may first have said it waits for the other to take its slot.
+            assert any(line == 'tests/slot: waiting for a test that runs alone to end\n' for line in job.stderr), 'not said'
         (line.folder / 'go').write_text('\n')
         assert [process.wait(timeout=PATIENCE) for process in line.started] == [0, 0, 0]
 
@@ -222,8 +224,10 @@ def main():
     # Whatever it waits for, it ends: with every thread's stack, and the reaper ends what it started.
     reaper.start()
     faulthandler.dump_traceback_later(PATIENCE, exit=True)
-    with tempfile.TemporaryDirectory(prefix='vt-order-') as directory, ThreadPoolExecutor() as pool:
-        for case in [pool.submit(check, Path(directory)) for check in (builds, counts, alone, crossed, refused, nested)]:
+    with tempfile.TemporaryDirectory(prefix='vt-order-') as directory, ThreadPoolExecutor(8) as pool:
+        temp = Path(directory)
+        cases = [pool.submit(check, temp) for check in (builds, counts, crossed, refused, nested)]
+        for case in [*cases, *(pool.submit(alone, temp, *kind) for kind in KINDS)]:
             case.result()
     print('PASS a free slot goes to whoever waited longest, past those killed, stopped or waiting for their own')
 
