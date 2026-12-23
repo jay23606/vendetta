@@ -428,10 +428,6 @@
   "site/public/media/working-line-web.mp4": {
    "sha256": "382bb951810d1607f855a72f91f72ebbe8016ddd3a3439dd8b0634ac41dece94",
    "size": 404323
-  },
-  "site/public/media/working-line.mp4": {
-   "sha256": "3446b6a06125fc20be00ebe99939fff3b13746d9cd87fedfa8280f826cfba68a",
-   "size": 349726
   }
  }
 }
