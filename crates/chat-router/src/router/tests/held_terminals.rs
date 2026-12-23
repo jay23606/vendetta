@@ -413,6 +413,38 @@ fn a_message_refused_by_a_menu_that_closed_since_goes_by_itself() {
     assert!(router.held_prompts.is_empty());
 }
 
+/// What refused it cannot be looked at, as the worker does not answer: the
+/// message waits, and goes once it does.
+#[test]
+fn a_message_refused_by_a_menu_nothing_can_read_waits() {
+    for listed in [true, false] {
+        let ((_directory, harness, mut router, destination), _inbox) = chat(true);
+        let agent = router.discover().unwrap().remove(0);
+        let mut message = rich_update(1, destination);
+        message.text = Some("first".into());
+        {
+            let mut h = harness.lock();
+            h.fail_discovery = !listed;
+            h.fail_dialog_reads = listed;
+        }
+        assert!(router.held_by_dialog(0, &agent, &message).unwrap());
+        assert_eq!(router.held_prompts.len(), 1, "{listed}");
+        for _ in 0..3 {
+            let _ = router.tick();
+        }
+        assert_eq!(router.held_prompts.len(), 1, "{listed}");
+        assert!(texts(&harness).is_empty(), "{listed}");
+        {
+            let mut h = harness.lock();
+            h.fail_discovery = false;
+            h.fail_dialog_reads = false;
+        }
+        ticks(&mut router, 4);
+        assert_eq!(texts(&harness), ["first"], "{listed}");
+        assert!(router.held_prompts.is_empty());
+    }
+}
+
 /// Told by its hook before its terminal draws it, a question is looked for each
 /// tick only until its card shows; and a terminal that holds nothing back is
 /// read at a card's pace.

@@ -464,16 +464,27 @@ impl Router {
         self.left_dialogs.remove(&key);
         self.screen_held.insert(key.clone());
         // The agent as its bridge reads it now, waiting on the dialog.
-        let Some(agent) = self
-            .discover()?
-            .into_iter()
-            .find(|fresh| fresh.conversation_key == key && fresh.process_key == agent.process_key)
-        else {
-            return Ok(false);
+        let fresh = match self.discover() {
+            Ok(agents) => {
+                let fresh = agents.into_iter().find(|fresh| {
+                    fresh.conversation_key == key && fresh.process_key == agent.process_key
+                });
+                if fresh.is_none() {
+                    return Ok(false);
+                }
+                fresh
+            }
+            Err(_) => None,
         };
-        let agent = &agent;
         let waits = self.holds_behind_approval(index, update);
-        let asks = self.sync_question(index, agent, false)?;
+        // What cannot be looked at is not known to be closed: the message
+        // waits, as for a terminal that cannot be read.
+        let asks = match &fresh {
+            Some(fresh) => self.sync_question(index, fresh, false).unwrap_or(false),
+            None => false,
+        };
+        self.active()?;
+        let agent = fresh.as_ref().unwrap_or(agent);
         if !asks || !self.questions.contains_key(&key) {
             if !waits {
                 return Ok(false);
