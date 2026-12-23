@@ -342,7 +342,6 @@ pub fn pump<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::ChildStdout;
 
     /// A shell whose script starts `cat` on its own input, which so runs until the
     /// test closes that, or it is killed: its output says which, as both hold it.
@@ -479,7 +478,7 @@ mod tests {
             assert_eq!(unsafe { libc::poll(&raw mut input, 1, 10_000) }, 1);
         }
         assert!(own("exit 0").wait().unwrap().success());
-        eprint!("up\n");
+        eprintln!("up");
         let _ = child.wait();
     }
 
