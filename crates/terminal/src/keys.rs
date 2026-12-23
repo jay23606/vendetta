@@ -185,13 +185,17 @@ fn write(path: &Path, text: &str) -> Result<()> {
     fs::rename(&temporary, path).with_context(|| format!("Write {}", path.display()))
 }
 
-/// A combination's modifiers, as written, and its key. The last `+` of `ctrl++`
-/// is the key, as a lone `+` is.
-pub fn split_key(combination: &str) -> (&str, &str) {
+/// A combination's modifiers, as written, none when it has none, and its key.
+/// The last `+` of `ctrl++` is the key, as a lone `+` is; `+s` has an empty
+/// modifier, which is none that exists.
+pub fn split_key(combination: &str) -> (Option<&str>, &str) {
     match combination.strip_suffix("++") {
-        Some(modifiers) if !modifiers.is_empty() => (modifiers, "+"),
-        _ if combination == "+" => ("", "+"),
-        _ => combination.rsplit_once('+').unwrap_or(("", combination)),
+        Some(modifiers) if !modifiers.is_empty() => (Some(modifiers), "+"),
+        _ if combination == "+" => (None, "+"),
+        _ => match combination.rsplit_once('+') {
+            Some((modifiers, name)) => (Some(modifiers), name),
+            None => (None, combination),
+        },
     }
 }
 
@@ -201,13 +205,15 @@ pub fn split_key(combination: &str) -> (&str, &str) {
 pub fn combination(key: &str) -> String {
     let (modifiers, name) = split_key(key);
     let mut held: Vec<String> = Vec::new();
-    for modifier in modifiers.split('+') {
+    for modifier in modifiers.into_iter().flat_map(|held| held.split('+')) {
         held.extend(match modifier.to_uppercase().as_str() {
             "KITTY_MOD" => vec!["CONTROL".to_owned(), "SHIFT".to_owned()],
             "CTRL" | "⌃" => vec!["CONTROL".to_owned()],
             "OPT" | "OPTION" | "⌥" => vec!["ALT".to_owned()],
             "CMD" | "COMMAND" | "⌘" => vec!["SUPER".to_owned()],
             "⇧" => vec!["SHIFT".to_owned()],
+            // `+s` is no `s`.
+            "" => vec!["NO MODIFIER".to_owned()],
             other => vec![other.to_owned()],
         });
     }
@@ -402,17 +408,18 @@ fn tmux_character(character: char, first: bool) -> bool {
 }
 
 /// [`split_key`], and tmux's own `KP+`.
-fn tmux_split(key: &str) -> (&str, &str) {
+fn tmux_split(key: &str) -> (Option<&str>, &str) {
     let keypad = key
         .len()
         .checked_sub(3)
         .and_then(|at| key.split_at_checked(at));
     match keypad {
         Some((before, name)) if name.eq_ignore_ascii_case("kp+") => match before {
-            "" => ("", name),
-            _ => before
-                .strip_suffix('+')
-                .map_or(("", key), |before| (before, name)),
+            "" => (None, name),
+            _ => match before.strip_suffix('+') {
+                Some(before) => (Some(before), name),
+                None => (None, key),
+            },
         },
         _ => split_key(key),
     }
@@ -423,7 +430,7 @@ fn tmux_split(key: &str) -> (&str, &str) {
 pub fn tmux_key(key: &str) -> Option<String> {
     if let Some(name) = key.strip_prefix('^').filter(|name| !name.is_empty()) {
         // tmux reads an ASCII letter here in any case, and no other key's modifiers.
-        let bare = tmux_split(name).0.is_empty();
+        let bare = tmux_split(name).0.is_none();
         let one = name.chars().count() == 1;
         let name = if one {
             &name.to_ascii_lowercase()
@@ -437,7 +444,7 @@ pub fn tmux_key(key: &str) -> Option<String> {
     }
     let (modifiers, name) = tmux_split(key);
     let (mut ctrl, mut alt, mut shift) = (false, false, false);
-    for modifier in modifiers.split('+').filter(|_| !modifiers.is_empty()) {
+    for modifier in modifiers.into_iter().flat_map(|held| held.split('+')) {
         match modifier {
             "ctrl" => ctrl = true,
             "alt" => alt = true,
@@ -808,6 +815,12 @@ mod tests {
             "alt+",
             "++",
             "alt+++",
+            "+s",
+            "+f1",
+            "+kp+",
+            "+User0",
+            "^+s",
+            "alt++s",
             "^++",
             "xkp+",
             "super+kp+",
@@ -868,6 +881,7 @@ mod tests {
             ("alt+s", "alt+shift+s"),
             ("up", "u"),
             ("backspace", "delete"),
+            ("+s", "s"),
             ("alt+é", "alt+É"),
             ("kp_enter", "enter"),
             ("f1", "f11"),

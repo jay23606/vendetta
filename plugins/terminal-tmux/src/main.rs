@@ -18,7 +18,7 @@ use std::{
 use vendetta_plugin_rt::{load_config, own_table, terminating};
 use vendetta_protocol_rt::{Heartbeat, TERMINAL_TMUX};
 use vendetta_terminal::keys::{Applied, GlobalKeys, tmux_key, tmux_steps};
-use vendetta_tmux::Tmux;
+use vendetta_tmux::{Refused, Tmux};
 use vendetta_ui_common::icons::{IconSet, Icons};
 
 /// How often the config and the tmux server are checked for the shortcuts.
@@ -297,20 +297,14 @@ fn load(tmux: &Tmux, path: &Path, previous: Option<&str>, text: &str) -> Result<
     }
     let path = path.to_str().context("Non-UTF8 state directory")?;
     match tmux.call(&["source-file", path]) {
-        Err(error) if answered(&format!("{error:#}")) => {
+        // The server's own answer, as on a key an older one lacks: it took the
+        // other lines, and would say the same again.
+        Err(error) if error.is::<Refused>() && tmux.server_running()? => {
             eprintln!("vendetta-terminal-tmux: shortcuts: this tmux refused a line: {error:#}");
             Ok(())
         }
         read => read.map(drop),
     }
-}
-
-/// Whether `error` is only tmux's word on lines of a file it read, as on a key
-/// an older one lacks: it took the others, and would say the same again.
-fn answered(error: &str) -> bool {
-    let line =
-        |line: &str| line.starts_with("unknown key: ") || line.starts_with("invalid option: ");
-    !error.is_empty() && error.lines().all(line)
 }
 
 /// A word for tmux and the shell both, in double quotes.
@@ -485,17 +479,37 @@ mod tests {
         );
     }
 
+    /// What a server says no to, in whatever words, is done with; a server that
+    /// went away is tried again.
     #[test]
-    fn a_line_tmux_refuses_is_not_sent_again() {
-        assert!(answered("unknown key: User0\nunknown key: M-SS"));
-        for again in [
-            "",
-            "no server running on /tmp/s",
-            "No such file or directory: /tmp/k",
-            "unknown key: User0\nlost server",
-        ] {
-            assert!(!answered(again), "{again}");
-        }
+    fn only_a_server_that_did_not_answer_is_tried_again() {
+        let directory = tempfile::tempdir().unwrap();
+        let (file, socket) = (directory.path().join("k"), directory.path().join("s"));
+        let tmux = Tmux::exact(&socket);
+        let started = tmux
+            .command()
+            .args(["-f", "/dev/null", "new-session", "-d", "sleep 30"])
+            .status();
+        assert!(started.unwrap().success());
+        let refused = ["bind-key -n nonsense x", "no-such-command", "bind-key -n"].map(|line| {
+            let text = format!("bind-key -n M-s select-window\n{line}\n");
+            fs::write(&file, &text).unwrap();
+            load(&tmux, &file, None, &text).map_err(|error| format!("{line}: {error:#}"))
+        });
+        let _ = tmux.call(&["kill-server"]);
+        assert_eq!(refused, [Ok(()), Ok(()), Ok(())]);
+
+        // It listens, then ends as it is asked to read the file.
+        let socket = directory.path().join("gone");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let ends = std::thread::spawn(move || {
+            drop(listener.accept());
+            let asked = listener.accept();
+            drop(listener);
+            drop(asked);
+        });
+        assert!(load(&Tmux::exact(&socket), &file, None, "").is_err());
+        ends.join().unwrap();
     }
 
     #[test]

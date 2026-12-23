@@ -72,6 +72,19 @@ fn bounded(mut command: Command, limit: Duration) -> Result<Output> {
     })
 }
 
+/// tmux ran and refused, in its own words: neither a tmux that could not be
+/// started nor one that did not answer.
+#[derive(Debug)]
+pub struct Refused(String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// A window's name as a format, its tabs spaces: tmux 3.5 lets a new
 /// window's name hold them, and fields are tab-separated.
 pub const WINDOW_NAME: &str = "s/\t/ /:window_name";
@@ -245,6 +258,7 @@ impl Tmux {
     }
 
     /// Run one command queue, killed if tmux has not answered within [`CALL`].
+    /// What tmux itself said no to is [`Refused`].
     pub fn call(&self, args: &[&str]) -> Result<String> {
         self.call_within(args, Some(CALL))
     }
@@ -259,7 +273,8 @@ impl Tmux {
             None => command.stdin(Stdio::null()).output()?,
         };
         if !output.status.success() {
-            bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
+            let said = String::from_utf8_lossy(&output.stderr);
+            return Err(Refused(said.trim().to_owned()).into());
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
