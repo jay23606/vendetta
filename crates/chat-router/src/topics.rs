@@ -733,23 +733,29 @@ impl Router {
                 == fleet_form(&agent.conversation_key, self.fleet_id.as_deref())
     }
 
-    /// Each topic goes by its keys as the worker this endpoint is relayed
-    /// through names them now. Asked by the plain key of the worker a topic was
-    /// bound on, another would answer from its own history and processes: that
-    /// an agent it never ran has exited, or that nothing is known of it.
+    /// Each topic goes by its keys as the worker the coordinator's app is
+    /// relayed through names them now. Asked by the plain key of the worker a
+    /// topic was bound on, another would answer from its own history and
+    /// processes: that an agent it never ran has exited, or that nothing is
+    /// known of it. A worker's own endpoint has only its own by plain keys,
+    /// whatever id its coordinator gave it.
     pub(super) fn follow_relay(&mut self, agents: &[Agent]) -> Result<()> {
         let open = |topic: &Topic| !topic.deleted && !topic.superseded;
-        // A listing holds the relay's own agents plainly, so a topic it names
-        // needs no question; one bound plainly that it does not name may be
-        // another worker's by now.
-        let unsure = self.state.topics.iter().any(|topic| {
-            open(topic)
-                && topic.worker.is_some()
-                && (!topic.closed || topic.pending.is_some())
-                && !agents
-                    .iter()
-                    .any(|agent| agent.conversation_key == topic.conversation_key)
-        });
+        let listed = |key: &str| agents.iter().any(|agent| agent.conversation_key == key);
+        let relayed = self.transport.capabilities().away_from_worker;
+        // A topic listed plainly is the relay's own; one bound plainly that the
+        // listing does not name may be another worker's by now.
+        let unsure = relayed
+            && (self.fleet_id.is_none()
+                || self.state.topics.iter().any(|topic| {
+                    open(topic)
+                        && topic.worker.is_some()
+                        && if listed(&topic.conversation_key) {
+                            topic.worker != self.fleet_id
+                        } else {
+                            !topic.closed || topic.pending.is_some()
+                        }
+                }));
         if unsure {
             self.learn_fleet();
         }
@@ -763,6 +769,14 @@ impl Router {
                 continue;
             }
             let full = fleet_form(&topic.conversation_key, topic.worker.as_deref());
+            if !relayed || (listed(&topic.conversation_key) && !listed(&full)) {
+                // Its own under an id it had in another fleet, or before it joined again.
+                if topic.worker.as_ref().is_some_and(|worker| *worker != here) {
+                    self.state.topics[index].worker = Some(here.clone());
+                    moved = true;
+                }
+                continue;
+            }
             let key = match vendetta_protocol::worker_identity(&full) {
                 Some((worker, own)) if worker == here => own.to_owned(),
                 _ => full,
@@ -787,6 +801,17 @@ impl Router {
         Ok(())
     }
 
+    /// Whether topic `index` still goes by the plain key of a worker that the
+    /// coordinator's app is not known to be relayed through now: what the
+    /// relay answers by that key says nothing about the topic's agent.
+    pub(super) fn elsewhere(&self, index: usize) -> bool {
+        let topic = &self.state.topics[index];
+        self.transport.capabilities().away_from_worker
+            && topic.worker.is_some()
+            && topic.worker != self.fleet_id
+            && vendetta_protocol::worker_identity(&topic.conversation_key).is_none()
+    }
+
     /// Topic `index` now goes by `key`: what it keeps by its keys follows, what
     /// waits in memory too, and what was read by its old key goes.
     fn rekey(&mut self, index: usize, key: &str) {
@@ -795,6 +820,15 @@ impl Router {
         let old = std::mem::replace(&mut topic.conversation_key, key.to_owned());
         topic.worker = worker;
         topic.process_key = same_form(&topic.process_key, key);
+        if let Some(Pending::Resume {
+            previous_process, ..
+        }) = &mut topic.pending
+        {
+            *previous_process = same_form(previous_process, key);
+        }
+        if let Some(running) = &mut topic.running {
+            running.process_key = same_form(&running.process_key, key);
+        }
         topic.final_reference = topic
             .final_reference
             .take()
@@ -1438,6 +1472,9 @@ impl Router {
     /// Closes the topic of an agent no longer listed, once every reply it wrote
     /// is sent; false while one is not.
     pub(super) fn archive(&mut self, index: usize) -> Result<bool> {
+        if self.elsewhere(index) {
+            return Ok(false);
+        }
         let key = self.state.topics[index].conversation_key.clone();
         // A name the owner gave the exited conversation retitles its topic.
         let owner = self.owner_name(&key);

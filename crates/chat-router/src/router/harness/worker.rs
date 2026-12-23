@@ -357,10 +357,13 @@ pub fn open_with(
                 .workers
                 .clone()
                 .context("Unknown method list_workers: this is a worker"),
-            "coordinator_status" => Ok(json!({
-                "state": if harness.linked { "linked" } else { "unreachable" },
-                "worker_id": harness.fleet_id,
-            })),
+            "coordinator_status" => {
+                ensure!(!harness.fail_fleet, "The worker is busy");
+                Ok(json!({
+                    "state": if harness.linked { "linked" } else { "unreachable" },
+                    "worker_id": harness.fleet_id,
+                }))
+            }
             "process_gone" => {
                 // Another fleet worker's process is that worker's to judge.
                 let key = args["process_key"].as_str().unwrap_or_default();

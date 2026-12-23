@@ -93,7 +93,7 @@ impl Router {
             let listed = agents
                 .iter()
                 .any(|agent| agent.process_key == topic.process_key);
-            if listed || topic.deleted {
+            if listed || topic.deleted || self.elsewhere(index) {
                 continue;
             }
             let recorded_run = match self.exited(index) {
