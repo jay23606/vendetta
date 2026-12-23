@@ -8,7 +8,7 @@
 #                                             run weighted as the gate's (the round is the one heavy job)
 #
 # Waits for a free slot, first come, first served in each pool (tests/fixtures/slot_queue.py), but a check
-# inside one of another kind goes before those in line: the outer one keeps its own slot meanwhile. Every
+# inside one of another kind may go before those in line: the outer one keeps its own slot meanwhile. Every
 # checkout of this repo shares them. VENDETTA_SLOTS sets the build slots (2).
 #
 # Integration tests run up to VENDETTA_INTEGRATION_SLOTS (6) at once, across all checkouts: each

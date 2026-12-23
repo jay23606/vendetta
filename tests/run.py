@@ -50,11 +50,11 @@ changed (ios/scripts/isim-impact.py), or the build alone; `--all` runs all. A te
 paths in the map is run by hand and never selected. `--run` runs the `before` commands one
 by one and each test as soon as its own are built, several at once (`--jobs`, default
 VENDETTA_INTEGRATION_SLOTS or 6; tests/slot caps how many run across checkouts and runs a map
-entry with `exclusive = true` alone; one whose `exclusive = "NAME"` another of its checks holds
+entry with `exclusive = true` alone among its kind: web, iOS, the others; one whose `exclusive = "NAME"` another of its checks holds
 waits for it here, leaving its place to one that can run), the longest expected first by the timings file; the
 cargo checks wait for every build. A test's output prints when it ends. It goes on past
 failures, and stops a check running past its time limit (its entry's `timeout = SECONDS`, else three
-times its usual time and at least 30 minutes), which fails; then it runs each failed check once more, alone (its entry's
+times its usual time and at least 30 minutes), which fails; then it runs each failed check once more, alone among its kind (its entry's
 `rerun` command instead when it has one: the tests that failed, not the whole suite again; a gate whose tests
 are over their time budget not at all, as it measured them again itself): one that passes is reported as a flake
 (add it to `[quarantine]` with its issue), one that fails again fails the run.
