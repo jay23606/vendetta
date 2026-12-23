@@ -164,15 +164,17 @@ fn a_composer_holds_a_text_when_it_is_all_there_is() {
         ] {
             assert_eq!(holds(rows, text), there, "{form:?} {rows:?}");
         }
-        for (rows, text) in [
-            (&["› /status it\0"][..], "/status"),
-            (&["› /stat\0"], "/status"),
-            (&["› half a /status\0"], "/status"),
-            (&["› line 39\0"], &many),
-            (&["› [Pasted Content 7 chars]\0"], &many),
+        for (rows, text, starts) in [
+            (&["› /status it\0"][..], "/status", false),
+            (&["› /stat\0"], "/status", true),
+            (&["› half a /status\0"], "/status", false),
+            (&["› line 39\0"], &many, false),
+            // Scrolled, with its end gone.
+            (&["› line 20", "  line 21", "  line 22\0  ↑"], &many, true),
+            (&["› [Pasted Content 7 chars]\0"], &many, false),
         ] {
             let command = rows[0].starts_with("› /");
-            let draft = Some(Holds::Draft { command });
+            let draft = Some(Holds::Draft { command, starts });
             assert_eq!(holds(rows, text), draft, "{form:?} {rows:?}");
         }
         // The keys went elsewhere since.
@@ -180,7 +182,11 @@ fn a_composer_holds_a_text_when_it_is_all_there_is() {
         // What starts so runs in the shell, as it does when typed there.
         assert_eq!(holds(&["! ls -l\0"], "!ls -l "), there, "{form:?}");
         let other = holds(&["! ls -l\0"], "ls -l ");
-        assert_eq!(other, Some(Holds::Draft { command: false }), "{form:?}");
+        let draft = Holds::Draft {
+            command: false,
+            starts: false,
+        };
+        assert_eq!(other, Some(draft), "{form:?}");
     }
 }
 

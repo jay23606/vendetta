@@ -261,8 +261,10 @@ pub(crate) fn holds(drawn: &Drawn, text: &str) -> Option<Holds> {
     Some(if whole(&composer.rows, mark, text) {
         Holds::Text
     } else {
-        let command = !composer.shell && composer.rows[0].trim_start().starts_with('/');
-        Holds::Draft { command }
+        Holds::Draft {
+            command: !composer.shell && composer.rows[0].trim_start().starts_with('/'),
+            starts: starts(&composer.rows, mark, text),
+        }
     })
 }
 
@@ -270,9 +272,6 @@ pub(crate) fn holds(drawn: &Drawn, text: &str) -> Option<Holds> {
 /// end as a field shows of it.
 pub(crate) fn whole(rows: &[String], mark: &str, text: &str) -> bool {
     let (text, length) = (solid(text), text.chars().count());
-    // Its arrows say it is scrolled.
-    let arrows = ['\u{2191}', '\u{2193}'];
-    let scrolled = |row: &String| solid(row.trim_end().trim_end_matches(arrows));
     let whole = |holds: String| {
         let long = holds
             .strip_prefix(&solid(LONG_PASTE))
@@ -282,7 +281,21 @@ pub(crate) fn whole(rows: &[String], mark: &str, text: &str) -> bool {
             || long == Some(length)
     };
     whole(mark.to_owned() + &solid(&rows.concat()))
-        || whole(mark.to_owned() + &rows.iter().map(scrolled).collect::<String>())
+        || whole(mark.to_owned() + &rows.iter().map(|row| scrolled(row)).collect::<String>())
+}
+
+/// `row` without the arrows that say it is scrolled.
+fn scrolled(row: &str) -> String {
+    solid(row.trim_end().trim_end_matches(['\u{2191}', '\u{2193}']))
+}
+
+/// Whether `mark` and the `rows` after it are the start of `text`, or as much
+/// of that start's end as a field shows of it.
+fn starts(rows: &[String], mark: &str, text: &str) -> bool {
+    let holds = mark.to_owned() + &rows.iter().map(|row| scrolled(row)).collect::<String>();
+    let text = solid(text);
+    !holds.is_empty()
+        && (text.starts_with(&holds) || (rows.len() >= SCROLLS && text.contains(&holds)))
 }
 
 fn text(cells: &[Cell]) -> String {

@@ -334,6 +334,7 @@ impl Plugin for Keyed {
             Some(own) if own == text => Holds::Text,
             Some(own) => Holds::Draft {
                 command: own.starts_with('/'),
+                starts: text.starts_with(own),
             },
             None if shown.starts_with("approve") => Holds::Approval,
             None => {

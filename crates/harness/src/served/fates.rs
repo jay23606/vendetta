@@ -15,7 +15,8 @@ pub fn input_digest(text: &str) -> u64 {
 }
 
 /// Whether the transcript past `watch.offset` has a user-input record whose
-/// text has `watch.digest`, and the offset past its last whole line read.
+/// text has `watch.digest`, or one of a turn stopped before it, and the offset
+/// past its last whole line read.
 pub(super) fn user_input_since(kit: &Kit, watch: &InputWatch) -> Result<InputSeen> {
     let mut file = std::fs::File::open(&watch.path)?;
     let length = file.metadata()?.len();
@@ -29,12 +30,14 @@ pub(super) fn user_input_since(kit: &Kit, watch: &InputWatch) -> Result<InputSee
     let mut reader = std::io::BufReader::new(file.take(MAX_READ));
     let mut at = offset;
     let mut line = Vec::new();
+    let mut stopped = false;
     loop {
         line.clear();
         let read = reader.read_until(b'\n', &mut line)?;
         if read == 0 || line.last() != Some(&b'\n') {
             return Ok(InputSeen {
                 found: false,
+                stopped,
                 offset: at,
             });
         }
@@ -48,9 +51,11 @@ pub(super) fn user_input_since(kit: &Kit, watch: &InputWatch) -> Result<InputSee
         {
             return Ok(InputSeen {
                 found: true,
+                stopped: false,
                 offset: at,
             });
         }
+        stopped |= kit.stops_turn(&record);
     }
 }
 

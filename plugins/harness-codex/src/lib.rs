@@ -351,6 +351,11 @@ impl Plugin for Codex {
         prompt_text(prompt(value)?)
     }
 
+    /// Codex then puts what it had not read back in its composer, or forgets it.
+    fn stops_turn(&self, value: &Value) -> bool {
+        value["type"] == "event_msg" && value["payload"]["type"] == "turn_aborted"
+    }
+
     fn history_text(&self, value: &Value) -> Option<String> {
         questions::answered(&self.user_text(value)?)
     }

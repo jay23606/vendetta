@@ -159,6 +159,26 @@ fn a_row_without_a_number_is_none_to_pick() {
     );
     assert!(shown[0].ends_with("the rest of what it says"), "{shown:?}");
     assert!(shown[1].ends_with("room for the rest of it"), "{shown:?}");
+    // One of a menu as wide as it gets goes on in its own column, and so does
+    // what is said of it.
+    let label = |rows: &str| {
+        let menu = format!(
+            "  Pick one\n\n{rows}\n\n  enter select · esc back\n{:79}.\n",
+            ""
+        );
+        picks(&menu).1.remove(0)
+    };
+    let wrapped = label(
+        "› 1. Keep the current schema and add one nullable    Safe, and it takes no\n     column for now                                  time.\n  2. Move it                                         Slow.",
+    );
+    assert_eq!(
+        wrapped.label,
+        "Keep the current schema and add one nullable column for now"
+    );
+    assert_eq!(
+        wrapped.description.as_deref(),
+        Some("Safe, and it takes no time.")
+    );
     let nine: String = (1..=9).map(|at| format!("  {at}. Model {at}\n")).collect();
     let (shown, more) = labels(&format!("{}     Model 10", nine.replacen(' ', "›", 1)));
     assert_eq!((shown.len(), shown[8].as_str(), more), (9, "Model 9", true));
@@ -227,6 +247,26 @@ fn any_other_view_is_its_text() {
         for above in ["OpenAI Codex", "Worked for"] {
             assert!(!text.contains(above), "{name}: {text}");
         }
+    }
+}
+
+/// One too long keeps the title it is known by, as its rows change.
+#[test]
+fn a_long_view_keeps_its_title() {
+    let list = |own: &str| {
+        let rows: String = (0..60).map(|at| format!("  {own} {at}\n")).collect();
+        shows(&format!(
+            "  Resume a previous session\n\n{rows}\n  enter resume · esc back\n"
+        ))
+    };
+    for own in ["a session", &"a session of many words ".repeat(4)] {
+        let text = list(own);
+        assert!(
+            text.starts_with("Resume a previous session\n\u{2026}\n"),
+            "{text}"
+        );
+        assert!(text.ends_with("59\nenter resume · esc back"), "{text}");
+        assert!(text.chars().count() < 2000);
     }
 }
 

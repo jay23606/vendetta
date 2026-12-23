@@ -149,8 +149,9 @@ pub enum Holds {
     /// Its prompt, with all of the text asked about in it, unsent, and nothing
     /// else.
     Text,
-    /// Its prompt, with something else in it; a `command`'s list takes Esc.
-    Draft { command: bool },
+    /// Its prompt, with something else in it; a `command`'s list takes Esc, and
+    /// one that `starts` the text asked about may be what is left of that.
+    Draft { command: bool, starts: bool },
     /// A permission prompt, which only the terminal answers.
     Approval,
     /// Anything else it shows: a menu, a question, a list.

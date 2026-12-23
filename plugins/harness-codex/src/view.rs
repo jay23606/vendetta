@@ -17,6 +17,9 @@ const QUESTION_LINES: usize = 8;
 const PANE_ROWS: usize = 5;
 /// The last lines of a view, where it lists its keys.
 const KEYS_LINES: usize = 2;
+/// How much of the pane's width the column before the descriptions has, in
+/// percent, where a label may go on below: Codex gives it 70 of its own.
+const WRAPS: usize = 60;
 /// What an option that cannot be picked is told by; it has no number.
 const DISABLED: &str = " (disabled)";
 /// The columns a row leaves free at most when the next word did not fit.
@@ -159,8 +162,7 @@ fn read(rows: &[Row]) -> Holds {
         .filter(|line| line.chars().any(char::is_alphanumeric))
         .collect();
     let welcome = lines.iter().rposition(|line| welcomes(line));
-    let from = lines.len().saturating_sub(VIEW_LINES);
-    let lines = &lines[welcome.unwrap_or_default().max(from)..];
+    let lines = &lines[welcome.unwrap_or_default()..];
     // Its own lines are indented; of the conversation's above it, only the one
     // a turn ends with is.
     let own = |line: &&str| {
@@ -174,7 +176,21 @@ fn read(rows: &[Row]) -> Holds {
     } else {
         lines
     };
-    Holds::View(Blocker::Unknown { text: text(shown) })
+    Holds::View(Blocker::Unknown { text: long(shown) })
+}
+
+/// [`text`] of a whole view: of one too long its title, which tells it from
+/// another as its rows change, and its last lines.
+fn long(lines: &[&str]) -> String {
+    let whole = text(lines);
+    let Some(title) = lines.first().map(|line| words(line)) else {
+        return whole;
+    };
+    if lines.len() <= VIEW_LINES && whole.starts_with(&title) {
+        return whole;
+    }
+    let last = text(&lines[1..][lines.len().saturating_sub(VIEW_LINES)..]);
+    format!("{title}\n\u{2026}\n{last}")
 }
 
 /// A numbered option: `› 1. Label  description`, its cursor optional.
@@ -275,14 +291,17 @@ fn choice(rows: &[Row]) -> Option<Choice> {
             more = true;
         } else if line.is_empty() || keys(line) {
             ended = true;
-        } else if separate(lines, at, width) {
+        } else if separate(rows, at, width) {
             // Its keys number nine alone.
             more |= options.len() == MAX_DIALOG_PICKS && !line.contains(DISABLED);
             ended = true;
         } else if let Some(last) = options.last_mut().filter(|_| !ended) {
-            // Too long for one line.
-            let text = last.description.as_mut().unwrap_or(&mut last.label);
-            *text = format!("{text} {}", line.trim());
+            // Too long for one line, in either column.
+            let (label, description) = columns(&rows[..=at], last.description.is_some());
+            extend(&mut last.label, label);
+            if let Some(own) = &mut last.description {
+                extend(own, description);
+            }
         }
     }
     Some(Choice {
@@ -293,23 +312,72 @@ fn choice(rows: &[Row]) -> Option<Choice> {
     })
 }
 
+/// The column the label of the option in `row` starts at.
+fn labelled(row: &Row) -> Option<usize> {
+    option(&line(row))?;
+    let dot = row.iter().position(|cell| *cell == ".")?;
+    let label = row[dot + 1..].iter().position(|cell| *cell != " ")?;
+    Some(dot + 1 + label)
+}
+
+/// The column its description starts at.
+fn described(row: &Row) -> Option<usize> {
+    let label = labelled(row)?;
+    let gap = row[label..]
+        .windows(2)
+        .position(|cells| cells == [" ", " "])?;
+    let description = row[label + gap..].iter().position(|cell| *cell != " ")?;
+    Some(label + gap + description)
+}
+
+/// The rest of a label and of its description in the last of `rows`, one under
+/// their option's: each stands in its own column.
+fn columns<'a, 'b>(rows: &'b [Row<'a>], says: bool) -> (&'b [&'a str], &'b [&'a str]) {
+    let row = &rows[rows.len() - 1];
+    if !says {
+        return (row, &[]);
+    }
+    let own = rows.iter().rev().find_map(described).unwrap_or(0);
+    let apart = |cells: &[&str]| cells.iter().rev().take(2).all(|cell| *cell == " ");
+    match row.split_at(own.min(row.len())) {
+        (label, description) if description.is_empty() || apart(label) => (label, description),
+        _ => (&[], row),
+    }
+}
+
+fn extend(text: &mut String, more: &[&str]) {
+    let more = more.concat();
+    if !more.trim().is_empty() {
+        *text = format!("{text} {}", more.trim());
+    }
+}
+
 /// Whether the row `at`, under an option, is one of its own that has no number,
 /// not the rest of that option: the row above had room for its first word, or
 /// it says that it cannot be picked.
-fn separate(lines: &[String], at: usize, width: usize) -> bool {
-    let (line, above) = (&lines[at], &lines[at - 1]);
-    let label = |line: &str| {
-        let numbered = line.replacen(MARK, " ", 1);
-        let (number, rest) = numbered.split_once(". ")?;
-        let blanks = rest.len() - rest.trim_start().len();
-        Some(number.chars().count() + 2 + blanks)
+fn separate(rows: &[Row], at: usize, width: usize) -> bool {
+    let shown = line(&rows[at]);
+    if shown.contains(DISABLED) {
+        return true;
+    }
+    let option = rows[..at].iter().rev().find(|row| labelled(row).is_some());
+    let Some(option) = option else {
+        return false;
     };
-    let starts = line.chars().take_while(|c| *c == ' ').count();
-    let options = lines[..at].iter().rev();
-    let under = options.filter(|line| option(line).is_some());
-    let word = line.split_whitespace().next().unwrap_or_default();
-    let room = above.width() + 1 + word.width() + MARGIN < width;
-    line.contains(DISABLED) || (room && under.take(1).any(|own| label(own) == Some(starts)))
+    let starts = rows[at].iter().position(|cell| *cell != " ");
+    if labelled(option) != starts {
+        return false;
+    }
+    // A label goes on below in its own column, once that is as wide as it gets.
+    let column = described(option).filter(|column| column * 100 >= width * WRAPS);
+    let column = column.unwrap_or(width);
+    let above = &rows[at - 1][..column.min(rows[at - 1].len())];
+    let above = above
+        .iter()
+        .rposition(|cell| *cell != " ")
+        .map_or(0, |last| last + 1);
+    let word = shown.split_whitespace().next().unwrap_or_default();
+    above + 1 + word.width() + MARGIN < column
 }
 
 /// What the last of `lines` ask: a view's own, not the conversation's above.

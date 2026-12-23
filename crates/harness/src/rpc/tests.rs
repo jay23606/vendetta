@@ -119,6 +119,7 @@ impl Harness for Echo {
         }
         Ok(InputSeen {
             found: true,
+            stopped: false,
             offset: watch.offset + 1,
         })
     }
@@ -491,6 +492,7 @@ fn every_call_answers_over_the_socket_as_in_process() {
             harness.user_input_since(&watch).unwrap(),
             InputSeen {
                 found: true,
+                stopped: false,
                 offset: 10
             }
         );

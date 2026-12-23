@@ -565,6 +565,12 @@ pub trait Plugin: Send + Sync {
         None
     }
 
+    /// Whether a record says a turn was stopped, and with it what waited to be
+    /// read in it: that never is, unless a record soon after shows it.
+    fn stops_turn(&self, _value: &Value) -> bool {
+        false
+    }
+
     /// Prompts queued behind a turn are recorded as one, their texts joined
     /// line by line (agy): a prompt then lands as a run of its lines.
     fn joins_queued(&self) -> bool {
