@@ -275,3 +275,47 @@ fn what_a_process_was_at_is_over_once_it_ended() {
     let stopped = [prompt.clone(), exit, prompt, step, aborted];
     assert_eq!(marks(&stopped), (true, false));
 }
+
+/// The prompts of a history that came before the agent was done with the one before.
+fn joined(records: &[serde_json::Value], started_ms: Option<i64>) -> Vec<String> {
+    let entries = entries(records, true, started_ms).into_iter();
+    let joined = entries.filter(|entry| entry.joined);
+    joined.map(|entry| entry.text).collect()
+}
+
+#[test]
+fn a_prompt_given_before_the_last_ones_reply_joins_its_turn() {
+    use serde_json::json;
+    let prompt = |text: &str| {
+        json!({"type":"message","id":text,"timestamp":"2026-12-14T14:00:01Z",
+            "message":{"role":"user","content":[{"type":"text","text":text}]}})
+    };
+    let reply = |stop: &str| {
+        json!({"type":"message","id":"r","timestamp":"2026-12-14T14:00:01Z",
+            "message":{"role":"assistant","stopReason":stop,"content":[]}})
+    };
+    let step = json!({"type":"message","id":"c","message":{"role":"assistant","stopReason":"toolUse",
+        "content":[{"type":"toolCall","id":"c","name":"bash","arguments":{}}]}});
+    let exit = json!({"type":"custom","customType":"session_exit","data":{}});
+    assert_eq!(
+        joined(
+            &[prompt("one"), prompt("two"), reply("stop"), prompt("three")],
+            None
+        ),
+        ["two"]
+    );
+    assert_eq!(
+        joined(&[prompt("one"), step.clone(), prompt("two")], None),
+        ["two"]
+    );
+    for over in [reply("stop"), reply("error"), reply("aborted"), exit] {
+        let turn = [prompt("one"), step.clone(), over.clone(), prompt("two")];
+        assert!(joined(&turn, None).is_empty(), "{over}");
+    }
+    let mut again = prompt("two");
+    again["timestamp"] = json!("2026-12-14T14:00:09Z");
+    let start = chrono::DateTime::parse_from_rfc3339("2026-12-14T14:00:05Z")
+        .unwrap()
+        .timestamp_millis();
+    assert!(joined(&[prompt("one"), step, again], Some(start)).is_empty());
+}

@@ -629,10 +629,10 @@ pub struct ReadAgentHistory {
     /// Also the agent's readable thinking, each block an entry of its own.
     #[serde(default)]
     pub reasoning: bool,
-    /// Also input that starts a turn history shows no prompt for: a slash command typed to
-    /// Claude, or a background task's notification that doesn't follow up a tool call made
-    /// since the last prompt. Also where the owner interrupted a turn. An owner entry with no
-    /// text, `hidden: true`.
+    /// Also input that starts a turn history shows no prompt for, whichever harness: a slash
+    /// command, a finished background job, another agent's message. Also where a turn was
+    /// interrupted or ended on an error. Entries with no text, `hidden: true`. Prompts then
+    /// also say whether they `joined` a turn.
     #[serde(default, skip_serializing_if = "off")]
     pub hidden: bool,
 }
@@ -684,6 +684,10 @@ pub struct HistoryMessage {
     /// images alone, without text, shows only with `hidden`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record: Option<String>,
+    /// A prompt given while the agent was not done with one before it, asked with `hidden`:
+    /// the next reply may answer both.
+    #[serde(default, skip_serializing_if = "off")]
+    pub joined: bool,
 }
 
 #[cfg(test)]

@@ -136,6 +136,8 @@ impl Capabilities {
 pub enum HiddenInput {
     /// The owner's, such as a slash command logged as markup.
     Owner,
+    /// The owner's, carried out by the harness itself: the agent has nothing to do for it.
+    Command,
     /// The harness's own, following up tool calls, as a finished background task's notification
     /// does: the IDs of the calls it names, or of their [jobs](Plugin::jobs).
     FollowUp(Vec<String>),

@@ -1054,6 +1054,11 @@ both! {
             reply("PRIVATE_REVIEW"),
             event(json!({"type":"task_complete","turn_id":"t2"})),
             opens("t3"),
+            event(json!({"type":"user_message","message":"Go on"})),
+            event(json!({"type":"user_message","message":"And this"})),
+            event(json!({"type":"task_complete","turn_id":"t3"})),
+            opens("t4"),
+            event(json!({"type":"user_message","message":"Next"})),
         ] {
             writeln!(codex, "{record}").unwrap();
         }
@@ -1066,6 +1071,12 @@ both! {
             .unwrap()
             .unwrap();
         let texts: Vec<_> = entries.iter().map(|entry| entry.text.as_str()).collect();
-        assert_eq!(texts, ["Fix it", "Fixed", "", "PRIVATE_REVIEW"]);
+        let after = ["Go on", "And this", "Next"];
+        assert_eq!(texts[..4], ["Fix it", "Fixed", "", "PRIVATE_REVIEW"]);
+        assert_eq!(texts[4..], after);
+        // The turn it came into ended without a word.
+        let joined = entries.iter().filter(|entry| entry.joined);
+        let joined: Vec<_> = joined.map(|entry| entry.text.as_str()).collect();
+        assert_eq!(joined, ["And this"]);
     }
 }

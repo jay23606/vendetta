@@ -471,7 +471,11 @@ impl Plugin for Claude {
 
     fn hidden_input(&self, value: &Value) -> Option<HiddenInput> {
         if slash_command(value) {
-            return Some(HiddenInput::Owner);
+            return Some(if own_command(value) {
+                HiddenInput::Command
+            } else {
+                HiddenInput::Owner
+            });
         }
         if interrupted(value) {
             return Some(HiddenInput::Interrupt);
@@ -954,6 +958,14 @@ fn slash_command(value: &Value) -> bool {
                     .split_once("<command-name>/")
                     .is_some_and(|(_, rest)| rest.contains("</command-name>"))
         })
+}
+
+/// Whether it is one of Claude's own, such as `/model`: its name comes first, where one that
+/// prompts the agent starts with its message.
+fn own_command(value: &Value) -> bool {
+    reminder_content(value)
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.trim_start().starts_with("<command-name>"))
 }
 
 /// The line Claude writes where its turn was interrupted: a block, as typed text is not.

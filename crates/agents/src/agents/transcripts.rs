@@ -81,6 +81,9 @@ pub struct HistoryEntry {
     /// A final reply's record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) record: Option<String>,
+    /// A prompt given while the agent was not done with one before it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) joined: bool,
 }
 
 impl HistoryEntry {
@@ -99,6 +102,7 @@ impl HistoryEntry {
             interrupted: self.interrupted,
             error: self.error,
             record: self.record,
+            joined: self.joined,
         }
     }
 }
@@ -121,6 +125,7 @@ impl From<wire::HistoryEntry> for HistoryEntry {
             interrupted: entry.interrupted,
             error: entry.error,
             record: entry.record,
+            joined: entry.joined,
         }
     }
 }

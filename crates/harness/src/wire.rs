@@ -145,7 +145,8 @@ pub struct HistoryContent {
     pub responses: bool,
     /// Readable thinking and reasoning summaries.
     pub reasoning: bool,
-    /// The owner's input it shows no prompt for, as entries with no text.
+    /// What starts a turn without a prompt, and where one was stopped or failed, as entries with
+    /// no text; and which prompts joined a turn.
     #[serde(default)]
     pub hidden: bool,
 }

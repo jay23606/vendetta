@@ -193,7 +193,11 @@ fn scan_history(
     let mut step_stopped = false;
     // Input that came since: shown once the agent works on it, dropped if a prompt comes first.
     let mut woken: Option<HistoryEntry> = None;
-    let mut stage = Stage::Prompted;
+    let mut stage = if start == 0 {
+        Stage::Over
+    } else {
+        Stage::Working
+    };
     // Its process ended, and nothing came since: it stopped its work itself.
     let mut exited = false;
     // Tool calls made since the last prompt shown, and their jobs: a follow-up of one continues
@@ -239,6 +243,9 @@ fn scan_history(
         let is_error = left || provider.is_error(&value);
         let ends = is_error || input.as_ref().is_some_and(HiddenInput::stops);
         let is_step = input == Some(HiddenInput::StepStop);
+        let is_command = input == Some(HiddenInput::Command);
+        // Without `hidden`, what stopped the turn before isn't known.
+        let joined = content.hidden && stage != Stage::Over;
         let mut shown: Vec<HistoryEntry> = Vec::new();
         if works || ends {
             if let Some(woken) = woken.take() {
@@ -274,6 +281,7 @@ fn scan_history(
                 text,
                 ts_ms,
                 key: key.wrapping_add(index as u64 + 1),
+                joined,
                 ..Default::default()
             });
         }
@@ -287,7 +295,7 @@ fn scan_history(
                 ..Default::default()
             };
             match input {
-                HiddenInput::Owner => Some(entry),
+                HiddenInput::Owner | HiddenInput::Command => Some(entry),
                 HiddenInput::Interrupt | HiddenInput::StepStop => {
                     mark = Some(entry);
                     None
@@ -319,6 +327,7 @@ fn scan_history(
                 text,
                 ts_ms,
                 key,
+                joined,
                 ..Default::default()
             })
         } else if provider.is_final_record(&value)
@@ -391,11 +400,14 @@ fn scan_history(
             calls_since_prompt.clear();
         }
         exited &= !works && !prompted;
-        if ends || provider.is_final_record(&value) {
+        // The end of a turn without a reply is recorded too, maybe once the next has its prompt.
+        let closes = matches!(provider.turn_event(&value, line_start), TurnEvent::Closed)
+            || stage == Stage::Working && provider.is_turn_end_record(&value);
+        if ends || closes || provider.is_final_record(&value) {
             stage = Stage::Over;
         } else if works {
             stage = Stage::Working;
-        } else if prompted {
+        } else if prompted && !is_command {
             stage = Stage::Prompted;
         }
         calls_since_prompt.extend(provider.jobs(&value));

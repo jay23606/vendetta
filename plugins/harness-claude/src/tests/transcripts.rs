@@ -1546,3 +1546,37 @@ both! {
         assert_eq!(texts, expected);
     }
 }
+
+both! {
+    fn a_prompt_joins_a_turn_not_over_and_none_that_a_command_or_a_turn_without_words_left() {
+        let dir = tempdir();
+        let (path, mut file) = claude_file(dir.path());
+        let user = |text: &str| claude_record(dir.path(), text, "user", "", json!(text));
+        let reply = |stop: &str, content| claude_record(dir.path(), "reply", "assistant", stop, content);
+        let call = json!([{"type": "tool_use", "id": "t", "name": "Bash", "input": {}}]);
+        for record in [
+            reply("end_turn", json!([{"type": "text", "text": "Hello."}])),
+            // Claude carries it out itself.
+            user("<command-name>/model</command-name>\n<command-message>model</command-message>"),
+            user("after a command"),
+            reply("tool_use", call.clone()),
+            user("at work"),
+            reply("tool_use", call),
+            json!({"type":"system","subtype":"turn_duration","sessionId":CLAUDE_SESSION}),
+            user("after a turn without words"),
+            // One that prompts the agent.
+            user("<command-message>review</command-message>\n<command-name>/review</command-name>"),
+            user("after a command at work"),
+        ] {
+            writeln!(file, "{record}").unwrap();
+        }
+        let of = |hidden: bool| {
+            let content = HistoryContent { responses: false, reasoning: false, hidden };
+            let entries = history_of("claude", CLAUDE_SESSION, Some(&path), 20, content);
+            let entries = entries.unwrap().unwrap().into_iter();
+            entries.filter(|entry| entry.joined).map(|entry| entry.text).collect::<Vec<_>>()
+        };
+        assert_eq!(of(true), ["at work", "after a command at work"]);
+        assert!(of(false).is_empty());
+    }
+}
