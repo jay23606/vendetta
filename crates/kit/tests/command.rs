@@ -342,7 +342,7 @@ fn a_call_not_all_on_its_card_is_only_denied_there() {
         vec![told]
     );
     assert!(line.pending().is_none());
-    let seen = ["a-2".to_owned()];
+    let seen = ["a-0".to_owned()];
     let (none, text) = line.answer_subject(true, None, &seen);
     assert!(none.is_empty());
     assert_eq!(text.as_deref(), Some(told));
@@ -602,6 +602,7 @@ fn two(code: &str) -> Line {
         message: "a-2".into(),
         topic: "t3".into(),
         title: "Release notes".into(),
+        who: "Release notes".into(),
         ..card_of(serde_json::json!({"tool": "Bash", "code": code}))
     };
     let mut line = Line::new(300.0, 0.0);
