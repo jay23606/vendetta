@@ -265,6 +265,15 @@ pub(super) struct CommandList {
 pub(super) struct Poll {
     pub(super) v: u8,
     pub(super) session_id: String,
+    /// Asks to be answered once there is a command, not at once ([`Held`]).
+    #[serde(default)]
+    pub(super) wait: bool,
+}
+/// The Mod's poll, left unanswered until a command comes for it.
+pub(super) struct Held {
+    pub(super) stream: UnixStream,
+    /// When it is answered without one.
+    pub(super) deadline: Instant,
 }
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -365,6 +374,14 @@ pub(super) struct Pending {
     pub(super) submit: bool,
     /// The approval this answers, gone once it is accepted.
     pub(super) approval: Option<String>,
+}
+impl Pending {
+    /// The command for the Mod, once.
+    pub(super) fn dispatch(&mut self) -> Option<Value> {
+        let command = self.command.take();
+        self.dispatched |= command.is_some();
+        command
+    }
 }
 /// A busy native session queues remote prompts; `$.prompt.submit` settles
 /// only at dequeue, and Claude hides a mod's own queue rows from its hooks.

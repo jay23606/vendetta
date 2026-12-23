@@ -149,7 +149,6 @@ export const register = on => {
       if (e.reason !== 'clear') {
         bridge.enabled = false;
         bridge.timer?.cancel();
-        bridge.pollTimer?.cancel();
         void bridge.child?.return().catch(() => {});
       }
     }
@@ -438,6 +437,9 @@ export const register = on => {
         void bridge.publish(api);
       }
     }
+    // The read subscribes the band here too: a mode changed in the terminal
+    // redraws it, and is told at once.
+    if (await bridge.readMode(api)) void bridge.publish(api);
     return drawHeld($, e, api, result);
   });
   on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {

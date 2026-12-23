@@ -1,12 +1,12 @@
 //! Session state machine, record persistence, and control/external handlers for the Claude Mod bridge.
 
-use super::transport::{DeadlineReader, read_line, respond_external};
+use super::transport::{DeadlineReader, read_line, readable, respond_external, respond_http};
 use super::wire::{
-    Call, CommandList, External, Fate, Identity, MAX_OUTPUT_CHARS, Operation, Pending, Poll,
+    Call, CommandList, External, Fate, Held, Identity, MAX_OUTPUT_CHARS, Operation, Pending, Poll,
     Queued, Settle, Settlement, Snapshot,
 };
 use super::{
-    BEAT, EXTERNAL_LIMIT, FRESH, ID, IO_TIME, MAX_FATES, Observed, POLICY_WAIT_FOR,
+    BEAT, EXTERNAL_LIMIT, FRESH, HOLD, ID, IO_TIME, MAX_FATES, Observed, POLICY_WAIT_FOR,
     background_shells, command_time, limit, login_renewed, nonce, parent, peer, store, uid,
     valid_cwd, valid_session,
 };
@@ -53,11 +53,56 @@ pub(super) struct Host {
     /// Since when the Mod waits on Claude's organization policy, which refuses
     /// its posts until it loads; ends at the Mod's next state (#255).
     pub(super) policy_wait: Option<Instant>,
+    /// The Mod's poll waiting for a command: while it is open, the Mod is there.
+    pub(super) held: Option<Held>,
 }
 
 impl Host {
     pub(super) fn fresh(&self) -> bool {
-        self.healthy.is_some_and(|at| at.elapsed() < FRESH)
+        self.held.is_some() || self.healthy.is_some_and(|at| at.elapsed() < FRESH)
+    }
+    /// Whether the poll `bytes` answered with `reply` is left open instead.
+    /// With no state known, the Mod is told at once, to send it.
+    pub(super) fn holds(&self, path: &str, bytes: &[u8], reply: &Value) -> bool {
+        path == "/poll"
+            && reply["command"].is_null()
+            && self.snapshot.is_some()
+            && serde_json::from_slice::<Poll>(bytes).is_ok_and(|poll| poll.wait)
+    }
+    /// Leaves the poll on `stream` open until a command comes ([`Host::release`]).
+    pub(super) fn hold(&mut self, stream: UnixStream) {
+        self.held = Some(Held {
+            stream,
+            deadline: Instant::now() + HOLD,
+        });
+    }
+    /// Answers the open poll with the command that came for it, or once it was
+    /// open for [`HOLD`]. One Claude closed gets none: its command waits for the next.
+    pub(super) fn release(&mut self) {
+        let Some(held) = &self.held else {
+            return;
+        };
+        let now = Instant::now();
+        if readable(&held.stream) {
+            self.held = None;
+        } else if let Some(command) = self
+            .pending
+            .as_mut()
+            .filter(|pending| now < pending.deadline)
+            .and_then(Pending::dispatch)
+        {
+            self.answer_held(json!({"v":1,"command":command}));
+        } else if now >= held.deadline {
+            self.answer_held(json!({"v":1,"command":null,"ended":"time"}));
+        } else {
+            return;
+        }
+        self.healthy = Some(now);
+    }
+    fn answer_held(&mut self, reply: Value) {
+        if let Some(mut held) = self.held.take() {
+            respond_http(&mut held.stream, Ok(reply));
+        }
     }
     pub(super) fn ready(&self) -> bool {
         self.fresh()
@@ -153,6 +198,7 @@ impl Host {
             Settlement::Rejected
         };
         self.finish(status, None, None);
+        self.answer_held(json!({"v":1,"command":null,"ended":"session"}));
         self.snapshot = None;
         self.healthy = None;
     }
@@ -527,14 +573,8 @@ impl Host {
                 {
                     self.expire();
                 }
-                let command = self.pending.as_mut().and_then(|pending| {
-                    let command = pending.command.take();
-                    if command.is_some() {
-                        pending.dispatched = true;
-                    }
-                    command
-                });
-                Ok(json!({"v":1,"command":command}))
+                let command = self.pending.as_mut().and_then(Pending::dispatch);
+                Ok(json!({"v":1,"command":command,"unread":self.snapshot.is_none()}))
             }
             "/settle" => {
                 let settle: Settle = serde_json::from_slice(bytes)?;

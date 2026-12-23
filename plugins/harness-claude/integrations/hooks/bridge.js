@@ -13,9 +13,9 @@ const COMMAND_RUNNING_MS = 4500;
 const SHOWN_HELD = 500;
 // Permission asks awaiting their dialog or their call's end.
 const MAX_ASKS = 64;
-// Heartbeats (500 ms) without a poll tick, twice as many polls (250 ms)
-// without a heartbeat, before the stopped timer is armed again.
-const STOPPED_TICKS = 8;
+// Of the heartbeats (500 ms) of a session with nothing going on, the one that
+// asks Claude anything: each 2 s.
+const QUIET_BEATS = 4;
 // Heartbeats spent waiting on one still busy before it is left behind.
 const STUCK_BEATS = 20;
 // Subagents' calls in flight, of which the snapshot shows the newest few.
@@ -573,14 +573,19 @@ export class NativeBridge {
     // Reading the session failed when an event bound it: the heartbeat binds it.
     this.unbound = false;
     this.heartbeatBusy = false;
-    // Ticks of each timer since the other last ticked, and of the heartbeat
-    // while one is still busy: Claude ends an interval without a word when it
-    // refuses one of its periods, and a native call can stay unsettled.
-    this.pollsSinceBeat = 0;
-    this.beatsSincePoll = 0;
+    // Ticks of the heartbeat, in all, while one is still busy, and since a
+    // quiet session was last looked at whole: Claude ends an interval without
+    // a word when it refuses one of its periods, and a native call can stay
+    // unsettled.
+    this.ticks = 0;
     this.busyBeats = 0;
+    this.quietBeats = 0;
     this.beatRun = 0;
+    // Whether a poll is under way, and whether its request is with the helper,
+    // which holds it until there is a command; and the state last sent there.
     this.pollBusy = false;
+    this.polling = false;
+    this.sent = null;
     this.refreshing = null;
     this.pending = null;
     this.currentTurn = null;
@@ -1003,12 +1008,15 @@ export class NativeBridge {
       ...(typeof this.permissionMode === 'string' ? { permission_mode: this.permissionMode } : {}),
       ...(typeof this.currentTurn === 'string' && this.state === 'running' ? { turn: this.currentTurn } : {}) };
   }
-  // Claude's permission mode, for the composer's plain-text settings.
+  // Claude's permission mode, for the composer's plain-text settings. True
+  // when it changed.
   async readMode(api) {
+    const before = this.permissionMode;
     try {
       const mode = (await api.engine.mode())?.value;
       this.permissionMode = typeof mode === 'string' && mode.length <= 64 ? mode : undefined;
     } catch { /* Unknown stays absent. */ }
+    return this.permissionMode !== before;
   }
   async post(api, socket, path, body) {
     let response;
@@ -1045,9 +1053,18 @@ export class NativeBridge {
       void child?.return?.().catch(() => {});
     }
   }
-  publish(api) {
-    if (!this.socket || !this.session || !this.cwd) return Promise.resolve();
-    return this.post(api, this.socket, 'state', this.snapshot()).catch(() => {});
+  // Sends the state once: Claude reads the file of every session in its folder
+  // for each request, so one the helper has goes again only as `again` asks.
+  publish(api, again = false) {
+    const socket = this.socket;
+    if (!socket || !this.session || !this.cwd) return Promise.resolve();
+    const snapshot = this.snapshot();
+    const key = `${socket}\n${JSON.stringify({ ...snapshot, seq: 0 })}`;
+    if (!again && this.sent?.key === key) return this.sent.done;
+    const sent = { key };
+    this.sent = sent;
+    sent.done = this.post(api, socket, 'state', snapshot).then(() => {}, () => { if (this.sent === sent) this.sent = null; });
+    return sent.done;
   }
   settle(api, command, status, socket = this.socket, delivery = undefined, output = undefined) {
     if (!socket) return Promise.resolve();
@@ -1064,31 +1081,32 @@ export class NativeBridge {
       .catch(() => {}))).then(() => {});
   }
   start(api) {
-    if (this.enabled) return;
+    if (this.enabled) { void this.poll(api); return; }
     this.enabled = true;
     this.armHeartbeat(api);
-    this.armPoll(api);
     void this.heartbeat(api);
   }
-  // Each timer arms the other again once it has stopped ticking. At a hot
-  // reload Claude stops both, and the new copy's session.start binds anew.
+  // The heartbeat starts a poll whenever none is under way, and a poll that
+  // saw no heartbeat arms it again. At a hot reload Claude stops both, and the
+  // new copy's session.start binds anew.
   armHeartbeat(api) {
     this.timer?.cancel();
-    this.pollsSinceBeat = 0;
     this.timer = api.clock.every(500, () => {
-      this.pollsSinceBeat = 0;
-      if (this.enabled && ++this.beatsSincePoll > STOPPED_TICKS) this.armPoll(api);
+      this.ticks++;
       void this.heartbeat(api);
-    });
-  }
-  armPoll(api) {
-    this.pollTimer?.cancel();
-    this.beatsSincePoll = 0;
-    this.pollTimer = api.clock.every(250, () => {
-      this.beatsSincePoll = 0;
-      if (this.enabled && ++this.pollsSinceBeat > 2 * STOPPED_TICKS) this.armHeartbeat(api);
       void this.poll(api);
     });
+  }
+  // Nothing goes on that a heartbeat looks for: the session is idle, its state
+  // is told, and the helper holds a poll. What starts something is an event.
+  quiet() {
+    return this.polling && this.sent !== null && this.state === 'idle' && this.shownState() === 'idle' &&
+      this.currentTurn === null && this.waitingOn === null && this.activePrompts === 0 &&
+      !this.unbound && !this.pending && !this.command && !this.flushing && !this.naming &&
+      this.tools.size === 0 && this.asks.size === 0 && this.calls.size === 0 &&
+      this.working.size === 0 && this.ending.size === 0 && this.child !== null &&
+      this.loopSaved !== null && this.loopSaved === this.loopKey('idle', null) &&
+      !this.commandsStale && this.commandsFor === `${this.socket}\n${this.session}`;
   }
   async heartbeat(api) {
     if (!this.enabled) return;
@@ -1099,6 +1117,12 @@ export class NativeBridge {
     this.heartbeatBusy = true;
     this.busyBeats = 0;
     try {
+      if (this.quiet() && ++this.quietBeats < QUIET_BEATS) {
+        this.usageTicks++;
+        this.commandTicks++;
+        return;
+      }
+      this.quietBeats = 0;
       if (this.unbound) {
         await this.refresh(api);
         this.unbound = false;
@@ -1114,7 +1138,8 @@ export class NativeBridge {
       if (!this.child && this.session && !this.suspended) this.spawn(api);
       await this.restoreLoop(api);
       await this.watchDialog(api);
-      await this.publish(api);
+      // With no poll held, this is what tells the helper the Mod is there.
+      await this.publish(api, !this.polling);
       await this.rememberLoop(api);
       await this.syncCommands(api);
     } catch { this.state = 'unknown'; }
@@ -1131,7 +1156,7 @@ export class NativeBridge {
     const dialog = this.state === 'idle' ? this.dialog : null;
     const state = dialog ? 'idle' : this.shownState();
     if ((state !== 'idle' && state !== 'running') || !this.session || !this.root) return;
-    const key = `${this.root}\n${this.session}\n${state}\n${dialog?.id}`;
+    const key = this.loopKey(state, dialog);
     if (key === this.loopSaved) return;
     this.loopSaved = key;
     try {
@@ -1141,6 +1166,9 @@ export class NativeBridge {
         // Never what it asks: the screen says that.
         ...(dialog ? { dialog: { id: dialog.id, asks: dialog.shown.asks === true, header: dialog.shown.header ?? null } } : {}) }, version);
     } catch { this.loopSaved = null; }
+  }
+  loopKey(state, dialog) {
+    return `${this.root}\n${this.session}\n${state}\n${dialog?.id}`;
   }
   // Once, as soon as this instance knows its session and process: what the one
   // before it settled, unless anything has happened since.
@@ -1209,6 +1237,7 @@ export class NativeBridge {
           this.root = `${hello.identity.pid}:${hello.identity.process_start}`;
           if (hello.named === true) this.named = bootstrapSession;
           await this.publish(api);
+          void this.poll(api);
         }
       } catch { /* Integration failures never break native input. */ }
       finally {
@@ -1217,18 +1246,32 @@ export class NativeBridge {
       }
     })();
   }
+  // Asks for a command. The helper answers once it has one, or after 20 s
+  // without; then the next poll follows at once. One it answers sooner, or not
+  // at all, is asked again at the next heartbeat.
   async poll(api) {
     if (this.pollBusy || !this.socket || this.suspended || !this.enabled) return;
     this.pollBusy = true;
     const socket = this.socket;
+    let next = false;
     try {
       await this.refresh(api);
-      const session = this.session;
-      const response = await this.post(api, socket, 'poll', { v: 1, session_id: session });
+      // The helper takes polls of the session it was last told of.
+      await this.publish(api);
+      const ticks = this.ticks;
+      let response;
+      this.polling = true;
+      try { response = await this.post(api, socket, 'poll', { v: 1, session_id: this.session, wait: true }); }
+      finally { this.polling = false; }
+      if (!this.enabled) return;
+      if (response.ended === 'time' && this.ticks === ticks) this.armHeartbeat(api);
+      if (response.unread) this.sent = null;
       await this.refresh(api);
       if (response.command) await this.dispatch(api, response.command, socket);
+      next = Boolean(response.command || response.ended);
     } catch { /* Host freshness expires if communication stops. */ }
     finally { this.pollBusy = false; }
+    if (next) void this.poll(api);
   }
   async dispatch(api, command, socket) {
     if (!/^[a-f0-9]{32}$/.test(command.id ?? '')) return;
