@@ -1301,15 +1301,15 @@ fn a_focused_card_follows_an_approval_answered_elsewhere_and_holds_its_keys() {
     until(&mut screen, |screen| {
         screen.reading.is_none() && reads() > before
     });
-    // The first read of a card says why it failed, and is tried again too; no key before it settles.
+    // A card whose first read failed offers nothing, and is tried again too; no key before it settles.
     screen.answers = None;
     screen.take_answers(key.clone(), Err("The worker is slow".into()));
     screen.poll();
-    assert!(draw(&screen, 140, 30).contains("The worker is slow"));
+    assert!(!draw(&screen, 140, 30).contains("Approve Bash"));
     assert!(screen.reading.is_none());
     screen.read_failed = Some(Instant::now() - RETRY * 2);
     until(&mut screen, |screen| {
-        draw(screen, 140, 30).contains("Wants to run ls")
+        draw(screen, 140, 30).contains("Approve Bash")
     });
     press(&mut screen, KeyCode::Char('1'));
     assert!(screen.answering.is_none());
