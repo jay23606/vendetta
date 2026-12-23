@@ -67,15 +67,17 @@ extension AppModel {
         guard pendingPush == nil, asked == nil else { return }
         guard newAgentAsk == nil || forms.holds(FormDrafts.newAgent) else { return }
         closeCovers {
-            guard self.shared != nil, self.newAgentAsk == nil else { return }
+            // A push tapped as those closed, whose chat is not listed yet, takes no turn of its own.
+            guard self.shared != nil, self.newAgentAsk == nil, self.pendingPush == nil, self.asked == nil else { return }
             self.newAgentAsk = NewAgentAsk(project: self.sharedProject, draft: nil)
         }
     }
 
-    /// The link that waited opened its screen, or never will: what was shared has its turn, once that screen closes.
+    /// What a link opened closed, or it never will open: what was shared has its turn. A form over voice would hide
+    /// that the microphone is on, so it waits until that ends too.
     func openSharedAfterLink() {
         guard shared != nil else { return }
-        Task { if !coverAsked { openShared() } }
+        Task { if !coverAsked, voiceMode == nil, voiceCall == nil { openShared() } }
     }
 
     /// The first of what waits that fits a message with `room` files and `bytes` of uploads left; the rest waits on.

@@ -2663,6 +2663,42 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(asked)
     }
 
+    /// A push tapped while a sheet closes for the form of what was shared still opens its chat, and then the form comes.
+    func testAPushTappedAsASheetClosesForWhatIsSharedGoesFirst() async throws {
+        let model = model()
+        model.openSearch()
+        model.shared = []
+        model.openShared()
+        model.openPush(["topic": "t-coach", "message": "1"])
+        let closed = await wait { !model.forms.moving }
+        XCTAssertTrue(closed)
+        XCTAssertNil(model.newAgentAsk)
+        model.start()
+        let asked = await wait { model.newAgentAsk != nil }
+        XCTAssertTrue(asked)
+        XCTAssertEqual(model.path, [.topic("t-coach")])
+    }
+
+    /// The form of what was shared never covers voice a link started: it comes once that ends.
+    func testWhatIsSharedWaitsUntilALinksVoiceEnds() async throws {
+        MockVoiceCall.on = true
+        defer { MockVoiceCall.on = false }
+        for topic in ["t-coach", nil] {
+            let model = model()
+            model.voiceTransports = [ElevenLabsModule(make: { (MockElevenLabsLine(), MockCallAudio()) })]
+            model.shared = []
+            model.openVoice(topic: topic)
+            model.start()
+            let talks = await wait { model.voiceCall != nil && !model.forms.moving }
+            XCTAssertTrue(talks)
+            try? await Task.sleep(for: .milliseconds(100))
+            XCTAssertNil(model.newAgentAsk)
+            model.endVoiceMode()
+            let asked = await wait { model.newAgentAsk != nil }
+            XCTAssertTrue(asked)
+        }
+    }
+
     /// What another app shares opens the new agent form, unless one is being filled in: that takes it.
     func testWhatIsSharedOpensAFormUnlessOneStands() async throws {
         let model = model()

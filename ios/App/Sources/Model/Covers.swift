@@ -275,7 +275,7 @@ extension AppModel {
             guard turn == coverings else { return }
             forms.letStanding()
             // What was shared meanwhile may have lost its turn to a link; what that opened closes first.
-            if !coverAsked { openShared() }
+            openSharedAfterLink()
         }
     }
 

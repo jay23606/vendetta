@@ -532,9 +532,9 @@ final class AppModel {
     @ObservationIgnored private(set) var logos: HarnessLogos!
     let speaker = Speaker()
     /// Hands-free conversation with one chat, while it is on.
-    var voiceMode: VoiceMode?
+    var voiceMode: VoiceMode? { didSet { if voiceMode == nil, oldValue != nil { openSharedAfterLink() } } }
     /// A voice call, while it is on.
-    var voiceCall: VoiceCall?
+    var voiceCall: VoiceCall? { didSet { if voiceCall == nil, oldValue != nil { openSharedAfterLink() } } }
     /// `features.voice_conversation`: voice mode starts a call.
     var voiceConversation = false { didSet { if voiceConversation != oldValue { refreshMenus(feeds.keys) } } }
     /// `features.worker_outdated`: the worker still runs a binary an install
