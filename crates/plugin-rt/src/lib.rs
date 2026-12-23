@@ -39,8 +39,9 @@ pub fn config_flag(
 /// `[plugins.NAME]` table lacks the keys only the core reads
 /// ([`vendetta_protocol::config::hidden_from_plugin`]).
 pub fn load_config<T: DeserializeOwned>(explicit: Option<&Path>) -> Result<T> {
-    load_with(explicit, |raw| match plugin_view(raw, None)? {
-        None => toml::from_str(raw),
+    load_with(explicit, |raw, lines| match plugin_view(raw, None)? {
+        None if lines => toml::from_str(raw),
+        None => toml::Value::Table(toml::from_str(raw)?).try_into(),
         Some(file) => toml::Value::Table(file).try_into(),
     })
 }
@@ -60,7 +61,7 @@ pub fn plugin_table<T: DeserializeOwned>(
     explicit: Option<&Path>,
     name: &str,
 ) -> Result<PluginTable<T>> {
-    load_with(explicit, |raw| parse_plugin_table(raw, name))
+    load_with(explicit, |raw, lines| read_plugin_table(raw, name, lines))
 }
 
 /// [`plugin_table`] from a config file's text.
@@ -68,23 +69,33 @@ pub fn parse_plugin_table<T: DeserializeOwned>(
     raw: &str,
     name: &str,
 ) -> Result<PluginTable<T>, toml::de::Error> {
+    read_plugin_table(raw, name, true)
+}
+
+fn read_plugin_table<T: DeserializeOwned>(
+    raw: &str,
+    name: &str,
+    lines: bool,
+) -> Result<PluginTable<T>, toml::de::Error> {
     match plugin_view(raw, Some(name))? {
-        None => File(name, PhantomData).deserialize(toml::Deserializer::parse(raw)?),
+        None if lines => File(name, PhantomData).deserialize(toml::Deserializer::parse(raw)?),
+        None => File(name, PhantomData)
+            .deserialize(toml::Value::Table(toml::from_str::<toml::Table>(raw)?)),
         Some(file) => File(name, PhantomData).deserialize(toml::Value::Table(file)),
     }
 }
 
 fn load_with<T>(
     explicit: Option<&Path>,
-    parse: impl Fn(&str) -> Result<T, toml::de::Error>,
+    parse: impl Fn(&str, bool) -> Result<T, toml::de::Error>,
 ) -> Result<T> {
     let (path, explicit) = config_path(explicit.map(Path::to_path_buf));
     if !explicit && !path.exists() {
-        return Ok(parse("")?);
+        return Ok(parse("", true)?);
     }
     let raw = std::fs::read_to_string(&path).with_context(|| format!("Read {}", path.display()))?;
     let text = vendetta_protocol_rt::config::layered_text(&path, &raw)?;
-    parse(&text)
+    parse(&text, text == raw)
         .map_err(|error| vendetta_protocol_rt::config::misread(&error, "", &path, &raw, &text))
 }
 
