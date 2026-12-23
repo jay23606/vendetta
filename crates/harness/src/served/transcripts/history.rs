@@ -13,7 +13,7 @@ use super::progress::agent_text;
 use super::scan::{attach_images, continued, links_continued, sent_back_maybe};
 use super::{complete_end, stamp};
 use crate::wire::{HistoryContent, HistoryEntry};
-use crate::{HiddenInput, NotYet, ParseContext, ProgressItem, hash_bytes};
+use crate::{HiddenInput, NotYet, ParseContext, ProgressItem, TurnEvent, hash_bytes};
 
 const HISTORY_SCAN_BYTES: [u64; 2] = [4 * 1024 * 1024, 32 * 1024 * 1024];
 pub(crate) const MAX_HISTORY_ENTRIES: usize = 60;
@@ -148,6 +148,16 @@ struct Window<'a> {
     blob_root: Option<&'a Path>,
 }
 
+/// Where the turn a transcript shows is.
+#[derive(PartialEq)]
+enum Stage {
+    /// Nothing done since its prompt.
+    Prompted,
+    Working,
+    /// Answered, stopped, or failed.
+    Over,
+}
+
 fn scan_history(
     file: &mut File,
     provider: &Kit,
@@ -171,7 +181,11 @@ fn scan_history(
     let mut entries: Vec<HistoryEntry> = Vec::new();
     // Where the agent was stopped, or failed: shown once what follows it isn't more of its work.
     let mut ended: Option<HistoryEntry> = None;
-    // Tool calls made since the last prompt shown: a follow-up of one continues its turn.
+    // Input that came since: shown once the agent works on it, dropped if a prompt comes first.
+    let mut woken: Option<HistoryEntry> = None;
+    let mut stage = Stage::Prompted;
+    // Tool calls made since the last prompt shown, and their jobs: a follow-up of one continues
+    // its turn.
     let mut calls_since_prompt = std::collections::HashSet::new();
     let mut line = Vec::new();
     let mut offset = start;
@@ -193,11 +207,25 @@ fn scan_history(
             .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
             .map_or(0, |stamp| stamp.timestamp_millis());
         let key = hash_bytes(&line);
-        // One tool call can be stopped, or one request fail, and the turn go on.
-        if works_on(provider, &value) {
-            ended = None;
-        }
+        let works = works_on(provider, &value);
+        let is_error = provider.is_error(&value);
+        let input = content
+            .hidden
+            .then(|| provider.hidden_input(&value))
+            .flatten();
+        let ends = is_error || input == Some(HiddenInput::Interrupt);
         let mut shown: Vec<HistoryEntry> = Vec::new();
+        if works || ends {
+            if let Some(woken) = woken.take() {
+                shown.extend(ended.take());
+                shown.push(woken);
+            } else if works {
+                // One tool call can be stopped, or one request fail, and the turn go on.
+                ended = None;
+            }
+        }
+        // Where this record stops or fails the turn.
+        let mut mark: Option<HistoryEntry> = None;
         if content.reasoning {
             // A record's thinking precedes its text, and its keys sort before it.
             let thinking = history_thinking(provider, &value);
@@ -224,9 +252,7 @@ fn scan_history(
                 ..Default::default()
             });
         }
-        let entry = if content.hidden
-            && let Some(input) = provider.hidden_input(&value)
-        {
+        let entry = if let Some(input) = input {
             let entry = HistoryEntry {
                 owner: true,
                 ts_ms,
@@ -236,16 +262,27 @@ fn scan_history(
                 ..Default::default()
             };
             match input {
+                HiddenInput::Owner => Some(entry),
                 HiddenInput::Interrupt => {
-                    ended = Some(entry);
+                    mark = Some(entry);
                     None
                 }
-                HiddenInput::FollowUp(Some(call))
-                    if ended.is_none() && calls_since_prompt.contains(&call) =>
-                {
+                HiddenInput::FollowUp(calls) => {
+                    let continues = ended.is_none()
+                        && !calls.is_empty()
+                        && calls.iter().all(|call| calls_since_prompt.contains(call));
+                    (stage != Stage::Working && !continues).then_some(entry)
+                }
+                HiddenInput::Wake => {
+                    let opens = matches!(
+                        provider.turn_event(&value, line_start),
+                        TurnEvent::Opened(_)
+                    );
+                    if stage == Stage::Over || opens {
+                        woken.get_or_insert(entry);
+                    }
                     None
                 }
-                _ => Some(entry),
             }
         } else if let Some(text) = history_prompt(provider, &value) {
             Some(HistoryEntry {
@@ -286,12 +323,12 @@ fn scan_history(
                     text: message.text,
                     ts_ms,
                     key,
-                    error: provider.is_error(&value),
+                    error: is_error,
                     record: Some(message.id),
                     ..Default::default()
                 })
-        } else if content.hidden && provider.is_error(&value) {
-            ended = Some(HistoryEntry {
+        } else if content.hidden && is_error {
+            mark = Some(HistoryEntry {
                 ts_ms,
                 key,
                 hidden: true,
@@ -315,9 +352,22 @@ fn scan_history(
         if !shown.is_empty() {
             shown.splice(0..0, ended.take());
         }
-        if shown.iter().any(|entry| entry.owner && !entry.response) {
+        if mark.is_some() {
+            ended = mark;
+        }
+        let prompted = shown.iter().any(|entry| entry.owner && !entry.response);
+        if prompted {
+            woken = None;
             calls_since_prompt.clear();
         }
+        if ends || provider.is_final_record(&value) {
+            stage = Stage::Over;
+        } else if works {
+            stage = Stage::Working;
+        } else if prompted {
+            stage = Stage::Prompted;
+        }
+        calls_since_prompt.extend(provider.jobs(&value));
         calls_since_prompt.extend(
             provider
                 .calls(&value)

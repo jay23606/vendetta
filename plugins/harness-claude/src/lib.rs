@@ -430,7 +430,7 @@ impl Plugin for Claude {
     }
 
     fn is_error(&self, value: &Value) -> bool {
-        api_error(value)
+        api_error(value) || filler(value)
     }
     fn is_transient_error(&self, value: &Value) -> bool {
         transient_error(value)
@@ -460,8 +460,7 @@ impl Plugin for Claude {
             && value["type"] == "user"
             && value["isMeta"] == true
             && value["message"]["content"].as_str().is_some_and(|text| {
-                text.starts_with("Stop hook feedback:")
-                    && vendetta_harness::native::sends_back(text)
+                text.starts_with(STOP_HOOK) && vendetta_harness::native::sends_back(text)
             })
     }
 
@@ -476,7 +475,19 @@ impl Plugin for Claude {
         if interrupted(value) {
             return Some(HiddenInput::Interrupt);
         }
-        task_notification(value).map(HiddenInput::FollowUp)
+        if let Some(call) = task_notification(value) {
+            return Some(HiddenInput::FollowUp(call.into_iter().collect()));
+        }
+        // Another session's message, a compaction's summary, and what Claude tells itself; not
+        // what goes on with a turn past its end.
+        (root(value)
+            && value["type"] == "user"
+            && (value["isMeta"] == true || value["isCompactSummary"] == true)
+            && !continuation(value)
+            && !value["message"]["content"]
+                .as_str()
+                .is_some_and(|text| text.starts_with(STOP_HOOK)))
+        .then_some(HiddenInput::Wake)
     }
 
     fn is_final_record(&self, value: &Value) -> bool {
@@ -725,9 +736,21 @@ fn user(value: &Value) -> bool {
                 }))
 }
 
+/// How Claude writes a Stop hook's block, which the turn goes on with.
+const STOP_HOOK: &str = "Stop hook feedback:";
+
 /// Claude's own line for a request its provider refused or failed, written as a reply.
 fn api_error(value: &Value) -> bool {
     root(value) && value["type"] == "assistant" && value["isApiErrorMessage"] == true
+}
+
+/// The reply Claude fills in, once the session goes on, for a turn that broke off.
+fn filler(value: &Value) -> bool {
+    root(value)
+        && value["type"] == "assistant"
+        && value["message"]["model"] == "<synthetic>"
+        && matches!(value["message"]["content"].as_array().map(Vec::as_slice),
+            Some([block]) if block["text"] == "No response requested.")
 }
 
 /// An API error that ended the turn but may clear on its own; the mod may continue the turn.

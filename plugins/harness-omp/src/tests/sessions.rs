@@ -120,3 +120,85 @@ fn an_answer_of_images_alone_is_shown_where_hidden_input_is_asked_for() {
     assert_eq!(shown(&turn, false), std::slice::from_ref(&asked));
     assert_eq!(shown(&turn, true), [asked, (String::new(), false, true)]);
 }
+
+#[test]
+fn what_opens_a_turn_without_a_prompt_is_hidden_input_and_what_joins_one_is_not() {
+    use serde_json::{Value, json};
+    let message = |role: &str, stop: &str, text: &str| {
+        json!({"type":"message","id":text,"message":{"role":role,"stopReason":stop,
+            "content":[{"type":"text","text":text}]}})
+    };
+    let custom = |kind: &str, details: Value| json!({"type":"custom_message","customType":kind,"content":"PRIVATE","details":details});
+    let prompt = message("user", "", "Do it");
+    let done = |text: &str| message("assistant", "stop", text);
+    let started = json!({"type":"message","id":"r","message":{"role":"toolResult",
+        "toolCallId":"c","content":[],"details":{"async":{"jobId":"own"}}}});
+    let step = json!({"type":"message","id":"c","message":{"role":"assistant","stopReason":"toolUse",
+        "content":[{"type":"toolCall","id":"c","name":"bash","arguments":{}}]}});
+    let jobs = |ids: &[&str]| {
+        let jobs: Vec<_> = ids.iter().map(|id| json!({"jobId": id})).collect();
+        custom("async-result", json!({"jobs": jobs}))
+    };
+    let mail = custom("irc:incoming", json!({}));
+    let failed = json!({"type":"message","id":"e","message":{"role":"assistant","content":[],
+        "stopReason":"error"}});
+    let texts = |records: &[Value]| {
+        let shown = shown(records, true).into_iter();
+        shown.map(|(text, ..)| text).collect::<Vec<_>>()
+    };
+    // Taken in at work.
+    let joined = [
+        prompt.clone(),
+        step.clone(),
+        mail.clone(),
+        jobs(&["other"]),
+        done("Done"),
+    ];
+    assert_eq!(texts(&joined), ["Do it", "Done"]);
+    // The turn's own job, and a stop handler's block, go on with it.
+    let own = [
+        prompt.clone(),
+        step.clone(),
+        started.clone(),
+        done("Started"),
+        jobs(&["own"]),
+        done("Done"),
+        custom("session-stop-continuation", json!({})),
+        done("Whole"),
+    ];
+    assert_eq!(texts(&own), ["Do it", "Started", "Done", "Whole"]);
+    // Others open one of their own, but not the context of a prompt.
+    for opens in [
+        jobs(&["own", "other"]),
+        jobs(&["other"]),
+        mail.clone(),
+        custom("skill-prompt", json!({})),
+        custom("goal-continuation", json!({})),
+    ] {
+        let turn = [
+            prompt.clone(),
+            step.clone(),
+            started.clone(),
+            done("Done"),
+            opens.clone(),
+            done("PRIVATE"),
+        ];
+        assert_eq!(texts(&turn), ["Do it", "Done", "", "PRIVATE"], "{opens}");
+        // After a failed turn too, whose mark stays.
+        let turn = [
+            prompt.clone(),
+            failed.clone(),
+            opens.clone(),
+            step.clone(),
+            done("PRIVATE"),
+        ];
+        assert_eq!(texts(&turn), ["Do it", "", "", "PRIVATE"], "{opens}");
+    }
+    let context = [
+        done("Done"),
+        custom("image-attachment", json!({})),
+        prompt,
+        done("Seen"),
+    ];
+    assert_eq!(texts(&context), ["Done", "Do it", "Seen"]);
+}

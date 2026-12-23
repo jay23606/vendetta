@@ -2,7 +2,7 @@
 //! references, progress, and history.
 
 use super::support::*;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 use vendetta_harness::MAX_SCAN_BYTES;
 use vendetta_harness::wire::{HistoryContent, HistoryEntry, ToolCall};
@@ -1030,5 +1030,42 @@ both! {
         assert_eq!(shown(false), [prompt("Fix it"), prompt("Go on")]);
         let failed = (String::new(), false, true);
         assert_eq!(shown(true), [prompt("Fix it"), stopped, prompt("Go on"), failed]);
+    }
+}
+
+both! {
+    fn a_turn_without_a_prompt_is_hidden_input() {
+        let dir = tempdir();
+        let mut codex = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        write!(codex, "{}", codex_header("codex-turns", dir.path())).unwrap();
+        let event = |payload: Value| json!({"type":"event_msg","payload":payload});
+        let opens = |id: &str| event(json!({"type":"task_started","turn_id":id}));
+        let reply = |text: &str| {
+            json!({"type":"response_item","payload":{"type":"message","role":"assistant",
+                "phase":"final_answer","id":text,"content":[{"type":"output_text","text":text}]}})
+        };
+        for record in [
+            opens("t1"),
+            event(json!({"type":"user_message","message":"Fix it"})),
+            reply("Fixed"),
+            event(json!({"type":"task_complete","turn_id":"t1"})),
+            // A review, or a goal it goes on with.
+            opens("t2"),
+            reply("PRIVATE_REVIEW"),
+            event(json!({"type":"task_complete","turn_id":"t2"})),
+            opens("t3"),
+        ] {
+            writeln!(codex, "{record}").unwrap();
+        }
+        let content = HistoryContent {
+            responses: false,
+            reasoning: false,
+            hidden: true,
+        };
+        let entries = history_of("codex", "codex-turns", Some(codex.path()), 10, content)
+            .unwrap()
+            .unwrap();
+        let texts: Vec<_> = entries.iter().map(|entry| entry.text.as_str()).collect();
+        assert_eq!(texts, ["Fix it", "Fixed", "", "PRIVATE_REVIEW"]);
     }
 }

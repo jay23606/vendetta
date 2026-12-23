@@ -136,9 +136,12 @@ impl Capabilities {
 pub enum HiddenInput {
     /// The owner's, such as a slash command logged as markup.
     Owner,
-    /// The harness's own, opening a turn to follow up a tool call: the call's ID where it
-    /// names one. A finished background task's notification is one.
-    FollowUp(Option<String>),
+    /// The harness's own, following up tool calls, as a finished background task's notification
+    /// does: the IDs of the calls it names, or of their [jobs](Plugin::jobs).
+    FollowUp(Vec<String>),
+    /// Any other, such as another agent's message or context for a prompt: it opened a turn if,
+    /// the last one over, the agent works on it with no prompt between.
+    Wake,
     /// The owner's, stopping the agent's turn, unless the agent works on after it.
     Interrupt,
 }
@@ -577,10 +580,17 @@ pub trait Plugin: Send + Sync {
     }
 
     /// Input in a record history shows no prompt for, an interrupted turn's end too. Shown as an
-    /// entry with no text when history asks, in place of any prompt the record shows, except a
-    /// follow-up of a call made since the last prompt shown: that continues the same turn.
+    /// entry with no text when history asks, in place of any prompt the record shows, except what
+    /// the agent takes in while at work, and a follow-up of a call made since the last prompt
+    /// shown: these continue the same turn.
     fn hidden_input(&self, _value: &Value) -> Option<HiddenInput> {
         None
+    }
+
+    /// The background jobs a record says its calls started, as a later
+    /// [follow-up](HiddenInput::FollowUp) names them.
+    fn jobs(&self, _value: &Value) -> Vec<String> {
+        Vec::new()
     }
 
     /// The record of a prompt it logs, when it logs each in several.

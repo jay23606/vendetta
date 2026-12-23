@@ -773,56 +773,112 @@ fn a_tests_own_home_holds_agys_tools_plugin_and_not_its_hooks() {
     );
 }
 
-#[test]
-fn history_gives_as_many_entries_as_asked_for_past_stopped_steps() {
-    const CONV: &str = "4a1d8b7e-2c3f-4a9b-8e12-5f6a7b8c9d77";
-    let path = transcript(&index::data_dir(None).unwrap(), CONV);
+/// The texts of the last `limit` history entries of a conversation with `records`, each a source,
+/// type, status and content; a record's place is its step.
+fn history_texts(
+    conversation: &str,
+    records: &[(&str, &str, &str, String)],
+    limit: usize,
+    hidden: bool,
+) -> Vec<String> {
+    let path = transcript(&index::data_dir(None).unwrap(), conversation);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let state = vendetta_protocol_rt::state_directory();
     std::fs::create_dir_all(&state).unwrap();
-    std::fs::write(state.join(format!("7-{CONV}.json")), r#"{"cwd": "/w/app"}"#).unwrap();
-    let record = |source: &str, kind: &str, status: &str, content: &str| {
-        json!({"source": source, "type": kind, "status": status,
-            "created_at": "2026-12-14T14:00:00Z", "content": content})
+    std::fs::write(
+        state.join(format!("7-{conversation}.json")),
+        r#"{"cwd": "/w/app"}"#,
+    )
+    .unwrap();
+    let lines = records
+        .iter()
+        .enumerate()
+        .map(|(step, (source, kind, status, content))| {
+            let record = json!({"step_index": step, "source": source, "type": kind,
+                "status": status, "created_at": "2026-12-14T14:00:00Z", "content": content});
+            format!("{record}\n")
+        });
+    std::fs::write(&path, lines.collect::<String>()).unwrap();
+    let harness = vendetta_harness::testing::harness(&Agy);
+    let content = vendetta_harness::wire::HistoryContent {
+        responses: false,
+        reasoning: false,
+        hidden,
     };
-    let prompt = |text: &str| {
-        let text = format!("<USER_REQUEST>\n{text}\n</USER_REQUEST>");
-        record("USER_EXPLICIT", "USER_INPUT", "DONE", &text)
-    };
-    let reply = |text: &str| record("MODEL", "PLANNER_RESPONSE", "DONE", text);
+    vendetta_harness::testing::history_of(harness, conversation, Some(&path), limit, content)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.text)
+        .collect()
+}
+
+fn asks(text: &str) -> (&'static str, &'static str, &'static str, String) {
+    let text = format!("<USER_REQUEST>\n{text}\n</USER_REQUEST>");
+    ("USER_EXPLICIT", "USER_INPUT", "DONE", text)
+}
+
+fn replies(text: &str) -> (&'static str, &'static str, &'static str, String) {
+    ("MODEL", "PLANNER_RESPONSE", "DONE", text.into())
+}
+
+#[test]
+fn history_gives_as_many_entries_as_asked_for_past_stopped_steps() {
+    const CONV: &str = "4a1d8b7e-2c3f-4a9b-8e12-5f6a7b8c9d77";
     let mut records = Vec::new();
     for n in 0..10 {
-        records.extend([prompt(&format!("p{n}")), reply(&format!("r{n}"))]);
+        records.extend([asks(&format!("p{n}")), replies(&format!("r{n}"))]);
     }
-    records.push(prompt("last"));
+    records.push(asks("last"));
     records.extend(std::iter::repeat_n(
-        record("MODEL", "GENERIC", "CANCELED", ""),
+        ("MODEL", "GENERIC", "CANCELED", String::new()),
         3,
     ));
-    records.push(reply("answer"));
-    let text: String = records
-        .iter_mut()
-        .enumerate()
-        .map(|(step, record)| {
-            record["step_index"] = json!(step);
-            format!("{record}\n")
-        })
-        .collect();
-    std::fs::write(&path, text).unwrap();
-    let harness = vendetta_harness::testing::harness(&Agy);
+    records.push(replies("answer"));
     for hidden in [false, true] {
-        let content = vendetta_harness::wire::HistoryContent {
-            responses: false,
-            reasoning: false,
-            hidden,
-        };
-        let entries = vendetta_harness::testing::history_of(harness, CONV, Some(&path), 8, content)
-            .unwrap()
-            .unwrap();
-        let texts: Vec<_> = entries.iter().map(|entry| entry.text.as_str()).collect();
         assert_eq!(
-            texts,
+            history_texts(CONV, &records, 8, hidden),
             ["p7", "r7", "p8", "r8", "p9", "r9", "last", "answer"]
         );
     }
+}
+
+#[test]
+fn a_system_message_opens_a_turn_unless_it_ends_a_task_of_the_same_one() {
+    const CONV: &str = "4a1d8b7e-2c3f-4a9b-8e12-5f6a7b8c9d78";
+    let started = |step: u32| {
+        let text =
+            format!("Tool is running as a background task with task id: {CONV}/task-{step}\nLog:");
+        ("MODEL", "GENERIC", "RUNNING", text)
+    };
+    let told = |content: &str| ("SYSTEM", "SYSTEM_MESSAGE", "DONE", content.to_owned());
+    let ended = |step: u32| {
+        told(&format!(
+            "[Message] sender={CONV}/task-{step} content=Task id \"{CONV}/task-{step}\" finished"
+        ))
+    };
+    let records = [
+        asks("Run it"),
+        started(1),
+        replies("Started"),
+        ended(1),
+        replies("Finished"),
+        // One of an earlier turn, and another agent's message.
+        ended(900),
+        replies("PRIVATE_TASK"),
+        told("[Message] sender=another content=PRIVATE_MAIL"),
+        replies("PRIVATE_REPLY"),
+    ];
+    assert_eq!(
+        history_texts(CONV, &records, 20, true),
+        [
+            "Run it",
+            "Started",
+            "Finished",
+            "",
+            "PRIVATE_TASK",
+            "",
+            "PRIVATE_REPLY"
+        ]
+    );
 }

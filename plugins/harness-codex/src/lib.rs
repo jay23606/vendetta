@@ -358,10 +358,15 @@ impl Plugin for Codex {
 
     fn hidden_input(&self, value: &Value) -> Option<HiddenInput> {
         let event = &value["payload"];
-        (value["type"] == "event_msg"
-            && event["type"] == "turn_aborted"
-            && event["reason"] == "interrupted")
-            .then_some(HiddenInput::Interrupt)
+        if value["type"] != "event_msg" {
+            return None;
+        }
+        match event["type"].as_str()? {
+            "turn_aborted" if event["reason"] == "interrupted" => Some(HiddenInput::Interrupt),
+            // A turn's prompt follows where it has one; a review's or a goal's has none.
+            "task_started" | "turn_started" => Some(HiddenInput::Wake),
+            _ => None,
+        }
     }
 
     fn is_error(&self, value: &Value) -> bool {

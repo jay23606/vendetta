@@ -324,10 +324,29 @@ impl Plugin for Omp {
     }
     fn hidden_input(&self, value: &Value) -> Option<HiddenInput> {
         let message = &value["message"];
-        (value["type"] == "message"
-            && message["role"] == "assistant"
-            && message["stopReason"] == "aborted")
-            .then_some(HiddenInput::Interrupt)
+        if value["type"] == "message" {
+            return (message["role"] == "assistant" && message["stopReason"] == "aborted")
+                .then_some(HiddenInput::Interrupt);
+        }
+        if value["type"] != "custom_message" {
+            return None;
+        }
+        match value["customType"].as_str()? {
+            "skill-prompt" => Some(HiddenInput::Owner),
+            // A `session_stop` handler's block: the turn goes on.
+            "session-stop-continuation" => None,
+            "async-result" => {
+                let jobs = value["details"]["jobs"].as_array().into_iter().flatten();
+                let ids = jobs.map(|job| job["jobId"].as_str().unwrap_or_default().to_owned());
+                Some(HiddenInput::FollowUp(ids.collect()))
+            }
+            _ => Some(HiddenInput::Wake),
+        }
+    }
+
+    fn jobs(&self, value: &Value) -> Vec<String> {
+        let job = &value["message"]["details"]["async"]["jobId"];
+        job.as_str().map(str::to_owned).into_iter().collect()
     }
 
     fn is_error(&self, value: &Value) -> bool {

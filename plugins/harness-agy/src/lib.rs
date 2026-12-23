@@ -415,8 +415,21 @@ impl Plugin for Agy {
     }
 
     fn hidden_input(&self, value: &Value) -> Option<HiddenInput> {
+        if value["type"] == "SYSTEM_MESSAGE" {
+            let ended: Vec<String> = hook::tasks_ended(value).map(str::to_owned).collect();
+            return Some(if ended.is_empty() {
+                HiddenInput::Wake
+            } else {
+                HiddenInput::FollowUp(ended)
+            });
+        }
         (value["source"] == "MODEL" && value["status"] == "CANCELED")
             .then_some(HiddenInput::Interrupt)
+    }
+
+    fn jobs(&self, value: &Value) -> Vec<String> {
+        let started = hook::task_started(value).filter(|_| value["source"] == "MODEL");
+        started.map(str::to_owned).into_iter().collect()
     }
 
     fn is_user_input(&self, value: &Value) -> bool {

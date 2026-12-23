@@ -1439,11 +1439,15 @@ both! {
         let dir = tempdir();
         let (path, mut file) = claude_file(dir.path());
         let base = read("claude", CLAUDE_SESSION, "conversation", Some(&path), None).unwrap();
-        let errors = ["rate_limit", "authentication_failed", "invalid_request", "server_error"];
+        const FILLER: &str = "No response requested.";
+        let errors = ["rate_limit", "authentication_failed", "server_error", FILLER];
         for name in errors.into_iter().chain(["answer"]) {
             let text = json!([{"type": "text", "text": name}]);
             let mut record = claude_record(dir.path(), name, "assistant", "stop_sequence", text);
-            if name != "answer" {
+            if name == FILLER {
+                // For a turn that broke off, once the session goes on.
+                record["message"]["model"] = json!("<synthetic>");
+            } else if name != "answer" {
                 record["isApiErrorMessage"] = json!(true);
                 record["error"] = json!(name);
             }
@@ -1476,5 +1480,66 @@ both! {
         let records: Vec<_> = messages.iter().map(record).collect();
         assert!(records.iter().all(Option::is_some));
         assert_eq!(entries.iter().map(|e| e.record.clone()).collect::<Vec<_>>(), records);
+    }
+}
+
+both! {
+    fn what_claude_is_told_between_turns_is_hidden_input_once_it_works_on_it() {
+        let dir = tempdir();
+        let (path, mut file) = claude_file(dir.path());
+        let said = |id: &str, text: &str, more: &[&str]| {
+            let mut record = claude_record(dir.path(), id, "user", "", json!(text));
+            for field in more {
+                record[*field] = json!(true);
+            }
+            record
+        };
+        let reply = |id: &str| {
+            let text = json!([{"type": "text", "text": id}]);
+            claude_record(dir.path(), id, "assistant", "end_turn", text)
+        };
+        let step = |id: &str| {
+            let call = json!([{"type": "tool_use", "id": id, "name": "Bash", "input": {}}]);
+            claude_record(dir.path(), id, "assistant", "tool_use", call)
+        };
+        let task = "<task-notification>\n<tool-use-id>older</tool-use-id>\n</task-notification>";
+        let records = [
+            said("one", "one", &[]),
+            step("s1"),
+            // While at work: the same turn.
+            said("told", "PRIVATE_NOTE", &["isMeta"]),
+            said("task", task, &[]),
+            reply("first"),
+            // A Stop hook's block: the turn goes on.
+            said("hook", "Stop hook feedback:\nPRIVATE_HOOK", &["isMeta"]),
+            reply("second"),
+            // Another session's message.
+            said("peer", "PRIVATE_PEER", &["isMeta"]),
+            step("s2"),
+            reply("to the peer"),
+            // Context of the prompt that follows.
+            said("context", "PRIVATE_CONTEXT", &["isMeta"]),
+            said("two", "two", &[]),
+            reply("third"),
+            said("summary", "PRIVATE_SUMMARY", &["isCompactSummary"]),
+            reply("after a compaction"),
+            said("last", "PRIVATE_LAST", &["isMeta"]),
+        ];
+        for record in &records {
+            writeln!(file, "{record}").unwrap();
+        }
+        let content = HistoryContent {
+            responses: false,
+            reasoning: false,
+            hidden: true,
+        };
+        let entries = history_of("claude", CLAUDE_SESSION, Some(&path), 20, content)
+            .unwrap()
+            .unwrap();
+        let texts: Vec<_> = entries[1..].iter().map(|entry| entry.text.as_str()).collect();
+        let expected = [
+            "one", "first", "second", "", "to the peer", "two", "third", "", "after a compaction",
+        ];
+        assert_eq!(texts, expected);
     }
 }
