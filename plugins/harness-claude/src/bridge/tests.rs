@@ -668,7 +668,7 @@ fn the_owner_answers_each_open_dialog_the_mod_named() {
         assert!(approve(&host, &id).is_err(), "nothing to answer");
     }
     // As many as an inspection's answer holds.
-    let long = "é".repeat(8 * 1024);
+    let long = "é".repeat(8 * 1000);
     let many: Vec<Value> = (0..12)
         .map(|n| {
             json!({"id":format!("{n:032x}"),"tool":"Bash","input":{},"full":{"command":long},

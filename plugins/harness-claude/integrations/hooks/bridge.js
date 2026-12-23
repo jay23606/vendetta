@@ -30,6 +30,8 @@ const MAX_BACKGROUND = 64;
 const ENDING_BEATS = 20;
 // Working subagents the snapshot lists for the apps, newest started last.
 const MAX_SUBAGENTS = 16;
+// What stands for the task of a subagent that has none.
+const NAMELESS = 'Subagent';
 const RESERVED = new Set(['tool', 'tool_use_id', 'agentId', 'consent', 'requestMeta']);
 const INTERRUPTED = 'The owner interrupted this turn from Vendetta.';
 // The owner's answer to a permission dialog from Vendetta. An approved call
@@ -169,7 +171,7 @@ const plain = text => (typeof text === 'string' ? text : '').replace(/[^\P{Cc}\n
 export function listedAgent(agent) {
   if (typeof agent?.id !== 'string' || !agent.id || agent.id.length > 128) return null;
   const text = (value, limit) => clip(value, limit) || null;
-  const description = text(agent.description, 300) ?? text(agent.name, 300) ?? 'Subagent';
+  const description = text(agent.description, 300) ?? text(agent.name, 300) ?? NAMELESS;
   const label = text(agent.label, 300);
   return {
     id: agent.id, description, status: agent.status,
@@ -714,7 +716,7 @@ export class NativeBridge {
     for (const [toolUseId, ask] of this.asks) {
       if (!ask.shown || this.askedCall(toolUseId)?.approval) continue;
       const approval = { id: ask.id, tool: ask.tool, input: ask.shownInput, full: ask.full, whole: ask.whole, reason: ask.reason,
-        ...(ask.agent === null ? {} : { agent: clip(plain(this.agents.get(ask.agent)?.description), 300) || 'Subagent' }),
+        ...(ask.agent === null ? {} : { agent: this.maker(ask.agent) }),
         ...(ask.remote && this.askedCall(toolUseId)?.interrupt ? {} : { terminal: true }) };
       left -= JSON.stringify(approval).length;
       if (told.length && left < 0) break;
@@ -722,6 +724,11 @@ export class NativeBridge {
       if (told.length >= MAX_APPROVALS) break;
     }
     return told;
+  }
+  // The subagent whose call asks, by its task, after the word "Subagent".
+  maker(agent) {
+    const task = clip(plain(this.agents.get(agent)?.description), 300);
+    return task && task !== NAMELESS ? task : 'unnamed';
   }
   // The running call an ask is of, in either loop.
   askedCall(toolUseId) {

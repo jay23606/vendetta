@@ -180,9 +180,10 @@ fn approvals(sent: Vec<Value>) -> Vec<Approval> {
     sent.into_iter()
         .take(native::MAX_APPROVALS)
         .filter_map(|value| {
-            let bytes = value.to_string().len();
             let approval: Approval = serde_json::from_value(value).ok()?;
             approval.validate().ok()?;
+            // With the comma or bracket after it.
+            let bytes = serde_json::to_vec(&approval).ok()?.len() + 1;
             left = left.checked_sub(bytes)?;
             Some(approval)
         })
