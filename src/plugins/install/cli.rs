@@ -6,7 +6,6 @@ use super::{Record, Reviewed, first_party, index, source::Source};
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use std::path::{Path, PathBuf};
-use vendetta_base::project_identity::without_login;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -120,18 +119,13 @@ fn shown(reviewed: &Reviewed, before: Option<&Record>) -> String {
     };
     let mut text = format!(
         "\n{named}\nFrom {} at {}\nIt asks for:\n",
-        reviewed.source.shown(),
+        reviewed.source.text,
         reviewed.short_commit()
     );
     for ask in reviewed.asks_against(before) {
         text.push_str(&format!("  {ask}\n"));
     }
     text
-}
-
-/// What is said while `source` is fetched.
-fn fetching(source: &Source) -> String {
-    format!("Fetching {}", without_login(&source.url))
 }
 
 pub fn run(command: Option<Command>, config: Option<PathBuf>) -> Result<()> {
@@ -249,8 +243,8 @@ fn install(source: &str, git_ref: Option<&str>, yes: bool, config_path: &Path) -
             names.join(", ")
         );
     }
-    let source = Source::parse(source, git_ref)?;
-    eprintln!("{}", fetching(&source));
+    let source = Source::parse(source, git_ref)?.signed_in(super::sources(config_path));
+    eprintln!("Fetching {}", source.url);
     let reviewed = super::review(&source, false)?;
     let before = super::record(&reviewed.manifest.name)?;
     eprintln!("{}", shown(&reviewed, before.as_ref()));
@@ -284,7 +278,13 @@ fn update(name: Option<&str>, check: bool, yes: bool, config_path: &Path) -> Res
     }
     let mut failed = false;
     for record in records {
-        let reviewed = match super::review(&record.source, true) {
+        // Its login is the config's where that names the repository.
+        let source = Source {
+            login: None,
+            ..record.source.clone()
+        };
+        let source = source.signed_in(super::sources(config_path));
+        let reviewed = match super::review(&source, true) {
             Ok(reviewed) => reviewed,
             Err(error) => {
                 eprintln!("{}: {error:#}", record.name);
@@ -373,13 +373,48 @@ pub(crate) fn install_own(name: &str, yes: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{SHOWN, WRITTEN, reviewed, with_notes};
+    use super::super::tests::{ELSEWHERE, RENEWED, SHOWN, WRITTEN, commit, reviewed, with_notes};
     use super::*;
+
+    /// Git finds the plugin by a URL with a login alone, so each of these
+    /// fetched with one.
+    #[test]
+    fn an_update_and_an_install_as_listed_fetch_with_the_configs_login_else_the_records() {
+        with_notes(|config| {
+            let kept = || super::super::record("notes").unwrap().unwrap();
+            super::super::install(reviewed(WRITTEN), config, true).unwrap();
+            // No config names it: the record's.
+            for again in ["one", "two"] {
+                commit(config, again);
+                let before = kept();
+                match again {
+                    "one" => update(Some("notes"), false, true, config).unwrap(),
+                    _ => install(SHOWN, None, true, config).unwrap(),
+                }
+                assert_ne!(kept().commit, before.commit);
+                assert_eq!(kept().source.given(), WRITTEN);
+            }
+            // The config's own, renewed: that one, and the record follows.
+            let table = |source: &str| {
+                use super::super::config as edits;
+                let mut table = edits::table(config, "notes").unwrap().unwrap();
+                table.insert("source".into(), source.into());
+                edits::edit(config, |text| edits::set_text(text, "notes", &table)).unwrap();
+            };
+            table(RENEWED);
+            commit(config, "three");
+            update(Some("notes"), false, true, config).unwrap();
+            assert_eq!(kept().source.given(), RENEWED);
+            // One for another repository says nothing of this one's.
+            table(ELSEWHERE);
+            commit(config, "four");
+            update(None, false, true, config).unwrap();
+            assert_eq!(kept().source.given(), RENEWED);
+        });
+    }
 
     #[test]
     fn what_an_install_says_names_its_source_without_user_info() {
-        let source = Source::parse(WRITTEN, None).unwrap();
-        assert_eq!(fetching(&source), format!("Fetching {SHOWN}"));
         with_notes(|_| {
             let text = shown(&reviewed(WRITTEN), None);
             assert!(text.contains(&format!("\nFrom {SHOWN} at ")), "{text}");

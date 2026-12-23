@@ -423,10 +423,11 @@ pub fn origin_page(common: &Path) -> Option<String> {
         None,
     )
     .ok()?;
-    // Its first URL: what git fetches from, where it has several.
-    ok.then(|| text(out).lines().next().unwrap_or_default().to_owned())
-        .filter(|url| !url.is_empty())
-        .map(|url| web_base(&url).unwrap_or_default())
+    // The URL git fetches from, where it has several: the first after the last
+    // empty one, which clears those before it.
+    let out = ok.then(|| text(out))?;
+    let url = out.lines().rev().take_while(|url| !url.is_empty()).last();
+    url.map(|url| web_base(url).unwrap_or_default())
 }
 
 /// The branch `origin/HEAD` names in the repo, read from the ref's file.
@@ -1329,6 +1330,9 @@ mod tests {
         // Another to push to as well: git fetches from the first.
         let two = config("https://h.dev/me/app\n\turl = https://h.dev/mirror/app");
         assert_eq!(two.as_deref(), Some("https://h.dev/me/app"));
+        // An empty one clears those before it.
+        let new = config("https://h.dev/me/old\n\turl =\n\turl = https://h.dev/me/new");
+        assert_eq!(new.as_deref(), Some("https://h.dev/me/new"));
         std::fs::write(dir.path().join("config"), "").unwrap();
         assert_eq!(origin_page(dir.path()), None);
     }

@@ -14,7 +14,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 use std::{path::PathBuf, sync::Mutex};
-use vendetta_base::project_identity::without_login;
+use vendetta_base::project_identity::split_login;
 use vendetta_protocol::rpc::coordinator::{
     FleetInstall, FleetInstallWorker, FleetInstalls, InstallState, PluginsState,
 };
@@ -35,7 +35,9 @@ pub struct Installs {
 
 impl Installs {
     pub fn open(path: PathBuf) -> Result<Self> {
-        let saved = vendetta_protocol_rt::load_json::<Saved>(&path, super::MAX_STATE)?;
+        let mut saved = vendetta_protocol_rt::load_json::<Saved>(&path, super::MAX_STATE)?;
+        // Workers name a source without its login; an entry may be older.
+        (saved.entries.iter_mut()).for_each(|entry| entry.source = split_login(&entry.source).0);
         Ok(Self {
             path,
             saved: Mutex::new(saved),
@@ -151,9 +153,7 @@ fn entry(saved: &mut Saved, id: u64) -> Result<&mut FleetInstall> {
 
 /// What a confirmation of `entry` pins for every worker in the untargeted
 /// `[[shared]]` of `coordinator.toml` at `path`: the plugin's `source` and
-/// `commit`, so each worker, and any that joins later, installs exactly it. A
-/// `source` there that names the same repository stays as the owner wrote it:
-/// its login is in no entry.
+/// `commit`, so each worker, and any that joins later, installs exactly it.
 /// Vendetta's own are built at each core's commit and pin nothing.
 pub fn pin(path: &std::path::Path, entry: &FleetInstall) -> Result<()> {
     if entry.source == SHIPPED {
@@ -198,10 +198,7 @@ fn pinned(text: &str, plugin: &str, source: &str, commit: &str) -> Result<String
             .and_then(Item::as_table_like_mut)
             .with_context(|| format!("{part} is not a table in the untargeted [[shared]]"))?;
     }
-    let written = table.get("source").and_then(Item::as_str);
-    if written.is_none_or(|written| without_login(written) != source) {
-        table.insert("source", value(source));
-    }
+    table.insert("source", value(source));
     table.insert("commit", value(commit));
     Ok(doc.to_string())
 }
@@ -570,18 +567,31 @@ mod tests {
     }
 
     #[test]
-    fn a_pin_keeps_a_source_that_names_the_same_repository_as_it_is_written() {
-        let pinned = |written: &str| {
-            let text = format!("[[shared]]\nsettings.plugins.notes.source = \"{written}\"\n");
-            let after = pinned(&text, "notes", "https://h.dev/o/notes", "c1").unwrap();
-            let table: toml::Table = toml::from_str(&after).unwrap();
-            let notes = table["shared"][0]["settings"]["plugins"]["notes"].clone();
-            assert_eq!(notes["commit"].as_str(), Some("c1"));
-            notes["source"].as_str().unwrap().to_owned()
-        };
-        let written = "https://me:pw@h.dev/o/notes";
-        assert_eq!(pinned(written), written);
-        assert_eq!(pinned("https://me:pw@h.dev/o/old"), "https://h.dev/o/notes");
+    fn a_shared_source_has_no_user_info_so_a_pin_drops_none() {
+        for user_info in ["me:pw", "me:p/w", "token"] {
+            for on in ["", "on = { os = \"macos\" }\n"] {
+                let text = format!(
+                    "[[shared]]\n{on}settings.plugins.notes.source = \"https://{user_info}@h.dev/o/notes\"\n"
+                );
+                let refused = vendetta_base::settings::coordinator_file::Config::parse(&text);
+                let refused = format!("{:#}", refused.unwrap_err());
+                assert!(refused.contains("a URL with user info"), "{refused}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_older_entrys_source_loads_without_user_info() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("installs.json");
+        let entry = serde_json::json!({
+            "id": 0, "plugin": "notes", "source": "https://me:pw@h.dev/o/notes", "commit": "c1",
+            "asks": [], "confirmed": true, "workers": [],
+        });
+        let saved = serde_json::json!({"version": 1, "next": 1, "entries": [entry]});
+        std::fs::write(&path, saved.to_string()).unwrap();
+        let whole = Installs::open(path).unwrap().whole();
+        assert_eq!(whole.entries[0].source, "https://h.dev/o/notes");
     }
 
     #[test]

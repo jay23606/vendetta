@@ -6,7 +6,7 @@
 
 use super::*;
 use std::time::Duration;
-use vendetta_base::project_identity::without_login;
+use vendetta_base::source::Source;
 use vendetta_library::{
     File,
     entries::{Library, McpEntry, SkillEntry},
@@ -64,7 +64,7 @@ fn row(entry: &SkillEntry) -> SkillRow {
         description: entry.description.clone(),
         hash: entry.hash.clone(),
         bytes: entry.bytes,
-        source: entry.source.as_deref().map(without_login),
+        source: entry.source().map(|source| source.text),
         git_ref: entry.git_ref.clone(),
         commit: entry.commit.clone(),
         live: entry
@@ -121,18 +121,29 @@ fn skip_set(control: &mut Control, name: &str, arguments: Value) -> Result<Value
     })?)
 }
 
-fn fetched(source: &str, git_ref: Option<&str>, live: bool) -> Result<Fetched> {
+/// `source` read. One given without a login, as a listing shows it, has that
+/// of the installed skill from the same repository.
+fn fetched(source: &str, git_ref: Option<&str>, live: bool, library: &Library) -> Result<Fetched> {
     if live {
         source::read_live(source)
     } else {
-        source::fetch(source, git_ref, &staging())
+        let known = library.skills.iter().filter_map(SkillEntry::source);
+        source::fetch(
+            &Source::parse(source, git_ref)?.signed_in(known),
+            &staging(),
+        )
     }
 }
 
 /// A live folder to install: no folder it holds a skill in is one a harness scans
 /// (a parent such as `~/.claude` holds them below it).
-fn installable(source: &str, git_ref: Option<&str>, live: bool) -> Result<Fetched> {
-    let fetched = fetched(source, git_ref, live)?;
+fn installable(
+    source: &str,
+    git_ref: Option<&str>,
+    live: bool,
+    library: &Library,
+) -> Result<Fetched> {
+    let fetched = fetched(source, git_ref, live, library)?;
     if live {
         let (home, config) = vendetta_library::import::homes()?;
         for skill in &fetched.skills {
@@ -205,25 +216,13 @@ fn reviewed(skill: &Candidate, library: &Library) -> Result<ReviewedSkill> {
     })
 }
 
-/// A listing shows an installed skill's source without its login ([`row`]):
-/// the source as it was given, when `shown` is one's.
-fn stored_source<'a>(shown: &'a str, library: &'a Library) -> &'a str {
-    library
-        .skills
-        .iter()
-        .filter_map(|entry| entry.source.as_deref())
-        .find(|source| without_login(source) == shown)
-        .unwrap_or(shown)
-}
-
 /// A source's skills read whole: anyone may read before the owner decides.
 fn skill_review(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: SkillReview = serde_json::from_value(arguments)?;
     let library = library()?;
-    let source = stored_source(&args.source, &library);
-    let fetched = fetched(source, args.git_ref.as_deref(), args.live)?;
+    let fetched = fetched(&args.source, args.git_ref.as_deref(), args.live, &library)?;
     Ok(serde_json::to_value(SkillReviewed {
-        source: without_login(&fetched.text),
+        source: fetched.text.clone(),
         git_ref: fetched.git_ref.clone(),
         commit: fetched.commit.clone(),
         skills: fetched
@@ -239,7 +238,7 @@ fn put(skill: &Candidate, fetched: &Fetched, mode: &str, live: bool) -> Result<S
         "name": skill.name,
         "mode": mode,
         "description": skill.description,
-        "source": (!live).then(|| fetched.text.clone()),
+        "source": (!live).then_some(&fetched.given),
         "ref": fetched.git_ref,
         "commit": fetched.commit,
         "live_path": live.then(|| skill.folder.display().to_string()),
@@ -253,8 +252,7 @@ fn skill_install(control: &mut Control, name: &str, arguments: Value) -> Result<
     control.require_owner_decision(name)?;
     let args: SkillInstall = serde_json::from_value(arguments)?;
     let library = library()?;
-    let source = stored_source(&args.source, &library);
-    let fetched = installable(source, args.git_ref.as_deref(), args.live)?;
+    let fetched = installable(&args.source, args.git_ref.as_deref(), args.live, &library)?;
     if !args.live {
         let commit = args
             .commit
@@ -299,18 +297,16 @@ fn skill_update(control: &mut Control, name: &str, arguments: Value) -> Result<V
         args.name
     );
     let source = entry
-        .source
-        .as_deref()
+        .source()
         .with_context(|| format!("{} is read live: there is nothing to fetch", args.name))?;
-    let fetched = fetched(source, entry.git_ref.as_deref(), false)?;
+    let fetched = source::fetch(&source, &staging())?;
     fetched.at(&args.commit)?;
     let skill = fetched
         .pick(std::slice::from_ref(&args.name))
         .with_context(|| {
             format!(
                 "{} no longer holds {}: remove it or install another",
-                without_login(source),
-                args.name
+                source.text, args.name
             )
         })?;
     let skill = skill[0];
@@ -775,7 +771,11 @@ mod tests {
         .unwrap();
         let shown = row(&library.skills[1]).source.unwrap();
         assert_eq!(shown, "https://h.dev/o/skills//notes");
-        assert_eq!(stored_source(&shown, &library), given);
-        assert_eq!(stored_source("o/other", &library), "o/other");
+        // Fetched, the URL git is given has the login.
+        for (source, login) in [(shown.as_str(), true), ("https://h.dev/o/other", false)] {
+            let known = library.skills.iter().filter_map(SkillEntry::source);
+            let source = Source::parse(source, None).unwrap().signed_in(known);
+            assert_eq!(source.fetched().contains("me:pw@"), login);
+        }
     }
 }

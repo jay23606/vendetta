@@ -6,6 +6,7 @@
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use vendetta_protocol::shared_keys::user_info;
 
 /// The most a repository's `config`, `HEAD`, or `.git` file read here may hold.
 const MAX_FILE: u64 = 256 * 1024;
@@ -147,10 +148,15 @@ fn get<'a>(
     sub: &str,
     key: &str,
 ) -> Option<&'a str> {
-    config
+    // Git's own reading: the first value, an empty one clearing those before it.
+    let values = config
         .iter()
-        .find(|(s, b, k, _)| s == section && b == sub && k == key)
+        .rev()
+        .filter(|(s, b, k, _)| s == section && b == sub && k == key);
+    values
         .map(|(.., value)| value.as_str())
+        .take_while(|value| !value.is_empty())
+        .last()
 }
 
 /// The remote that names the repository: origin, else its default branch's
@@ -247,58 +253,64 @@ pub fn read_small(path: &Path) -> Option<String> {
     read(path)
 }
 
-/// Where the user info ends in `after`, what follows a URL's `://`: at its `@`.
-/// A password typed with a plain `/` in it counts too: what then reads as the
-/// port is no number.
-pub fn user_info(after: &str) -> Option<usize> {
-    /// The most bytes of a URL such a password is looked for in.
-    const FAR: usize = 4096;
-    let host = after
-        .split(|c: char| c == '/' || c.is_whitespace())
-        .next()
-        .unwrap_or_default();
-    if let Some(at) = host.rfind('@') {
-        return Some(at);
+/// What a URL of `scheme` keeps of its user info `login`: over SSH its user,
+/// which its server needs.
+fn kept(scheme: &str, login: &str) -> String {
+    match login.split(':').next() {
+        Some(user) if !user.is_empty() && scheme.to_ascii_lowercase().contains("ssh") => {
+            format!("{user}@")
+        }
+        _ => String::new(),
     }
-    let port = host
-        .split_once(':')
-        .filter(|_| !host.starts_with('['))
-        .map(|(_, port)| port)?;
-    if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let near = &after.as_bytes()[..after.len().min(FAR)];
-    let word = near.split(u8::is_ascii_whitespace).next()?;
-    word.iter().rposition(|byte| *byte == b'@')
 }
 
-/// `text`, a URL or a message naming some, each `SCHEME://` URL in it without
-/// the login in its user info: `https://USER:SECRET@HOST/PATH` is
-/// `https://HOST/PATH`. An SSH URL keeps its user, which its server needs, and
-/// drops a password; `USER@HOST:PATH` is left as it is. A repository's URL
-/// goes through here wherever it leaves that repository's own config: into a
-/// sandbox, an answer, a record, a log, or an error.
+/// `url`, one URL, without the login in its user info, and that login:
+/// `https://USER:SECRET@HOST/PATH` is `https://HOST/PATH`. An SSH URL keeps its
+/// user and drops a password; `USER@HOST:PATH` is left as it is. A
+/// repository's URL goes through here wherever it leaves that repository's own
+/// config: into a sandbox, an answer, a record, or a log.
+pub fn split_login(url: &str) -> (String, Option<String>) {
+    let split = url.split_once("://").and_then(|(scheme, after)| {
+        let (login, rest) = after.split_at(user_info(after)?);
+        let kept = kept(scheme, login);
+        (kept.strip_suffix('@') != Some(login))
+            .then(|| (format!("{scheme}://{kept}{}", &rest[1..]), login.to_owned()))
+    });
+    match split {
+        Some((clean, login)) => (clean, Some(login)),
+        None => (url.to_owned(), None),
+    }
+}
+
+/// `text`, which is refused, as its error names it: what follows its last `@`,
+/// which nothing of a login does.
+pub fn refused(text: &str) -> String {
+    text.rsplit_once('@')
+        .map_or_else(|| text.to_owned(), |(_, rest)| format!("…@{rest}"))
+}
+
+/// `text`, a program's output or an error naming URLs, each without its login
+/// ([`split_login`]). One in it ends at white space.
 pub fn without_login(text: &str) -> String {
+    /// The most bytes of one URL a login is looked for in.
+    const FAR: usize = 4096;
     let mut clean = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("://") {
         let (before, after) = rest.split_at(at + 3);
         clean.push_str(before);
         rest = after;
-        let Some(end) = user_info(after) else {
+        let near = &after.as_bytes()[..after.len().min(FAR)];
+        let end = near.iter().position(u8::is_ascii_whitespace);
+        let url = &after[..after.floor_char_boundary(end.unwrap_or(near.len()))];
+        let Some(end) = user_info(url) else {
             continue;
         };
         let scheme = before[..at]
             .rsplit(|c: char| !c.is_ascii_alphanumeric() && !"+-.".contains(c))
             .next()
             .unwrap_or_default();
-        if scheme.to_ascii_lowercase().contains("ssh") {
-            let user = after[..end].split(':').next().unwrap_or_default();
-            if !user.is_empty() {
-                clean.push_str(user);
-                clean.push('@');
-            }
-        }
+        clean.push_str(&kept(scheme, &url[..end]));
         rest = &after[end + 1..];
     }
     clean.push_str(rest);
@@ -327,8 +339,16 @@ fn remote(url: &str) -> Option<Remote<'_>> {
             (Some(scheme), authority, path)
         }
         // scp form, `[user@]host:path`, never a path with a slash before the colon.
+        // Git takes a port in it too, `[user@host:port]:path`; an IPv6
+        // address keeps its brackets.
         None => {
-            let (authority, path) = url.split_once(':')?;
+            let (authority, path) = match url.split_once("]:") {
+                Some((host, path)) if host.starts_with('[') && host.matches(':').count() < 2 => {
+                    (&host[1..], path)
+                }
+                Some((host, path)) if host.contains('[') => (&url[..=host.len()], path),
+                _ => url.split_once(':')?,
+            };
             if authority.is_empty() || authority.contains('/') {
                 return None;
             }
@@ -363,7 +383,7 @@ fn remote(url: &str) -> Option<Remote<'_>> {
 /// query, or `.git`, so a repository's https, ssh, and `git@HOST:` remotes are
 /// one. `None` for one that names a folder on this host.
 pub fn normalize(url: &str) -> Option<String> {
-    let url = without_login(url.trim());
+    let (url, _) = split_login(url.trim());
     let Remote { host, path, .. } = remote(&url)?;
     let path = path.trim_matches('/');
     let path = path
@@ -379,7 +399,7 @@ pub fn normalize(url: &str) -> Option<String> {
 /// query, and a fragment, which the proxy takes none of. `None` for a remote
 /// that names a folder on this host.
 pub fn proxied(url: &str) -> Option<(String, String)> {
-    let url = without_login(url.trim());
+    let (url, _) = split_login(url.trim());
     let remote = remote(&url)?;
     let parts: Vec<&str> = remote.path.split('/').filter(|p| !p.is_empty()).collect();
     let (host, path) = (remote.host, parts.join("/"));
@@ -466,6 +486,7 @@ mod tests {
             "https://user:secret@git.example.dev/owner/repo",
             "ssh://git@git.example.dev:2222/owner/repo.git",
             "git@git.example.dev:owner/repo.git",
+            "[git@git.example.dev:2222]:owner/repo.git",
             "git.example.dev:owner/repo/",
         ];
         for url in same {
@@ -500,6 +521,7 @@ mod tests {
             ("https://me:p[/w@h.dev/o/r", "https://h.dev/o/r"),
             ("https://me:/w@h.dev/o/r", "https://h.dev/o/r"),
             ("https://me:a//b@h.dev/o/r", "https://h.dev/o/r"),
+            ("https://me:65536/w@h.dev/o/r", "https://h.dev/o/r"),
             ("https://me:pw@[::1]:80/o/r", "https://[::1]:80/o/r"),
             ("ssh://git:pw@h.dev/o/r", "ssh://git@h.dev/o/r"),
             ("git+ssh://:pw@h.dev/o/r", "git+ssh://h.dev/o/r"),
@@ -545,6 +567,11 @@ mod tests {
         for (written, host, url) in [
             ("git@h.dev:o/r.git", "h.dev", "git@h.dev:o/r.git"),
             ("git@h.dev:/o/r.git", "h.dev", "git@h.dev:o/r.git"),
+            ("[git@H.dev]:o/r.git", "h.dev", "git@h.dev:o/r.git"),
+            ("[git@h.dev:2222]:o/r.git", "h.dev", "https://h.dev/o/r.git"),
+            ("[h.dev:2222]:o/r", "h.dev", "https://h.dev/o/r"),
+            ("git@[::1]:o/r", "[::1]", "git@[::1]:o/r"),
+            ("[::1]:o/r", "[::1]", "https://[::1]/o/r"),
             ("ssh://git:pw@H.dev/o/r", "h.dev", "ssh://git@h.dev/o/r"),
             (
                 "ssh://git@h.dev:2222/o/r.git",
@@ -581,6 +608,21 @@ mod tests {
         ] {
             assert_eq!(proxied(folder), None, "{folder}");
         }
+    }
+
+    #[test]
+    fn an_empty_url_clears_those_before_it_as_git_reads_them() {
+        let common = tempfile::tempdir().unwrap();
+        let url = |urls: &[&str]| {
+            let urls: String = urls.iter().map(|url| format!("\turl = {url}\n")).collect();
+            let text = format!("[remote \"origin\"]\n{urls}");
+            std::fs::write(common.path().join("config"), text).unwrap();
+            remote_url(common.path())
+        };
+        assert_eq!(url(&["h.dev:o/a", "h.dev:o/bc"]).unwrap(), "h.dev:o/a");
+        let cleared = url(&["h.dev:o/a", "", "h.dev:o/new", "h.dev:o/mirror"]);
+        assert_eq!(cleared.unwrap(), "h.dev:o/new");
+        assert_eq!(url(&["h.dev:o/a", ""]), None);
     }
 
     #[test]

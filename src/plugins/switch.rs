@@ -108,7 +108,7 @@ pub(crate) fn rows(config_path: &Path) -> Result<Vec<Row>> {
                 },
             };
             let summary = match &record {
-                Some(record) => format!("{} {}", record.source.shown(), record.version),
+                Some(record) => format!("{} {}", record.source.text, record.version),
                 None => summary(&name),
             };
             Row {
@@ -150,29 +150,29 @@ fn plugins(config_path: &Path) -> Result<vendetta_plugins::Plugins> {
     )
 }
 
+/// `row` as `vendetta plugin list --json` prints it.
+fn as_json(row: &Row) -> serde_json::Value {
+    let mut value = row
+        .record
+        .as_ref()
+        .and_then(|record| serde_json::to_value(record).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    value["name"] = row.name.clone().into();
+    value["summary"] = row.summary.clone().into();
+    value["enabled"] = row.on.into();
+    value["installed"] = row.installed.into();
+    value["state"] = row.state.clone().into();
+    value["shipped"] = vendetta_plugins::shipped_manifest(&row.name)
+        .is_some()
+        .into();
+    value
+}
+
 /// `vendetta plugin list`.
 pub(crate) fn list(config_path: &Path, json: bool) -> Result<()> {
     let rows = rows(config_path)?;
     if json {
-        let list: Vec<_> = rows
-            .iter()
-            .map(|row| {
-                let mut value = row
-                    .record
-                    .as_ref()
-                    .and_then(|record| serde_json::to_value(record).ok())
-                    .unwrap_or_else(|| serde_json::json!({}));
-                value["name"] = row.name.clone().into();
-                value["summary"] = row.summary.clone().into();
-                value["enabled"] = row.on.into();
-                value["installed"] = row.installed.into();
-                value["state"] = row.state.clone().into();
-                value["shipped"] = vendetta_plugins::shipped_manifest(&row.name)
-                    .is_some()
-                    .into();
-                value
-            })
-            .collect();
+        let list: Vec<_> = rows.iter().map(as_json).collect();
         println!("{}", serde_json::to_string_pretty(&list)?);
         return Ok(());
     }
@@ -470,6 +470,9 @@ mod tests {
             let rows = rows(path).unwrap();
             let notes = rows.iter().find(|row| row.name == "notes").unwrap();
             assert_eq!(notes.summary, format!("{} 0.1.0", tests::SHOWN));
+            let json = as_json(notes);
+            assert_eq!(json["source"]["url"], tests::SHOWN);
+            assert!(!json.to_string().contains("invented-pw"), "{json}");
         });
     }
 

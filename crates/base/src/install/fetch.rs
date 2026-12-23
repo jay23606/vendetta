@@ -3,7 +3,6 @@
 //! read here; the folder goes when the `Staged` does, unless moved first.
 
 use super::source::Source;
-use crate::project_identity::without_login;
 use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
 
@@ -65,7 +64,7 @@ pub fn stage_at(
     ensure!(
         staged.folder().is_dir(),
         "{} has no folder {}",
-        without_login(&source.url),
+        source.url,
         source.subdir.as_deref().unwrap_or_default()
     );
     Ok(staged)
@@ -124,14 +123,14 @@ fn check_out(source: &Source, into: &Path, commit: &str, quiet: bool) -> Result<
             quiet,
         )
     });
-    fetched.with_context(|| format!("Fetching {} at {commit}", without_login(&source.url)))?;
+    fetched.with_context(|| format!("Fetching {} at {commit}", source.url))?;
     super::run(
         &git(&["checkout", "--quiet", "--detach", commit]),
         None,
         super::FETCH_TIME,
         quiet,
     )
-    .with_context(|| format!("{} has no commit {commit}", without_login(&source.url)))?;
+    .with_context(|| format!("{} has no commit {commit}", source.url))?;
     let output = vendetta_instance::command("git")
         .arg("-C")
         .arg(into)
@@ -141,7 +140,7 @@ fn check_out(source: &Source, into: &Path, commit: &str, quiet: bool) -> Result<
     ensure!(
         head.starts_with(commit),
         "{} has no commit {commit}",
-        without_login(&source.url)
+        source.url
     );
     Ok(head)
 }
@@ -157,26 +156,22 @@ fn fetch(source: &Source, into: &std::path::Path, quiet: bool) -> Result<String>
     }
     argv.extend([
         "--".into(),
-        source.url.clone(),
+        source.fetched(),
         into.to_string_lossy().into_owned(),
     ]);
     super::run(&argv, None, super::FETCH_TIME, quiet)
-        .with_context(|| format!("Fetching {}", without_login(&source.url)))?;
+        .with_context(|| format!("Fetching {}", source.url))?;
     let output = vendetta_instance::command("git")
         .args(["-C"])
         .arg(into)
         .args(["rev-parse", "HEAD"])
         .output()?;
-    ensure!(
-        output.status.success(),
-        "{}: no commit",
-        without_login(&source.url)
-    );
+    ensure!(output.status.success(), "{}: no commit", source.url);
     let commit = String::from_utf8(output.stdout)?.trim().to_owned();
     ensure!(
         commit.len() >= 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()),
         "{}: no commit",
-        without_login(&source.url)
+        source.url
     );
     Ok(commit)
 }

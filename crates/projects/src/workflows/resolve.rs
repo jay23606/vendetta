@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use vendetta_base::{project_identity::without_login, settings::workflows::DEFAULT};
+use vendetta_base::{settings::workflows::DEFAULT, source::Source};
 use vendetta_protocol::rpc::workflows::{
     Effective, Manager, Origin, Part, Role, Section, Settings, Team, WorkflowEntry,
 };
@@ -117,7 +117,7 @@ impl Loaded {
             return ("Vendetta's own".to_owned(), "local".to_owned());
         }
         match (&self.record, &self.configured.path) {
-            (Some(record), _) => (record.source.shown(), record.short_commit().to_owned()),
+            (Some(record), _) => (record.source.text.clone(), record.short_commit().to_owned()),
             (None, Some(path)) => (path.clone(), "local".to_owned()),
             (None, None) => (String::new(), String::new()),
         }
@@ -149,11 +149,7 @@ impl Loaded {
             description: workflow
                 .map(|w| w.manifest.description.clone())
                 .unwrap_or_default(),
-            source: self
-                .configured
-                .source
-                .as_deref()
-                .map_or(source, without_login),
+            source: self.configured.source().map_or(source, |given| given.text),
             git_ref: self.configured.git_ref.clone(),
             commit: self.record.as_ref().map(|record| record.commit.clone()),
             local: self.configured.path.is_some(),
@@ -606,18 +602,14 @@ fn scoped(loaded: &[Loaded]) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// The source a listing shows as `shown`, as it was given: in the config, else
-/// at its install.
-pub fn given_source(shown: &str) -> Option<String> {
+/// Every workflow's source, as the config names it, then as it was installed.
+pub fn sources() -> Vec<Source> {
     let loaded = loaded();
-    let configured = loaded.iter().filter_map(|l| l.configured.source.as_ref());
-    let installed = loaded
-        .iter()
-        .filter_map(|l| Some(&l.record.as_ref()?.source.text));
+    let configured = loaded.iter().filter_map(|l| l.configured.source());
+    let installed = loaded.iter().filter_map(|l| l.record.as_ref());
     configured
-        .chain(installed)
-        .find(|given| without_login(given) == shown)
-        .cloned()
+        .chain(installed.map(|record| record.source.clone()))
+        .collect()
 }
 
 /// Every configured workflow as the apps and `vendetta workflow list` show it.

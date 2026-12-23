@@ -43,10 +43,10 @@ fn entry(name: &str) -> Result<WorkflowEntry> {
         .with_context(|| format!("No workflow {name}"))
 }
 
-/// `source`, or the one a listing shows as it, with the login it was given with.
+/// `source`. One given without a login, as a listing shows it, has that of the
+/// workflow from the same repository.
 fn given(source: &str, git_ref: Option<&str>) -> Result<Source> {
-    let given = resolve::given_source(source);
-    Source::parse(given.as_deref().unwrap_or(source), git_ref)
+    Ok(Source::parse(source, git_ref)?.signed_in(resolve::sources()))
 }
 
 /// A fetched workflow, whole: anyone may read one before the owner decides.
@@ -55,7 +55,7 @@ pub(crate) fn review(source: &str, git_ref: Option<&str>) -> Result<Reviewed> {
     let review = store::review(&source)?;
     let workflow = &review.workflow;
     let name = workflow.manifest.name.clone();
-    let installed = store::record(&name)?.filter(|record| record.source.same_repository(&source));
+    let installed = store::record(&name)?.filter(|record| record.source.url == source.url);
     let changes = match &installed {
         Some(_) => store::installed_files(&name)
             .map(|before| store::changes(&before, &review.files))
@@ -66,7 +66,7 @@ pub(crate) fn review(source: &str, git_ref: Option<&str>) -> Result<Reviewed> {
         name,
         version: workflow.manifest.version.clone(),
         description: workflow.manifest.description.clone(),
-        source: source.shown(),
+        source: source.text,
         git_ref: source.git_ref.clone(),
         commit: review.staged.commit.clone(),
         instructions: workflow.texts.clone(),
@@ -128,16 +128,17 @@ pub(crate) fn update(name: &str, commit: &str) -> Result<WorkflowEntry> {
     let record = store::record(name)?
         .with_context(|| format!("{name} is not installed from a repository: nothing to update"))?;
     let mut source = record.source.clone();
-    if let Some(table) = vendetta_base::install::config::table_in(store::SECTION, &path, name)? {
-        let set = |key| table.get(key).and_then(toml::Value::as_str);
+    if let Some(table) = vendetta_base::install::config::table_in(store::SECTION, &path, name)?
+        && let Some(given) = table.get("source").and_then(toml::Value::as_str)
+    {
         // The one a listing shows and a review fetched.
-        source = Source::parse(set("source").unwrap_or(&source.text), set("ref"))?;
+        source = Source::parse(given, table.get("ref").and_then(toml::Value::as_str))?;
     }
     let review = store::review(&source)?;
     ensure!(
         review.workflow.manifest.name == name,
         "{} names itself {} now, not {name}",
-        source.shown(),
+        source.text,
         review.workflow.manifest.name
     );
     store::install(&review, Some(commit), None, &path)?;

@@ -679,6 +679,21 @@ fn a_clone_holds_the_remote_without_user_info_and_the_repository_keeps_its_own()
     let mirror = "https://git.example.dev/mirror/r.git";
     git(&["remote", "set-url", "--add", "origin", mirror]);
     assert_eq!(lifecycle::origin_url(&sandbox).as_deref(), Some(origin));
+    // An empty one clears those before it.
+    git(&["config", "--add", "remote.origin.url", ""]);
+    git(&["config", "--add", "remote.origin.url", mirror]);
+    assert_eq!(lifecycle::origin_url(&sandbox).as_deref(), Some(mirror));
+    // Written through the owner's own short name for the host, and rewritten
+    // to a proxy of the asking session's: the short name's host alone is served.
+    git(&["config", "--replace-all", "remote.origin.url", "ex:o/r.git"]);
+    assert_eq!(lifecycle::origin_url(&sandbox), None);
+    let short = "url.https://me:invented-pw@git.example.dev/.insteadOf";
+    git(&["config", short, "ex:"]);
+    assert_eq!(lifecycle::origin_url(&sandbox).as_deref(), Some(origin));
+    let proxy = "url.http://127.0.0.1:1/git.example.dev/.insteadOf";
+    git(&["config", proxy, "https://git.example.dev/"]);
+    git(&["config", "remote.origin.url", origin]);
+    assert_eq!(lifecycle::origin_url(&sandbox).as_deref(), Some(origin));
 }
 
 #[test]

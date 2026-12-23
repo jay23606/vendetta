@@ -221,12 +221,12 @@ pub fn install(reviewed: Reviewed, config_path: &Path, quiet: bool) -> Result<Re
     }
     let on_already = before.is_none() && turned_on(&name, config_path);
     if let Some(before) = &before
-        && !before.source.same_repository(&reviewed.source)
+        && before.source.url != reviewed.source.url
     {
         bail!(
             "{name} is installed from {}: remove it first to install it from {}",
-            before.source.shown(),
-            reviewed.source.shown()
+            before.source.text,
+            reviewed.source.text
         );
     }
     prepare(&reviewed, quiet)?;
@@ -286,7 +286,9 @@ pub fn install(reviewed: Reviewed, config_path: &Path, quiet: bool) -> Result<Re
 fn write_record(record: &Record) -> Result<()> {
     let path = root().join(&record.name).join(RECORD);
     let temporary = path.with_extension("json.tmp");
-    std::fs::write(&temporary, serde_json::to_vec_pretty(record)?)?;
+    let mut kept = serde_json::to_value(record)?;
+    kept["source"]["text"] = record.source.given().into();
+    std::fs::write(&temporary, serde_json::to_vec_pretty(&kept)?)?;
     std::fs::rename(&temporary, &path)?;
     Ok(())
 }
@@ -327,6 +329,20 @@ pub fn turned_on(name: &str, config_path: &Path) -> bool {
         == Some(true)
 }
 
+/// Every plugin's source, as this worker's own config names it, then as it was
+/// installed: [`Source::signed_in`]'s. A shared one never has a login, so it
+/// says nothing of a record's.
+pub fn sources(config_path: &Path) -> Vec<Source> {
+    let layers = vendetta_base::settings::shared::Layers::read(config_path).unwrap_or_default();
+    let plugins = layers.own.get("plugins").and_then(toml::Value::as_table);
+    let configured = plugins
+        .into_iter()
+        .flat_map(toml::Table::values)
+        .filter_map(|table| Source::parse(table.get("source")?.as_str()?, None).ok());
+    let installed = list().into_iter().map(|record| record.source);
+    configured.chain(installed).collect()
+}
+
 /// Removes clones and downloads a run that ended left behind.
 pub fn sweep_staging() {
     fetch::sweep(&root().join(STAGING));
@@ -338,8 +354,8 @@ pub(super) mod tests {
 
     pub(crate) const WRITTEN: &str = "https://me:invented-pw@git.example.test/o/notes.git";
     pub(crate) const SHOWN: &str = "https://git.example.test/o/notes.git";
-    const RENEWED: &str = "https://me:renewed-pw@git.example.test/o/notes.git";
-    const ELSEWHERE: &str = "https://me:invented-pw@git.example.test/o/other.git";
+    pub(crate) const RENEWED: &str = "https://me:renewed-pw@git.example.test/o/notes.git";
+    pub(crate) const ELSEWHERE: &str = "https://me:invented-pw@git.example.test/o/other.git";
 
     /// Runs `check` where git finds the plugin `notes` at the URLs above alone,
     /// their user info too, and nothing is installed; it gets a config's path.
@@ -353,29 +369,10 @@ pub(super) mod tests {
         )
         .unwrap();
         std::fs::write(repo.join("run"), "").unwrap();
-        for args in [
-            &["init", "-q", "-b", "main"][..],
-            &["add", "."],
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-qm",
-                "one",
-            ],
-        ] {
-            let mut git = vendetta_instance::command("git");
-            assert!(
-                git.arg("-C")
-                    .arg(&repo)
-                    .args(args)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-        }
+        let config = temp.path().join("config.toml");
+        git(&config, &["init", "-q", "-b", "main"]);
+        git(&config, &["add", "."]);
+        commit(&config, "first");
         let gitconfig = temp.path().join("gitconfig");
         std::fs::write(
             &gitconfig,
@@ -388,7 +385,20 @@ pub(super) mod tests {
         let instance = vendetta_instance::Instance::new("plugin-source");
         instance.set_var("XDG_DATA_HOME", temp.path().join("data"));
         instance.set_var("GIT_CONFIG_GLOBAL", &gitconfig);
-        instance.run(|| check(&temp.path().join("config.toml")));
+        instance.run(|| check(&config));
+    }
+
+    /// Git in the plugin's repository, beside `config`.
+    fn git(config: &Path, args: &[&str]) {
+        let mut git = vendetta_instance::command("git");
+        git.arg("-C").arg(config.with_file_name("repo"));
+        git.args(["-c", "user.name=t", "-c", "user.email=t@t"]);
+        assert!(git.args(args).status().unwrap().success(), "{args:?}");
+    }
+
+    /// Another commit of the plugin's, for the config [`with_notes`] gave.
+    pub(crate) fn commit(config: &Path, message: &str) {
+        git(config, &["commit", "-q", "--allow-empty", "-m", message]);
     }
 
     pub(crate) fn reviewed(url: &str) -> Reviewed {
@@ -405,7 +415,10 @@ pub(super) mod tests {
             assert!(error.contains(&format!("from {SHOWN}: remove")), "{error}");
             assert!(!error.contains("invented-pw"), "{error}");
             let renewed = install(reviewed(RENEWED), config, true).unwrap();
-            assert_eq!(renewed.source.text, RENEWED);
+            assert_eq!(renewed.source.text, SHOWN);
+            // Its record, read back, keeps the login.
+            assert_eq!(record("notes").unwrap().unwrap(), renewed);
+            assert_eq!(renewed.source.given(), RENEWED);
         });
     }
 }

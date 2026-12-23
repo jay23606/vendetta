@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command as Process,
 };
-use vendetta_base::project_identity::without_login;
+use vendetta_base::project_identity::{refused, split_login, without_login};
 
 pub(crate) const CREATE_STEPS: [&str; 7] = [
     "config", "image", "clone", "claude", "create", "restart", "ready",
@@ -144,8 +144,8 @@ pub(crate) fn valid_url(url: &str) -> bool {
 
 /// The name a clone takes from its URL: the last path part, without `.git`.
 fn name_from_url(url: &str) -> Option<String> {
-    let last = without_login(url);
-    let last = last
+    let (url, _) = split_login(url);
+    let last = url
         .trim_end_matches('/')
         .rsplit(['/', ':'])
         .next()?
@@ -244,7 +244,7 @@ pub fn resolve(
             ensure!(
                 valid_url(url),
                 "Not a URL git clones from: {}",
-                without_login(url)
+                refused(url)
             );
             let typed = match name {
                 Some(name) => name.clone(),
@@ -548,7 +548,7 @@ pub fn create(config: Option<PathBuf>, plan: &Plan) -> Result<()> {
 fn ended(entry: &mut Entry) {
     entry.creating = false;
     if git_root(&entry.repo).as_deref() == Some(&entry.repo) {
-        entry.url = entry.url.as_deref().map(without_login);
+        entry.url = entry.url.as_deref().map(|url| split_login(url).0);
     }
 }
 
@@ -1172,14 +1172,19 @@ mod tests {
         ]);
         let error = run(said, "Cloning").unwrap_err().to_string();
         assert_eq!(error, "Cloning failed: no Password for 'https://h.dev'");
-        let source = Source::Clone {
-            url: "https://me:invented-pw@h.dev/a b".into(),
-            name: None,
-        };
-        let error = resolve(None, source, false, false, Placement::default()).unwrap_err();
-        let error = format!("{error:#}");
-        assert!(error.contains("https://h.dev/a b"), "{error}");
-        assert!(!error.contains("invented-pw"), "{error}");
+        for (url, named) in [
+            ("https://me:invented-pw@h.dev/a b", "…@h.dev/a b"),
+            ("https://me:invented-pw 2@h.dev/a", "…@h.dev/a"),
+        ] {
+            let source = Source::Clone {
+                url: url.into(),
+                name: None,
+            };
+            let error = resolve(None, source, false, false, Placement::default()).unwrap_err();
+            let error = format!("{error:#}");
+            assert!(error.contains(&format!("from: {named}")), "{error}");
+            assert!(!error.contains("invented-pw"), "{error}");
+        }
     }
 
     #[test]

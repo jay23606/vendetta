@@ -117,7 +117,9 @@ fn write_files(folder: &Path, files: &[(String, String)]) -> Result<()> {
 fn write_record(record: &Record) -> Result<()> {
     let path = root().join(&record.name).join(RECORD);
     let temporary = path.with_extension("json.partial");
-    std::fs::write(&temporary, serde_json::to_vec_pretty(record)?)?;
+    let mut kept = serde_json::to_value(record)?;
+    kept["source"]["text"] = record.source.given().into();
+    std::fs::write(&temporary, serde_json::to_vec_pretty(&kept)?)?;
     std::fs::rename(&temporary, &path)?;
     Ok(())
 }
@@ -158,7 +160,7 @@ pub fn install(
         ensure!(
             review.staged.commit.starts_with(expected) && expected.len() >= 7,
             "changed: {} is at {} now, not the {expected} you saw: review it again",
-            review.staged.source.shown(),
+            review.staged.source.text,
             review.staged.short_commit()
         );
     }
@@ -179,12 +181,12 @@ pub fn install(
         }
     }
     if let Some(before) = &before
-        && !before.source.same_repository(&review.staged.source)
+        && before.source.url != review.staged.source.url
     {
         bail!(
             "{name} is installed from {}: remove it first to install it from {}",
-            before.source.shown(),
-            review.staged.source.shown()
+            before.source.text,
+            review.staged.source.text
         );
     }
     let record = Record {
@@ -202,7 +204,7 @@ pub fn install(
         projects,
         ..Configured::default()
     });
-    table.source = Some(review.staged.source.text.clone());
+    table.source = Some(review.staged.source.given());
     table.git_ref = review.staged.source.git_ref.clone();
     table.path = None;
     write_table(config_path, &name, &table)?;
@@ -477,7 +479,9 @@ mod tests {
             );
             // Another login to the same repository is no other source.
             install(&review(&renewed), None, None, &config).unwrap();
-            assert_eq!(record("plain").unwrap().unwrap().source.text, renewed);
+            assert_eq!(record("plain").unwrap().unwrap().source.given(), renewed);
+            let config = std::fs::read_to_string(&config).unwrap();
+            assert!(config.contains(&renewed), "{config}");
         });
     }
 }

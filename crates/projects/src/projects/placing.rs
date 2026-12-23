@@ -414,7 +414,7 @@ fn reachable(url: &str) -> Result<()> {
     let unreachable = |why: &str| {
         refused(
             refusals::UNREACHABLE,
-            identity::without_login(&format!("{url}: {why}")),
+            identity::split_login(url).0 + ": " + &identity::without_login(why),
         )
     };
     let ran = vendetta_people::people::sandboxes::provisioner::bounded(command, REACH)
@@ -596,7 +596,7 @@ pub fn place_launch(mut args: Value) -> Result<Placed> {
 
 /// An answer's `clone`: `at` with the URL cloned, never the login in it.
 fn shown_clone(url: &str, mut at: Value) -> Value {
-    at["url"] = json!(identity::without_login(url));
+    at["url"] = json!(identity::split_login(url).0);
     at
 }
 
@@ -736,6 +736,11 @@ mod tests {
         assert!(error.starts_with(refusals::UNREACHABLE), "{error}");
         assert!(error.contains("https://127.0.0.1:1/o/api: "), "{error}");
         assert!(!error.contains("me:pw"), "{error}");
+        // White space in its password: git takes such a URL.
+        assert_eq!(
+            shown_clone("https://me:p w@h.dev/o/api", json!({})),
+            json!({"url": "https://h.dev/o/api"})
+        );
     }
 
     #[test]
