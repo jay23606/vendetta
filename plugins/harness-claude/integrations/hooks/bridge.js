@@ -578,9 +578,9 @@ export class NativeBridge {
     this.unbound = false;
     this.heartbeatBusy = false;
     // Ticks of the heartbeat, in all, since it was last looked after, while one
-    // is still busy, and since a quiet session was last looked at whole: Claude ends an interval without
-    // a word when it refuses one of its periods, and a native call can stay
-    // unsettled.
+    // is still busy, and since a quiet session was last looked at whole: Claude
+    // ends an interval without a word when it refuses one of its periods, and a
+    // native call can stay unsettled.
     this.ticks = 0;
     this.unwatched = 0;
     this.busyBeats = 0;

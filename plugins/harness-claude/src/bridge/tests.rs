@@ -1442,9 +1442,8 @@ fn poll_never_dispatches_an_expired_queued_command() {
     assert_eq!(receipt["rejected"], true);
     assert_ne!(receipt["submitted"], true);
 }
-fn waiting(host: &mut Host) -> Pending {
+fn waiting() -> Pending {
     let (stream, _client) = UnixStream::pair().unwrap();
-    host.pending = None;
     Pending {
         id: "0123456789abcdef0123456789abcdef".into(),
         session_id: "session".into(),
@@ -1478,7 +1477,7 @@ fn a_poll_is_held_only_as_asked_with_a_known_state_and_no_command() {
     let reply = host.control("/poll", wait).unwrap();
     assert!(host.holds("/poll", wait, &reply));
     assert!(!host.holds("/poll", at_once, &reply));
-    host.pending = Some(waiting(&mut host));
+    host.pending = Some(waiting());
     let reply = host.control("/poll", wait).unwrap();
     assert_eq!(reply["command"]["op"], "submit");
     assert!(!host.holds("/poll", wait, &reply));
@@ -1499,7 +1498,7 @@ fn a_held_poll_keeps_the_mod_fresh_and_ends_as_a_command_comes_without_it() {
     host.release();
     assert!(host.fresh() && host.held.is_some());
     assert!(answered(&mut mod_end).is_none());
-    host.pending = Some(waiting(&mut host));
+    host.pending = Some(waiting());
     host.release();
     let reply = answered(&mut mod_end).unwrap();
     assert!(reply["command"].is_null() && reply["again"] == true);
@@ -1540,7 +1539,7 @@ fn a_held_poll_ends_with_its_time_its_session_its_connection_or_a_suspended_clau
     let (stream, mod_end) = UnixStream::pair().unwrap();
     host.hold(stream);
     drop(mod_end);
-    host.pending = Some(waiting(&mut host));
+    host.pending = Some(waiting());
     host.release();
     assert!(host.held.is_none() && host.fresh());
     assert!(!host.pending.as_ref().unwrap().dispatched);
@@ -1663,6 +1662,7 @@ fn listener_wait_wakes_for_either_endpoint() {
         wait_listeners(
             control.listener.as_ref().unwrap(),
             external.listener.as_ref().unwrap(),
+            None,
             Instant::now() + Duration::from_secs(1),
         )
         .unwrap();

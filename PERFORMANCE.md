@@ -22,7 +22,7 @@ a cheap check.
   session cost more with each session beside it, and with each file a restarted container left.
   The helper now holds one poll until a command comes, 20 s at most, and an unchanged state is
   not sent again. Posts of an idle session: 360 → 3 a minute. With 951 session files, on top of
-  Claude alone: 14.4 → 0.7% of a core each (2.1.356), 18.4 → 1.1% (2.1.337); 11,430 → 97 reads a
+  Claude alone: 14.4 → 0.7% of a core each (2.1.356), 18.4 → 1.4% (2.1.337); 11,430 → 97 reads a
   second. `bridge.test.mjs` counts an idle minute's posts and native calls.
 - Keep a beat well inside the reader's freshness window. A 5 s beat against the worker's 5 s
   window let each record go stale for a moment before every rewrite: live, a running chat's

@@ -28,13 +28,14 @@ use {
 
 const FRESH: Duration = Duration::from_secs(5);
 /// How often a record whose state stands is written again for its heartbeat:
-/// each write wakes the worker. Well inside
-/// the worker's own 5 s freshness (`crates/agents/src/agents/native.rs`): at 5 s, a record
-/// went stale for a moment before each beat, and its chat flipped stale and back.
+/// each write wakes the worker. Well inside the worker's own 5 s freshness
+/// (`crates/agents/src/agents/native.rs`): at 5 s, a record went stale for a
+/// moment before each beat, and its chat flipped stale and back.
 const BEAT: Duration = Duration::from_secs(2);
 /// How long a poll of the Mod's is left open for a command. Each request makes
 /// Claude read the file of every session in its folder, so an idle Mod sends few.
-/// Below Claude's own limit of a request, 30 s.
+/// Below Claude's own limit of a request, 30 s. A Claude that hangs, not stopped by
+/// a signal, reads live for this and [`FRESH`] more.
 const HOLD: Duration = Duration::from_secs(20);
 /// How often a helper removes records its root's gone helpers left;
 /// `VENDETTA_TEST_CLAUDE_PRUNE_MS` in a test.
