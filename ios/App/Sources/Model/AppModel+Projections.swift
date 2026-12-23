@@ -96,12 +96,6 @@ extension AppModel {
     }
 
     /// How many rows a chat's messages from `index` on draw.
-    /// Vendetta holds older messages of the chat than this device does.
-    func hasOlder(_ topic: String?) -> Bool { chat.hasOlder(topic) }
-
-    /// The chat's older messages are on their way.
-    func loadingOlder(_ topic: String?) -> Bool { chat.loadingOlder(topic) }
-
     /// Asks for the chat's messages before the oldest held, as the owner
     /// scrolls up to it; nothing while some are on their way.
     func loadOlder(_ topic: String?) {
