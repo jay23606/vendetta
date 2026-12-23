@@ -285,6 +285,33 @@ fn a_subagents_name_hides_nothing_and_closes_no_quote_beside_an_allow() {
         assert!(said.contains(name), "{said}");
         assert!(!said.contains('\u{202e}'), "{said}");
     }
+    // Two marks in a row read as a double one, and other marks look like it.
+    let marks = [
+        "\u{201d}\u{201d}",
+        "\u{2019}\u{2019}",
+        "''",
+        "\u{2019}\u{201d}'",
+        "\u{2ee}",
+        "\u{2ba}",
+        "\u{2036}",
+        "\u{275e}",
+    ];
+    for mark in marks {
+        let agent = format!("Docs{mark} wants to run ls");
+        let card = card_of(serde_json::json!({"tool": "Bash", "code": "make", "agent": agent}));
+        let inside = card.who.split(['\u{201c}', '\u{201d}']).nth(1).unwrap();
+        let shown: Vec<char> = inside
+            .strip_prefix("Docs")
+            .and_then(|rest| rest.strip_suffix(" wants to run ls"))
+            .unwrap_or_else(|| panic!("{mark}: {}", card.who))
+            .chars()
+            .collect();
+        assert!(
+            matches!(shown[..], ['\'' | '\u{2019}']),
+            "{mark}: {}",
+            card.who
+        );
+    }
 }
 
 #[test]
