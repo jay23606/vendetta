@@ -61,11 +61,11 @@ def main():
         registry.parent.mkdir(parents=True)
         registry.write_text('pub fn seven() -> u32 { 7 }\n')
         env = {**os.environ, 'VENDETTA_FIXED_ROOT': str(temp / 'fixed'), 'VENDETTA_CRATE_CACHE_DIR': str(store),
-               'CARGO_HOME': str(cargo),
-               # A nearly full disk drops no entry here before the part about that.
-               'VENDETTA_CRATE_CACHE_FREE': '0'}
+               'CARGO_HOME': str(cargo)}
         for name in ('VENDETTA_SCCACHE', 'CC_TEST', 'VENDETTA_CRATE_CACHE', 'VENDETTA_CRATE_CACHE_WAIT'):
             env.pop(name, None)
+        # A nearly full disk drops no entry here before the part about that.
+        env['VENDETTA_CRATE_CACHE_FREE'] = '0'
 
         def command(where, name, emit='dep-info,metadata', test=False):
             out = where / 'target' / (name + ('-test' if test else ''))
