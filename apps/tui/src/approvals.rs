@@ -22,8 +22,8 @@ pub(crate) struct Request {
     pub under: Option<String>,
     /// Its call; where that is `partial`, not all is known here and its terminal answers it.
     pub call: ApprovalCard,
-    /// How many others its agent has open.
-    pub more: usize,
+    /// How many its agent has open, this one among them.
+    pub waiting: usize,
 }
 
 impl Request {
@@ -35,23 +35,16 @@ impl Request {
             line: chat_row::asks(&wire).filter(|_| whole),
             under: chat_row::request(&wire).filter(|_| whole),
             call: approval::card(&wire),
-            more: 0,
+            waiting: 1,
         }
     }
 
-    /// What stands over its call on a card: whose subagent asks, and how many more wait.
+    /// What stands over its call on a card: how many wait, and whose subagent asks.
     pub fn over(&self) -> Option<String> {
-        let maker = self.call.agent.as_ref();
-        let more = match self.more {
-            0 => None,
-            1 => Some("1 more waits".to_owned()),
-            more => Some(format!("{more} more wait")),
-        };
-        let parts: Vec<_> = maker
-            .map(|agent| format!("Subagent: {agent}"))
-            .into_iter()
-            .chain(more)
-            .collect();
+        let waiting = (self.waiting > 1).then(|| format!("{} approvals", self.waiting));
+        let agent = self.call.agent.as_ref();
+        let maker = agent.map(|agent| format!("Subagent: {agent}"));
+        let parts: Vec<_> = waiting.into_iter().chain(maker).collect();
         (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
     }
 }

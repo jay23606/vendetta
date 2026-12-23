@@ -1228,14 +1228,11 @@ fn a_card_takes_the_next_subagents_approval_and_no_key_before_it_is_read() {
             "full": {"command": command}, "whole": true, "reason": null})
     };
     let (mut screen, log) = approving_several(vec![
-        one("a1", "Clean up", "rm -rf out"),
+        one("a1", "Release notes review", "rm -rf out"),
         one("a2", "Review", "ls"),
     ]);
     let shown = draw(&screen, 140, 30);
-    for part in [
-        "Subagent: Clean up · 1 more waits",
-        "Wants to run rm -rf out",
-    ] {
+    for part in ["2 approvals · Subagent: Release", "Wants to run rm -rf out"] {
         assert!(shown.contains(part), "{part}: {shown}");
     }
     press(&mut screen, KeyCode::Char('1'));
@@ -1263,6 +1260,29 @@ fn a_card_takes_the_next_subagents_approval_and_no_key_before_it_is_read() {
         answered,
         [(json!("a1"), json!(true)), (json!("a2"), json!(false))]
     );
+}
+
+#[test]
+fn a_focused_card_follows_an_approval_answered_elsewhere_and_holds_its_keys() {
+    let one = |id: &str, command: &str| {
+        json!({"id": id, "tool": "Bash", "input": {"command": command},
+            "full": {"command": command}, "whole": true, "reason": null})
+    };
+    let (mut screen, log) = approving_several(vec![one("a1", "make"), one("a2", "ls")]);
+    assert!(draw(&screen, 140, 30).contains("Wants to run make"));
+    // The first is answered on the phone.
+    let answered = json!({"approval_id": "a1", "allow": true});
+    log.lock()
+        .unwrap()
+        .push(("answer_agent_approval".into(), answered));
+    screen.read_at = Instant::now() - AGAIN * 2;
+    until(&mut screen, |screen| {
+        draw(screen, 140, 30).contains("Wants to run ls")
+    });
+    assert!(!draw(&screen, 140, 30).contains("2 approvals"));
+    press(&mut screen, KeyCode::Char('1'));
+    assert!(screen.answering.is_none());
+    assert!(draw(&screen, 140, 30).contains("card just changed"));
 }
 
 #[test]

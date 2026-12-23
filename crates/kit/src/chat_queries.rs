@@ -466,16 +466,16 @@ mod tests {
                 "Subagent \u{201c}Link check\u{201d} wants to run git push"
             )
         );
-        // A list's row leaves its name out.
+        // A list's row leaves its name out, and of several that it is a subagent's.
         let mut chat = Chat::new();
-        let mut older = approval("0", "git push", None);
+        let mut older = approval("1", "git push", None);
         older["approval"]["agent"] = json!("Link check");
         chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
-            "root_read": "0", "queues": [], "topics": [topic.clone()], "messages": [older, approval("1", "ls", None)]}));
-        assert_eq!(
-            chat.asking(Some("t"), Approval).unwrap().row.unwrap(),
-            "2 approvals \u{b7} Subagent wants to run git push"
-        );
+            "root_read": "0", "queues": [], "topics": [topic.clone()], "messages": [older]}));
+        let row = |chat: &Chat| chat.asking(Some("t"), Approval).unwrap().row.unwrap();
+        assert_eq!(row(&chat), "Subagent wants to run git push");
+        chat.apply(&json!({"type": "message", "seq": 2, "message": approval("2", "ls", None)}));
+        assert_eq!(row(&chat), "2 approvals \u{b7} Wants to run git push");
         // One its card tells of is named, with nothing to press.
         let told = |decision| {
             let mut told = approval("1", "mkdir -p exp", decision);

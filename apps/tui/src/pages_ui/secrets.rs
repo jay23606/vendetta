@@ -22,6 +22,9 @@ pub(super) const RESTORE: Duration = Duration::from_secs(8);
 /// press meant for what was there never answers what just came.
 pub(super) const HOLD: Duration = Duration::from_secs(1);
 
+/// The focused card's approvals are read again this often: one opens or closes elsewhere.
+pub(super) const AGAIN: Duration = Duration::from_secs(2);
+
 /// The notice that secret requests wait, as a tab after the others.
 pub(super) fn requests_nav(count: usize) -> Nav {
     let plural = if count == 1 { "" } else { "s" };

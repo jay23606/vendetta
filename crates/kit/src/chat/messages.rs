@@ -134,13 +134,11 @@ impl Chat {
                 let list = self.list(&key(topic));
                 let open = |m: &&Message| m.is_open_approval() || m.is_terminal_approval();
                 let waiting = list.iter().filter(open).count();
-                let says =
-                    |m: &Message, asks: fn(&vendetta_app_wire::Approval) -> Option<String>| {
-                        let asks = m.approval.as_ref().and_then(asks);
-                        asks.map(|asks| crate::chat_row::among(waiting, asks))
-                    };
-                let text = |m: &Message| says(m, crate::chat_row::asks);
-                let row = |m: &Message| says(m, crate::chat_row::asks_in_row);
+                let text = |m: &Message| {
+                    let asks = crate::chat_row::asks(m.approval.as_ref()?)?;
+                    Some(crate::chat_row::among(waiting, asks))
+                };
+                let row = |m: &Message| crate::chat_row::asks_in_row(m.approval.as_ref()?, waiting);
                 let here = list.iter().filter(|m| m.is_open_approval());
                 let takes = |m: &&Message| crate::question::takes_answer(m, shared);
                 Some(match here.clone().find(takes).or(here.clone().next()) {

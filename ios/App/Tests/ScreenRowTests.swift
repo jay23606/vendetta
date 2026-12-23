@@ -317,12 +317,35 @@ final class ScreenRowTests: XCTestCase {
         XCTAssertNil(AskFold().cut, "unknown until measured")
     }
 
-    @Observable final class Fold { var now = AskFold() }
+    /// Another approval that comes to wait changes the words of the one being read, not the request: it stays open.
+    func testAnOpenedAskStaysOpenUntilAnotherRequestTakesItsPlace() {
+        let fold = Fold()
+        let ask = Array(repeating: "git push origin release", count: 40).joined(separator: " ")
+        fold.request = "one"
+        _ = show(AskHost(text: ask, fold: fold))
+        draw { fold.now.cut == true }
+        fold.now.open = true
+        draw { fold.now.cut == false }
+        let whole = fold.now.whole
+        fold.before = String(repeating: "2 approvals · ", count: 12)
+        draw { fold.now.whole > whole }
+        XCTAssertGreaterThan(fold.now.whole, whole)
+        XCTAssertTrue(fold.now.open)
+        fold.request = "two"
+        draw { !fold.now.open }
+        XCTAssertFalse(fold.now.open)
+    }
+
+    @Observable final class Fold {
+        var now = AskFold()
+        var before = ""
+        var request: String?
+    }
 
     private struct AskHost: View {
         var text: String
         @Bindable var fold: Fold
-        var body: some View { AskLine(text: text, fold: $fold.now) }
+        var body: some View { AskLine(text: fold.before + text, request: fold.request, fold: $fold.now) }
     }
 
     func testAnArgumentsNameAndValueAreToldApart() {

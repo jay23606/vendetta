@@ -1,6 +1,6 @@
 //! Card actions menu, agent prompt, project color picker, and worker-side agent calls.
 use super::{
-    Allowing, Answered, Answers, Chosen, Entry, Item, MENU, Menu, Outcome, Picker, Prompt,
+    AGAIN, Allowing, Answered, Answers, Chosen, Entry, Item, MENU, Menu, Outcome, Picker, Prompt,
     SWATCH_ROW, Screen, list, text, worker::Worker,
 };
 use crate::{
@@ -10,6 +10,7 @@ use crate::{
 };
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
+use std::time::Instant;
 use vendetta_protocol::relayed::Approval;
 
 /// The items for an agent in overview `state`: each with its label and
@@ -37,7 +38,8 @@ pub(crate) fn menu_items(state: &str) -> Vec<(Action, &'static str, bool)> {
 
 impl Screen {
     /// Reads the focused card's answers from its agent, when its node asks
-    /// for them and they are not read yet.
+    /// for them and they are not read yet; its approvals again every [`AGAIN`],
+    /// while none is being answered.
     pub(super) fn read_answers(&mut self) {
         let Some(view) = &self.view else {
             return;
@@ -48,14 +50,20 @@ impl Screen {
         let wants = view
             .node(&key)
             .is_some_and(|node| node["answers"] == true && node["kind"] == "agent");
-        let held = self.answers.as_ref().is_some_and(|(at, _)| *at == key)
-            || self.reading.as_ref().is_some_and(|(at, _)| *at == key);
-        if !wants || held {
+        if !wants || self.reading.as_ref().is_some_and(|(at, _)| *at == key) {
             return;
         }
         let Some(agent) = self.chosen() else {
             return;
         };
+        let stale = agent.state == "approval"
+            && self.read_at.elapsed() >= AGAIN
+            && self.answering.is_none()
+            && self.allowing.is_none();
+        if !stale && self.answers.as_ref().is_some_and(|(at, _)| *at == key) {
+            return;
+        }
+        self.read_at = Instant::now();
         let worker = self.worker.clone();
         let receiver = crate::background(move || read_answers(&worker, &agent));
         self.reading = Some((key, receiver));
@@ -109,6 +117,8 @@ impl Screen {
     }
 
     fn send_picked(&mut self, agent: Chosen, answers: Answers, n: usize) {
+        // What was read before this answer is no longer so.
+        self.reading = None;
         let worker = self.worker.clone();
         let receiver = crate::background(move || {
             let mut result = send_answer(&worker, &agent, &answers, n);
@@ -536,7 +546,7 @@ fn takes(open: &[Approval]) -> Answers {
         .map(Request::of)
         .find(|request| request.call.partial.is_none())
         .map_or(Answers::Elsewhere, |mut request| {
-            request.more = open.len() - 1;
+            request.waiting = open.len();
             Answers::Approval(Box::new(request))
         })
 }

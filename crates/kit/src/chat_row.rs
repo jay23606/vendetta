@@ -379,12 +379,13 @@ pub fn asks(approval: &vendetta_app_wire::Approval) -> Option<String> {
     })
 }
 
-/// The same in a list's row, where a subagent goes unnamed: its call stays in sight.
-pub fn asks_in_row(approval: &vendetta_app_wire::Approval) -> Option<String> {
+/// The same in a list's row, short so its call stays in sight: a subagent goes unnamed there, and
+/// unsaid where several are `waiting`.
+pub fn asks_in_row(approval: &vendetta_app_wire::Approval, waiting: usize) -> Option<String> {
     let request = request(approval)?;
     Some(match subagent(approval) {
-        Some(_) => format!("Subagent {}", uncapitalized(&request)),
-        None => request,
+        Some(_) if waiting < 2 => format!("Subagent {}", uncapitalized(&request)),
+        _ => among(waiting, request),
     })
 }
 

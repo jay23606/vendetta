@@ -346,6 +346,8 @@ struct AskFold: Equatable {
 /// What an agent waits for: a long one is cut at four lines, and opens to all of it.
 struct AskLine: View {
     var text: String
+    /// The message that asks it, where one does: opened, it stays so however many come to wait beside it.
+    var request: String?
     @Binding var fold: AskFold
     /// Whether "Show all" stands among the answers, in place of the one it is needed for.
     var opensBelow = false
@@ -377,7 +379,7 @@ struct AskLine: View {
                 .buttonStyle(.plain)
             }
         }
-        .onChange(of: text) { fold.open = false }
+        .onChange(of: request ?? text) { fold.open = false }
     }
 
     private func line(_ limit: Int?) -> some View {
@@ -491,7 +493,7 @@ struct CardBody: View, Equatable {
     /// What it asks, whole; what it is doing; or its last reply.
     @ViewBuilder private var line: some View {
         if state.waitsOnOwner {
-            AskLine(text: words.ask ?? agent.detail, fold: $ask, opensBelow: asksApproval, linkBelow: linkBelow)
+            AskLine(text: words.ask ?? agent.detail, request: answer?.message, fold: $ask, opensBelow: asksApproval, linkBelow: linkBelow)
         } else if state == .running || state == .starting {
             let text = doing ?? agent.detail
             if !text.isEmpty { Text(text).secondLine().lineLimit(1) }

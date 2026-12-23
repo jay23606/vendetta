@@ -98,12 +98,14 @@ interface Ask {
   setOpen: (open: boolean) => void;
 }
 
-function useAsk(text: string | undefined): Ask {
+/** `request`: the message that asks it, where one does. */
+function useAsk(text: string | undefined, request: string | null | undefined): Ask {
   const line = useRef<HTMLParagraphElement>(null);
-  // Opened, it is so for these words alone.
+  // Opened, it is so for this request alone, however many come to wait beside it.
   const [opened, setOpened] = useState<string>();
   const [cut, setCut] = useState(false);
-  const open = !!text && opened === text;
+  const asked = request ?? text;
+  const open = !!text && opened === asked;
   useLayoutEffect(() => {
     const el = line.current;
     if (!el || open) return setCut(false);
@@ -113,7 +115,7 @@ function useAsk(text: string | undefined): Ask {
     watch.observe(el);
     return () => watch.disconnect();
   }, [text, open]);
-  return { line, text, cut, open, setOpen: (on) => setOpened(on ? text : undefined) };
+  return { line, text, cut, open, setOpen: (on) => setOpened(on ? asked : undefined) };
 }
 
 /** `answered`: Show all stands among the answers instead. */
@@ -360,7 +362,8 @@ function AgentCardBody({ agent, cardKey, lane, tree, answers, actions, focused, 
 
   const waits = waitsOnOwner(state);
   // Without a chat here, only the Overview knows what it asks.
-  const ask = useAsk(waits ? (!topic && agent.detail) || words.ask || agent.detail || undefined : undefined);
+  const request = useApp((s) => (waits && topic ? chat.asking(s.state, topic.id, state)?.message : undefined));
+  const ask = useAsk(waits ? (!topic && agent.detail) || words.ask || agent.detail || undefined : undefined, request);
   const more = (closed: string, open: string) => (
     <button type="button" className="dash-card__reply-toggle" onClick={() => setReplyExpanded((v) => !v)}>
       {replyExpanded ? open : closed}

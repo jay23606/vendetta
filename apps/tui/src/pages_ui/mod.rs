@@ -46,7 +46,7 @@ pub(in crate::pages_ui) use actions::chat_agent;
 #[cfg(test)]
 pub(crate) use actions::menu_items;
 #[cfg(test)]
-pub(in crate::pages_ui) use secrets::HOLD;
+pub(in crate::pages_ui) use secrets::{AGAIN, HOLD};
 pub(in crate::pages_ui) use secrets::{RESTORE, requests_nav};
 #[cfg(test)]
 pub(in crate::pages_ui) use worker::page_from;
@@ -366,6 +366,8 @@ pub(crate) struct Screen {
     teams: team::Roster,
     /// The focused card's answers, read from its agent, by its node.
     answers: Option<(String, Result<Answers, String>)>,
+    /// When they were read last.
+    read_at: Instant,
     reading: Option<(String, mpsc::Receiver<Result<Answers, String>>)>,
     answering: Option<mpsc::Receiver<Answered>>,
     allowing: Option<Allowing>,
@@ -482,6 +484,7 @@ impl Screen {
             colors: HashMap::new(),
             teams: team::Roster::default(),
             answers: None,
+            read_at: Instant::now(),
             reading: None,
             answering: None,
             allowing: None,
@@ -654,8 +657,9 @@ impl Screen {
         if let Some((key, receiver)) = &self.reading
             && let Ok(answers) = receiver.try_recv()
         {
-            self.answers = Some((key.clone(), answers));
+            let key = key.clone();
             self.reading = None;
+            self.take_answers(key, answers);
         }
         if let Some(Ok((request, result))) = self.deciding.as_ref().map(mpsc::Receiver::try_recv) {
             self.deciding = None;
@@ -678,10 +682,7 @@ impl Screen {
             match answered.next {
                 // Its card takes the next at once, and no key until it can be read.
                 Some(next) => {
-                    let asks = self.changed.remove(&answered.conversation);
-                    let asks = asks.and_then(|(request, _)| request);
-                    self.changed
-                        .insert(answered.conversation, (asks, Instant::now()));
+                    self.hold(answered.conversation);
                     self.answers = Some((answered.key, Ok(next)));
                 }
                 None if failed => {}
@@ -760,9 +761,37 @@ impl Screen {
                 return Some(self.follow(&plugin, on, "", None));
             }
         }
-        // Reads the focused card's answers once.
         self.read_answers();
         None
+    }
+
+    /// Takes what the focused card's agent was read to wait for. Where that is another approval
+    /// than the card showed, no key answers it until it can be read.
+    fn take_answers(&mut self, key: String, answers: Result<Answers, String>) {
+        // One being read in full, or answered, stays what it is.
+        let shown = self.answers.as_ref().filter(|(at, _)| *at == key);
+        if shown.is_some() && (self.allowing.is_some() || self.answering.is_some()) {
+            return;
+        }
+        let id = |answers: &Result<Answers, String>| match answers {
+            Ok(Answers::Approval(request)) => Some(request.id.clone()),
+            _ => None,
+        };
+        let another = shown.is_some_and(|(_, was)| id(was) != id(&answers));
+        if another
+            && let Some(agent) = self.chosen()
+            && agent.key == key
+        {
+            self.hold(agent.conversation_key);
+        }
+        self.answers = Some((key, answers));
+    }
+
+    /// The conversation's card changed now: it takes no key for a moment.
+    fn hold(&mut self, conversation: String) {
+        let asks = self.changed.remove(&conversation);
+        let asks = asks.and_then(|(request, _)| request);
+        self.changed.insert(conversation, (asks, Instant::now()));
     }
 
     /// The home page: the first `nav` entry a plugin made home, else the

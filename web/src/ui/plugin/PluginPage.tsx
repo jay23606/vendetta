@@ -70,14 +70,15 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: 
   const vis = useMemo<PageLayout>(() => (data ? layoutOf(data, filter, narrow) : NO_LAYOUT), [data, filter, narrow]);
   const page = useMemo(() => data && withLines(data, vis.lines), [data, vis]);
 
-  /** The answered cards whose chat asks something else by now, as when several approvals were open. */
+  /** The answered cards whose chat asks something else by now, as when several approvals were open; one only its terminal
+   * answers has no message to press. */
   const again = useApp((s) =>
     [...answered]
       .filter(([key, { message }]) => {
         const agent = page?.nodes[key]?.agent as OverviewAgent | undefined;
         const topic = agent?.topic ? s.state.topics[agent.topic] : undefined;
-        const asks = topic && chat.asking(s.state, topic.id, topic.state)?.message;
-        return !!asks && asks !== message;
+        const asks = topic && chat.asking(s.state, topic.id, topic.state);
+        return !!asks && (asks.message ? asks.message !== message : topic.state === "approval" && !!asks.text);
       })
       .map(([key]) => key)
       .join("\n"),
