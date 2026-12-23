@@ -19,11 +19,19 @@ for name in "$@"; do
         *) echo "$name cannot be compared with the build"; bad=1 ;;
     esac
 done
-pids=$(pgrep -u "$(id -u)" -f "$bin_dir/vendetta")
-[ $? -le 1 ] || { echo "cannot read what runs"; bad=1; }
-for pid in $pids; do
-    case "$(readlink "/proc/$pid/exe")" in
-        *deleted*) echo "$pid runs a replaced binary: $(tr '\0' ' ' < "/proc/$pid/cmdline" | cut -c1-80)"; bad=1 ;;
-    esac
+# A proxy that handed its sockets to the new one ends once its last requests have, within 10 minutes
+# (DRAIN in plugins/claude-proxy): only a replaced binary that runs longer than that is stale.
+for _ in $(seq 1 130); do
+    stale=""
+    pids=$(pgrep -u "$(id -u)" -f "$bin_dir/vendetta")
+    [ $? -le 1 ] || { echo "cannot read what runs"; bad=1; }
+    for pid in $pids; do
+        case "$(readlink "/proc/$pid/exe")" in
+            *deleted*) stale+="$pid runs a replaced binary: $(tr '\0' ' ' < "/proc/$pid/cmdline" | cut -c1-80)"$'\n' ;;
+        esac
+    done
+    [ -n "$stale" ] && [ "$bad" = 0 ] || break
+    sleep 5
 done
+[ -z "$stale" ] || { printf '%s' "$stale"; bad=1; }
 [ "$bad" = 0 ] && echo "$commit" > "$bin_dir/.vendetta-commit" && echo verified

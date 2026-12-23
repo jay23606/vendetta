@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Sample every live Claude agent's state once a second until the stop file appears.
-Prints each change of state, and any sample where an agent reads unknown or its
+"""Sample every live Claude agent's state once a second until the stop file appears
+or the round that started it is gone. Prints each change of state, and any sample where an agent reads unknown or its
 helper heartbeat is older than 5 s. A restart pauses every helper's heartbeat for a few seconds,
 so it exits non-zero only when an agent stays bad for STALE_LIMIT samples in a row (default 15,
 about 15 s) or is still bad at the last sample: live status that went stale and stayed so."""
@@ -18,11 +18,19 @@ def state_dir() -> str:
     return os.path.join(xdg or os.path.expanduser("~/.local/state"), "vendetta")
 
 
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def main() -> int:
-    if len(sys.argv) < 2:
-        print("usage: watch_claude.py STOP_FILE", file=sys.stderr)
+    if len(sys.argv) != 3:
+        print("usage: watch_claude.py STOP_FILE ROUND_PID", file=sys.stderr)
         return 2
-    stop = sys.argv[1]
+    stop, round_pid = sys.argv[1], int(sys.argv[2])
     home = state_dir()
     uid = os.getuid()
     last: dict[int, str] = {}
@@ -33,7 +41,7 @@ def main() -> int:
     samples = 0
     start = time.time()
 
-    while not os.path.exists(stop):
+    while not os.path.exists(stop) and alive(round_pid):
         t = time.strftime("%H:%M:%S", time.gmtime())
         try:
             out = subprocess.run(

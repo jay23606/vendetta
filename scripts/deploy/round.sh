@@ -71,7 +71,7 @@ cfg_json=$(python3 "$SCRIPT_DIR/config.py" "${cfg_args[@]}" dump-json)
 
 vars=$(fields "$cfg_json" REPO:repo WORKTREE:worktree BIN_DIR:bin_dir STATE_DIR:state_dir COMMIT_FILE:commit_file \
     WORKER_UNIT:worker_unit WEB_URL:web_url REMOTE_BRANCH:remote_branch SLICE:slice LOAD_JOBS:load_jobs \
-    QUIET_WAIT:quiet_wait_secs)
+    QUIET_WAIT:quiet_wait_secs BUSY_MAX:busy_max_active BUSY_WAIT:busy_wait_secs)
 eval "$vars"
 [ -n "$REPO" ] || REPO=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)
 [ -n "$WORKTREE" ] || WORKTREE="$REPO"
@@ -163,6 +163,11 @@ if checks:
 ' "$cfg_json" "$SCRIPT_DIR/remote_active.sh" "${ssh_options[*]}"
 }
 
+# Runs CMD in the quiet window CHECK finds: gated CHECK -- CMD...
+gated() {
+    bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$BUSY_MAX" "$BUSY_WAIT" "$@"
+}
+
 step_rollback() {
     local rtag="$1"
     local rdir="$STATE_DIR/rollback-$rtag"
@@ -173,7 +178,7 @@ step_rollback() {
     echo "step_rollback: restoring binaries from $rdir"
     local chk
     chk=$(combined_active_check)
-    run_cmd bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- true \
+    run_cmd gated "$chk" -- true \
         || { echo "FAIL [rollback]: nothing restored" >&2; exit 1; }
     if [ "$dry_run" != 1 ]; then
         # Each SSH host's binaries and unit file staged by that round go back too, in the same window.
@@ -364,14 +369,13 @@ step_switch() {
     local chk
     chk=$(combined_active_check)
     if [ "$dry_run" = 1 ]; then
-        echo "[dry-run] gate_then.sh $QUIET_WAIT '$chk' -- swap ssh hosts, move staged binaries, restart $WORKER_UNIT"
+        echo "[dry-run] gate_then.sh $QUIET_WAIT $BUSY_MAX $BUSY_WAIT '$chk' -- swap ssh hosts, move staged binaries, restart $WORKER_UNIT"
         return 0
     fi
     rm -f "$LOG_DIR/watch-$tag.stop"
-    python3 "$SCRIPT_DIR/watch_claude.py" "$LOG_DIR/watch-$tag.stop" > "$LOG_DIR/watch-$tag.log" 2>&1 &
+    # It and the request probes below end with the round, however that ends.
+    python3 "$SCRIPT_DIR/watch_claude.py" "$LOG_DIR/watch-$tag.stop" $$ > "$LOG_DIR/watch-$tag.log" 2>&1 &
     WATCH_PID=$!
-    # However the round ends (done, failed, timed out), its watcher and request probes end with it.
-    trap 'touch "$LOG_DIR/watch-$tag.stop" "$LOG_DIR/requests-$tag.stop"' EXIT
 
     local swap_cmds=()
     mapfile -t hosts < <(ssh_hosts_json)
@@ -391,12 +395,12 @@ step_switch() {
         local model
         model=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("probes",{}).get("request_model","claude-haiku-4-5"))' "$cfg_json")
         rm -f "$LOG_DIR/requests-$tag.stop" "$LOG_DIR/requests-$tag.log"
-        req_cmd="bash '$SCRIPT_DIR/request_probe.sh' '$LOG_DIR/requests-$tag.stop' '$model' $REQ_SOCKETS > '$LOG_DIR/requests-$tag.log' 2>&1 &"
+        req_cmd="bash '$SCRIPT_DIR/request_probe.sh' '$LOG_DIR/requests-$tag.stop' $$ '$model' $REQ_SOCKETS > '$LOG_DIR/requests-$tag.log' 2>&1 &"
     fi
 
     # In the quiet window: each remote host's swap, and this host's (the worker restarts only
     # when one of its binaries is staged), at once; the stop observer starts just before.
-    bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- bash -c "
+    gated "$chk" -- bash -c "
         set -uo pipefail
         $req_cmd
         e=0
@@ -414,13 +418,12 @@ step_switch() {
         for p in \"\${pids[@]}\"; do wait \"\$p\" || e=1; done
         exit \$e
     " > "$LOG_DIR/switch-$tag.log" 2>&1 || {
-        touch "$LOG_DIR/watch-$tag.stop"
         cat "$LOG_DIR/switch-$tag.log" >&2
         echo "FAIL [switch]: switch failed" >&2
         exit 1
     }
 
-    grep -E 'quiet window|remote-swap|worker restart|nothing staged' "$LOG_DIR/switch-$tag.log" | cut -c1-160 || true
+    grep -E '(quiet|busy) window|remote-swap|worker restart|nothing staged' "$LOG_DIR/switch-$tag.log" | cut -c1-160 || true
     local s=""
     for _ in $(seq 1 60); do
         s=$(vendetta coordinator status 2>&1 | head -1 || true)
@@ -464,7 +467,6 @@ step_web() {
     cd "$WORKTREE"
     gentle tests/slot scripts/deploy-web.sh "${url_args[@]}" "${remotes[@]}" > "$LOG_DIR/web-$tag.log" 2>&1 || {
         tail -10 "$LOG_DIR/web-$tag.log" >&2
-        touch "$LOG_DIR/watch-$tag.stop"
         echo "FAIL [web]: deploy-web.sh failed" >&2
         exit 1
     }
@@ -483,7 +485,7 @@ step_after_install() {
     if grep -qE "^STALE [0-9]+ vendetta $WORKER_UNIT " <<<"$out" || grep -qE "^STALE $main " <<<"$out"; then
         echo "worker runs a replaced binary: restarting in quiet window"
         chk=$(combined_active_check)
-        bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- systemctl --user restart "$WORKER_UNIT"
+        gated "$chk" -- systemctl --user restart "$WORKER_UNIT"
         python3 "$SCRIPT_DIR/exe_check.py" --bin-dir "$BIN_DIR" --unit "$WORKER_UNIT" | tail -3 || {
             echo "FAIL [after_install]: the worker still runs a replaced binary" >&2
             exit 1
