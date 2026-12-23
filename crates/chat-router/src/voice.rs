@@ -249,8 +249,11 @@ impl Router {
             }
             // The input that waited behind a settled send goes in order, whatever
             // became of it: at least one a tick, more while the tick has time.
+            // The chat takes nothing while a notice to it is uncertain.
+            let chat = self.spoken[index].update.destination.clone();
             let mut went = 0;
             while self.spoken[index].job.is_none()
+                && !self.notice_pending(&chat)
                 && (went == 0 || started.elapsed() < self.spoken_flush_budget)
             {
                 let Some(update) = self.spoken[index].held.pop_front() else {

@@ -776,11 +776,13 @@ impl Router {
     /// drops what still waited for it.
     pub(super) fn delete_exited(&mut self, index: usize, sequence: i64) -> Result<()> {
         let key = self.state.topics[index].conversation_key.clone();
-        let dropped = self.drop_held(&key)?;
         // The owner's /delete deletes the conversation as the chooser's x
         // does: its history entry, and through each router's deletion
         // request every topic and chat bound to it, this one included.
-        match self.delete_conversation(index, sequence)? {
+        // Where that fails, what waits is told of as for any agent gone.
+        let conversation = self.delete_conversation(index, sequence)?;
+        let dropped = self.drop_held(&key)?;
+        match conversation {
             Conversation::Deleted => Ok(()),
             Conversation::Runs => self.kept_running(index, dropped),
             Conversation::Unrecorded => self.delete_bound_topic(index, sequence),

@@ -1,7 +1,7 @@
 //! An agent that takes its time to exit after /stop or /delete: what waits, and how it ends.
 
 use super::delivery_timeouts::age_pending_delivery;
-use super::expiry::backdate_fences;
+use super::expiry::{backdate_fences, uncertain_notice};
 use super::question_menus::sent_prompts;
 use super::*;
 
@@ -106,12 +106,7 @@ fn what_waited_stays_while_a_notice_to_its_chat_is_uncertain() {
     let (_directory, harness, mut router) = stopping("/stop");
     say(&mut router, &harness, 11, "first waiting");
     say(&mut router, &harness, 12, "second waiting");
-    let destination = router.state.topics[0].destination.clone().unwrap();
-    let chunk = 0;
-    router
-        .state
-        .notices
-        .push(NoticeIntent { destination, chunk });
+    uncertain_notice(&mut router);
     exit(&harness);
     for _ in 0..3 {
         let _ = router.tick();
@@ -435,6 +430,29 @@ fn a_late_deletion_that_fails_is_said_and_not_tried_again() {
     assert_eq!(said(&harness, "interrupted"), 0);
     let topic = &router.state.topics[0];
     assert!(topic.pending.is_none() && !topic.deleted);
+}
+
+#[test]
+fn what_waited_is_told_of_when_the_deletion_fails() {
+    let (directory, harness, mut router) = platform_fixture("running", true);
+    router.tick().unwrap();
+    say(&mut router, &harness, 10, "/delete");
+    let mut waits = rich_update(9, router.state.topics[0].destination.clone().unwrap());
+    waits.text = Some("waiting".into());
+    let held = router.hold_input(&waits, "conversation-a", "process-a", "");
+    assert!(held.unwrap());
+    exit(&harness);
+    harness.lock().fail_history_deletion = Some(directory.path().join("state.json"));
+    let _ = router.handle(&delete_click(&router, true));
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert_eq!(harness.lock().lifecycle, ["deletion failed"]);
+    assert!(router.held_prompts.is_empty() && sent_prompts(&harness).is_empty());
+    assert_eq!(
+        said(&harness, "were not submitted and have been discarded"),
+        1
+    );
 }
 
 /// Wherever the history fails before the deletion is handed over, the intent

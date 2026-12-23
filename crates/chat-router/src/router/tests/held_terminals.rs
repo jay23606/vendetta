@@ -98,6 +98,30 @@ fn a_terminal_that_no_card_shows_for_is_read_at_a_pace_while_a_message_waits() {
 
 /// Dropped by `/stop`, nothing waits, and nothing is read for it.
 #[test]
+fn what_waits_behind_a_send_stays_while_a_notice_is_uncertain() {
+    let ((_directory, harness, mut router, destination), _inbox) = chat(false);
+    {
+        let mut h = harness.lock();
+        h.terminal_held = Some("terminal_draft".into());
+        // That the first is held may or may not have arrived.
+        h.fail_send_at = Some(h.send_attempts + 1);
+    }
+    say(&harness, 1, &destination, "first");
+    say(&harness, 2, &destination, "second");
+    for _ in 0..4 {
+        let _ = router.tick();
+    }
+    harness.lock().terminal_held = None;
+    for _ in 0..3 {
+        let _ = router.tick();
+    }
+    assert_eq!(texts(&harness), ["first"]);
+    super::expiry::backdate_fences(&mut router);
+    ticks(&mut router, 5);
+    assert_eq!(texts(&harness), ["first", "first", "second"]);
+}
+
+#[test]
 fn stop_drops_what_waits_on_a_draft() {
     let ((_directory, harness, mut router, destination), _inbox) = chat(false);
     harness.lock().terminal_held = Some("terminal_draft".into());

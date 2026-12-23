@@ -303,6 +303,8 @@ impl Router {
                             .iter()
                             .any(|input| input.receipt == *index))
             })
+            // Said once a notice can go out.
+            .filter(|(_, receipt)| !self.notice_pending(&receipt.destination))
             .map(|(index, receipt)| (index, receipt.destination.clone()))
             .collect();
         for (index, destination) in interrupted {
@@ -321,6 +323,8 @@ impl Router {
                     || album.size.is_some_and(|size| album.members.len() >= size)
                     || album.first.elapsed() >= deadline
                     || album.rejection.is_some())
+                    // The chat takes nothing while a notice to it is uncertain.
+                    && !self.notice_pending(&receipt.destination)
                     && !self.albums.iter().any(|earlier| {
                         earlier.receipt < album.receipt
                             && self.state.albums[earlier.receipt].destination == receipt.destination
@@ -404,11 +408,12 @@ impl Router {
 
     fn release_deferred_inputs(&mut self) -> Result<()> {
         while let Some(index) = self.deferred_inputs.iter().position(|input| {
-            !self.albums.iter().any(|album| {
-                let receipt = &self.state.albums[album.receipt];
-                receipt.destination == input.update.destination
-                    && receipt.sequence < input.update.sequence
-            })
+            !self.notice_pending(&input.update.destination)
+                && !self.albums.iter().any(|album| {
+                    let receipt = &self.state.albums[album.receipt];
+                    receipt.destination == input.update.destination
+                        && receipt.sequence < input.update.sequence
+                })
         }) {
             let input = self.deferred_inputs.remove(index);
             self.state.albums[input.receipt].deferred_count -= 1;
