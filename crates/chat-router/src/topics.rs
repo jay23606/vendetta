@@ -827,11 +827,12 @@ impl Router {
                 moved = true;
                 // What its agent wrote to the deleted chat it has still to
                 // read, even one closed before: closed again once it has.
+                let worker = self.own_worker(&key);
                 let kept = &mut self.state.topics[index.min(other)];
                 kept.closed = false;
                 kept.closing = false;
                 if other < index {
-                    kept.worker = Some(here.clone());
+                    kept.worker = worker;
                     continue;
                 }
             }

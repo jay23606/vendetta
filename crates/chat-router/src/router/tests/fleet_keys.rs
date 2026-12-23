@@ -915,6 +915,7 @@ fn two_chats_of_an_exited_agent_become_the_older_one() {
         assert_eq!(topics.len(), 1, "{case}");
         assert_eq!(topics[0].destination, older, "{case}");
         assert_eq!(topics[0].conversation_key, key, "{case}");
+        assert_eq!(topics[0].worker.as_deref(), back.then_some(B), "{case}");
         assert!(topics[0].closed, "{case}");
         assert_eq!(harness.lock().deleted_topics, [newer], "{case}");
         assert_eq!(replies(&harness), ["LAST"], "{case}");
