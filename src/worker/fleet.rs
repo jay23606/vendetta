@@ -21,7 +21,7 @@ use std::{
 };
 use vendetta_base::link::{Link, SCHEDULE_TIME, ask, link};
 use vendetta_people::people::remote::{
-    SECTIONS, extend, restore_id, sort_history, sort_overview, text,
+    SECTIONS, add_recorded, extend, restore_id, sort_history, sort_overview, text,
 };
 use vendetta_protocol::{Event, worker_identity};
 
@@ -662,6 +662,7 @@ fn named_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Resul
                 LISTING_TIME,
             )
             .with_context(|| format!("worker_unreachable: asking worker {id} for its history"))?;
+            add_recorded(&mut listing, answer["recorded"].clone());
             if answer["incomplete"] == true {
                 listing["incomplete"] = json!(true);
             }
@@ -680,15 +681,20 @@ fn named_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Resul
     Ok(listing)
 }
 
-/// Has the pictures of conversations that are gone forgotten, once a day
-/// (`pictures::sweep`): each place's are asked of it by key.
-pub(crate) fn sweep_pictures(control: &mut Control) {
+/// Has the pictures of conversations that are gone forgotten: each place's
+/// are asked of it by key. It waits on every place that is slow to answer.
+pub(crate) fn sweep_pictures(
+    control: &mut Control,
+    sweep: vendetta_agents::agents::pictures::Sweep,
+) {
     let mut live: Option<Live> = None;
-    vendetta_agents::agents::pictures::sweep(|keys| {
+    sweep.run(|keys| {
         let (here, elsewhere) = live.get_or_insert_with(|| live_agents(control));
         let worker = worker_identity(keys.first()?).map(|(id, _)| id);
         let live = match worker {
             None => here.as_ref()?,
+            // One that left the fleet has none any more.
+            Some(id) if left_the_fleet(id) => return Some(HashSet::new()),
             Some(id) => elsewhere.get(id)?,
         };
         let args = json!({"conversation_keys": keys});
@@ -699,10 +705,17 @@ pub(crate) fn sweep_pictures(control: &mut Control) {
         .ok()?;
         (listing["incomplete"] != true).then(|| {
             conversations_in(&listing["entries"])
+                .chain(conversations_in(&listing["recorded"]))
                 .chain(live.clone())
                 .collect()
         })
     });
+}
+
+/// Whether the coordinator names other workers and `id` is none of them.
+fn left_the_fleet(id: &str) -> bool {
+    let enrolled = enrolled();
+    !enrolled.is_empty() && enrolled.iter().all(|(other, _)| other != id)
 }
 
 /// The live conversations of this worker with its sandboxes, `None` when they

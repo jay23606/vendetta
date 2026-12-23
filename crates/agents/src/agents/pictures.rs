@@ -3,7 +3,7 @@
 //! its content (`gen-SHA256.png`), and `$STATE/pictures.json`, which
 //! conversation has which, at which style. Listings carry a conversation's
 //! `picture` only while an enabled plugin holds the role; a picture goes with
-//! its conversation's deletion, or in a daily [`sweep`]. The conversations to draw are those listings
+//! its conversation's deletion, or in a daily [`Sweep`]. The conversations to draw are those listings
 //! showed ([`mark`] records them), so asking for targets lists nothing.
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -29,8 +29,8 @@ const LIMIT: usize = 16384;
 const INDEX: &str = "pictures.json";
 const FOLDER: &str = "pictures";
 const PREFIX: &str = "gen-";
-/// How often pictures of conversations that are gone are looked for, and how
-/// soon again after a place could not tell.
+/// How often a place is asked which of its conversations are gone, and how
+/// soon again after it could not tell.
 const SWEEP: Duration = Duration::from_secs(24 * 60 * 60);
 const RETRY: Duration = Duration::from_secs(60 * 60);
 /// The most conversations `list_history` names in one call.
@@ -76,8 +76,11 @@ vendetta_instance::instance_local! {
 }
 
 vendetta_instance::instance_local! {
-    /// When [`sweep`] is due; at once until it ran.
-    static NEXT_SWEEP: Mutex<Option<Instant>> = Mutex::new(None);
+    static SWEEPS: Mutex<Sweeps> = Mutex::new(Sweeps {
+        running: false,
+        next: None,
+        due: BTreeMap::new(),
+    });
 }
 
 type Publisher = Box<dyn Fn(&vendetta_protocol::Event) + Send + Sync>;
@@ -362,49 +365,92 @@ pub fn forget(gone: &[String]) -> bool {
     })
 }
 
-/// Once a [`SWEEP`], forgets the pictures of conversations that are gone.
-/// `holds`, asked of at most [`ASKED`] keys of one place at a time, says which
-/// of them are live or recorded there, at any age; `None` when it cannot tell
-/// for certain, which keeps them and looks again after a [`RETRY`]. A listing
-/// never says it: each holds only a place's newest conversations.
-pub fn sweep(mut holds: impl FnMut(&[String]) -> Option<HashSet<String>>) {
-    let due_in = |time: Duration| {
-        *NEXT_SWEEP
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now() + time);
-    };
-    if NEXT_SWEEP
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .is_some_and(|due| Instant::now() < due)
-    {
-        return;
-    }
-    due_in(SWEEP);
-    let mut places: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
-    let _ = with_index(|_, index| {
-        for key in index.keys() {
-            if let Some(place) = place_of(key) {
-                places.entry(place).or_default().push(key.clone());
-            }
-        }
-        Ok(())
-    });
-    let mut gone = Vec::new();
-    for keys in places.values().flat_map(|keys| keys.chunks(ASKED)) {
-        match holds(keys) {
-            Some(held) => gone.extend(keys.iter().filter(|key| !held.contains(*key)).cloned()),
-            None => due_in(RETRY),
-        }
-    }
-    if !gone.is_empty() {
-        forget(&gone);
+/// A look for pictures of conversations that are gone, one at a time.
+pub struct Sweep(());
+
+impl Drop for Sweep {
+    fn drop(&mut self) {
+        sweeps().running = false;
     }
 }
 
-/// Who holds `key`'s conversation: the worker (empty for this one) and the
-/// sandbox (empty for none). `None` for a person's, which is theirs to say.
-fn place_of(key: &str) -> Option<(String, String)> {
+/// Which looks are due.
+struct Sweeps {
+    running: bool,
+    /// When a place is next due; at once until one was asked.
+    next: Option<Instant>,
+    due: BTreeMap<Place, Instant>,
+}
+
+fn sweeps() -> std::sync::MutexGuard<'static, Sweeps> {
+    SWEEPS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The look that is due, if one is and none runs.
+pub fn due_sweep() -> Option<Sweep> {
+    let mut sweeps = sweeps();
+    if sweeps.running || sweeps.next.is_some_and(|next| Instant::now() < next) {
+        return None;
+    }
+    sweeps.running = true;
+    Some(Sweep(()))
+}
+
+impl Sweep {
+    /// Asks each place that is due, once a [`SWEEP`], and forgets the pictures
+    /// of its conversations that are gone. `holds`, asked of at most [`ASKED`]
+    /// keys of one place at a time, says which of them are live or recorded
+    /// there, at any age; `None` when it cannot tell for certain, which keeps
+    /// them, and that place is asked again after a [`RETRY`]. A listing never
+    /// says it: each holds only a place's newest conversations.
+    pub fn run(self, mut holds: impl FnMut(&[String]) -> Option<HashSet<String>>) {
+        let mut places: BTreeMap<Place, Vec<String>> = BTreeMap::new();
+        let _ = with_index(|_, index| {
+            for key in index.keys() {
+                if let Some(place) = place_of(key) {
+                    places.entry(place).or_default().push(key.clone());
+                }
+            }
+            Ok(())
+        });
+        let due = std::mem::take(&mut sweeps().due);
+        let mut next = BTreeMap::new();
+        let mut gone = Vec::new();
+        for (place, keys) in places {
+            if let Some(at) = due.get(&place).filter(|at| Instant::now() < **at) {
+                next.insert(place, *at);
+                continue;
+            }
+            let mut again = SWEEP;
+            for keys in keys.chunks(ASKED) {
+                match holds(keys) {
+                    Some(held) => {
+                        gone.extend(keys.iter().filter(|key| !held.contains(*key)).cloned());
+                    }
+                    None => again = RETRY,
+                }
+            }
+            next.insert(place, Instant::now() + again);
+        }
+        {
+            let mut sweeps = sweeps();
+            let first = next.values().min().copied();
+            sweeps.next = Some(first.unwrap_or_else(|| Instant::now() + SWEEP));
+            sweeps.due = next;
+        }
+        if !gone.is_empty() {
+            forget(&gone);
+        }
+    }
+}
+
+/// A worker's id (empty for this one) and a sandbox's name (empty for none).
+type Place = (String, String);
+
+/// Who holds `key`'s conversation; `None` for a person's, theirs to say.
+fn place_of(key: &str) -> Option<Place> {
     let (worker, inner) = vendetta_protocol::worker_identity(key).unwrap_or(("", key));
     let (sandbox, inner) = vendetta_protocol::sandbox_identity(inner).unwrap_or(("", inner));
     (vendetta_protocol::conversation_identity(inner).is_some()
@@ -582,7 +628,9 @@ mod tests {
             (keys_asked != [keys[2].clone()] && keys_asked != [keys[6].clone()])
                 .then(|| held.iter().map(|key| (*key).clone()).collect())
         };
-        sweep(|keys_asked| answer(&mut asked, &[&keys[0], &keys[3], &keys[5]], keys_asked));
+        let sweep = due_sweep().unwrap();
+        assert!(due_sweep().is_none(), "one at a time");
+        sweep.run(|keys_asked| answer(&mut asked, &[&keys[0], &keys[3], &keys[5]], keys_asked));
         asked.iter_mut().for_each(|keys| keys.sort());
         asked.sort();
         let place = |of: &[usize]| {
@@ -603,12 +651,25 @@ mod tests {
             assert_eq!(entry.get("picture").is_some(), at != 1 && at != 4);
         }
 
-        // Not again at once; one that could not tell is asked again before a day.
-        sweep(|_| panic!("too soon"));
-        let next = || NEXT_SWEEP.lock().unwrap().unwrap() - Instant::now();
+        // None is due at once; those that could not tell are before a day, alone.
+        assert!(due_sweep().is_none(), "too soon");
+        let next = || sweeps().next.unwrap() - Instant::now();
         assert!(next() <= RETRY);
-        *NEXT_SWEEP.lock().unwrap() = None;
-        sweep(|_| Some(HashSet::new()));
+        let later = |sweeps: &mut Sweeps, passed: Duration| {
+            sweeps.next = sweeps.next.map(|at| at - passed);
+            sweeps.due.values_mut().for_each(|at| *at -= passed);
+        };
+        later(&mut sweeps(), RETRY);
+        asked.clear();
+        due_sweep()
+            .unwrap()
+            .run(|keys_asked| answer(&mut asked, &[], keys_asked));
+        asked.sort();
+        let mut unsure = [place(&[2]), place(&[6])];
+        unsure.sort();
+        assert_eq!(asked, unsure);
+        later(&mut sweeps(), SWEEP);
+        due_sweep().unwrap().run(|_| Some(HashSet::new()));
         assert!(next() > RETRY);
         for (at, id) in ids.iter().enumerate() {
             assert_eq!(read(id).is_ok(), at == 7, "{}", keys[at]);

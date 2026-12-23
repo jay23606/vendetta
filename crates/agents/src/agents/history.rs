@@ -912,6 +912,22 @@ pub fn recorded(key: &str) -> Vec<Entry> {
     recorded_in(&directory(), key, chrono::Utc::now().timestamp_millis())
 }
 
+/// Those of `keys` that a journal records, at any age, though a listing may
+/// give another conversation of its process, as after `/clear`.
+pub fn recorded_of(keys: &[&str]) -> Vec<String> {
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut found: Vec<String> =
+        load_newest_where(&directory(), now, usize::MAX, Window::Any, |entry| {
+            keys.iter().any(|key| entry.is_conversation(key))
+        })
+        .iter()
+        .map(Entry::conversation)
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
 fn recorded_in(dir: &Path, key: &str, now: i64) -> Vec<Entry> {
     load_newest_where(dir, now, usize::MAX, Window::Any, |entry| {
         entry.is_conversation(key)
@@ -946,7 +962,10 @@ fn load_newest_where(
     mut keep: impl FnMut(&Entry) -> bool,
 ) -> Vec<Entry> {
     let Some(files) = journal_files(dir) else {
-        count_unread();
+        // No folder yet: nothing was ever recorded.
+        if !matches!(dir.try_exists(), Ok(false)) {
+            count_unread();
+        }
         return vec![];
     };
     let cleanup_lock = fs::File::open(dir)

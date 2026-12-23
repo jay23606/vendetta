@@ -135,6 +135,15 @@ pub(super) fn place(
     value["kept"] = json!(vendetta_agents::agents::kept::is_kept(kept, &key, &process));
 }
 
+/// Why several were not told, as one line.
+fn joined_reasons(errors: &[String]) -> Value {
+    let errors: Vec<&str> = errors
+        .iter()
+        .map(|error| super::handoff::unended(error))
+        .collect();
+    json!(errors.join("; "))
+}
+
 impl Control {
     /// The project that holds the Master on this tmux server, if one does.
     pub(crate) fn master_project(&self) -> Option<&'static str> {
@@ -433,7 +442,7 @@ impl Control {
         }
         result["members_notified"] = json!(told);
         if !errors.is_empty() {
-            result["member_notice_error"] = json!(errors.join("; "));
+            result["member_notice_error"] = joined_reasons(&errors);
         }
     }
 
@@ -562,7 +571,7 @@ impl Control {
         }
         result["notified"] = json!(told && errors.is_empty());
         if !errors.is_empty() {
-            result["notice_error"] = json!(errors.join("; "));
+            result["notice_error"] = joined_reasons(&errors);
         }
         Ok(())
     }
@@ -648,7 +657,7 @@ impl Control {
             collect(&mut result, &told);
         }
         if !errors.is_empty() {
-            result["notice_error"] = json!(errors.join("; "));
+            result["notice_error"] = joined_reasons(&errors);
         }
         Ok(result)
     }

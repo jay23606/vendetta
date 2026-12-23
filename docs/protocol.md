@@ -269,8 +269,9 @@ exists. `conversation_keys` (at most 256) does the same for several in one read:
 leaves out can't resume. A key of a running sandbox's or another worker's conversation is
 asked of that sandbox or worker; one that cannot be asked fails the call
 (`sandbox_unreachable`, `worker_unreachable`), never reads as gone. The answer to named keys has
-`incomplete: true` when one it leaves out may still be there: a journal could not be read, or its
-sandbox does not run. An exited process of
+`recorded: [{conversation_key}]`, those it leaves out that a journal still records (one its process
+left with `/clear`), and `incomplete: true` when one it leaves out may still be there: a journal
+could not be read, or its sandbox does not run. An exited process of
 a harness declaring `idle_until_recorded` that never named a conversation is none.
 
 `rename_agent {id | conversation_key, name}` keeps an owner's name for a live or
@@ -2195,8 +2196,9 @@ change that turns its holder on or off sends `agents` and `history`, so clients 
 
 A picture goes when its conversation is deleted here, or once a day when no agent runs it
 and the worker or sandbox that has it, asked by its key (`list_history`
-`conversation_keys`), does not know it at any age. One that cannot be asked, or whose answer
-is `incomplete`, keeps its pictures, and is asked again an hour later. The plugin
+`conversation_keys`), neither lists nor records it at any age. A place that is gone has none;
+one that cannot be asked, or whose answer is `incomplete`, keeps its own, and is asked again an
+hour later. The plugin
 asks for targets when it starts and on `agents` and `history` events, at most every 3 s and with
 `since`, and after an `unchanged` answer once more without it; it draws only what they list, and
 reports a pass's pictures in one call.

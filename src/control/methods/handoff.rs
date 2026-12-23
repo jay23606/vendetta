@@ -53,6 +53,11 @@ pub(super) struct HeldBrief {
     task: Option<String>,
 }
 
+/// `reason` without its full stop, to go on after it.
+pub(super) fn unended(reason: &str) -> &str {
+    reason.trim_end_matches('.')
+}
+
 /// That `who` takes no input yet, and why `blocked`, its reason's code, says so.
 fn not_ready(who: &str, blocked: &Value) -> String {
     let why = blocked
@@ -246,6 +251,25 @@ impl Control {
         );
         self.sending_as = None;
         sent
+    }
+
+    /// Looks for pictures of conversations that are gone when that is due, on
+    /// a thread of its own: another worker or a sandbox may be slow to answer.
+    pub(crate) fn sweep_pictures(&self) {
+        let Some(sweep) = vendetta_agents::agents::pictures::due_sweep() else {
+            return;
+        };
+        let terminals = self.terminals.clone();
+        let spawned = vendetta_instance::Builder::new()
+            .name("picture-sweep".into())
+            .spawn(move || {
+                crate::worker::fleet::sweep_pictures(&mut Control::new(terminals), sweep);
+            });
+        if let Err(error) = spawned {
+            eprintln!(
+                "Pictures: those of conversations that are gone were not looked for: {error}"
+            );
+        }
     }
 
     /// Sends the running Master `text` as the worker, under `name`, through
@@ -590,7 +614,7 @@ impl Control {
             }
             return (
                 key,
-                Handoff::NotSent(format!("{reason}; no brief was sent")),
+                Handoff::NotSent(format!("{}; no brief was sent", unended(&reason))),
             );
         }
         match self.send_brief(&key, project, members, task) {
@@ -710,7 +734,10 @@ impl Control {
                 }
                 return (
                     key,
-                    Handoff::NotSent(format!("{reason}; the first message was not sent")),
+                    Handoff::NotSent(format!(
+                        "{}; the first message was not sent",
+                        unended(&reason)
+                    )),
                 );
             }
         };

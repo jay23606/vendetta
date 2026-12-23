@@ -471,14 +471,29 @@ mod tests {
 
     #[test]
     fn a_sandboxed_masters_start_names_the_logins_its_proxy_serves() {
+        struct Signed;
+        impl vendetta_harness::Plugin for Signed {
+            fn id(&self) -> &'static str {
+                "signed"
+            }
+            fn declaration(&self) -> vendetta_protocol::Declaration {
+                serde_json::from_value(serde_json::json!({
+                    "id": "signed", "name": "Signed", "logins": ["claude"],
+                    "icon": {"glyph": "S", "fallback": "Signed", "color": "#123456"},
+                    "capabilities": [], "detect": {"names": ["signed-agent"]},
+                }))
+                .unwrap()
+            }
+        }
+        vendetta_base::harnesses::serve_in_process(vec![&Signed]);
+        crate::agents::above::stand_in();
         let start = |variables: &[(&str, &str)]| {
             let instance = vendetta_instance::Instance::new("master-logins");
             for (name, value) in variables {
                 instance.set_var(name, value);
             }
             let _entered = instance.enter();
-            crate::agents::above::stand_in();
-            own_markers(Some("claude"))
+            own_markers(Some("signed"))
         };
         let own = ["VENDETTA_LOGINS=claude=own", "VENDETTA_LOGIN=claude=own"];
         let inside = (vendetta_protocol::SANDBOX_ENV, "chats");

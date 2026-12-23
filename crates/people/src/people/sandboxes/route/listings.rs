@@ -514,15 +514,25 @@ fn history_entry(
 /// key (`VENDETTA_TEST_SANDBOX_NAMED_CALL_MS`).
 const NAMED_CALL: Duration = Duration::from_secs(10);
 
+/// What a sandbox has of conversations named by key: its own entries, the
+/// host's keys of others it still records, and whether that is all of them,
+/// as the host's copy holds only its newest.
+struct Named {
+    state: SandboxState,
+    entries: Vec<Value>,
+    recorded: Value,
+    whole: bool,
+}
+
 /// The sandbox's entries of the conversations `keys` names (its own keys):
 /// a running one is asked, as its listing holds only its newest journals of
 /// the week while it resumes one of any age; another's from the host's copy.
-/// And whether that is all of them: the copy holds only its newest.
-fn sandbox_named(link: &Link, keys: &[&str]) -> Result<(SandboxState, Vec<Value>, bool)> {
+fn sandbox_named(link: &Link, keys: &[&str]) -> Result<Named> {
     match link.known().state {
         Some(state @ SandboxState::Running) => {
             let mut entries = Vec::new();
             let mut whole = true;
+            let mut recorded = json!([]);
             for keys in keys.chunks(256) {
                 let listed = link
                     .call(
@@ -535,15 +545,27 @@ fn sandbox_named(link: &Link, keys: &[&str]) -> Result<(SandboxState, Vec<Value>
                         anyhow::anyhow!("sandbox_unreachable: {}: {error:#}", link.sandbox.name)
                     })?;
                 whole &= listed["incomplete"] != true;
+                crate::people::remote::take_recorded(&mut recorded, &listed);
                 entries.extend(listed["entries"].as_array().cloned().unwrap_or_default());
             }
-            Ok((state, entries, whole))
+            super::wrap(&link.sandbox.name, &mut recorded);
+            Ok(Named {
+                state,
+                entries,
+                recorded,
+                whole,
+            })
         }
         _ => {
             let (state, mut entries) = sandbox_history(link, usize::MAX);
             entries.retain(|entry| keys.contains(&text(entry, "conversation_key")));
             let whole = entries.len() >= keys.len();
-            Ok((state, entries, whole))
+            Ok(Named {
+                state,
+                entries,
+                recorded: Value::Null,
+                whole,
+            })
         }
     }
 }
@@ -557,7 +579,7 @@ pub(super) fn list_history(
     let limit = args["limit"].as_u64().unwrap_or(256).clamp(1, 2000) as usize;
     let mut added = Vec::new();
     let named = crate::people::remote::keys_in(args, &["conversation_key", "conversation_keys"]);
-    let mut linked = 0;
+    let mut linked = std::collections::BTreeSet::new();
     for link in links.all() {
         let (state, entries) = if named.is_empty() {
             sandbox_history(&link, limit)
@@ -571,12 +593,13 @@ pub(super) fn list_history(
             if inner.is_empty() {
                 continue;
             }
-            let (state, entries, whole) = sandbox_named(&link, &inner)?;
-            linked += inner.len();
-            if !whole {
+            let found = sandbox_named(&link, &inner)?;
+            linked.insert(link.sandbox.name.clone());
+            crate::people::remote::add_recorded(&mut listing, found.recorded);
+            if !found.whole {
                 listing["incomplete"] = json!(true);
             }
-            (state, entries)
+            (found.state, found.entries)
         };
         for entry in entries {
             if let Some(entry) = history_entry(control, &link, state, entry) {
@@ -584,12 +607,17 @@ pub(super) fn list_history(
             }
         }
     }
-    // A sandbox this host does not link now may still hold its own.
-    if named
+    // A sandbox that exists and is not linked now may still hold its own.
+    let mut unlinked = named
         .iter()
-        .filter(|key| sandbox_identity(key).is_some())
-        .count()
-        > linked
+        .filter_map(|key| sandbox_identity(key))
+        .map(|(name, _)| name)
+        .filter(|name| !linked.contains(*name))
+        .peekable();
+    if unlinked.peek().is_some()
+        && links.settings().map_or(true, |settings| {
+            unlinked.any(|name| settings.projects.contains_key(name))
+        })
     {
         listing["incomplete"] = json!(true);
     }

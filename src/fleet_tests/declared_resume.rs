@@ -4,7 +4,7 @@
 //! conversation by its key, through the coordinator, never judging it gone
 //! from a listing that no longer holds it. Several of B's conversations
 //! named in one `list_history` are each answered, and the pictures A drew for
-//! its fleet stay but for one that B says is gone.
+//! its fleet stay but for those that are gone.
 
 use super::*;
 
@@ -240,8 +240,8 @@ fn a_declared_agent_on_another_worker_resumes_its_conversation_after_a_quiet_wee
         );
     }
 
-    // Pictures A drew for conversations of its fleet: only the one B says it
-    // does not have goes, never one of a worker that cannot be asked.
+    // Pictures A drew for conversations of its fleet: B's stay but for the one
+    // it does not have, and one of a worker that is in no fleet goes.
     let made_up = vendetta_protocol::conversation_key("b", "fixture", 1, "1", "made-up");
     let of = |worker: &str| vendetta_protocol::worker_key(worker, &made_up).unwrap();
     let keys = [
@@ -269,13 +269,14 @@ fn a_declared_agent_on_another_worker_resumes_its_conversation_after_a_quiet_wee
         let terminals =
             vendetta_agents::terminals::terminal::open(Some(a.tmux_socket().to_owned())).unwrap();
         let mut control = crate::control::methods::Control::new(terminals);
-        crate::worker::fleet::sweep_pictures(&mut control);
+        let sweep = pictures::due_sweep().unwrap();
+        crate::worker::fleet::sweep_pictures(&mut control, sweep);
         let mut left = listed();
         pictures::mark(&mut left);
         let drawn: Vec<bool> = left
             .iter()
             .map(|entry| !entry["picture"].is_null())
             .collect();
-        assert_eq!(drawn, [true, true, false, true, false], "{left:?}");
+        assert_eq!(drawn, [true, true, false, false, false], "{left:?}");
     });
 }

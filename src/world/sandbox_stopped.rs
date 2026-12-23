@@ -95,10 +95,11 @@ fn a_stopped_sandboxs_conversations_read_exited_and_resume_inside() {
     let known = named(conversation.as_str().unwrap());
     assert!(known["incomplete"].is_null(), "{known}");
     let inner = vendetta_protocol::conversation_key("b", "fixture", 1, "1", "elsewhere");
-    for sandbox in [NAME, "unlinked"] {
+    // No sandbox of another name is there to have one.
+    for (sandbox, unsure) in [(NAME, json!(true)), ("removed", Value::Null)] {
         let unknown = named(&vendetta_protocol::sandbox_key(sandbox, &inner).unwrap());
         assert_eq!(unknown["entries"], json!([]), "{unknown}");
-        assert_eq!(unknown["incomplete"], true, "{sandbox}: {unknown}");
+        assert_eq!(unknown["incomplete"], unsure, "{sandbox}: {unknown}");
     }
     let refused = host
         .worker
