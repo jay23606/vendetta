@@ -351,7 +351,11 @@ fn check(settings: &Settings) -> Result<()> {
             vendetta_protocol::valid_key(key),
             "plugins.shortcuts.keys.\"{name}\" names keys as alt+s or super+shift+g, not {key}"
         );
-        if let Some(other) = taken.insert(platform.combination(key), name) {
+        if let Some((other, same)) = taken.insert(platform.combination(key), (name, key)) {
+            ensure!(
+                same == key,
+                "plugins.shortcuts.keys sets one key twice: {same} for {other} and {key} for {name}"
+            );
             anyhow::bail!("plugins.shortcuts.keys sets {key} for both {other} and {name}");
         }
     }
@@ -516,6 +520,26 @@ mod tests {
             .unwrap();
         let keys: Vec<_> = settings.keys.iter().map(|(a, k)| (&**a, &**k)).collect();
         assert_eq!(keys, [("a:good", "alt+s"), ("mine:go", "alt+g")]);
+    }
+
+    #[test]
+    fn a_key_set_twice_is_named_as_each_action_writes_it() {
+        let refused = |keys: &str| {
+            let text = format!(
+                "[plugins.shortcuts]\nplatform = 'macos'\n[plugins.shortcuts.keys]\n{keys}"
+            );
+            let table = vendetta_plugin_rt::parse_plugin_table::<Settings>(&text, "shortcuts");
+            check(&table.unwrap().settings.unwrap())
+                .unwrap_err()
+                .to_string()
+        };
+        let error = refused("\"a:x\" = 'alt+backspace'\n\"b:y\" = 'alt+delete'\n");
+        assert!(
+            error.contains("alt+backspace for a:x and alt+delete for b:y"),
+            "{error}"
+        );
+        let error = refused("\"a:x\" = 'alt+s'\n\"b:y\" = 'alt+s'\n");
+        assert!(error.contains("sets alt+s for both a:x and b:y"), "{error}");
     }
 
     /// A key is one however it is written, so a shared one never takes the
