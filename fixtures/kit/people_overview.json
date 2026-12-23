@@ -481,7 +481,7 @@
        "copy": "{\n  \"autoApprovers\": {\"services\": {\"svc:vendetta-boris\": [\"tag:vendetta\"]}}\n}"
       }
      ],
-     "note": "Boris can use host.example.ts.net:8745 until then; Connect a device shows it."
+     "note": "Boris can use host.example.ts.net:8745 until then."
     },
     "account": null,
     "line": "Claude · Git · Voice · 1 more · 1 project",
