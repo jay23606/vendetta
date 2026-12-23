@@ -194,7 +194,7 @@ impl App {
                 topic: id.clone(),
                 state: Some(state),
                 unread: unread > 0,
-                since_ms: (agent.updated_ms > 0).then_some(agent.updated_ms),
+                since_ms: Some(agent.updated_ms),
                 snoozed_until_ms: kept.as_ref().and_then(|k| k.snoozed_until_ms),
                 // The Master takes neither.
                 settled: !master && kept.as_ref().is_some_and(|k| k.settled),

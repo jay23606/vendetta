@@ -397,7 +397,7 @@ extension AppModelTests {
         XCTAssertTrue(cards.allSatisfy { $0.beside && $0.sayHint(alone: false) == nil })
         let links = try XCTUnwrap(cards.first { $0.call?.agent == "Link check" })
         XCTAssertEqual(links.who, "subagent “Link check” of \(links.title)")
-        endCommand(model)
+        await endCommand(model)
     }
 
     func testAllowWithSeveralApprovalsSaysWhichAndAnswersNone() async throws {
