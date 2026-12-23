@@ -584,6 +584,9 @@ pub fn blocks(holds: Option<&Holds>) -> Option<InputBlockReason> {
     }
 }
 
+/// The fewest characters a draft starts a cut paste by to be what is left of it.
+const OWN_START: usize = 12;
+
 /// What Vendetta pasted into a prompt, which may stand there unsent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsent {
@@ -596,7 +599,14 @@ impl Unsent {
     /// Whether that is what the prompt `holds`, asked about its text.
     fn stands(&self, holds: Option<&Holds>) -> bool {
         matches!(holds, Some(Holds::Text))
-            || (self.cut && matches!(holds, Some(Holds::Draft { starts: true, .. })))
+            || self.cut && matches!(holds, Some(Holds::Draft { starts: 1.., .. }))
+    }
+
+    /// The same of a prompt others typed in since: a few characters of it may
+    /// be their own.
+    fn stood(&self, holds: Option<&Holds>) -> bool {
+        self.stands(holds)
+            && !matches!(holds, Some(Holds::Draft { starts, .. }) if *starts < OWN_START)
     }
 }
 
@@ -632,8 +642,21 @@ pub fn unsent(agent: &Agent, pane: &Pane, host: &dyn Terminal) -> Option<Unsent>
     }
     let texts: Vec<&str> = left.iter().map(|left| left.text.as_str()).collect();
     let holds = holds_each(agent, Some(pane), host, &texts).ok()?;
-    let at = (0..left.len()).find(|at| left[*at].stands(holds[*at].as_ref()))?;
+    if holds.contains(&Some(Holds::Empty)) {
+        emptied(agent, pane);
+        return None;
+    }
+    let at = (0..left.len()).find(|at| left[*at].stood(holds[*at].as_ref()))?;
     Some(left.swap_remove(at))
+}
+
+/// The prompt of `agent`'s pane is empty: what Vendetta left there is gone.
+fn emptied(agent: &Agent, pane: &Pane) {
+    UNSENT.lock().unwrap().remove(&pane_key(pane));
+    if let Some(prompts) = crate::agents::prompts::installed() {
+        let mut prompts = prompts.lock().unwrap_or_else(|held| held.into_inner());
+        prompts.taken_out(agent.pid);
+    }
 }
 
 /// Whether all that `agent`'s prompt holds, by `holds` just read, is Vendetta's
@@ -646,7 +669,7 @@ pub(crate) fn holds_unsent(
 ) -> bool {
     match holds {
         Some(Holds::Empty) => {
-            UNSENT.lock().unwrap().remove(&pane_key(pane));
+            emptied(agent, pane);
             false
         }
         Some(Holds::Draft { .. }) => unsent(agent, pane, host).is_some(),
@@ -716,7 +739,8 @@ pub fn stop_key(
         return Ok(KeyPress::ctrl('c'));
     }
     let holds = holds(agent, Some(pane), host, "").map_err(InputBlockReason::from_error)?;
-    if let Some(Holds::Draft { command: false, .. }) = holds {
+    // Only spaces are a draft too.
+    if let Some(Holds::Draft { command: false, .. } | Holds::Text) = holds {
         return Ok(KeyPress::plain("escape"));
     }
     blocks(holds.as_ref()).map_or(Ok(KeyPress::ctrl('c')), Err)

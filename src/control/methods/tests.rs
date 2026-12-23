@@ -2140,7 +2140,11 @@ impl Asking {
         } else {
             Holds::Draft {
                 command: false,
-                starts: text.starts_with(&its.prompt),
+                starts: if text.starts_with(&its.prompt) {
+                    its.prompt.len()
+                } else {
+                    0
+                },
             }
         }))
     }
@@ -2211,6 +2215,12 @@ fn enter_never_goes_to_a_question_that_opened_as_a_command_was_typed() {
         assert!(said.starts_with("Not sent"), "{opens}: {said}");
         assert_eq!(did, ["/status"], "{opens}");
     }
+    // An MCP server's form comes with no wait, so between the last look and the
+    // Enter too: never told as sent. A command opens its own.
+    let (said, did) = Asking::new(4, "").takes("go on", shows);
+    assert!(said.contains("Enter may have answered it"), "{said}");
+    assert_eq!(did, ["go on ", "enter"]);
+    assert_eq!(Asking::new(4, "").takes("/status", shows).0, "sent");
     let draft = Asking::new(9, "half a message").takes("/status", shows);
     let half = format!("{:?}", InputBlockReason::TerminalDraft);
     assert_eq!(draft, (half, nothing.clone()), "a draft is left alone");

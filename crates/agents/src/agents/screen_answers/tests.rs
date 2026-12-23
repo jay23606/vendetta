@@ -32,6 +32,8 @@ struct Codex {
     again: bool,
     /// Keys no longer reach it.
     stuck: bool,
+    /// No paste shows.
+    deaf: bool,
     picked: Vec<usize>,
     said: Vec<String>,
     keys: Vec<String>,
@@ -50,6 +52,7 @@ impl Shared {
             open: true,
             again: false,
             stuck: false,
+            deaf: false,
             picked: Vec::new(),
             said: Vec::new(),
             keys: Vec::new(),
@@ -121,6 +124,9 @@ impl Input for Shared {
     }
     fn paste(&self, text: &str) -> Result<()> {
         let mut codex = self.0.lock().unwrap();
+        if codex.deaf {
+            return Ok(());
+        }
         codex.error = None;
         codex
             .field
@@ -226,6 +232,21 @@ fn nothing_is_typed_once_an_answer_took_too_long() {
     let list = Shared::list(&[Does::Close; 3], 0);
     list.0.lock().unwrap().stuck = true;
     assert_eq!(late(list, DialogChoice::Option(2)), Given::NotShown);
+}
+
+/// What someone had half typed there is gone: that is not "nothing was typed".
+#[test]
+fn a_field_cleared_of_its_words_is_never_told_as_left_alone() {
+    let instance = vendetta_instance::Instance::new("erased");
+    instance.set_var("VENDETTA_TEST_DIALOG_STEP_MS", "60");
+    let _entered = instance.enter();
+    for (held, given) in [("half", Given::Stayed), ("", Given::NotShown)] {
+        let field = Shared::field(held, |_| true);
+        field.0.lock().unwrap().deaf = true;
+        let (told, codex) = field.give(DialogChoice::Text("7".into()));
+        assert_eq!(told, given, "{held:?}");
+        assert!(codex.said.is_empty(), "{held:?}");
+    }
 }
 
 /// Nothing it shows says that it took the key, so nothing more is typed.

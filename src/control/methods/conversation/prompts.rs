@@ -281,9 +281,10 @@ const STOP_LOOKS: Duration = Duration::from_millis(250);
 const SETTLED: u32 = 6;
 /// How long an empty prompt is looked for: one being drawn may not show as one.
 const EMPTY: Duration = Duration::from_millis(300);
-/// How long after the paste its Enter may still go: a harness holds its
-/// questions back a moment from someone typing (Codex, for a second), so none
-/// can open under it. `VENDETTA_TEST_ENTERED_MS` in a test.
+/// How long after the paste its Enter may still go: a harness holds most of its
+/// questions back a moment from someone typing (Codex, for a second). An MCP
+/// server's form is not, so one that opens between the last look and the Enter
+/// is told as [`MET`]. `VENDETTA_TEST_ENTERED_MS` in a test.
 const ENTERED: Duration = Duration::from_millis(900);
 
 /// Types `text` into the agent's terminal, whose conversation `runs` there, and
@@ -361,6 +362,11 @@ const NOT_ENTERED: Left = Left {
 };
 const NOT_TAKEN: Left = Left {
     why: "The terminal did not take what was typed, or could not be read since, so whether it runs is not known; look at the terminal",
+    cut: false,
+};
+
+const MET: Left = Left {
+    why: "Something opened in the terminal just as this was sent: Enter may have answered it, and whether this runs is not known; look at the terminal",
     cut: false,
 };
 
@@ -477,14 +483,22 @@ pub(in crate::control::methods) fn submit_seen(
     }
     drop(typing);
     // A terminal still switching draws nothing of it until it has.
+    let met = Cell::new(false);
     let taken = || {
         gone() && {
+            // A command opens what it opens; a message, nothing this soon.
+            let opened = [InputBlockReason::TerminalPrompt, InputBlockReason::Approval];
+            let opened = held.get().is_some_and(|held| opened.contains(&held));
+            met.set(opened && !text.starts_with('/'));
             std::thread::sleep(LOOKS);
             gone()
         }
     };
     if !within(vendetta_protocol::deadline("TAKEN", DRAWN), taken) {
         return Ok(Err(NOT_TAKEN.into()));
+    }
+    if met.get() {
+        return Ok(Err(MET.into()));
     }
     if !switches {
         std::thread::sleep(discovery::switching());

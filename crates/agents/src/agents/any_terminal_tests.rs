@@ -294,22 +294,23 @@ fn an_unsent_paste_is_no_draft_until_the_prompt_was_empty() {
         dialogs::held(&pane.agents[0], Some(&pane), &host).unwrap()
     };
     let draft = Some(InputBlockReason::TerminalDraft);
-    assert_eq!(held("> sent by us\n"), draft);
+    assert_eq!(held("> sent by us, from afar\n"), draft);
     let ours = |cut| {
-        let text = "sent by us".into();
+        let text = "sent by us, from afar".into();
         screen_input::left_unsent(&pane, screen_input::Unsent { text, cut });
     };
     ours(false);
-    assert_eq!(held("> sent by us\n"), None);
-    assert_eq!(held("> sent by us, and more\n"), draft);
+    assert_eq!(held("> sent by us, from afar\n"), None);
+    assert_eq!(held("> sent by us, from afar, and more\n"), draft);
     assert_eq!(held(DIALOG), Some(InputBlockReason::TerminalPrompt));
-    assert_eq!(held("> sent by us\n"), None);
+    assert_eq!(held("> sent by us, from afar\n"), None);
     assert_eq!(held(">\n"), None);
-    assert_eq!(held("> sent by us\n"), draft, "typed since");
+    assert_eq!(held("> sent by us, from afar\n"), draft, "typed since");
     ours(false);
     assert_eq!(held("> sent\n"), draft);
     ours(true);
-    assert_eq!(held("> sent\n"), None, "what is left of it");
+    assert_eq!(held("> sent by us, from\n"), None, "what is left of it");
+    assert_eq!(held("> sent\n"), draft, "a word anyone may type");
     assert_eq!(held("> set\n"), draft);
 }
 
@@ -344,7 +345,7 @@ impl Lines {
             own if own == text => Holds::Text,
             own => Holds::Draft {
                 command: false,
-                starts: text.starts_with(own),
+                starts: text.strip_prefix(own).map_or(0, |_| own.len()),
             },
         }))
     }
@@ -422,6 +423,20 @@ fn a_view_that_shows_again_after_esc_was_not_closed() {
     let host = Stub::new(Some(DIALOG)).then(Some("\n"));
     host.0.lock().unwrap().again = Some(DIALOG);
     assert!(matches!(answer(&host), dialogs::Outcome::NotClosed));
+}
+
+/// Esc does something else in the transcript: only the key it lists closes it.
+#[test]
+fn a_text_over_the_whole_screen_is_closed_by_its_own_key() {
+    let pane = shown_of(vendetta_layers_testing::KEYED, "pages", "idle");
+    let agent = &pane.agents[0];
+    let host = Stub::new(Some("pages\n1. fix it\n")).then(Some(">\n"));
+    let shown = asked(agent, "1", &pane, &host);
+    assert_eq!(shown.options[0].label, "Dismiss (q)");
+    let first = DialogChoice::Option(0);
+    let outcome = dialogs::answer(agent, "1", Some(&pane), &host, &shown.id, &first).unwrap();
+    assert_eq!(outcome, dialogs::Outcome::Answered);
+    assert_eq!(host.typed(), ["q"]);
 }
 
 /// Ctrl+C would close a menu and leave the turn running, and clear a draft.
@@ -507,6 +522,9 @@ fn a_question_only_the_terminal_shows_reads_as_one_and_is_answered_there() {
 /// another in its place.
 #[test]
 fn an_answer_never_goes_to_a_question_that_came_meanwhile() {
+    let instance = vendetta_instance::Instance::new("race");
+    instance.set_var("VENDETTA_TEST_OPENING_GRACE_MS", "5");
+    let _entered = instance.enter();
     for harness in [
         vendetta_layers_testing::KEYED,
         vendetta_layers_testing::SCREENED,

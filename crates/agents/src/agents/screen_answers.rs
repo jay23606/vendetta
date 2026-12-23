@@ -54,9 +54,9 @@ impl Asked {
                 options.iter().map(|option| option.label.clone()).collect(),
             ),
             Blocker::Field { question, .. } => Self(question.clone(), Vec::new()),
-            Blocker::Panel { name: text } | Blocker::Unknown { text } => {
-                Self(Some(text.clone()), Vec::new())
-            }
+            Blocker::Panel { name: text }
+            | Blocker::Unknown { text }
+            | Blocker::Pager { text, .. } => Self(Some(text.clone()), Vec::new()),
         }
     }
 }
@@ -195,16 +195,22 @@ impl Answering<'_> {
     /// Puts `text` in the open `field` in place of what is there, and submits it.
     fn write(&self, field: &Blocker, text: &str) -> Result<Given> {
         let asked = Asked::of(field);
-        if !self.cleared(&asked)? {
-            return Ok(Given::NotShown);
+        // What someone had half typed there does not come back.
+        let erased = Cell::new(false);
+        let unanswered = || match erased.get() {
+            true => Given::Stayed,
+            false => Given::NotShown,
+        };
+        if !self.cleared(&asked, &erased)? {
+            return Ok(unanswered());
         }
         self.input.paste(text)?;
         let error = self.seen(self.step(), text, |holds| {
             error_of(holds, &asked, FieldText::Same)
         })?;
         let Some(error) = error else {
-            self.cleared(&asked)?;
-            return Ok(Given::NotShown);
+            let gone = self.cleared(&asked, &Cell::default())?;
+            return Ok(if gone { unanswered() } else { Given::Stayed });
         };
         self.input.key(KeyPress::plain("enter"))?;
         let gone = Self::gone(&asked);
@@ -231,8 +237,9 @@ impl Answering<'_> {
         })
     }
 
-    /// Whether the field `asked` is empty now, cleared of what was in it.
-    fn cleared(&self, asked: &Asked) -> Result<bool> {
+    /// Whether the field `asked` is empty now, cleared of what was in it, and
+    /// whether that `erased` any.
+    fn cleared(&self, asked: &Asked, erased: &Cell<bool>) -> Result<bool> {
         for nth in 0.. {
             let empty = self.seen(self.step(), "", |holds| match holds {
                 Some(Holds::View(now @ Blocker::Field { text, .. }))
@@ -252,6 +259,7 @@ impl Answering<'_> {
             }
             // Before the cursor, a line at a time, then after it.
             let key = if nth % 4 == 3 { 'k' } else { 'u' };
+            erased.set(true);
             self.input.key(KeyPress::ctrl(key))?;
             std::thread::sleep(POLL);
         }

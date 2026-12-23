@@ -33,9 +33,8 @@ const RETURNED: std::time::Duration = std::time::Duration::from_secs(5);
 /// The saved origins' file and its size limit.
 const REMEMBERED_FILE: &str = "prompt-origins.json";
 const MAX_REMEMBERED_BYTES: u64 = 2 * 1024 * 1024;
-/// Transcript bytes read past a waiting prompt's offset in one pass.
 pub use vendetta_harness::native::Delivery;
-use vendetta_harness::wire::InputSeen;
+use vendetta_harness::wire::{InputSeen, InputWatch};
 
 pub use vendetta_protocol::rpc::conversation::{Origin, OriginKind, Via};
 use vendetta_protocol::rpc::plugins::PromptState;
@@ -115,6 +114,7 @@ pub enum Watch {
         path: Option<PathBuf>,
         offset: u64,
         digest: u64,
+        lines: usize,
         /// When a turn was seen stopped, before it read this.
         stopped_ms: Option<i64>,
     },
@@ -140,6 +140,7 @@ impl Watch {
             path,
             offset,
             digest: digest(text),
+            lines: lines(text),
             stopped_ms: None,
         })
     }
@@ -165,6 +166,10 @@ fn session_file(target: &Target) -> Option<PathBuf> {
 
 fn digest(text: &str) -> u64 {
     vendetta_harness::served::input_digest(text)
+}
+
+fn lines(text: &str) -> usize {
+    vendetta_harness::served::input_lines(text)
 }
 
 struct Prompt {
@@ -540,6 +545,18 @@ impl Prompts {
             .collect()
     }
 
+    /// The prompt of `pid` was seen empty: what a stopped turn never read is
+    /// not back in there any more, and the same text later is someone's own.
+    pub fn taken_out(&mut self, pid: u32) {
+        for prompt in &mut self.prompts {
+            if prompt.delivery == Some(Delivery::Dropped)
+                && prompt.target.as_ref().is_some_and(|t| t.pid == pid)
+            {
+                prompt.held = None;
+            }
+        }
+    }
+
     /// Whether `pid` has a prompt typed to it that it did not read yet.
     pub fn waits(&self, pid: u32) -> bool {
         let typed = |p: &Prompt| p.waiting() && matches!(p.watch, Some(Watch::Transcript { .. }));
@@ -724,12 +741,19 @@ fn observe(waiting: &[(String, Target, Option<Watch>)]) -> Vec<Learned> {
                 path,
                 offset,
                 digest,
+                lines,
                 ..
             }) => {
                 let Some(path) = path.clone().or_else(|| session_file(target)) else {
                     continue;
                 };
-                let seen = transcript_shows(&target.provider, &path, *offset, *digest);
+                let watch = InputWatch {
+                    path: path.clone(),
+                    offset: *offset,
+                    digest: *digest,
+                    lines: *lines,
+                };
+                let seen = transcript_shows(&target.provider, &watch);
                 let seen = seen.unwrap_or(InputSeen {
                     found: false,
                     stopped: false,
@@ -781,22 +805,12 @@ fn bridged(target: &Target) -> Agent {
     }
 }
 
-/// Whether the transcript past `offset` has a user-input record whose text
-/// has `digest`, or a turn stopped before it, and the offset past its last
-/// whole line read.
-fn transcript_shows(
-    provider: &str,
-    path: &std::path::Path,
-    offset: u64,
-    digest: u64,
-) -> Result<InputSeen> {
+/// Whether the transcript past its offset has what `watch` is for, or a turn
+/// stopped before it, and the offset past its last whole line read.
+fn transcript_shows(provider: &str, watch: &InputWatch) -> Result<InputSeen> {
     crate::agents::harness_link::link(provider)?
         .get()
-        .user_input_since(&vendetta_harness::wire::InputWatch {
-            path: path.to_owned(),
-            offset,
-            digest,
-        })
+        .user_input_since(watch)
 }
 
 /// Saves the remembered origins when they changed and have a directory.
@@ -919,6 +933,7 @@ mod tests {
             path: Some(path.clone()),
             offset,
             digest: digest("look again"),
+            lines: 1,
             stopped_ms: None,
         };
         let id = prompts.lock().unwrap().track(
@@ -968,6 +983,7 @@ mod tests {
                 path: Some(path.clone()),
                 offset: std::fs::metadata(&path).unwrap().len(),
                 digest: digest(text),
+                lines: lines(text),
                 stopped_ms: None,
             };
             prompts.lock().unwrap().track(
@@ -1009,6 +1025,14 @@ mod tests {
         }
         assert!(!prompts.lock().unwrap().waits(pid));
         assert_eq!(prompts.lock().unwrap().unread(pid), ["two\nthree", "three"]);
+        // Seen empty since: the same text there is someone's own.
+        prompts.lock().unwrap().taken_out(pid);
+        assert!(prompts.lock().unwrap().unread(pid).is_empty());
+        let four = send("four");
+        record(json!({"type":"stopped"}));
+        assert!(refresh(&prompts));
+        assert_eq!(delivery(&four), Some(Delivery::Dropped));
+        assert_eq!(prompts.lock().unwrap().unread(pid), ["four"]);
         let next = send("next");
         read("next");
         assert!(refresh(&prompts));
@@ -1065,6 +1089,7 @@ mod tests {
                 path: None,
                 offset: 0,
                 digest: 1,
+                lines: 1,
                 stopped_ms: None,
             }),
             Origin::owner(),

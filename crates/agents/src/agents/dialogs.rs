@@ -24,6 +24,7 @@ const KEY_GAP: Duration = Duration::from_millis(60);
 const ENTER_GAP: Duration = Duration::from_millis(400);
 /// How long a dialog stays drawn before its keys are typed: Claude refuses
 /// keys for 150 ms after it paints a dialog, and each refused key restarts that.
+/// `VENDETTA_TEST_OPENING_GRACE_MS` in a test.
 const OPENING_GRACE: Duration = Duration::from_millis(300);
 /// Dialogs that stayed open after an answer was typed, never typed into again.
 const MAX_UNCLOSED: usize = 32;
@@ -392,7 +393,7 @@ fn screen_dialog(agent: &Agent, start: &str, read: &Blocker) -> Dialog {
             question, error, ..
         } => Some(format!("{question:?}{error:?}")),
         // Its title: the rest changes as it is used, as may a count there.
-        Blocker::Panel { name: text } | Blocker::Unknown { text } => {
+        Blocker::Panel { name: text } | Blocker::Unknown { text } | Blocker::Pager { text, .. } => {
             let title = text.lines().map(str::trim).find(|line| !line.is_empty());
             title.map(|title| title.replace(|c: char| c.is_ascii_digit(), ""))
         }
@@ -727,6 +728,10 @@ pub fn answer(
             }
         });
     }
+    let closing = match &*last.borrow() {
+        Some(Blocker::Pager { key, .. }) => key.to_string(),
+        _ => "escape".to_owned(),
+    };
     // Once a key is typed the answer is given: any failure after it is the
     // terminal's to settle, never typed again.
     remember_unclosed_on_failure(agent, start, &dialog.id, || {
@@ -745,7 +750,7 @@ pub fn answer(
                 DialogKey::Right => input.key(press("right"))?,
                 DialogKey::Space => input.key(press(" "))?,
                 DialogKey::Text(text) => input.paste(text)?,
-                DialogKey::Escape => input.key(press("escape"))?,
+                DialogKey::Escape => input.key(press(&closing))?,
             }
         }
         Ok(())
@@ -831,7 +836,7 @@ fn drawn_past_grace(
     if !shown()? {
         return Ok(false);
     }
-    sleep(OPENING_GRACE);
+    sleep(vendetta_protocol::deadline("OPENING_GRACE", OPENING_GRACE));
     shown()
 }
 
