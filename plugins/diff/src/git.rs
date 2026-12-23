@@ -9,12 +9,12 @@ use std::{
     cell::Cell,
     collections::{HashMap, HashSet},
     io::{Read, Write},
-    os::unix::process::CommandExt,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime},
 };
+use vendetta_protocol_rt::child::LastingChild;
 
 /// No git call runs longer: below the main loop's heartbeat limit, and what `vendetta diff` waits.
 pub(crate) const LIMIT: Duration = Duration::from_secs(60);
@@ -22,7 +22,9 @@ const _: () = assert!(LIMIT.as_secs() < vendetta_protocol::rpc::plugins::COMMAND
 /// Parallel git calls reading a range's per-commit counts, and the fewest commits one reads.
 const NUMSTAT_JOBS: usize = 4;
 const NUMSTAT_MIN: usize = 25;
-/// How long a git call out of time has to clear its locks away before it is killed.
+/// How long a git call out of time has to clear its locks away before it is killed: one
+/// killed at once clears nothing. One told while it moves refs may still leave a lock
+/// ([`Mirror::unlock`]).
 const LAST_WORDS: Duration = Duration::from_millis(500);
 
 thread_local! {
@@ -56,42 +58,6 @@ impl std::fmt::Display for CutOff {
 }
 
 impl std::error::Error for CutOff {}
-
-/// Ends a git call out of time, and what it started: a fetch's `git-upload-pack` reads the
-/// repo in a process of its own, and would wait on there. Asked first, as one killed at
-/// once clears nothing away. One asked while it moves refs may still leave a lock
-/// ([`Mirror::unlock`]).
-fn end(child: &mut Child) {
-    // One already waited for has given up its pid.
-    if !matches!(child.try_wait(), Ok(None)) {
-        return;
-    }
-    let pid = child.id();
-    let signal = |signal| {
-        if let Ok(group) = i32::try_from(pid) {
-            // SAFETY: the child leads its group ([`command`]) and is not waited for yet,
-            // so the group is still its own.
-            unsafe { libc::kill(-group, signal) };
-        }
-    };
-    signal(libc::SIGTERM);
-    let asked = Instant::now();
-    while asked.elapsed() < LAST_WORDS && !ended(pid) {
-        thread::sleep(Duration::from_millis(5));
-    }
-    signal(libc::SIGKILL);
-    let _ = child.wait();
-}
-
-/// Whether the child `pid` ended, without waiting for it: its pid stays its own.
-fn ended(pid: u32) -> bool {
-    // SAFETY: a zeroed siginfo_t is a valid one, which waitid only writes to.
-    unsafe {
-        let mut info: libc::siginfo_t = std::mem::zeroed();
-        let how = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
-        libc::waitid(libc::P_PID, pid, &raw mut info, how) != 0 || info.si_pid() != 0
-    }
-}
 
 /// How often a mirror drops loose objects nothing reaches and packs the rest.
 const MAINTAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -188,7 +154,8 @@ fn run_on(
     limit: Duration,
 ) -> Result<(bool, Vec<u8>)> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = command.spawn().context("Running git")?;
+    // A fetch or repack cut by a restart would be for nothing, or leave locks behind.
+    let mut child = LastingChild::spawn(&mut command).context("Running git")?;
     let writer = input.map(|input| {
         let mut stdin = child.stdin.take().expect("piped");
         let input = input.to_vec();
@@ -208,16 +175,9 @@ fn run_on(
         let _ = (&mut stderr).take(16 * 1024).read_to_string(&mut out);
         out
     });
-    let (start, limit) = (Instant::now(), left(limit));
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if start.elapsed() > limit {
-            end(&mut child);
-            bail!(CutOff((*args.first().unwrap_or(&"")).to_owned()));
-        }
-        thread::sleep(Duration::from_millis(5));
+    let Some(status) = child.wait_until(Instant::now() + left(limit))? else {
+        child.end(LAST_WORDS);
+        bail!(CutOff((*args.first().unwrap_or(&"")).to_owned()));
     };
     if let Some(writer) = writer {
         let _ = writer.join();
@@ -234,8 +194,7 @@ fn run_on(
     Ok((status.success(), out))
 }
 
-/// Git with `args`, as every call of the plugin's runs it: leading a process group of its
-/// own, which [`end`] ends whole.
+/// Git with `args`, as every call of the plugin's runs it.
 fn command(dir: Option<&Path>, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     if let Some(dir) = dir {
@@ -248,8 +207,7 @@ fn command(dir: Option<&Path>, args: &[&str]) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("LC_ALL", "C")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .process_group(0);
+        .env("GIT_CONFIG_NOSYSTEM", "1");
     command
 }
 
@@ -262,26 +220,19 @@ pub(crate) fn piped(
     input: &[u8],
     second: &[&str],
 ) -> Result<Vec<u8>> {
-    let mut producer = command(dir, first)
-        .stdin(Stdio::piped())
+    let mut git = command(dir, first);
+    git.stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("Running git")?;
+        .stderr(Stdio::piped());
+    let mut producer = LastingChild::spawn(&mut git).context("Running git")?;
     let between = producer.stdout.take().expect("piped");
-    let mut consumer = match command(dir, second)
-        .stdin(Stdio::from(between))
+    let mut git = command(dir, second);
+    git.stdin(Stdio::from(between))
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(consumer) => consumer,
-        Err(error) => {
-            let _ = producer.kill();
-            let _ = producer.wait();
-            return Err(error).context("Running git");
-        }
-    };
+        .stderr(Stdio::piped());
+    let mut consumer = LastingChild::spawn(&mut git).context("Running git")?;
+    // Its own copy of the read end: left open, the first would write on once the second is gone.
+    drop(git);
     let mut stdin = producer.stdin.take().expect("piped");
     let input = input.to_vec();
     let writer = thread::spawn(move || {
@@ -304,22 +255,13 @@ pub(crate) fn piped(
         let _ = (&mut stdout).take(MAX_OUTPUT as u64).read_to_end(&mut out);
         out
     });
-    let (start, limit) = (Instant::now(), left(LIMIT));
-    let (mut first_status, mut second_status) = (None, None);
-    while first_status.is_none() || second_status.is_none() {
-        if first_status.is_none() {
-            first_status = producer.try_wait()?;
-        }
-        if second_status.is_none() {
-            second_status = consumer.try_wait()?;
-        }
-        if start.elapsed() > limit {
-            end(&mut producer);
-            end(&mut consumer);
-            bail!("git {} took too long", first.first().unwrap_or(&""));
-        }
-        thread::sleep(Duration::from_millis(5));
-    }
+    let deadline = Instant::now() + left(LIMIT);
+    let (Some(first_status), Some(second_status)) = (
+        producer.wait_until(deadline)?,
+        consumer.wait_until(deadline)?,
+    ) else {
+        bail!("git {} took too long", first.first().unwrap_or(&""));
+    };
     let _ = writer.join();
     let out = reader.join().unwrap_or_default();
     for (args, status, errors) in [
@@ -330,7 +272,7 @@ pub(crate) fn piped(
             second_errors.join().unwrap_or_default(),
         ),
     ] {
-        if !status.is_some_and(|status| status.success()) {
+        if !status.success() {
             bail!(
                 "git {}: {}",
                 args.first().unwrap_or(&""),

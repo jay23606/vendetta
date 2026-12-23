@@ -294,16 +294,37 @@ fn a_repo_that_does_not_answer_closes_nothing_and_says_so_in_time() {
     let path = std::ffi::CString::new(packed.as_os_str().as_bytes()).unwrap();
     // SAFETY: a live NUL-terminated path, which mkfifo does not keep.
     assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
-    rig.plugin.look = Duration::from_millis(300);
-    let started = Instant::now();
-    let refused = rig.tap(0, true);
-    let took = started.elapsed();
     // What reads the repo for the fetch, found by the path it was given.
     let reads = format!("upload-pack {}", repo.join(".git").display());
     let running = || {
         let mut ps = std::process::Command::new("ps");
         let listed = ps.args(["-axww", "-o", "args="]).output().unwrap();
         String::from_utf8_lossy(&listed.stdout).contains(&reads)
+    };
+    // On a busy computer a look may end before that starts: then it gets longer.
+    let mut look = Duration::from_millis(300);
+    let (refused, took) = loop {
+        rig.plugin.look = look;
+        let ended = std::sync::atomic::AtomicBool::new(false);
+        let (read, refused, took) = std::thread::scope(|scope| {
+            let seen = scope.spawn(|| {
+                let mut seen = false;
+                while !seen && !ended.load(std::sync::atomic::Ordering::Acquire) {
+                    seen = running();
+                }
+                seen
+            });
+            let started = Instant::now();
+            let refused = rig.tap(0, true);
+            let took = started.elapsed();
+            ended.store(true, std::sync::atomic::Ordering::Release);
+            (seen.join().unwrap(), refused, took)
+        });
+        if read {
+            break (refused, took);
+        }
+        look *= 2;
+        assert!(look < crate::git::LIMIT / 4, "nothing ever read the repo");
     };
     let asked = Instant::now();
     let mut left = running();
