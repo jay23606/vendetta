@@ -308,13 +308,12 @@ def keep(store, digest, first, args, real, outdir, stderr, began, seconds, check
     outputs = sorted({os.path.basename(t) for t in targets if os.path.dirname(t) == outdir})
     if not outputs or any(not os.path.isfile(os.path.join(outdir, n)) for n in outputs):
         return None
-    if edited([os.path.join(real, f) for f in files if not f.startswith(outdir + '/')], began):
-        return None
     rel = sorted({os.path.relpath(f, real) if f.startswith(real + '/') else f for f in files
                   if not (os.path.dirname(f) == outdir and os.path.basename(f) in outputs)})
     inputs = {'files': rel, 'env': sorted(env)}
     key = full_key(digest, first, inputs, real, check)
-    if not key:
+    # Looked at once they are hashed: an edit between the two would be in the key alone.
+    if not key or edited([os.path.join(real, f) for f in rel], began):
         return None
     entry = store / 'e' / key
     if not entry.exists():
