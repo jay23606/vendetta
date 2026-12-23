@@ -295,8 +295,8 @@ pub fn layered_with_unknown(
     Ok((text, config, unknown))
 }
 
-/// What of the shared `layer` the config `own` loads under, and why each other
-/// setting was left out ([`vendetta_protocol_rt::config::fitting`]).
+/// What of the shared `layer` the config `own`, which loads alone, loads under,
+/// and why each other setting was left out ([`vendetta_protocol_rt::config::fitting`]).
 pub fn fitting(own: &toml::Table, layer: toml::Table) -> (toml::Table, Vec<String>) {
     if loads(own, &layer).is_ok() {
         return (layer, Vec::new());
@@ -308,6 +308,7 @@ pub fn fitting(own: &toml::Table, layer: toml::Table) -> (toml::Table, Vec<Strin
         .map(|(path, value)| (path, value.clone()))
         .collect();
     vendetta_protocol_rt::config::fitting(toml::Table::new(), found, |layer| loads(own, layer))
+        .unwrap_or_default()
 }
 
 /// Whether the config `own` loads under the shared `layer`.

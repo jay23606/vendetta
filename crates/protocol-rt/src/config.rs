@@ -1,5 +1,7 @@
 //! Worker shared-layer configuration filtering and loading.
 
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Mutex;
 use vendetta_protocol::config::{ENFORCED, joined, merge, shared_path};
 use vendetta_protocol::shared_keys::{PLUGIN_CORE_KEYS, leaves};
@@ -94,10 +96,11 @@ fn layers(path: &std::path::Path, raw: &str) -> anyhow::Result<Option<Layers>> {
 
 /// The config file `raw` at `path` as plugin `plugin` takes it: `read`, the
 /// plugin's own parse and checks, over the file with the shared layer beside
-/// it. When that is refused, the plugin's shared keys `read` takes under this
+/// it. When that is refused, the shared settings `read` takes under this
 /// worker's own config stay, and each other is left out and logged, so a
-/// shared value never stops the plugin. A file refused with and without them
-/// gives its own error, as it reads alone.
+/// shared value never stops the plugin. When `read` refuses the worker's own
+/// config whatever is shared, no shared setting is blamed: the error is the
+/// file's own, as it reads alone. The search runs once per change of a file.
 pub fn read_plugin<T>(
     path: &std::path::Path,
     raw: &str,
@@ -107,7 +110,7 @@ pub fn read_plugin<T>(
     let Some((own, shared)) = layers(path, raw)? else {
         return read(raw);
     };
-    let mut shared = shareable(shared.unwrap_or_default());
+    let shared = shareable(shared.unwrap_or_default());
     let load = |shared: &toml::Table| {
         read(&toml::to_string(&layered(
             own.clone(),
@@ -122,12 +125,52 @@ pub fn read_plugin<T>(
         }
         Err(error) => error,
     };
-    let mut its_own = toml::Table::new();
+    let alone = read(raw).err();
+    let reader = (path, plugin, std::any::type_name_of_val(&read));
+    let seen = (raw, format!("{shared:?}"), format!("{error:#}"));
+    let fit = remembered(hash(&reader), hash(&seen), || {
+        let loads = |shared: &toml::Table| load(shared).map(drop);
+        let (base, its_own) = apart(shared.clone(), plugin, false);
+        fitting(base, its_own, loads).or_else(|| {
+            // The file is right alone: a setting outside the plugin's table is not.
+            let (base, all) = apart(shared.clone(), plugin, true);
+            alone.is_none().then(|| fitting(base, all, loads)).flatten()
+        })
+    });
+    if let Some((kept, ignored)) = fit
+        && let Ok(read) = load(&kept)
+    {
+        report(&shared_path, ignored);
+        return Ok(read);
+    }
+    Err(match alone {
+        None => error,
+        Some(alone) if fault(&alone) == fault(&error) => alone,
+        // Alone it may only lack what the shared layer gives it.
+        Some(alone) => anyhow::anyhow!("{error:#} (without the shared layer: {alone:#})"),
+    })
+}
+
+/// `shared` without the settings of `plugin`'s table, or with `all` without
+/// every one it may do without, and those settings. What the core reads of a
+/// plugin and the enforced keys stay.
+fn apart(mut shared: toml::Table, plugin: &str, all: bool) -> (toml::Table, Vec<Leaf>) {
+    let mut out = toml::Table::new();
+    if all {
+        for (key, value) in std::mem::take(&mut shared) {
+            if key == "plugins" || ENFORCED.contains(&key.as_str()) {
+                shared.insert(key, value);
+            } else {
+                out.insert(key, value);
+            }
+        }
+    }
     if let Some(table) = shared
         .get_mut("plugins")
         .and_then(|plugins| plugins.get_mut(plugin))
         .and_then(toml::Value::as_table_mut)
     {
+        let mut its_own = toml::Table::new();
         for (key, value) in std::mem::take(table) {
             if PLUGIN_CORE_KEYS.contains(&key.as_str()) {
                 table.insert(key, value);
@@ -135,28 +178,56 @@ pub fn read_plugin<T>(
                 its_own.insert(key, value);
             }
         }
+        let plugins = toml::Table::from_iter([(plugin.to_owned(), its_own.into())]);
+        out.insert("plugins".into(), plugins.into());
     }
     let mut found = Vec::new();
-    let mut at = vec!["plugins".to_owned(), plugin.to_owned()];
-    leaves(&its_own, &mut at, &mut found);
+    leaves(&out, &mut Vec::new(), &mut found);
     let found = found
         .into_iter()
         .map(|(path, value)| (path, value.clone()))
         .collect();
-    let (kept, ignored) = fitting(shared, found, |shared| load(shared).map(drop));
-    match load(&kept) {
-        Ok(read) => {
-            report(&shared_path, ignored);
-            Ok(read)
-        }
-        Err(_) => {
-            report(
-                &shared_path,
-                vec![format!("[plugins.{plugin}] with it: {error:#}")],
-            );
-            Err(read(raw).err().unwrap_or(error))
+    (shared, found)
+}
+
+/// What [`fitting`] found.
+type Fit = Option<(toml::Table, Vec<String>)>;
+
+/// `search`'s outcome for `reader`, again without a search while what it has
+/// `seen` is the same: a plugin may read its config every second.
+fn remembered(reader: u64, seen: u64, search: impl FnOnce() -> Fit) -> Fit {
+    static LAST: Mutex<BTreeMap<u64, (u64, Fit)>> = Mutex::new(BTreeMap::new());
+    let last = || LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((before, fit)) = last().get(&reader)
+        && *before == seen
+    {
+        return fit.clone();
+    }
+    let fit = search();
+    last().insert(reader, (seen, fit.clone()));
+    fit
+}
+
+fn hash(value: &impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// `error` without the lines and keys [`unread`] names, which differ between a
+/// file and the same settings merged and written again.
+fn fault(error: &anyhow::Error) -> String {
+    let text = format!("{error:#}");
+    let mut parts = text.split("line ");
+    let mut said = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let numbered = part.starts_with(|first: char| first.is_ascii_digit());
+        match part.split_once(": ").filter(|_| numbered) {
+            Some((_, why)) => said.push_str(why),
+            None => said.extend(["line ", part]),
         }
     }
+    said
 }
 
 /// Logs why each shared setting was `ignored`, once while the reasons stay the
@@ -167,6 +238,8 @@ fn report(shared: &std::path::Path, ignored: Vec<String>) {
     if *last != ignored {
         for reason in &ignored {
             eprintln!("{}: a shared setting ignored: {reason}", shared.display());
+            #[cfg(test)]
+            layer_tests::LOGGED.with_borrow_mut(|logged| logged.push(reason.clone()));
         }
         *last = ignored;
     }
@@ -175,14 +248,17 @@ fn report(shared: &std::path::Path, ignored: Vec<String>) {
 /// A setting's dotted path and its value.
 pub type Leaf = (Vec<String>, toml::Value);
 
-/// `base` with as many of `settings` as `loads` takes, and why each other was
-/// left out. Each is tried on top of those taken before it, then those left in
-/// pairs, for two only right together, until none more fits.
+/// `base` with as many of `settings`, which `loads` refuses together, as it
+/// takes, and why each other was left out. Each is tried on top of those taken
+/// before it, then those left in pairs, for two only right together, until none
+/// more fits. While nothing loads, `base` may need several of them at once: all
+/// but each one are tried instead. `None` when still nothing does, so `base` is
+/// what is wrong.
 pub fn fitting(
     base: toml::Table,
     settings: Vec<Leaf>,
     loads: impl Fn(&toml::Table) -> anyhow::Result<()>,
-) -> (toml::Table, Vec<String>) {
+) -> Option<(toml::Table, Vec<String>)> {
     let with = |taken: &toml::Table, more: &[&Leaf]| {
         let mut with = taken.clone();
         for (path, value) in more {
@@ -190,6 +266,7 @@ pub fn fitting(
         }
         with
     };
+    let mut sound = loads(&base).is_ok();
     let mut taken = base;
     let mut left = settings;
     loop {
@@ -203,7 +280,17 @@ pub fn fitting(
             !fits
         });
         if left.len() < before {
+            sound = true;
             continue;
+        }
+        if !sound {
+            let (index, with) = (0..left.len()).find_map(|index| {
+                let others: Vec<&Leaf> = left[..index].iter().chain(&left[index + 1..]).collect();
+                let with = with(&taken, &others);
+                loads(&with).is_ok().then_some((index, with))
+            })?;
+            (taken, left) = (with, vec![left.swap_remove(index)]);
+            break;
         }
         let pair = (0..left.len())
             .flat_map(|second| (0..second).map(move |first| (first, second)))
@@ -228,7 +315,7 @@ pub fn fitting(
             ))
         })
         .collect();
-    (taken, ignored)
+    Some((taken, ignored))
 }
 
 /// `value` at `path` in `table`, tables made on the way.
@@ -298,6 +385,16 @@ fn without_strings(message: &str) -> String {
 #[cfg(test)]
 mod layer_tests {
     use super::*;
+    use anyhow::Context;
+
+    thread_local! {
+        /// What [`report`] logged in this test.
+        pub static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn logged() -> Vec<String> {
+        LOGGED.with_borrow(Vec::clone)
+    }
 
     fn table(text: &str) -> toml::Table {
         toml::from_str(text).unwrap()
@@ -472,9 +569,109 @@ mod layer_tests {
         let settings = ["a", "b", "bad", "c"]
             .map(|key| (vec![key.to_owned()], toml::Value::Integer(1)))
             .to_vec();
-        let (kept, ignored) = fitting(toml::Table::new(), settings, loads);
+        let (kept, ignored) = fitting(toml::Table::new(), settings, loads).unwrap();
         assert_eq!(kept, table("a = 1\nb = 1\nc = 1\n"));
         assert_eq!(ignored, ["bad does not apply here: bad"]);
+    }
+
+    /// A plugin with a required `voice` and a checked `model`, which also reads
+    /// `icons`: its voice, and how often its file was read.
+    fn speech(path: &std::path::Path, own: &str, shared: &str) -> (anyhow::Result<String>, usize) {
+        let reads = std::cell::Cell::new(0);
+        let read = |text: &str| -> anyhow::Result<String> {
+            reads.set(reads.get() + 1);
+            let file = table(text);
+            let of = |table: &toml::Table, key: &str| {
+                let value = table.get(key).and_then(toml::Value::as_str);
+                value.map(str::to_owned)
+            };
+            let speech = file["plugins"]["voice-elevenlabs"].as_table().unwrap();
+            let voice = of(speech, "voice").context("missing field `voice`")?;
+            let language = of(speech, "language").context("missing field `language`")?;
+            anyhow::ensure!(of(speech, "model").as_deref() != Some("bad"), "Bad model");
+            anyhow::ensure!(voice != "bad", "Bad voice");
+            anyhow::ensure!(of(&file, "icons").as_deref() != Some("bad"), "Bad icons");
+            Ok(format!("{voice} {language}"))
+        };
+        std::fs::write(shared_path(path), shared).unwrap();
+        let raw = format!("[coordinator]\nurl = 'https://c'\n[plugins.voice-elevenlabs]\n{own}\n");
+        let voice = read_plugin(path, &raw, "voice-elevenlabs", read);
+        (voice, reads.get())
+    }
+
+    /// What of the shared layer a worker's own bad setting blames, and the error it gives.
+    #[test]
+    fn a_workers_own_mistake_is_named_and_never_logged_as_a_shared_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let error = |own: &str, shared: &str| speech(&path, own, shared).0.unwrap_err().to_string();
+        let both = "voice = 'mine'\nlanguage = 'en'\n";
+        // Nothing of the plugin's is shared.
+        let bad = format!("{both}model = 'bad'");
+        assert_eq!(error(&bad, "icons = 'text'\n"), "Bad model");
+        // Something is, and is fine.
+        let voice = "[plugins.voice-elevenlabs]\nvoice = 'v'\nlanguage = 'en'\n";
+        assert_eq!(error(&bad, voice), "Bad model");
+        // What the shared layer alone gives hides nothing.
+        let named = error("model = 'bad'", voice);
+        assert!(named.starts_with("Bad model"), "{named}");
+        assert_eq!(logged(), [""; 0]);
+    }
+
+    /// Two required settings of the shared layer stay when a third is bad, and a
+    /// bad one outside the plugin's table stops it no more than one inside.
+    #[test]
+    fn a_bad_shared_setting_costs_none_the_plugin_needs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let needed = "[plugins.voice-elevenlabs]\nvoice = 'v'\nlanguage = 'en'\n";
+        let (voice, _) = speech(&path, "", &format!("{needed}model = 'bad'\n"));
+        assert_eq!(voice.unwrap(), "v en");
+        assert_eq!(logged().len(), 1);
+        let own = "voice = 'mine'\nlanguage = 'en'";
+        let (voice, _) = speech(&path, own, "icons = 'bad'\n");
+        assert_eq!(voice.unwrap(), "mine en");
+        assert!(logged()[1].contains("icons does not apply here: Bad icons"));
+    }
+
+    /// Unchanged files are searched once, whether the search found something or not.
+    #[test]
+    fn a_plugin_that_reads_again_does_not_search_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let shared = "[plugins.voice-elevenlabs]\nvoice = 'v'\nlanguage = 'en'\n\
+                      transcription = 't'\neagerness = 'low'\n";
+        let (own, bad) = ("voice = 'mine'\nlanguage = 'en'", "model = 'bad'\n");
+        // All of it, the file alone, and what was found.
+        for (own, shared) in [
+            (own.to_owned(), format!("{shared}{bad}")),
+            (format!("{own}\n{bad}"), shared.to_owned()),
+        ] {
+            let (first, searched) = speech(&path, &own, &shared);
+            let (again, reads) = speech(&path, &own, &shared);
+            assert_eq!(first.is_ok(), again.is_ok());
+            assert!(searched > 5 && reads <= 3, "{searched}, then {reads}");
+        }
+        // A changed file is searched again.
+        let (voice, _) = speech(&path, own, shared);
+        assert_eq!(voice.unwrap(), "mine en");
+        let (voice, _) = speech(&path, own, &format!("{shared}{bad}"));
+        assert_eq!(voice.unwrap(), "mine en");
+    }
+
+    /// No pair of settings is tried on a base that is wrong itself.
+    #[test]
+    fn a_wrong_base_costs_no_search_of_pairs() {
+        let tries = std::cell::Cell::new(0);
+        let settings = (0..80)
+            .map(|key| (vec![format!("k{key}")], toml::Value::Integer(1)))
+            .collect();
+        let found = fitting(toml::Table::new(), settings, |_| {
+            tries.set(tries.get() + 1);
+            anyhow::bail!("its own")
+        });
+        assert!(found.is_none());
+        assert!(tries.get() <= 2 * 80 + 1, "{}", tries.get());
     }
 
     #[test]
