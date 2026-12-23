@@ -370,7 +370,6 @@ fn execute_deliver_prompt(
         if !gate.begin() {
             return fail("Plugin is stopping".into());
         }
-        let agent_id = live_agent.id.clone();
         match worker_request(
             actions,
             &PluginPrompt {
@@ -393,7 +392,6 @@ fn execute_deliver_prompt(
                     thread_id,
                     message_id,
                     conversation_key: target_key.to_owned(),
-                    agent_id,
                     baseline_cursor,
                     prompt_hash: Some(prompt_hash),
                     prompt_before,
