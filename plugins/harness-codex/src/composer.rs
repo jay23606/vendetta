@@ -300,3 +300,24 @@ fn starts(rows: &[String], mark: &str, text: &str) -> usize {
         0
     }
 }
+
+fn text(cells: &[Cell]) -> String {
+    let text: String = cells.iter().map(|cell| cell.text).collect();
+    text.trim_end().to_owned()
+}
+
+/// Whether `line` is one of the rules around the composer.
+pub(crate) fn ruled(line: &str) -> bool {
+    let line = line.trim();
+    line.chars().count() > 1 && line.replace(RULE, "").is_empty()
+}
+
+/// `text` without its spaces, which wrapping changes, and what has no cell of
+/// its own.
+pub(crate) fn solid(text: &str) -> String {
+    let shown = |c: &char| !c.is_whitespace() && c.width().is_some_and(|width| width > 0);
+    text.chars().filter(shown).collect()
+}
+
+#[cfg(test)]
+pub(crate) mod tests;
