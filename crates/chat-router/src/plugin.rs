@@ -30,8 +30,10 @@ pub fn load<T: DeserializeOwned>(explicit: Option<PathBuf>, plugin: &str) -> Res
         return parse("", plugin);
     }
     let raw = std::fs::read_to_string(&path).with_context(|| format!("Read {}", path.display()))?;
-    let raw = vendetta_protocol_rt::config::layered_text(&path, &raw)?;
-    parse(&raw, plugin).with_context(|| format!("Parse {}", path.display()))
+    let text = vendetta_protocol_rt::config::layered_text(&path, &raw)?;
+    read(&text, plugin).map_err(|(table, error)| {
+        vendetta_protocol_rt::config::misread(&error, &table, &path, &raw, &text)
+    })
 }
 
 /// Reads `[plugins.NAME]` and `[master]` from a config file's text; every
@@ -39,9 +41,22 @@ pub fn load<T: DeserializeOwned>(explicit: Option<PathBuf>, plugin: &str) -> Res
 /// only the core reads but `secret_approvals`
 /// ([`vendetta_protocol::config::hidden_from_plugin`]).
 pub fn parse<T: DeserializeOwned>(raw: &str, plugin: &str) -> Result<Loaded<T>> {
-    let mut file: toml::Table = toml::from_str(raw)?;
+    read(raw, plugin).map_err(|(table, error)| match table.as_str() {
+        "" => vendetta_protocol_rt::config::unread(&error, raw),
+        _ => anyhow::Error::from(error).context(format!("[{table}]")),
+    })
+}
+
+/// [`parse`], its error with the dotted table it is in: none when `raw` is no TOML.
+fn read<T: DeserializeOwned>(
+    raw: &str,
+    plugin: &str,
+) -> Result<Loaded<T>, (String, toml::de::Error)> {
+    let mut file: toml::Table = toml::from_str(raw).map_err(|error| (String::new(), error))?;
     let master = match file.remove("master") {
-        Some(master) => master.try_into().context("[master]")?,
+        Some(master) => master
+            .try_into()
+            .map_err(|error| ("master".to_owned(), error))?,
         None => Master::default(),
     };
     let settings = match file
@@ -56,7 +71,7 @@ pub fn parse<T: DeserializeOwned>(raw: &str, plugin: &str) -> Result<Loaded<T>> 
             Some(
                 table
                     .try_into()
-                    .with_context(|| format!("[plugins.{plugin}]"))?,
+                    .map_err(|error| (format!("plugins.{plugin}"), error))?,
             )
         }
         None => None,

@@ -1,5 +1,6 @@
 //! Worker shared-layer configuration filtering and loading.
 
+use toml::de::DeTable;
 use vendetta_protocol::config::{ENFORCED, joined, merge, shared_path};
 
 /// `shared`, a `shared.toml` as read, with only what the shared layer may
@@ -97,6 +98,90 @@ pub fn unread(error: &toml::de::Error, text: &str) -> anyhow::Error {
         }
         None => anyhow::anyhow!(why),
     }
+}
+
+/// Why the config file at `path` was not read as asked, in its table `within` (dotted; empty
+/// for the whole file). `raw` is that file's text and `read` the one parsed: the same, or what
+/// [`layered_text`] makes of it. It names the file and the line that set the key, the file's
+/// own before the shared layer's, since the merged text is in neither; no line when neither
+/// sets it.
+pub fn misread(
+    error: &toml::de::Error,
+    within: &str,
+    path: &std::path::Path,
+    raw: &str,
+    read: &str,
+) -> anyhow::Error {
+    let parse = |path: &std::path::Path| format!("Parse {}", path.display());
+    let spanned = error.span().filter(|_| within.is_empty());
+    let key = match spanned {
+        Some(_) if raw == read => return unread(error, raw).context(parse(path)),
+        Some(span) => key_at(read, span.start),
+        None => key_in(error, within),
+    };
+    let why = without_strings(error.message());
+    let shared_path = shared_path(path);
+    let shared = (raw != read)
+        .then(|| std::fs::read_to_string(&shared_path).ok())
+        .flatten();
+    for (path, text) in [(path, Some(raw)), (&shared_path, shared.as_deref())] {
+        if let Some(line) = text.and_then(|text| line_of(text, &key)) {
+            return anyhow::anyhow!("line {line}, {key}: {why}").context(parse(path));
+        }
+    }
+    let key = if key.is_empty() { key } else { key + ": " };
+    anyhow::anyhow!("{key}{why}").context(parse(path))
+}
+
+/// The dotted key a value's `error` names below `within`: a parsed table has no lines.
+fn key_in(error: &toml::de::Error, within: &str) -> String {
+    let said = error.to_string();
+    let below = said
+        .rsplit_once("\nin `")
+        .and_then(|(_, key)| key.trim_end().strip_suffix('`'));
+    // The table is named, not its key that is not known.
+    let unknown = error
+        .message()
+        .strip_prefix("unknown field `")
+        .and_then(|rest| rest.split('`').next());
+    [Some(within).filter(|key| !key.is_empty()), below, unknown]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// The dotted key whose name or value holds `offset` of `text`; empty for none.
+fn key_at(text: &str, offset: usize) -> String {
+    fn find(table: &DeTable<'_>, offset: usize) -> Option<String> {
+        table.iter().find_map(|(key, value)| {
+            let name = key.get_ref();
+            let below = value.get_ref().as_table();
+            match below.and_then(|table| find(table, offset)) {
+                Some(below) => Some(format!("{name}.{below}")),
+                None => (key.span().contains(&offset) || value.span().contains(&offset))
+                    .then(|| name.to_string()),
+            }
+        })
+    }
+    DeTable::parse(text)
+        .ok()
+        .and_then(|table| find(table.get_ref(), offset))
+        .unwrap_or_default()
+}
+
+/// The line of `text` that sets the dotted `key`.
+fn line_of(text: &str, key: &str) -> Option<usize> {
+    fn find(table: &DeTable<'_>, wanted: &str) -> Option<usize> {
+        table.iter().find_map(
+            |(key, value)| match wanted.strip_prefix(key.get_ref().as_ref())? {
+                "" => Some(key.span().start),
+                rest => find(value.get_ref().as_table()?, rest.strip_prefix('.')?),
+            },
+        )
+    }
+    let at = find(DeTable::parse(text).ok()?.get_ref(), key)?;
+    Some(text.bytes().take(at).filter(|byte| *byte == b'\n').count() + 1)
 }
 
 /// The key `line` sets, when it is sure to be one: bare, with a value after it. A token
@@ -256,6 +341,33 @@ mod layer_tests {
             layered_text(&path, "icons = 'auto'\n").unwrap(),
             "icons = 'auto'\n"
         );
+        // A value the merged text has wrong is named where it is set.
+        #[derive(Debug, serde::Deserialize)]
+        #[allow(dead_code)]
+        struct Typed {
+            icons: bool,
+        }
+        let own = "[coordinator]\nurl = 'https://c'\n\n[launch]\nicons = 'x'\n";
+        for (own, place) in [
+            (
+                format!("\nicons = 'hunter2'\n{own}"),
+                "config.toml: line 2, ",
+            ),
+            (own.to_owned(), "shared.toml: line 1, "),
+        ] {
+            let text = layered_text(&path, &own).unwrap();
+            assert_ne!(text, own);
+            let spanned = toml::from_str::<Typed>(&text).unwrap_err();
+            let spanless = toml::Value::Table(table(&text))
+                .try_into::<Typed>()
+                .unwrap_err();
+            assert!(spanned.span().is_some() && spanless.span().is_none());
+            for error in [spanned, spanless] {
+                let said = format!("{:#}", misread(&error, "", &path, &own, &text));
+                assert!(said.contains(&format!("{place}icons: ")), "{said}");
+                assert!(!said.contains("hunter2"), "{said}");
+            }
+        }
         std::fs::write(shared_path(&path), "icons = [").unwrap();
         assert!(layered_text(&path, raw).is_err());
         std::fs::remove_dir_all(&dir).unwrap();

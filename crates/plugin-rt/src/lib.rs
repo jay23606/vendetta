@@ -83,10 +83,9 @@ fn load_with<T>(
         return Ok(parse("")?);
     }
     let raw = std::fs::read_to_string(&path).with_context(|| format!("Read {}", path.display()))?;
-    let raw = vendetta_protocol_rt::config::layered_text(&path, &raw)?;
-    parse(&raw)
-        .map_err(|error| vendetta_protocol_rt::config::unread(&error, &raw))
-        .with_context(|| format!("Parse {}", path.display()))
+    let text = vendetta_protocol_rt::config::layered_text(&path, &raw)?;
+    parse(&text)
+        .map_err(|error| vendetta_protocol_rt::config::misread(&error, "", &path, &raw, &text))
 }
 
 /// The config file, read for one plugin's table.
@@ -337,6 +336,20 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
+        // Its error names the line that is wrong, though a key was left out.
+        for (wrong, line) in [
+            ("other = 1", "other: unknown"),
+            ("name = 5", "name: invalid"),
+        ] {
+            let raw = format!("icons = 'text'\n[plugins.mine]\nsource = 'shipped'\n{wrong}\n");
+            std::fs::write(&path, raw).unwrap();
+            let error = plugin_table::<Settings>(Some(&path), "mine").err().unwrap();
+            let error = format!("{error:#}");
+            assert!(
+                error.contains(&format!("config.toml: line 4, plugins.mine.{line}")),
+                "{error}"
+            );
+        }
         std::fs::write(
             &path,
             "[plugins.mine]\nname = 'b'\nsource = 'shipped'\ncommit = '0123'\n\
