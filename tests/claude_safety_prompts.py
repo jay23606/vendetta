@@ -29,6 +29,7 @@ import owned_worker  # noqa: E402
 from fixtures import tmux_end  # noqa: E402
 import tmux_control  # noqa: E402
 from fixtures import anthropic_model, build  # noqa: E402
+from fixtures import claude_keys  # noqa: E402
 from fixtures.waiting import wait  # noqa: E402
 from fixtures import git_env  # noqa: E402
 
@@ -41,10 +42,11 @@ AGAIN = 'Make exactly the same call again'
 
 
 def removal(name):
-    """A removal Claude can't follow, inside the project; it leaves a mark once it ran.
+    """A removal Claude can't follow, inside the project; it leaves a mark once it ran, and
+    the shell, which the next call goes on in, where it began.
     `held-child` then goes on until the test ends it."""
     held = ' && until [ -e ../go.txt ]; do sleep 0.1; done' if name == 'held-child' else ''
-    return {'command': f'cd {name} && rm -rf * && echo {name} >> ../ran.txt{held}', 'description': 'Owned fixture'}
+    return {'command': f'cd {name} && rm -rf * && echo {name} >> ../ran.txt{held} && cd ..', 'description': 'Owned fixture'}
 
 
 # Each prompt: the calls the main loop makes, then what it says.
@@ -223,7 +225,8 @@ def main():
                       lambda: f"The subagent's dialog does not reach the owner: {claude('ruled')}\n{screen('ruled')}", timeout=60)
         [approval] = call('read_agent_approval', {'id': asking['id']})['approvals']
         assert 'held-child' in json.dumps(approval) and approval['agent'] == 'Owned sheets', approval
-        wait(lambda: DIALOG in screen('ruled'), lambda: f'No dialog in the terminal:\n{screen("ruled")}')
+        claude_keys.taken(lambda: screen('ruled'), lambda key: tmux('send-keys', '-t', targets['ruled'], key),
+                          lambda: f'The dialog took no key:\n{screen("ruled")}')
         tmux('send-keys', '-t', targets['ruled'], '1')
         wait(lambda: 'held-child' in ran('ruled'), lambda: f'The allowed call did not run: {ran("ruled")}\n{screen("ruled")}', timeout=60)
         wait(lambda: not state('approval', 'ruled'), lambda: f'A call that runs still reads as asking: {claude("ruled")}\n{screen("ruled")}')
