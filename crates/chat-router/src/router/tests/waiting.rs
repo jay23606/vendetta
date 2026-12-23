@@ -1,5 +1,6 @@
 //! What waits for an agent that ends elsewhere: the app's Stop, a restart, or an exit of its own.
 
+use super::albums::quiet_album;
 use super::delivery_timeouts::age_pending_delivery;
 use super::question_menus::sent_prompts;
 use super::voice_notes::gated;
@@ -323,6 +324,54 @@ fn an_album_sent_over_a_restart_goes_to_the_new_process() {
     }
 }
 
+/// So does one still collected as the restart completes: begun before it or
+/// between its two processes, in the agent's chat or the Master's root chat.
+#[test]
+fn an_album_collected_over_a_restart_goes_to_the_new_process() {
+    for case in 0..8 {
+        let (root, between, seen_earlier) = (case & 1 != 0, case & 2 != 0, case & 4 != 0);
+        let case = format!("root={root} between={between} seen_earlier={seen_earlier}");
+        let (_directory, harness, mut router) = platform_fixture("running", true);
+        if root {
+            configure_master(&harness, &mut router);
+            router.configure_master_start(true);
+        }
+        router.tick().unwrap();
+        let chat = if root {
+            destination(None)
+        } else {
+            router.state.topics[0].destination.clone().unwrap()
+        };
+        let mut album = rich_update(1, chat);
+        album.message_id = Some("1".into());
+        album.text = Some("the album".into());
+        album.media_group_id = Some("album".into());
+        if !between {
+            router.collect_album(&album).unwrap();
+        }
+        ending(&harness, "restarted");
+        router.tick().unwrap();
+        exited(&harness);
+        if between {
+            router.collect_album(&album).unwrap();
+        }
+        runs_again(&harness);
+        if seen_earlier {
+            router.tick().unwrap();
+        }
+        assert_eq!(router.albums.len(), 1, "{case}");
+        quiet_album(&mut router);
+        for _ in 0..3 {
+            router.tick().unwrap();
+        }
+        let sent = sent_prompts(&harness);
+        assert_eq!(sent.len(), 1, "{case} {:?}", sent_text(&harness));
+        assert!(sent[0].contains("the album"), "{case} {sent:?}");
+        assert!(resume_calls(&harness).is_empty(), "{case}");
+        assert_eq!(master_launch_count(&harness), 0, "{case}");
+    }
+}
+
 /// The root chat starts no Master while the Master's restart brings it back.
 #[test]
 fn a_root_message_waits_for_a_restarting_master() {
@@ -449,17 +498,55 @@ fn an_agent_that_outlives_a_stop_takes_messages_and_another_stop() {
     assert_eq!(harness.lock().lifecycle, ["terminated"]);
 }
 
-/// A restart whose resume failed: what waited restores the conversation.
+/// A restart that did not resume the conversation: what waited restores it, at
+/// once when the worker says so, else after a while.
 #[test]
 fn what_waits_for_a_restart_that_never_comes_back_restores_the_conversation() {
-    let (_directory, harness, mut router) = waiting(true, &["first"]);
-    ending(&harness, "restarted");
+    for said_so in [true, false] {
+        let (_directory, harness, mut router) = waiting(true, &["first"]);
+        ending(&harness, "restarted");
+        router.tick().unwrap();
+        exited(&harness);
+        if said_so {
+            harness.lock().ended.insert("process-a".into(), "unresumed");
+        } else {
+            router.lost_wait = Duration::ZERO;
+        }
+        for _ in 0..4 {
+            router.tick().unwrap();
+        }
+        assert_eq!(sent_prompts(&harness), ["first"], "{said_so}");
+        assert_eq!(resume_calls(&harness).len(), 1, "{said_so}");
+    }
+}
+
+/// Nor does what comes after such a restart wait for a process nobody starts: a
+/// message, and a voice note transcribed meanwhile.
+#[test]
+fn a_message_after_a_restart_that_failed_restores_the_conversation() {
+    let (_directory, harness, mut router) = platform_fixture("running", true);
+    router.tick().unwrap();
     exited(&harness);
-    router.lost_wait = Duration::ZERO;
-    for _ in 0..4 {
+    harness.lock().ended.insert("process-a".into(), "unresumed");
+    router.tick().unwrap();
+    say(&harness, &router, 1, "resume it");
+    for _ in 0..3 {
         router.tick().unwrap();
     }
-    assert_eq!(sent_prompts(&harness), ["first"]);
+    assert_eq!(sent_prompts(&harness), ["resume it"]);
+    assert_eq!(resume_calls(&harness).len(), 1);
+    assert_eq!(said(&harness, "Held: "), 0);
+
+    let (_directory, harness, mut router, gate) = transcribing();
+    exited(&harness);
+    harness.lock().ended.insert("process-a".into(), "unresumed");
+    gate.store(true, Ordering::SeqCst);
+    settle_voice(&mut router).unwrap();
+    for _ in 0..4 {
+        router.tick().unwrap();
+        let _ = settle_voice(&mut router);
+    }
+    assert_eq!(sent_prompts(&harness), ["spoken", "behind it"]);
     assert_eq!(resume_calls(&harness).len(), 1);
 }
 

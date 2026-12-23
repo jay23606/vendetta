@@ -250,6 +250,16 @@ pub enum EndedBy {
     Stopped,
     /// A restart: its conversation goes on in a new process.
     Restarted,
+    /// A restart that did not bring its conversation back: what was sent to it
+    /// may restore that.
+    Unresumed,
+}
+
+impl EndedBy {
+    /// Whether a restart did, so what was sent to it is still for its conversation.
+    pub fn restart(self) -> bool {
+        matches!(self, Self::Restarted | Self::Unresumed)
+    }
 }
 
 /// Whether `previous` exited and `current` replaced it.

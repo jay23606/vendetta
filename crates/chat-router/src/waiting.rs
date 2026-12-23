@@ -70,11 +70,30 @@ impl Router {
         since.is_some_and(|since| since.elapsed() < self.lost_wait)
     }
 
+    /// Whether a restart ended `process`, also one that did not resume it.
+    pub(super) fn ended_by_restart(&mut self, process: &str) -> bool {
+        self.control
+            .process_gone(process)
+            .ended
+            .is_some_and(EndedBy::restart)
+    }
+
+    /// Whether a chat bound to the conversation and process `before` is bound to
+    /// `now` only since a restart replaced that process.
+    pub(super) fn replaced_by_restart(
+        &mut self,
+        before: &Option<(String, String)>,
+        now: &Option<(String, String)>,
+    ) -> bool {
+        matches!((before, now), (Some((key, process)), Some((same, _)))
+            if key == same && self.ended_by_restart(process))
+    }
+
     /// An album bound to a process that a restart replaced since, bound to the
     /// new one instead; none for any other input, or before that one is listed.
     pub(super) fn over_restart(&mut self, update: &Incoming) -> Option<Incoming> {
         let (key, process) = update.album_target.as_ref()?;
-        if self.control.process_gone(process).ended != Some(EndedBy::Restarted) {
+        if !self.ended_by_restart(process) {
             return None;
         }
         let agents = self.discover().ok()?;
@@ -315,7 +334,7 @@ impl Router {
             return Lost::Drop("The agent was stopped.");
         }
         let restarted = gone.ended == Some(EndedBy::Restarted);
-        let carried = after_exit || restarted;
+        let carried = after_exit || gone.ended.is_some_and(EndedBy::restart);
         let replaced = listed.filter(|agent| agent.process_key != process);
         if let Some(agent) = replaced.filter(|_| alone) {
             return if carried {
@@ -328,7 +347,7 @@ impl Router {
         }
         // A restart resumes the conversation itself: a second resume would compete.
         if gone.gone && listed.is_none() && !restarted {
-            return if after_exit {
+            return if carried {
                 Lost::Send
             } else {
                 Lost::Drop("The agent exited before what waited here could go.")

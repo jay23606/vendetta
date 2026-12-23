@@ -377,13 +377,12 @@ impl Router {
         // the same one is listed from another worker's side now.
         if let Ok(fresh) = &fresh
             && fresh.process_key != agent.1
-            && (self.same_process(&fresh.process_key, &agent.1)
-                || self.control.process_gone(&agent.1).ended == Some(EndedBy::Restarted))
+            && (self.same_process(&fresh.process_key, &agent.1) || self.ended_by_restart(&agent.1))
         {
             agent = identity(fresh);
         }
-        // A restart is ending the agent, or brings the new one: it waits as it
-        // came, to be transcribed again once it goes.
+        // A restart is ending the agent, or brings the new one, or failed to: it
+        // waits as it came, to be transcribed again once it goes.
         let index = self
             .state
             .topics
@@ -393,7 +392,10 @@ impl Router {
             && self.holds_behind_approval(index, &update)
             && match &fresh {
                 Ok(fresh) => fresh.process_key == agent.1 && waiting::stopping(fresh),
-                Err(_) => self.restarting(index),
+                Err(_) => {
+                    self.restarting(index)
+                        || self.control.process_gone(&agent.1).ended == Some(EndedBy::Unresumed)
+                }
             }
         {
             return self.hold_for_exit(&update, key, &agent.1);
