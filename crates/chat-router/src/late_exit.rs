@@ -106,6 +106,10 @@ impl Router {
             };
             self.active()?;
             let key = self.state.topics[index].conversation_key.clone();
+            // The stop held back the deletion asked for elsewhere: look again.
+            if self.local_deletions.contains(&key) {
+                self.deletions_settled(false);
+            }
             // Resumed elsewhere meanwhile: nothing here may touch the new run.
             let running = agents.iter().find(|agent| agent.conversation_key == key);
             if delete {

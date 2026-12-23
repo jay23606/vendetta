@@ -467,3 +467,29 @@ fn the_masters_chat_does_not_promise_to_hold_messages() {
     assert_eq!(said(&harness, "The agent is still stopping. Nothing"), 1);
     assert!(router.held_prompts.is_empty());
 }
+
+/// The deletion asked for elsewhere waits for the stop, not for the next event.
+#[test]
+fn a_chat_deleted_elsewhere_while_its_agent_stops_goes_after_the_exit() {
+    for command in ["/stop", "/delete"] {
+        let (_directory, harness, mut router) = stopping(command);
+        let inbox = Arc::new(crate::inbox::Inbox::default());
+        router.set_inbox(inbox.clone());
+        local_request(&mut router, &harness, DeletionState::Ready);
+        {
+            let mut h = harness.lock();
+            h.history.clear();
+            h.gone.0 = true;
+        }
+        // The listing still shows the process.
+        let _ = router.tick();
+        assert!(!router.state.topics[0].deleted, "{command}");
+        harness.lock().agents.clear();
+        inbox.push(vendetta_protocol::Event::Agents);
+        for _ in 0..3 {
+            let _ = router.tick();
+        }
+        assert!(router.state.topics[0].deleted, "{command}");
+        assert_eq!(harness.lock().deleted_topics.len(), 1, "{command}");
+    }
+}
