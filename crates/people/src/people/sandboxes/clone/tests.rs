@@ -737,6 +737,29 @@ fn a_long_log_hides_no_commit() {
     assert_eq!(unpushed, all(&world.repo));
 }
 
+/// In the image's UTF-8 locale a log's line that is not UTF-8 is no text.
+#[test]
+fn a_commit_in_another_encoding_is_read() {
+    let world = World::new();
+    let message = world.repo.join("../message").display().to_string();
+    std::fs::write(&message, b"caf\xe9\n").unwrap();
+    let mine = ["commit", "--quiet", "--allow-empty", "-F", &message];
+    git(&world.repo, &mine);
+    git(&world.repo, &["tag", "backup"]);
+    git(&world.repo, &["reset", "--quiet", "--hard", "HEAD~1"]);
+    let output = owners("/bin/sh")
+        .args(["-c", READ, "sh"])
+        .arg(&world.repo)
+        .arg("folder")
+        .env("LC_ALL", "C.UTF-8")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let said = String::from_utf8(output.stdout).unwrap();
+    let unpushed = holds(&said).unwrap().unwrap().loose.unpushed;
+    assert_eq!(unpushed, all(&world.repo));
+}
+
 /// It has what was resolved in it, whatever git calls the step.
 #[test]
 fn a_merge_that_a_rebase_made_is_read() {

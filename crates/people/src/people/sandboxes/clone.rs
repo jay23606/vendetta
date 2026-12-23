@@ -76,8 +76,8 @@ const INSIDE: &str = "export PATH=/usr/bin:/bin HOME=/dev/null XDG_CONFIG_HOME=/
 /// `.git` beside them, are nobody's to call nothing, and neither is a
 /// repository git cannot read whole.
 const READ: &str = r#"cd "$1" && here=$(pwd -P) || exit 1
-# Its own repository alone: git takes the one above for a damaged one.
-export GIT_CEILING_DIRECTORIES="${here%/*}"
+# Its own repository alone: git takes the one above for a damaged one. And any byte is text, in any encoding.
+export GIT_CEILING_DIRECTORIES="${here%/*}" LC_ALL=C
 if ! [ -e .git ]; then
   t=.vendetta-clone.whole
   if [ -e "$t" ]; then
