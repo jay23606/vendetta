@@ -118,9 +118,12 @@ pub fn route(control: &mut Control, name: &str, args: &Value) -> Result<Option<V
             );
             return Ok(Some(listing));
         }
-        // Another worker's conversation is unknown here, never gone.
+        // Another worker's conversation is unknown here, never gone, while
+        // this host is of the fleet.
         anyhow::ensure!(
-            name != "list_history" || named_elsewhere(args).is_empty(),
+            name != "list_history"
+                || named_elsewhere(args).is_empty()
+                || !vendetta_projects::projects::registry::coordinated(),
             "worker_unreachable: its worker is reached through the coordinator, and this host is not linked to it"
         );
         return Ok(None);
@@ -700,7 +703,7 @@ fn named_elsewhere(args: &Value) -> Vec<String> {
 /// worker, which finds one of any age while its transcript is kept, where the
 /// fleet's listings hold only each worker's newest journals of the week. A
 /// worker that cannot be asked fails the call: its conversation is unknown,
-/// never gone.
+/// never gone. For one that left the fleet the coordinator answers: none.
 fn named_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Result<Value> {
     let mut listing = control.call_inner("list_history", args.clone())?;
     let names: HashMap<String, String> = enrolled().into_iter().collect();
@@ -762,38 +765,47 @@ pub(crate) fn sweep_pictures(
 /// live or recorded at any age; `None` when that is not certain.
 pub(crate) fn held(control: &mut Control, live: &Live, keys: &[String]) -> Option<HashSet<String>> {
     let worker = worker_identity(keys.first()?).map(|(id, _)| id);
-    let running = match worker {
-        None => live.here.as_ref()?,
-        Some(id) => match live.elsewhere.get(id) {
-            Some(running) => running,
-            // One that left the fleet has none any more.
-            None => return (!live.fleet.as_ref()?.contains(id)).then(HashSet::new),
-        },
-    };
     let args = json!({"conversation_keys": keys});
-    let listing = match worker {
-        None => control.call_inner("list_history", args),
-        Some(_) => named_history(control, &link()?, &args),
+    let listing = match (worker, link()) {
+        (None, _) => control.call_inner("list_history", args),
+        // One that left the fleet has none: the coordinator says so.
+        (Some(_), Some(link)) => named_history(control, &link, &args),
+        (Some(_), None) if vendetta_projects::projects::registry::coordinated() => return None,
+        // This worker left it.
+        (Some(_), None) => return Some(HashSet::new()),
     }
     .ok()?;
-    (listing["incomplete"] != true).then(|| {
+    if listing["incomplete"] == true {
+        return None;
+    }
+    let running = match worker {
+        None => live.here.as_ref()?.clone(),
+        Some(id) => match live.elsewhere.as_ref()?.get(id) {
+            Some(running) => running.as_ref()?.clone(),
+            // Answered for, yet not listed: it left the fleet, unless it was
+            // linked only since.
+            None if others_agents()?.contains_key(id) => return None,
+            None => HashSet::new(),
+        },
+    };
+    Some(
         conversations_in(&listing["entries"])
             .chain(conversations_in(&listing["recorded"]))
-            .chain(running.iter().cloned())
-            .collect()
-    })
+            .chain(running)
+            .collect(),
+    )
 }
 
-/// The live conversations everywhere, and who may have others.
+/// The live conversations everywhere.
 pub(crate) struct Live {
     /// This worker's with its sandboxes'; `None` when they could not be listed.
     here: Option<HashSet<String>>,
-    /// Each other worker's that answered, by its id.
-    elsewhere: HashMap<String, HashSet<String>>,
-    /// The other workers of the fleet, by id, whether or not they answered;
-    /// `None` while that is not known.
-    fleet: Option<HashSet<String>>,
+    elsewhere: Option<OthersAgents>,
 }
+
+/// Each linked worker's live conversations by its id, `None` for one that
+/// could not list them.
+type OthersAgents = HashMap<String, Option<HashSet<String>>>;
 
 /// The live conversations everywhere: one that just started may be in no
 /// history yet.
@@ -802,30 +814,24 @@ pub(crate) fn live_agents(control: &mut Control) -> Live {
         .call_inner("list_agents", json!({}))
         .ok()
         .map(|listing| conversations_in(&listing["agents"]).collect());
-    let listed = link().map(|link| listed(&link, "list_agents", &json!({})));
-    // Read after the listing: a worker that joined since the last sync is in
-    // the coordinator's answer alone, one not linked now in the sync alone.
-    let mut fleet = vendetta_projects::projects::registry::fleet_workers();
-    let mut elsewhere = HashMap::new();
-    match listed {
-        Some(Ok((answered, failed))) => {
-            if let Some(fleet) = &mut fleet {
-                fleet.extend(failed.into_iter().map(|worker| worker.id));
-            }
-            for (id, _, listing) in answered {
-                elsewhere.insert(id, conversations_in(&listing["agents"]).collect());
-            }
-        }
-        Some(Err(_)) => fleet = None,
-        // Without a link, only a worker that joined no coordinator can tell.
-        None if vendetta_projects::projects::registry::coordinated() => fleet = None,
-        None => {}
-    }
     Live {
         here,
-        elsewhere,
-        fleet,
+        elsewhere: others_agents(),
     }
+}
+
+/// The other workers' live conversations; `None` when the coordinator did
+/// not answer.
+fn others_agents() -> Option<OthersAgents> {
+    let (answered, failed) = listed(&link()?, "list_agents", &json!({})).ok()?;
+    let failed = failed.into_iter().map(|worker| (worker.id, None));
+    Some(
+        answered
+            .into_iter()
+            .map(|(id, _, listing)| (id, Some(conversations_in(&listing["agents"]).collect())))
+            .chain(failed)
+            .collect(),
+    )
 }
 
 /// The keys of the conversations a listing's `entries` are of.

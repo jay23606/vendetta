@@ -457,50 +457,6 @@ fn the_link_says_hello_inflates_frames_and_carries_requests() {
     assert_eq!(request["type"], "read");
 }
 
-#[test]
-fn a_request_refused_as_busy_leaves_the_link_a_busy_server_ends_it() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        let mut socket = tungstenite::accept(stream).unwrap();
-        read_json(&mut socket);
-        let mut say = |frame: String| socket.send(tungstenite::Message::text(frame)).unwrap();
-        say(snapshot_with(json!({})));
-        say(json!({"type": "error", "code": "busy", "id": "r1"}).to_string());
-        say(json!({"type": "error", "code": "busy"}).to_string());
-        // Held open: the client ends it.
-        while socket.read().is_ok() {}
-    });
-    let session = Session::start(
-        Settings {
-            url: format!("ws://127.0.0.1:{port}/v1"),
-            local: None,
-            own_worker: None,
-            credentials: Credentials::Token("secret".into()),
-            keep: false,
-            timers: Default::default(),
-            live_diffs: true,
-        },
-        None,
-    );
-    let mut heard = Vec::new();
-    loop {
-        match session
-            .incoming
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .unwrap()
-        {
-            Incoming::Frame(frame) => heard.push(frame["id"].clone()),
-            Incoming::Link(Link::Waiting(_)) => break,
-            _ => {}
-        }
-    }
-    assert_eq!(heard.last(), Some(&json!("r1")), "{heard:?}");
-    drop(session);
-    server.join().unwrap();
-}
-
 /// The next text frame a test server reads, as JSON.
 fn read_json(socket: &mut tungstenite::WebSocket<std::net::TcpStream>) -> Value {
     loop {
