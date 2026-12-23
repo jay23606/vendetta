@@ -532,7 +532,7 @@ tracks that call it.
     found and fixed: `/run/vendetta-link` made at a guest's boot (`/run` is a tmpfs there);
     the link's reporter in a VM is the guest agent's child (`report::is_reporter`); a VM
     clone volume's empty `lost+found`; a host's worker had no tmux terminal and no Claude
-    Mod; a loopback `[coordinator] url` given to a host as its gateway, which passt maps to
+    Mod; a loopback `[coordinator] url` given to a host as an address passt maps to
     loopback; `host create`'s steps shorter than a poll. `create_agent` right after a sandbox or host
     links waits for its terminal (#137). On a `vm` host, a container sandbox, its image
     copied in from the parent with `podman save` and `load` (#145).

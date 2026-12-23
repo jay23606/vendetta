@@ -1544,6 +1544,35 @@ fn a_held_poll_ends_with_its_time_its_session_its_connection_or_a_suspended_clau
     assert!(host.held.is_none() && host.fresh());
     assert!(!host.pending.as_ref().unwrap().dispatched);
 }
+/// A turn may be over in the Mod while this helper still reads it running: the
+/// command then runs at once there, and outlasts what a prompt is given.
+#[test]
+fn a_slash_command_has_its_time_in_a_running_turn_too_and_says_how_long() {
+    for (state, text, time) in [
+        (State::Idle, "/compact", SLASH_TIME),
+        (State::Running, "/compact", SLASH_TIME),
+        (State::Running, "synthetic", COMMAND_TIME),
+    ] {
+        let fixture = SocketFixture::new();
+        let mut host = host();
+        host.hook = fixture.directory.join("native.json");
+        host.snapshot.as_mut().unwrap().state = state;
+        let (stream, mut client) = UnixStream::pair().unwrap();
+        let request = json!({"v": 1, "op": "submit", "identity": host.identity, "text": text, "require_idle": false});
+        writeln!(client, "{request}").unwrap();
+        host.external(stream).unwrap();
+        let poll = host
+            .control("/poll", br#"{"v":1,"session_id":"session"}"#)
+            .unwrap();
+        assert_eq!(poll["command"]["text"], text);
+        let left = poll["command"]["left_ms"].as_u64().unwrap();
+        let whole = time.as_millis() as u64;
+        assert!(
+            left <= whole && left > whole / 2,
+            "{state:?} {text}: {left}"
+        );
+    }
+}
 #[test]
 fn expired_busy_submit_is_accepted_only_by_one_new_native_enqueue_row() {
     let fixture = SocketFixture::new();
