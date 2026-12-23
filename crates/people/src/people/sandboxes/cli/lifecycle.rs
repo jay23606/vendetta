@@ -66,6 +66,7 @@ impl Held {
 /// The sandbox's clone of the owner's repository, its origin set: made aside
 /// and moved in whole, so a clone cut off is never taken for one.
 pub(super) fn clone(sandbox: &Sandbox) -> Result<()> {
+    set_aside(&sandbox.repo)?;
     let aside = sandbox.directory.join(".clone.part");
     if aside.exists() {
         vendetta_library::store::remove_tree(&aside)?;
@@ -108,7 +109,10 @@ pub(in crate::people::sandboxes) fn finish_box(
     sandbox: &Sandbox,
 ) -> Result<()> {
     let runtime = context.on(sandbox)?;
-    clone::make(&runtime, sandbox, origin_url(sandbox).as_deref())?;
+    if !clone::made(&runtime, sandbox)? {
+        set_aside(&sandbox.repo)?;
+        clone::make(&runtime, sandbox, origin_url(sandbox).as_deref())?;
+    }
     super::super::ssh_hosts::sync(&runtime, sandbox)
 }
 
@@ -638,31 +642,38 @@ fn take_down_box(context: &Sandboxes, sandbox: &Sandbox, container: &Container) 
     take_down(
         container.status == Status::Running,
         container.lost,
-        || runtime.stop(&sandbox.container),
-        || {
-            context
-                .owned(sandbox)
-                .is_ok_and(|now| now.is_none_or(|now| now.status == Status::Stopped))
-        },
+        || halt(context, sandbox),
         || runtime.remove(&sandbox.container, false),
     )
 }
 
+/// Stops its container. The stop of one whose process is gone while its
+/// runtime still calls it running (its conmon killed) fails ("conmon exited
+/// prematurely") yet leaves it stopped, which is all that was asked.
+fn halt(context: &Sandboxes, sandbox: &Sandbox) -> Result<()> {
+    let Err(error) = context.on(sandbox)?.stop(&sandbox.container) else {
+        return Ok(());
+    };
+    let stopped = context
+        .owned(sandbox)
+        .is_ok_and(|now| now.is_none_or(|now| now.status == Status::Stopped));
+    ensure!(stopped, error);
+    Ok(())
+}
+
 /// A container gone for a recreate, in one go. Its runtime may still call it
-/// running though this host proved its process gone (`lost`, its conmon
-/// killed): then its stop fails ("conmon exited prematurely") yet leaves it
-/// stopped, and only after a stop does the runtime remove it. Nothing else
-/// is stopped unless `running` (the owner's `--stop`): a runtime refusing to
-/// remove one read stopped may run it where this host cannot see.
+/// running though this host proved its process gone (`lost`): only after a
+/// stop does the runtime remove it. Nothing else is stopped unless `running`
+/// (the owner's `--stop`): a runtime refusing to remove one read stopped may
+/// run it where this host cannot see.
 pub(super) fn take_down(
     running: bool,
     lost: bool,
     stop: impl Fn() -> Result<()>,
-    stopped: impl Fn() -> bool,
     remove: impl Fn() -> Result<()>,
 ) -> Result<()> {
-    if running && let Err(error) = stop() {
-        ensure!(stopped(), error);
+    if running {
+        stop()?;
     }
     let Err(refused) = remove() else {
         return Ok(());
@@ -716,6 +727,56 @@ impl Fetched {
 
 /// Where a sandbox's branches come in the owner's repository.
 const SANDBOX_REFS: &str = "refs/remotes/sandbox/";
+/// Where [`set_aside`] keeps those of an earlier clone.
+const KEPT_REFS: &str = "refs/remotes/sandbox-kept/";
+
+/// The branches earlier fetches brought into `repo`: each its commit, its ref,
+/// and its name.
+fn fetched(repo: &Path) -> Result<Vec<(String, String, String)>> {
+    let mut list = git(repo);
+    list.args([
+        "for-each-ref",
+        "--format=%(objectname) %(refname)",
+        SANDBOX_REFS,
+    ]);
+    Ok(checked(list, "Listing what was fetched")?
+        .lines()
+        .filter_map(|line| {
+            let (commit, reference) = line.split_once(' ')?;
+            let name = reference.strip_prefix(SANDBOX_REFS)?;
+            Some((commit.to_owned(), reference.to_owned(), name.to_owned()))
+        })
+        .collect())
+}
+
+/// Takes what was fetched of an earlier clone out of the way of a new one,
+/// which uses the same names again: each branch whose commits nothing else has
+/// gets a name of its own.
+pub(super) fn set_aside(repo: &Path) -> Result<()> {
+    let mut kept = Vec::new();
+    for (commit, reference, name) in fetched(repo)? {
+        if clone::held(repo, &[&commit], &[&format!("{SANDBOX_REFS}*")], &[]) {
+            continue;
+        }
+        let own = format!("{name}-{}", &commit[..12]);
+        for words in [
+            ["update-ref", &format!("{KEPT_REFS}{own}"), &commit].as_slice(),
+            &["update-ref", "-d", &reference, &commit],
+        ] {
+            let mut change = git(repo);
+            change.args(words);
+            checked(change, "Keeping what was fetched")?;
+        }
+        kept.push(format!("sandbox-kept/{own}"));
+    }
+    if !kept.is_empty() {
+        println!(
+            "Kept {}, fetched from the clone before this one: nothing else has the commits",
+            kept.join(", ")
+        );
+    }
+    Ok(())
+}
 
 /// Fetches every branch of the clone. Upload-pack runs in the clone, which
 /// git treats as safe: it ignores the clone's hooks and fsmonitor.
@@ -765,17 +826,10 @@ pub(super) fn fetch_from(repo: &Path, from: Option<&str>) -> Result<Fetched> {
     };
     let heads = clone::branches(&heads)?;
     let (commits, names): (Vec<&str>, Vec<&str>) = heads.iter().copied().unzip();
-    let before = reading(&[
-        "for-each-ref",
-        "--format=%(objectname) %(refname)",
-        SANDBOX_REFS,
-    ])?;
+    let before = fetched(repo)?;
     let (moved, gone): (Vec<_>, Vec<_>) = before
-        .lines()
-        .filter_map(|line| {
-            let (commit, reference) = line.split_once(' ')?;
-            Some((commit, reference, reference.strip_prefix(SANDBOX_REFS)?))
-        })
+        .iter()
+        .map(|(commit, reference, name)| (commit.as_str(), reference.as_str(), name.as_str()))
         .filter(|(commit, _, name)| !heads.contains(&(*commit, *name)))
         .partition(|(_, _, name)| names.contains(name));
     // Its new commits first, and no refs yet: they may have the old ones, and a
@@ -796,7 +850,7 @@ pub(super) fn fetch_from(repo: &Path, from: Option<&str>) -> Result<Fetched> {
     let moving: Vec<&str> = moved.iter().map(|(_, reference, _)| *reference).collect();
     for (commit, reference, name) in gone {
         let others = [&moving[..], &[reference]].concat();
-        if clone::held(repo, commit, &others, &commits) {
+        if clone::held(repo, &[commit], &others, &commits) {
             reading(&["update-ref", "-d", reference, commit])?;
         } else {
             kept.push(name.to_owned());
@@ -804,7 +858,7 @@ pub(super) fn fetch_from(repo: &Path, from: Option<&str>) -> Result<Fetched> {
     }
     let rewritten = moved
         .into_iter()
-        .filter(|(commit, ..)| !clone::held(repo, commit, &moving, &commits))
+        .filter(|(commit, ..)| !clone::held(repo, &[commit], &moving, &commits))
         .map(|(commit, _, name)| (name.to_owned(), commit.to_owned()))
         .collect();
     for (old, new) in kept
@@ -974,7 +1028,7 @@ impl<'a> Purge<'a> {
             .as_ref()
             .is_some_and(|container| container.status != Status::Stopped || container.lost)
         {
-            context.on(sandbox)?.stop(&sandbox.container)?;
+            halt(context, sandbox)?;
             if let (Some(agreed), Some(before)) = (agreed, before) {
                 let after = left(context, sandbox, context.owned(sandbox)?.as_ref());
                 agreed(&after.since(&before))

@@ -213,7 +213,7 @@ impl Fetching {
     }
 }
 
-/// A purge and a fresh add: what was fetched of the old clone is nowhere else.
+/// One the sandbox deleted: what was fetched of it is nowhere else.
 #[test]
 fn a_fetched_branch_goes_only_while_something_else_has_its_commits() {
     let world = Fetching::new();
@@ -224,12 +224,8 @@ fn a_fetched_branch_goes_only_while_something_else_has_its_commits() {
         fetched.said(),
         "Fetched 2 branches into refs/remotes/sandbox/"
     );
-    world.clone_again();
+    world.delete("work");
     let fetched = world.fetch().unwrap();
-    assert_eq!(
-        (fetched.branches, &fetched.kept[..]),
-        (1, &["work".to_owned()][..])
-    );
     assert_eq!(
         fetched.said(),
         "Fetched 1 branch into refs/remotes/sandbox/\n\
@@ -242,41 +238,39 @@ fn a_fetched_branch_goes_only_while_something_else_has_its_commits() {
         (none.branches, &none.kept[..]),
         (0, &["work".to_owned()][..])
     );
-    // Another ref of the owner's has them: it goes.
+    // The owner looking at it is no ref that has them; a branch of theirs is.
+    Fetching::git(&world.repo, &["checkout", "--quiet", "sandbox/work"]);
+    assert_eq!(world.kept(), ["work"]);
     Fetching::git(&world.repo, &["branch", "mine", &work]);
     assert!(world.kept().is_empty());
     assert_eq!(world.fetched(), ["main"]);
 }
 
-/// Work done on the owner's own branch, which the new clone has again.
 #[test]
 fn a_fetched_branch_that_was_rewritten_says_what_it_had() {
     let world = Fetching::new();
+    let work = world.branch("work");
     world.fetch().unwrap();
-    let work = Fetching::commit(&world.clone, "work on main");
-    assert!(world.fetch().unwrap().rewritten.is_empty());
     // Of two that had them, the one the sandbox no longer has keeps them.
     Fetching::git(&world.clone, &["branch", "copy"]);
     world.fetch().unwrap();
-    world.clone_again();
+    Fetching::git(&world.clone, &["branch", "--quiet", "-D", "copy"]);
+    Fetching::git(&world.clone, &["reset", "--quiet", "--hard", "main"]);
+    let new = Fetching::commit(&world.clone, "again");
     let fetched = world.fetch().unwrap();
     assert_eq!(fetched.kept, ["copy"]);
     assert!(fetched.rewritten.is_empty());
-    Fetching::git(
-        &world.repo,
-        &["update-ref", "-d", "refs/remotes/sandbox/copy"],
-    );
-    Fetching::git(
-        &world.repo,
-        &["update-ref", "refs/remotes/sandbox/main", &work],
-    );
+    for (reference, at) in [("copy", &new), ("work", &work)] {
+        let reference = format!("refs/remotes/sandbox/{reference}");
+        Fetching::git(&world.repo, &["update-ref", &reference, at]);
+    }
     let fetched = world.fetch().unwrap();
-    assert_eq!(fetched.rewritten, [("main".to_owned(), work.clone())]);
+    assert_eq!(fetched.rewritten, [("work".to_owned(), work.clone())]);
     assert_eq!(
         fetched.said(),
         format!(
-            "Fetched 1 branch into refs/remotes/sandbox/\n\
-             sandbox/main was rewritten there, and nothing else has the commits it had: \
+            "Fetched 2 branches into refs/remotes/sandbox/\n\
+             sandbox/work was rewritten there, and nothing else has the commits it had: \
              git branch NAME {} keeps them",
             &work[..12]
         )
@@ -284,10 +278,45 @@ fn a_fetched_branch_that_was_rewritten_says_what_it_had() {
     // With them in a branch of the owner's there is nothing to say.
     Fetching::git(
         &world.repo,
-        &["update-ref", "refs/remotes/sandbox/main", &work],
+        &["update-ref", "refs/remotes/sandbox/work", &work],
     );
-    Fetching::git(&world.repo, &["branch", "mine", &work[..12]]);
+    Fetching::git(&world.repo, &["branch", "mine", &work]);
     assert!(world.fetch().unwrap().rewritten.is_empty());
+}
+
+/// A new clone has the owner's branches again, and its agents name theirs as
+/// the last ones did.
+#[test]
+fn what_an_earlier_clone_brought_is_out_of_a_new_ones_way() {
+    let world = Fetching::new();
+    let fix = world.branch("fix/one");
+    let elsewhere = world.branch("elsewhere");
+    Fetching::git(&world.clone, &["checkout", "--quiet", "main"]);
+    let main = Fetching::commit(&world.clone, "work on main");
+    world.fetch().unwrap();
+    Fetching::git(&world.repo, &["branch", "mine", &elsewhere]);
+    // A HEAD on it is no ref that keeps it.
+    Fetching::git(&world.repo, &["checkout", "--quiet", "sandbox/fix/one"]);
+    lifecycle::set_aside(&world.repo).unwrap();
+    assert_eq!(world.fetched(), ["elsewhere"]);
+    Fetching::git(&world.repo, &["checkout", "--quiet", "main"]);
+    let kept = |at: &str| {
+        let kept = format!("refs/remotes/sandbox-kept/{at}");
+        Fetching::git(&world.repo, &["rev-parse", "--verify", &kept])
+    };
+    assert_eq!(kept(&format!("fix/one-{}", &fix[..12])), fix);
+    // Its new names, the old ones again, take nothing from these.
+    world.clone_again();
+    let new = world.branch("fix/one");
+    let fetched = world.fetch().unwrap();
+    assert!(fetched.kept.is_empty() && fetched.rewritten.is_empty());
+    assert_eq!(kept(&format!("fix/one-{}", &fix[..12])), fix);
+    // And once more, with another commit of the same name.
+    lifecycle::set_aside(&world.repo).unwrap();
+    lifecycle::set_aside(&world.repo).unwrap();
+    for (name, commit) in [("fix/one", &fix), ("fix/one", &new), ("main", &main)] {
+        assert_eq!(&kept(&format!("{name}-{}", &commit[..12])), commit);
+    }
 }
 
 /// Each would be the other's reason to go.
@@ -330,8 +359,9 @@ fn a_branch_renamed_in_the_sandbox_is_not_in_its_own_way() {
 
 fn left(branches: &[&str], loose: super::super::clone::Loose) -> Left {
     Left {
-        branches: Ok(branches.iter().map(|&name| name.to_owned()).collect()),
-        loose: Ok(loose),
+        branches: branches.iter().map(|&name| name.to_owned()).collect(),
+        loose,
+        ..Left::default()
     }
 }
 
@@ -343,66 +373,52 @@ fn a_purge_names_all_that_would_go_and_refuses() {
         ..Loose::default()
     };
     left(&[], clean()).nothing("demo").unwrap();
-    let all = Loose {
-        changes: [("/c".to_owned(), 1), ("/c/tree".to_owned(), 2)].into(),
-        stashes: 1,
-        commits: [("a".repeat(40), 2)].into(),
-        unseen: Vec::new(),
-    };
     let refused = |left: Left| left.nothing("demo").unwrap_err().to_string();
-    let said = refused(left(&["work", "x"], all.clone()));
-    assert!(
-        said.starts_with(
-            "demo holds 3 changes not committed, 1 stash, 2 commits on no branch, and \
-             2 branches not fetched (work, x), nowhere else. Run vendetta sandbox fetch demo"
-        ),
-        "{said}"
+    // What is known is named beside what is not.
+    let all = Left {
+        unread: vec![("changes", "gone".to_owned())],
+        ..left(
+            &["work", "x"],
+            Loose {
+                changes: [("/c".to_owned(), 1), ("/c/tree".to_owned(), 2)].into(),
+                stashes: 1,
+                unfinished: 1,
+                commits: vec!["a".repeat(40), "b".repeat(40)],
+                unpushed: 1,
+                unseen: vec!["/tmp/tree".into()],
+            },
+        )
+    };
+    assert_eq!(
+        refused(all),
+        "In demo, 3 changes not committed, 1 stash, 1 rebase or merge not finished, 2 commits on \
+         no branch, 1 commit not pushed, and 2 branches not fetched (work, x) would be lost. In \
+         demo, changes could not be read (gone): work there that is nowhere else would be lost. \
+         In demo, changes in /tmp/tree could not be read (only the running sandbox reads a \
+         worktree outside its clone: start it first): work there that is nowhere else would be \
+         lost. vendetta sandbox fetch demo brings its branches, and only those; --force deletes \
+         it all, ignored files too"
     );
-    // Any one of them is enough, and a fetch is no help to these.
-    for loose in [
-        Loose {
-            stashes: 1,
-            ..clean()
-        },
-        Loose {
-            commits: all.commits.clone(),
-            ..clean()
-        },
-        Loose {
-            changes: all.changes.clone(),
-            ..clean()
+    // Any one of them is enough.
+    let one = |change: fn(&mut Loose)| {
+        let mut loose = clean();
+        change(&mut loose);
+        left(&[], loose)
+    };
+    for left in [
+        left(&["work"], clean()),
+        one(|loose| loose.stashes = 1),
+        one(|loose| loose.unfinished = 1),
+        one(|loose| loose.commits = vec!["a".repeat(40)]),
+        one(|loose| loose.unpushed = 1),
+        one(|loose| loose.changes = [("/c".to_owned(), 1)].into()),
+        one(|loose| loose.unseen = vec!["/tmp/tree".into()]),
+        Left {
+            unread: vec![("branches", "gone".to_owned())],
+            ..left(&[], clean())
         },
     ] {
-        let said = refused(left(&[], loose));
-        assert!(
-            said.contains("Commit it to a branch") && said.contains("--force"),
-            "{said}"
-        );
-    }
-    let gone = || Err(anyhow::anyhow!("gone"));
-    let unread = [
-        Left {
-            branches: gone(),
-            ..left(&[], clean())
-        },
-        Left {
-            loose: Err(anyhow::anyhow!("gone")),
-            ..left(&[], clean())
-        },
-        left(
-            &[],
-            Loose {
-                unseen: vec!["/tmp/tree".into()],
-                ..clean()
-            },
-        ),
-    ];
-    for left in unread {
-        let said = refused(left);
-        assert!(
-            said.contains("could not be read") && said.contains("--force"),
-            "{said}"
-        );
+        assert!(refused(left).contains("would be lost"));
     }
 }
 
@@ -420,22 +436,27 @@ fn a_stopped_sandboxes_worktrees_are_as_they_were_while_it_ran() {
         loose.changes.insert("/tmp/tree".into(), count);
         left(&[], loose)
     };
+    let said = |left: Left| -> Vec<String> {
+        let losses = left.losses("demo").into_iter();
+        losses.map(|loss| loss.agreed).collect()
+    };
     let now = left(&[], unseen(&["/tmp/tree"])).since(&ran(0));
-    now.nothing("demo").unwrap();
+    assert!(said(now).is_empty());
     let now = left(&[], unseen(&["/tmp/tree"])).since(&ran(2));
-    assert_eq!(now.said().unwrap().0, "2 changes not committed");
-    assert_eq!(now.unread(), None);
+    assert_eq!(
+        said(now),
+        ["In demo, 2 changes not committed would be lost"]
+    );
     // One made since is not known, nor one that was unknown before.
     let now = left(&[], unseen(&["/tmp/tree", "/tmp/new"])).since(&ran(0));
-    assert_eq!(now.unread().unwrap().0, "changes in /tmp/new");
+    assert_eq!(said(now), ["In demo, changes in /tmp/new not read"]);
     let before = left(&[], unseen(&["/tmp/tree"]));
     let now = left(&[], unseen(&["/tmp/tree"])).since(&before);
-    assert_eq!(now.unread().unwrap().0, "changes in /tmp/tree");
+    assert_eq!(said(now), ["In demo, changes in /tmp/tree not read"]);
 }
 
-/// A container whose process is gone goes in one recreate: a stop that
-/// fails yet leaves it stopped, or a remove the runtime refuses until a
-/// stop settles it.
+/// A container whose process is gone goes in one recreate: its runtime
+/// refuses to remove it until a stop settles it.
 #[test]
 fn a_recreate_takes_down_a_container_whose_process_is_gone_in_one_go() {
     use std::cell::{Cell, RefCell};
@@ -452,28 +473,19 @@ fn a_recreate_takes_down_a_container_whose_process_is_gone_in_one_go() {
         Ok(())
     };
     // The runtime said running; this host proved its process gone.
-    take_down(false, true, stop, || true, remove).unwrap();
+    take_down(false, true, stop, remove).unwrap();
     assert_eq!(*calls.borrow(), ["remove", "stop", "remove"]);
     // Read stopped with nothing proven (a runtime in a VM or on another
     // host): a refused remove is the error, and nothing is stopped.
     calls.borrow_mut().clear();
     settled.set(false);
-    let refused = take_down(false, false, stop, || true, remove).unwrap_err();
+    let refused = take_down(false, false, stop, remove).unwrap_err();
     assert_eq!(refused.to_string(), "container is running");
     assert_eq!(*calls.borrow(), ["remove"]);
-    // Running as both see it, with --stop: its failed stop left it stopped.
+    // Running, with --stop: one that did not stop stays.
     calls.borrow_mut().clear();
-    take_down(true, false, stop, || settled.get(), remove).unwrap();
-    assert_eq!(*calls.borrow(), ["stop", "remove"]);
-    // A stop that failed and left it running is the error.
-    let still = take_down(
-        true,
-        false,
-        || anyhow::bail!("refused"),
-        || false,
-        || Ok(()),
-    );
-    assert_eq!(still.unwrap_err().to_string(), "refused");
+    take_down(true, false, stop, remove).unwrap_err();
+    assert_eq!(*calls.borrow(), ["stop"]);
 }
 
 #[test]

@@ -31,6 +31,7 @@ fn sent(script: &str, args: &[&str], length: usize, input: &[u8]) -> Output {
 fn git(repo: &Path, args: &[&str]) -> String {
     let output = owner_git(repo)
         .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+        .args(["-c", "protocol.file.allow=always"])
         .args(args)
         .output()
         .unwrap();
@@ -101,7 +102,7 @@ impl World {
     /// What [`READ`] says of it, told `what`: nothing, `running` or `stopped`.
     fn answer(&self, what: &str) -> Result<String> {
         let clone = self.clone.display().to_string();
-        let output = sh(READ, &[&clone, what], b"");
+        let output = sh(&format!("{INSIDE}{READ}"), &[&clone, what], b"");
         ensure!(output.status.success(), "{output:?}");
         Ok(String::from_utf8(output.stdout)?)
     }
@@ -432,21 +433,23 @@ fn a_clones_branches_and_changes_are_read() {
     assert_eq!(read(true).loose, changed(2));
 }
 
+/// An empty commit in `folder`.
+fn commit(folder: &Path, text: &str) -> String {
+    git(folder, &["commit", "--quiet", "--allow-empty", "-m", text]);
+    git(folder, &["rev-parse", "HEAD"])
+}
+
 /// What `fetch` cannot bring, as it is on no branch.
 #[test]
 fn work_on_no_branch_is_read() {
     let world = World::new();
     world.make();
-    let commit = |folder: &Path, text: &str| {
-        git(folder, &["commit", "--quiet", "--allow-empty", "-m", text]);
-        git(folder, &["rev-parse", "HEAD"])
-    };
     // A HEAD on a commit some branch has is nothing more.
     git(&world.clone, &["checkout", "--quiet", "--detach"]);
-    assert_eq!(world.loose("running").commits, BTreeMap::new());
-    commit(&world.clone, "one");
-    let head = commit(&world.clone, "two");
-    assert_eq!(world.loose("running").commits, [(head.clone(), 2)].into());
+    assert!(world.loose("running").commits.is_empty());
+    let one = commit(&world.clone, "one");
+    let two = commit(&world.clone, "two");
+    assert_eq!(world.loose("running").commits, [two.clone(), one.clone()]);
     assert_eq!(world.loose("running").stashes, 0);
     for text in ["one\n", "two\n"] {
         std::fs::write(world.clone.join("a.txt"), text).unwrap();
@@ -454,15 +457,26 @@ fn work_on_no_branch_is_read() {
     }
     assert_eq!(world.loose("running").stashes, 2);
     git(&world.clone, &["checkout", "--quiet", "main"]);
-    assert_eq!(world.loose("running").commits, BTreeMap::new());
+    assert!(world.loose("running").commits.is_empty());
+    // Whatever else has them; one a remote has is there.
+    for (name, count) in [
+        ("refs/tags/backup", 2),
+        ("refs/notes/mine", 2),
+        ("refs/remotes/origin/x", 0),
+        ("refs/prefetch/remotes/origin/x", 0),
+    ] {
+        git(&world.clone, &["update-ref", name, &two]);
+        assert_eq!(world.loose("running").commits.len(), count, "{name}");
+        git(&world.clone, &["update-ref", "-d", name]);
+    }
 
     // Worktrees: one in the clone, no change of the clone's own, one outside.
     let (inside, outside) = (world.clone.join("trees/a b"), world.repo.join("../outside"));
-    for (folder, detached) in [(&inside, "--detach"), (&outside, "--detach")] {
+    for folder in [&inside, &outside] {
         let folder = folder.display().to_string();
         git(
             &world.clone,
-            &["worktree", "add", "--quiet", detached, &folder],
+            &["worktree", "add", "--quiet", "--detach", &folder],
         );
     }
     let outside = std::fs::canonicalize(outside).unwrap();
@@ -473,7 +487,7 @@ fn work_on_no_branch_is_read() {
     let inside = format!("{}/trees/a b", world.folder());
     let outside = outside.display().to_string();
     let running = world.loose("running");
-    assert_eq!(running.commits, [(head.clone(), 1)].into());
+    assert_eq!(running.commits, [head]);
     assert_eq!(
         running.changes,
         [
@@ -498,6 +512,139 @@ fn work_on_no_branch_is_read() {
     // One git cannot read is not one with no changes.
     std::fs::create_dir(&outside).unwrap();
     world.answer("running").unwrap_err();
+}
+
+/// The owner's repository would name a commit that nothing has.
+#[test]
+fn work_in_a_submodule_is_read() {
+    let world = World::new();
+    let library = world.repo.join("../library");
+    std::fs::create_dir(&library).unwrap();
+    git(&library, &["init", "--quiet", "--initial-branch=main"]);
+    commit(&library, "library");
+    // A release on no branch of its remote's, and a commit nothing there names.
+    git(&library, &["checkout", "--quiet", "--detach"]);
+    commit(&library, "release");
+    git(&library, &["tag", "v1"]);
+    let pinned = commit(&library, "pinned");
+    git(&library, &["checkout", "--quiet", "main"]);
+    git(
+        &library,
+        &["config", "uploadpack.allowAnySHA1InWant", "true"],
+    );
+    let from = format!(
+        "file://{}",
+        std::fs::canonicalize(&library).unwrap().display()
+    );
+    world.make();
+    git(
+        &world.clone,
+        &["submodule", "--quiet", "add", &from, "vendor/lib"],
+    );
+    git(&world.clone, &["commit", "--quiet", "-m", "library"]);
+    let inside = world.clone.join("vendor/lib");
+    let of = |loose: Loose| (loose.unpushed, loose.stashes, loose.changes.values().sum());
+    let read = || of(world.loose("running"));
+    for at in ["main", "v1", &pinned] {
+        git(&inside, &["fetch", "--quiet", "origin", at]);
+        git(&inside, &["checkout", "--quiet", "--detach", at]);
+        // The new pointer is the one change.
+        assert_eq!(read(), (0, 0, usize::from(at != "main")), "{at}");
+    }
+    commit(&inside, "mine");
+    git(&world.clone, &["commit", "--quiet", "-am", "pointer"]);
+    assert_eq!(read(), (1, 0, 0));
+    std::fs::write(inside.join("new"), "").unwrap();
+    assert_eq!(read(), (1, 0, 1));
+    git(&inside, &["stash", "--quiet", "--include-untracked"]);
+    assert_eq!(read(), (1, 1, 0));
+    // One no longer checked out keeps its own.
+    git(&inside, &["branch", "mine"]);
+    let without = ["submodule", "--quiet", "deinit", "vendor/lib"];
+    git(&world.clone, &without);
+    assert_eq!(read(), (1, 1, 0));
+    // A repository added as it was has its git folder in it.
+    let nested = world.clone.join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    git(&nested, &["init", "--quiet"]);
+    commit(&nested, "nested");
+    git(&world.clone, &["add", "nested"]);
+    git(&world.clone, &["commit", "--quiet", "-m", "nested"]);
+    assert_eq!(read(), (2, 1, 0));
+}
+
+/// What was not committed is only in the rebase's own folder.
+#[test]
+fn a_rebase_that_stopped_is_work() {
+    let world = World::new();
+    world.make();
+    let tree = format!("{}/tree", world.folder());
+    git(&world.clone, &["worktree", "add", "--quiet", &tree]);
+    commit(Path::new(&tree), "one");
+    commit(Path::new(&tree), "two");
+    std::fs::write(Path::new(&tree).join("a.txt"), "changed\n").unwrap();
+    let stopped = owner_git(Path::new(&tree))
+        .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+        .args([
+            "rebase",
+            "--quiet",
+            "--autostash",
+            "--exec",
+            "false",
+            "HEAD~1",
+        ])
+        .output()
+        .unwrap();
+    assert!(!stopped.status.success(), "{stopped:?}");
+    let read = world.loose("running");
+    assert_eq!((read.changes[&tree], read.stashes), (0, 0));
+    assert_eq!((read.unfinished, world.loose("stopped").unfinished), (1, 1));
+    git(Path::new(&tree), &["rebase", "--abort"]);
+    let read = world.loose("running");
+    assert_eq!((read.changes[&tree], read.unfinished), (1, 0));
+}
+
+/// A run on the clone alone has none of the sandbox's own files.
+#[test]
+fn the_users_git_settings_change_nothing() {
+    let world = World::new();
+    world.make();
+    let home = world.repo.join("../home");
+    std::fs::create_dir_all(home.join(".config/git")).unwrap();
+    std::fs::write(home.join(".config/git/ignore"), "new.txt\n").unwrap();
+    std::fs::write(home.join(".gitconfig"), "[core]\n\texcludesFile = ~/own\n").unwrap();
+    std::fs::write(home.join("own"), "other.txt\n").unwrap();
+    for name in ["new.txt", "other.txt"] {
+        std::fs::write(world.clone.join(name), "").unwrap();
+    }
+    let changes = |home: &Path| {
+        let clone = world.clone.display().to_string();
+        let output = Command::new("/bin/sh")
+            .args(["-c", &format!("{INSIDE}{READ}"), "sh", &clone, "running"])
+            .env("HOME", home)
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("GIT_CONFIG_GLOBAL")
+            .output()
+            .unwrap();
+        let said = String::from_utf8(output.stdout).unwrap();
+        holds(&said).unwrap().unwrap().loose.changes[&world.folder()]
+    };
+    assert_eq!(changes(Path::new("/nonexistent")), 2);
+    assert_eq!(changes(&home), 2);
+}
+
+/// Its path takes two lines of an answer.
+#[test]
+fn a_worktree_whose_path_has_a_line_break_is_not_nothing() {
+    let world = World::new();
+    world.make();
+    let tree = format!("{}/../new\nline", world.folder());
+    git(
+        &world.clone,
+        &["worktree", "add", "--quiet", "--detach", &tree],
+    );
+    std::fs::write(Path::new(&tree).join("new.txt"), "").unwrap();
+    world.read(true).unwrap_err();
 }
 
 /// Wherever it is cut: none of its answers is the start of another.
@@ -525,7 +672,9 @@ fn an_answer_cut_short_is_never_taken_for_a_whole_one() {
     for said in [
         "clone\nwhat 1\nend\n",
         "clone\nchanges x /a\nend\n",
-        "clone\nloose abc 1\nend\n",
+        "clone\ncommit abc\nend\n",
+        "clone\nunpushed\nend\n",
+        "clone\nunfinished x\nend\n",
         "clone\nchanges 1 /a\u{1b}[31m\nend\n",
         "none\nclone\nend\n",
         "end\n",
@@ -624,6 +773,9 @@ fn a_branch_whose_commit_is_not_here_is_unfetched() {
         &["fetch", "--quiet", "--no-write-fetch-head", &clone, "work"],
     );
     git(&world.repo, &["cat-file", "-e", &new]);
+    assert_eq!(unknown_heads(&world.repo, &heads).unwrap(), ["work"]);
+    // The owner looks at it for a while, and then at something else.
+    git(&world.repo, &["checkout", "--quiet", "--detach", &new]);
     assert_eq!(unknown_heads(&world.repo, &heads).unwrap(), ["work"]);
     git(&world.repo, &["branch", "mine", &new]);
     assert!(unknown_heads(&world.repo, &heads).unwrap().is_empty());

@@ -30,7 +30,7 @@ use image::{
     Target, built_matches, context_files_of, context_hash, pinned_claude, refreshed, sources_of,
     tag_prefix, wait_moved,
 };
-pub(crate) use left::{Left, left, listed, unfetched_here};
+pub(crate) use left::{Left, Loss, left, unfetched_here};
 pub(super) use lifecycle::recreate;
 #[cfg(test)]
 use lifecycle::{
@@ -100,8 +100,7 @@ pub enum Command {
         #[arg(long)]
         purge: bool,
         /// With --purge, even when work would be lost: branches not fetched,
-        /// uncommitted changes, stashes, commits on no branch, or what could
-        /// not be read.
+        /// what is not committed or on no branch, or what could not be read.
         #[arg(long, requires = "purge")]
         force: bool,
     },

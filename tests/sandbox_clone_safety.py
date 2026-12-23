@@ -369,16 +369,44 @@ def a_purge_takes_only_what_is_elsewhere(world):
     demo.refused_purge('1 stash')
     demo.inside(f'git stash drop -q && git checkout -q --detach && {COMMIT} -q --allow-empty -m loose')
     demo.refused_purge('1 commit on no branch')
-    demo.inside('git checkout -q work && git worktree add -q --detach /tmp/tree && echo x > /tmp/tree/x')
+    demo.inside('git tag backup && git checkout -q work')
+    demo.refused_purge('1 commit on no branch')
+    demo.inside('git tag -d backup && git init -q lib && git -C lib remote add origin /nowhere && '
+                f'(cd lib && {COMMIT} -q --allow-empty -m lib) && git add lib && {COMMIT} -q -m lib')
+    world.sandbox('fetch', demo.name)
+    demo.refused_purge('1 commit not pushed')
+    demo.inside(f'git rm -q --cached lib && rm -rf lib && {COMMIT} -q -m none && echo x > a.txt && '
+                '! git -c user.name=a -c user.email=a@example.com rebase -q --autostash --exec false HEAD~1')
+    world.sandbox('fetch', demo.name)
+    demo.refused_purge('1 rebase or merge not finished')
+    demo.inside('git rebase --abort && git checkout -q a.txt && git worktree add -q --detach /tmp/tree && '
+                'echo x > /tmp/tree/x')
     demo.refused_purge('1 change not committed')
     assert demo.running(), 'a refused purge stopped it'
-    # Stopped, nothing reads what is outside the clone.
-    demo.inside('rm /tmp/tree/x')
+    # Stopped, nothing reads what is outside the clone, and what is known is said beside it.
+    demo.inside(f'rm /tmp/tree/x && git checkout -q -b more && {COMMIT} -q --allow-empty -m more')
     world.sandbox('stop', demo.name)
-    demo.refused_purge('changes in /tmp/tree could not be read')
+    demo.refused_purge('changes in /tmp/tree could not be read', '1 branch not fetched (more)')
     world.sandbox('start', demo.name)
+    world.sandbox('fetch', demo.name)
     world.sandbox('remove', demo.name, '--purge')
     demo.assert_gone()
+
+
+def a_clean_one_is_purged_whatever_its_stop_says(world):
+    """A stop that fails yet stops it is one, and the clone reads the same after it."""
+    for words in (['recreate', '--stop'], ['remove', '--purge']):
+        demo = Project(world, f'stops-{words[0]}')
+        demo.add()
+        # What only the sandbox's own git ignores counts, running or stopped.
+        demo.inside('mkdir -p ~/.config/git && echo mine > ~/.config/git/ignore && touch mine')
+        demo.refused_purge('1 change not committed')
+        assert demo.running(), 'a refused purge stopped it'
+        # A worktree that is gone, as one in /tmp is after a recreate, held nothing.
+        demo.inside('rm mine && git worktree add -q --detach /tmp/gone && rm -rf /tmp/gone')
+        with demo.fault('after', '"method":"stop"'):
+            world.sandbox(words[0], demo.name, *words[1:])
+        assert demo.running() if words[0] == 'recreate' else not demo.made()
 
 
 def work_done_until_it_stops_is_kept(world):
@@ -406,20 +434,24 @@ def work_done_until_it_stops_is_kept(world):
 
 
 def a_fetch_keeps_what_only_it_has(world):
-    """A purge and a new clone lose no branch that was fetched."""
+    """A purge and a new clone, which has the same branches again, lose none that was fetched."""
     demo = Project(world, 'refetches')
     demo.add()
     demo.work()
     demo.commit()
     world.sandbox('fetch', demo.name)
+    kept = 'sandbox-kept/work-' + demo.git('rev-parse', 'sandbox/work')[:12]
     world.sandbox('remove', demo.name, '--purge')
-    world.sandbox('create', demo.name)
-    said = world.sandbox('fetch', demo.name).stdout.splitlines()
-    assert said[1:] == ['Kept sandbox/work, which the sandbox no longer has: nothing else has the commits'], said
-    assert demo.git('log', '-1', '--format=%s', 'refs/remotes/sandbox/work') == 'all'
-    demo.git('branch', 'mine', 'refs/remotes/sandbox/work')
+    said = world.sandbox('create', demo.name).stdout
+    assert f'Kept {kept}, fetched from the clone before this one: nothing else has the commits' in said, said
+    demo.work()
     assert len(world.sandbox('fetch', demo.name).stdout.splitlines()) == 1
-    assert demo.git('for-each-ref', '--format=%(refname:short)', 'refs/remotes/sandbox/') == 'sandbox/main'
+    assert demo.git('log', '-1', '--format=%s', 'sandbox/work') == 'work'
+    assert demo.git('log', '-1', '--format=%s', kept) == 'all'
+    # Its own clone again: a start moves nothing.
+    world.sandbox('stop', demo.name)
+    assert 'Kept' not in world.sandbox('start', demo.name).stdout
+    assert demo.git('log', '-1', '--format=%s', 'sandbox/work') == 'work'
 
 
 def words_beside_the_runtimes_say_nothing(world):
@@ -530,9 +562,9 @@ def a_local_sandboxes_changes_count(world):
 CHECKS = [start_keeps_the_clone, a_cut_clone_is_finished, a_failed_create_leaves_no_container,
           recreate_has_the_image_first, a_failed_recreate_is_finished, a_create_with_no_answer_is_not_called_gone,
           a_full_disk_keeps_the_container, unread_is_not_none, a_purge_takes_only_what_is_elsewhere,
-          work_done_until_it_stops_is_kept, a_fetch_keeps_what_only_it_has, a_cut_fetch_is_an_error,
-          a_cut_copy_changes_nothing, an_unfinished_project_moves, a_local_sandboxes_changes_count,
-          words_beside_the_runtimes_say_nothing]
+          a_clean_one_is_purged_whatever_its_stop_says, work_done_until_it_stops_is_kept,
+          a_fetch_keeps_what_only_it_has, a_cut_fetch_is_an_error, a_cut_copy_changes_nothing,
+          an_unfinished_project_moves, a_local_sandboxes_changes_count, words_beside_the_runtimes_say_nothing]
 
 
 def main():

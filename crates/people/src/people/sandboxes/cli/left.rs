@@ -1,6 +1,6 @@
 //! What a sandbox's clone holds and the owner's repository does not: what
-//! `status` lists, and what deleting the clone would lose. What could not be
-//! read is said so, never "none".
+//! `status` lists, and what deleting the clone, or a project's folder, would
+//! lose. What could not be read is said so, never "none".
 
 use super::super::{
     Sandbox,
@@ -9,7 +9,7 @@ use super::super::{
     provisioner::{Container, Status},
 };
 use super::{Sandboxes, lifecycle::owns_volume};
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Result, ensure};
 use std::path::Path;
 
 /// What the clone holds, all of it or its branches alone: read in the sandbox
@@ -84,39 +84,62 @@ pub(super) fn unfetched(
     }
 }
 
-/// What deleting the clone would lose.
+/// What deleting a sandbox's clone, or a project's folder, would lose.
+#[derive(Default)]
 pub(crate) struct Left {
     /// Its branches not fetched.
-    pub branches: Result<Vec<String>>,
+    pub branches: Vec<String>,
     /// What no fetch brings.
-    pub loose: Result<Loose>,
+    pub loose: Loose,
+    /// What could not be read, each with why.
+    pub unread: Vec<(&'static str, String)>,
+}
+
+/// One thing that would be lost.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Loss {
+    pub said: String,
+    /// What the consent is to: `said`, or without why it could not be read,
+    /// which differs from one reading to the next.
+    pub agreed: String,
 }
 
 /// [`Left`] of `sandbox`, whose container is `container`.
 pub(crate) fn left(context: &Sandboxes, sandbox: &Sandbox, container: Option<&Container>) -> Left {
-    let holds = clone_holds(context, sandbox, container, true).map(Option::unwrap_or_default);
-    // This host's git reads the branches of a clone here, whatever runs it.
-    let branches = match &holds {
-        _ if sandbox.mounts() => unfetched_here(sandbox),
-        Ok(holds) => unknown_heads(&sandbox.repo, &holds.heads),
-        Err(error) => Err(anyhow!("{error:#}")),
-    };
-    Left {
-        branches,
-        loose: holds.map(|holds| in_none(&sandbox.repo, holds.loose)),
+    let mut left = Left::default();
+    let mut heads = String::new();
+    match clone_holds(context, sandbox, container, true).map(Option::unwrap_or_default) {
+        Ok(holds) => (left.loose, heads) = (in_none(&sandbox.repo, holds.loose), holds.heads),
+        Err(error) if sandbox.mounts() => left.missed("changes", &error),
+        Err(error) => left.missed("branches and changes", &error),
     }
+    // This host's git reads the branches of a clone here, whatever runs it.
+    let branches = if sandbox.mounts() {
+        unfetched_here(sandbox)
+    } else {
+        unknown_heads(&sandbox.repo, &heads)
+    };
+    match branches {
+        Ok(branches) => left.branches = branches,
+        Err(error) => left.missed("branches", &error),
+    }
+    left
 }
 
 /// `loose`, less the commits `repo` has.
 fn in_none(repo: &Path, mut loose: Loose) -> Loose {
+    let all: Vec<&str> = loose.commits.iter().map(String::as_str).collect();
+    if held(repo, &all, &[], &[]) {
+        loose.commits.clear();
+    }
     loose
         .commits
-        .retain(|commit, _| !held(repo, commit, &[], &[]));
+        .retain(|commit| !held(repo, &[commit], &[], &[]));
     loose
 }
 
 /// `a`, `a and b`, `a, b, and c`.
-pub(crate) fn listed(parts: &[String]) -> String {
+fn listed(parts: &[String]) -> String {
     match parts {
         [] => String::new(),
         [one] => one.clone(),
@@ -126,89 +149,108 @@ pub(crate) fn listed(parts: &[String]) -> String {
 }
 
 impl Left {
+    /// [`Left`] of a project's own `folder`.
+    pub(crate) fn of(folder: &Path) -> Self {
+        let mut left = Self::default();
+        match clone::read_folder(folder) {
+            Ok(loose) => left.loose = loose,
+            Err(error) => left.missed("changes and commits", &error),
+        }
+        left
+    }
+
+    fn missed(&mut self, what: &'static str, error: &anyhow::Error) {
+        self.unread.push((what, format!("{error:#}")));
+    }
+
     /// The same, read once it was stopped, `before` while it ran: a worktree
     /// outside the clone, which only the running sandbox could read, is as it
     /// was then.
     pub(super) fn since(mut self, before: &Self) -> Self {
-        if let (Ok(now), Ok(before)) = (&mut self.loose, &before.loose) {
-            for folder in std::mem::take(&mut now.unseen) {
-                match before.changes.get(&folder) {
-                    Some(count) => {
-                        now.changes.insert(folder, *count);
-                    }
-                    None => now.unseen.push(folder),
+        for folder in std::mem::take(&mut self.loose.unseen) {
+            match before.loose.changes.get(&folder) {
+                Some(count) => {
+                    self.loose.changes.insert(folder, *count);
                 }
+                None => self.loose.unseen.push(folder),
             }
         }
         self
     }
 
-    /// What it holds, in words, one or more than one of it; `None` when
-    /// nothing was found.
-    pub(crate) fn said(&self) -> Option<(String, bool)> {
-        let (mut parts, mut total) = (Vec::new(), 0);
-        let mut add = |count: usize, one: &str, many: &str, more: &str| {
-            if count > 0 {
-                parts.push(format!("{}{more}", plural(count, one, many)));
-                total += count;
-            }
-        };
-        if let Ok(loose) = &self.loose {
-            let changes: usize = loose.changes.values().sum();
-            add(changes, "change", "changes", " not committed");
-            add(loose.stashes, "stash", "stashes", "");
-            let commits: usize = loose.commits.values().sum();
-            add(commits, "commit", "commits", " on no branch");
+    /// What of it, all that is in `place`, would be lost: what is known, and
+    /// each thing that could not be read.
+    pub(crate) fn losses(&self, place: &str) -> Vec<Loss> {
+        let Loose {
+            changes,
+            stashes,
+            unfinished,
+            commits,
+            unpushed,
+            unseen,
+        } = &self.loose;
+        let fetches = format!(" not fetched ({})", self.branches.join(", "));
+        let parts: Vec<String> = [
+            (
+                changes.values().sum(),
+                "change",
+                "changes",
+                " not committed",
+            ),
+            (*stashes, "stash", "stashes", ""),
+            (
+                *unfinished,
+                "rebase or merge",
+                "rebases or merges",
+                " not finished",
+            ),
+            (commits.len(), "commit", "commits", " on no branch"),
+            (*unpushed, "commit", "commits", " not pushed"),
+            (self.branches.len(), "branch", "branches", &fetches),
+        ]
+        .into_iter()
+        .filter(|(count, ..)| *count > 0)
+        .map(|(count, one, many, more)| format!("{}{more}", plural(count, one, many)))
+        .collect();
+        let mut losses = Vec::new();
+        if !parts.is_empty() {
+            let said = format!("In {place}, {} would be lost", listed(&parts));
+            losses.push(Loss {
+                agreed: said.clone(),
+                said,
+            });
         }
-        if let Ok(branches) = &self.branches {
-            let named = format!(" not fetched ({})", branches.join(", "));
-            add(branches.len(), "branch", "branches", &named);
-        }
-        (!parts.is_empty()).then(|| (listed(&parts), total > 1))
-    }
-
-    /// What could not be read, and why; `None` when all of it was.
-    pub(crate) fn unread(&self) -> Option<(String, String)> {
-        let what = match (&self.branches, &self.loose) {
-            (Ok(_), Ok(loose)) if loose.unseen.is_empty() => return None,
-            (Ok(_), Ok(loose)) => {
-                return Some((
-                    format!("changes in {}", listed(&loose.unseen)),
-                    "only the running sandbox reads a worktree outside its clone: start it first"
-                        .into(),
-                ));
-            }
-            (Err(_), Ok(_)) => "branches",
-            (Ok(_), Err(_)) => "uncommitted changes",
-            (Err(_), Err(_)) => "branches and uncommitted changes",
-        };
-        let error = self.branches.as_ref().err().or(self.loose.as_ref().err());
-        Some((
-            what.to_owned(),
-            error.map(|error| format!("{error:#}")).unwrap_or_default(),
-        ))
+        let only = "only the running sandbox reads a worktree outside its clone: start it first";
+        let outside = unseen
+            .iter()
+            .map(|folder| (format!("changes in {folder}"), only));
+        let unread = self
+            .unread
+            .iter()
+            .map(|(what, why)| ((*what).to_owned(), why.as_str()));
+        losses.extend(unread.chain(outside).map(|(what, why)| Loss {
+            said: format!(
+                "In {place}, {what} could not be read ({why}): work there that is nowhere else \
+                 would be lost"
+            ),
+            agreed: format!("In {place}, {what} not read"),
+        }));
+        losses
     }
 
     /// Refuses while anything would be lost, or could not be read.
     pub(super) fn nothing(&self, name: &str) -> Result<()> {
-        if let Some((what, error)) = self.unread() {
-            bail!(
-                "Its {what} could not be read, so they count as work that would be lost \
-                 ({error}): pass --force to delete them unread"
-            );
-        }
-        let Some((what, _)) = self.said() else {
-            return Ok(());
-        };
-        if self.branches.as_ref().is_ok_and(|left| !left.is_empty()) {
-            bail!(
-                "{name} holds {what}, nowhere else. Run vendetta sandbox fetch {name} for its \
-                 branches, or pass --force to lose it all"
-            );
-        }
-        bail!(
-            "{name} holds {what}, nowhere else. Commit it to a branch and fetch that, or pass \
-             --force to lose it"
+        let losses: Vec<String> = self
+            .losses(name)
+            .into_iter()
+            .map(|loss| loss.said)
+            .collect();
+        ensure!(
+            losses.is_empty(),
+            "{}. vendetta sandbox fetch {name} brings its branches, and only those; --force \
+             deletes it all, ignored files too",
+            losses.join(". ")
         );
+        Ok(())
     }
 }

@@ -55,16 +55,25 @@ in_it ls-files -z --deleted | in_it checkout-index -z --stdin
 left=$(in_it ls-files --deleted) && [ -z "$left" ] || exit 1
 mv -T "$t/.git" .git && rm -rf "$t""#;
 
+/// Set before [`READ`] in a sandbox: its own programs, and none of its user's
+/// git settings, which a run on the clone alone does not have. A file only
+/// those ignore counts as a change, whoever reads.
+const INSIDE: &str = "export PATH=/usr/bin:/bin HOME=/dev/null XDG_CONFIG_HOME=/dev/null \
+     GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0=/dev/null\n";
+
 /// Says what the folder `$1` holds: `none` when no clone was ever finished
 /// there, else `clone` and its branches as `SHA<tab>REF`. With `$2`, also what
-/// no fetch brings: `stashes N`, `loose SHA N` for each worktree's HEAD with N
-/// commits on no branch, and `changes N FOLDER` for each worktree's uncommitted
-/// ones. One outside the clone is there only in the sandbox itself, `$2` then
-/// `running`: anywhere else it is `unseen FOLDER`. `end` closes every answer,
-/// so one cut short is never taken for a shorter one. Files that are not the
-/// clone's, with no `.git` beside them, are nobody's to call nothing.
-const READ: &str = r#"PATH=/usr/bin:/bin
-cd "$1" || exit 1
+/// no fetch brings, one line for each: `commit SHA`, which no branch or remote
+/// has, whatever tag, other ref or worktree's HEAD does; `unpushed SHA`, a
+/// submodule's, which no remote has; `stash SHA`; `unfinished` for a rebase or
+/// a merge; and `changes N FOLDER` for a worktree's or submodule's uncommitted
+/// ones. A worktree outside the clone is there only in the sandbox itself, `$2`
+/// then `running`: anywhere else it is `unseen FOLDER`. With `$2` as `folder`
+/// it is a project's own, and `unpushed` says its branches' too, and those a
+/// sandbox's fetch brought. `end` closes every answer, so one cut short is
+/// never taken for a shorter one. Files that are not the clone's, with no
+/// `.git` beside them, are nobody's to call nothing.
+const READ: &str = r#"cd "$1" || exit 1
 if ! [ -e .git ]; then
   t=.vendetta-clone.whole
   if [ -e "$t" ]; then
@@ -80,39 +89,67 @@ fi
 echo clone
 git for-each-ref --format="%(objectname)%09%(refname)" refs/heads/ || exit 1
 [ -n "$2" ] || { echo end; exit 0; }
-if git rev-parse --quiet --verify refs/stash > /dev/null; then
-  s=$(git stash list --format=%H) || exit 1
-  echo "stashes $(printf %s "$s" | grep -c "")"
-fi
-trees=$(git worktree list --porcelain) || exit 1
-# Each beside the others: one inside another is no change of that one's.
-changes() {
-  f=$1; set -- .
-  while IFS= read -r at; do
-    case $at in "worktree $f/"*) set -- "$@" ":(exclude,literal)${at#"worktree $f/"}" ;; esac
-  done <<LIST || return 1
-$trees
-LIST
-  s=$(git -C "$f" --no-optional-locks status --porcelain --untracked-files=all -- "$@") || return 1
-  printf "changes %s %s\n" "$(printf %s "$s" | grep -c "")" "$f"
+what=$2 here=$(pwd -P) root=$(git rev-parse --absolute-git-dir) || exit 1
+commits() {
+  kind=$1; shift
+  git --git-dir=. rev-list --ignore-missing --no-commit-header --format="$kind %H" "$@"
 }
-here=$(pwd -P)
-while IFS= read -r line; do
-  case $line in
-    "worktree "*)
-      w=${line#worktree }
-      if [ -d "$w" ]; then changes "$w" || exit 1
-      elif [ "$2" = running ]; then printf "changes 0 %s\n" "$w"
-      else case $w in "$here"/*) printf "changes 0 %s\n" "$w" ;; *) printf "unseen %s\n" "$w" ;; esac
-      fi ;;
-    "HEAD "*) h=${line#HEAD } ;;
-    detached)
-      n=$(git rev-list --count "$h" --not --branches --remotes) || exit 1
-      [ "$n" -eq 0 ] || echo "loose $h $n" ;;
-  esac
-done <<LIST || exit 1
+# Those of the worktree $1, less the worktrees inside it, which are read as their own.
+changes() {
+  at=$1; set -- .
+  trees=$(git -C "$at" worktree list --porcelain) || return 1
+  while IFS= read -r tree; do
+    case $tree in "worktree $at/"*) set -- "$@" ":(exclude,literal)${tree#"worktree $at/"}" ;; esac
+  done <<LIST
 $trees
 LIST
+  s=$(git -C "$at" --no-optional-locks status --porcelain --untracked-files=all --ignore-submodules=dirty -- "$@") || return 1
+  printf "changes %s %s\n" "$(printf %s "$s" | grep -c "")" "$at"
+}
+# Each repository in the git folder $1, the submodules' it keeps too, and each worktree of theirs: all have a HEAD.
+repositories() (
+  heads=$(find "$1" -type f -name HEAD) || exit 1
+  while IFS= read -r g; do
+    case $g in "$1"/HEAD | "$1"/*/HEAD) g=${g%/HEAD} ;; *) exit 1 ;; esac
+    cd "$g" || exit 1
+    if [ -f gitdir ]; then
+      t=$(cat gitdir) && t=${t%/.git} || exit 1
+      # The folder itself is one: its repository stays.
+      [ "$g" != "$root" ] || commits unpushed HEAD --not --branches --remotes || exit 1
+    elif [ -d objects ] && [ -d refs ]; then
+      if [ "$g" != "$root" ]; then
+        # Its tags came with it, and so did a commit that was fetched by name.
+        commits unpushed --exclude=refs/stash --all --not --remotes --tags $(cut -f1 FETCH_HEAD 2> /dev/null) || exit 1
+      elif [ "$what" = folder ]; then
+        commits unpushed --exclude="refs/[!h]*" --all --remotes=sandbox --remotes=sandbox-kept \
+          --not --exclude="sandbox/*" --exclude="sandbox-kept/*" --remotes || exit 1
+      else
+        commits commit --exclude=refs/stash --exclude="refs/prefetch/*" --all --not --branches --remotes || exit 1
+      fi
+      ! git --git-dir=. rev-parse --quiet --verify refs/stash > /dev/null \
+        || commits stash --walk-reflogs refs/stash || exit 1
+      case $g in "$root") t=$here ;; */.git) t=.. ;; *) t=$(git --git-dir=. config core.worktree) ;; esac
+    else continue
+    fi
+    for o in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD sequencer; do
+      [ ! -e "$o" ] || { echo unfinished; break; }
+    done
+    if [ -z "$t" ]; then continue
+    elif [ -d "$t" ]; then
+      t=$(cd "$t" && pwd -P) && changes "$t" || exit 1
+      # A repository added as it was keeps its own git folder.
+      git -C "$t" ls-files --stage | sed -n "s/^160000 [^	]*	//p" | while IFS= read -r p; do
+        [ ! -d "$t/$p/.git" ] || repositories "$t/$p/.git" || exit 1
+      done || exit 1
+    elif [ "$what" != folder ]; then
+      t=$(realpath -m -- "$t") || exit 1
+      case $what$t in running* | "stopped$here"/*) printf "changes 0 %s\n" "$t" ;; *) printf "unseen %s\n" "$t" ;; esac
+    fi
+  done <<LIST
+$heads
+LIST
+)
+repositories "$root" || exit 1
 echo end"#;
 
 /// The bundle of its branches on stdout, its length last on stderr; exit 3,
@@ -148,16 +185,30 @@ pub(crate) struct Holds {
     pub loose: Loose,
 }
 
-/// What a clone holds that is on none of its branches.
+/// What a clone, or a project's folder, holds that no fetch of its branches
+/// brings.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Loose {
     /// Each worktree's uncommitted changes, by its folder.
     pub changes: BTreeMap<String, usize>,
     pub stashes: usize,
-    /// How many commits no branch has, by the HEAD that has them.
-    pub commits: BTreeMap<String, usize>,
+    /// How many of its worktrees are in a rebase or a merge.
+    pub unfinished: usize,
+    /// The commits no branch has.
+    pub commits: Vec<String>,
+    /// How many commits no remote has, where a branch does not help: a
+    /// submodule's, and a folder's that goes.
+    pub unpushed: usize,
     /// Worktrees outside the clone, which only the running sandbox can read.
     pub unseen: Vec<String>,
+}
+
+/// Whether the running sandbox has its clone, finished.
+pub(crate) fn made(runtime: &Runtime, sandbox: &Sandbox) -> Result<bool> {
+    let clone = sandbox.clone.display().to_string();
+    let looked = ["/bin/sh", "-c", LOOK, "sh", &clone];
+    let made = runtime.exec(&sandbox.container, None, &looked)?;
+    Ok(made.checked("Looking for the clone")?.trim() == "made")
 }
 
 /// Makes the clone in the running sandbox, its origin `origin`, else the
@@ -166,12 +217,6 @@ pub(crate) struct Loose {
 pub(crate) fn make(runtime: &Runtime, sandbox: &Sandbox, origin: Option<&str>) -> Result<()> {
     let clone = sandbox.clone.display().to_string();
     let container = &sandbox.container;
-    let made = runtime
-        .exec(container, None, &["/bin/sh", "-c", LOOK, "sh", &clone])?
-        .checked("Looking for the clone")?;
-    if made.trim() == "made" {
-        return Ok(());
-    }
     // The volume's folder is root's when made; the clone is the image user's.
     // A VM's volume is ext4, with its own empty lost+found.
     runtime
@@ -228,7 +273,8 @@ pub(crate) fn read(
         (true, At::Running) => "running",
         (true, At::Image(_)) => "stopped",
     };
-    let arguments = ["-c", READ, "sh", &clone, what];
+    let script = format!("{INSIDE}{READ}");
+    let arguments = ["-c", &script, "sh", &clone, what];
     let ran = match at {
         At::Running => {
             let mut command = vec!["/bin/sh"];
@@ -263,6 +309,23 @@ pub(crate) fn read(
     holds(&ran.checked("Reading the clone")?)
 }
 
+/// What only `folder` has, a project's own: read here, as a clone is, by the
+/// owner's git and its settings. Nothing when it is gone.
+pub(crate) fn read_folder(folder: &Path) -> Result<Loose> {
+    if !folder.try_exists()? {
+        return Ok(Loose::default());
+    }
+    let mut read = owners("/bin/sh");
+    read.args(["-c", READ, "sh"]).arg(folder).arg("folder");
+    let said = super::container::run(read, "Reading it")?;
+    let mut loose = holds(&said)?.unwrap_or_default().loose;
+    // A worktree outside it stays, with its changes.
+    let real = std::fs::canonicalize(folder)?;
+    let inside = |tree: &String, _: &mut usize| Path::new(tree).starts_with(&real);
+    loose.changes.retain(inside);
+    Ok(loose)
+}
+
 /// [`READ`]'s answer. One cut short, wherever that is, is an error.
 fn holds(said: &str) -> Result<Option<Holds>> {
     let whole = said
@@ -292,18 +355,14 @@ fn holds(said: &str) -> Result<Option<Holds>> {
 impl Loose {
     /// One line of [`READ`]'s; `None` when it is none of them.
     fn add(&mut self, line: &str) -> Option<()> {
-        let (what, rest) = line.split_once(' ')?;
-        // The owner reads these.
-        if rest.contains(char::is_control) {
-            return None;
-        }
+        let (what, rest) = line.split_once(' ').unwrap_or((line, ""));
         match what {
-            "stashes" => self.stashes = rest.parse::<usize>().ok()?.max(1),
-            "loose" => {
-                let (head, count) = rest.split_once(' ')?;
-                self.commits
-                    .insert(is_commit(head)?.to_owned(), count.parse().ok()?);
-            }
+            "commit" => self.commits.push(is_commit(rest)?.to_owned()),
+            "unpushed" => self.unpushed += is_commit(rest).map(|_| 1)?,
+            "stash" => self.stashes += is_commit(rest).map(|_| 1)?,
+            "unfinished" if rest.is_empty() => self.unfinished += 1,
+            // The owner reads these.
+            _ if rest.contains(char::is_control) => return None,
             "changes" => {
                 let (count, folder) = rest.split_once(' ')?;
                 self.changes.insert(folder.to_owned(), count.parse().ok()?);
@@ -390,21 +449,22 @@ pub(crate) fn branches(heads: &str) -> Result<Vec<(&str, &str)>> {
 pub(crate) fn unknown_heads(repo: &Path, heads: &str) -> Result<Vec<String>> {
     Ok(branches(heads)?
         .into_iter()
-        .filter(|(sha, _)| !held(repo, sha, &[], &[]))
+        .filter(|(sha, _)| !held(repo, &[sha], &[], &[]))
         .map(|(_, name)| name.to_owned())
         .collect())
 }
 
-/// Whether `repo` keeps the commit `sha`: one of its refs but `except`, or of
-/// the commits `besides`, has it. An object there that none of them has goes
-/// with git's next cleaning, and what git cannot say is no.
-pub(crate) fn held(repo: &Path, sha: &str, except: &[&str], besides: &[&str]) -> bool {
+/// Whether `repo` keeps `commits`: one of its refs but `except`, or of the
+/// commits `besides`, has each. An object there that none of them has goes
+/// with git's next cleaning, a HEAD on it with the next checkout, and what git
+/// cannot say is no.
+pub(crate) fn held(repo: &Path, commits: &[&str], except: &[&str], besides: &[&str]) -> bool {
     let mut lacking = owner_git(repo);
-    lacking.args(["rev-list", "--max-count=1", sha, "--not"]);
-    lacking.args(besides);
+    lacking.args(["rev-list", "--max-count=1"]);
+    lacking.args(commits).arg("--not").args(besides);
     lacking
         .args(except.iter().map(|except| format!("--exclude={except}")))
-        .arg("--all")
+        .arg("--glob=refs/*")
         .output()
         .is_ok_and(|output| output.status.success() && output.stdout.is_empty())
 }
@@ -431,10 +491,15 @@ pub(crate) fn bundle_file(folder: &Path, what: &str) -> PathBuf {
 
 /// Git in the owner's repository: trusted, never in a clone.
 pub(crate) fn owner_git(repo: &Path) -> Command {
-    let mut command = vendetta_instance::command("git");
+    let mut command = owners("git");
+    command.arg("-C").arg(repo);
     command
-        .arg("-C")
-        .arg(repo)
+}
+
+/// A program of the owner's that git's own variables here say nothing to.
+fn owners(program: &str) -> Command {
+    let mut command = vendetta_instance::command(program);
+    command
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_CONFIG_PARAMETERS");
