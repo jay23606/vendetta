@@ -5,7 +5,7 @@
 - `bare`: on neither, in a terminal of 16 colours.
 
 `each_form` runs a test once in each, and `start` a stand-in in a pane of the form it runs in. The stand-in
-imports this file for `Screen`."""
+imports this file for `Screen`, or for `Box` when all it does is take what is typed."""
 import fcntl
 import os
 import pty
@@ -17,7 +17,9 @@ import struct
 import subprocess
 import sys
 import termios
+import textwrap
 import threading
+import tty
 
 FORMS = {'ruled': 'tmux-256color', 'shaded': 'tmux-256color', 'bare': 'screen'}
 FORM = os.environ.get('TEST_FORM')
@@ -122,3 +124,46 @@ class Screen:
         cursor = f'\x1b[{above.count(chr(10)) + 1};{column + 1}H\x1b[?25h' if '\0' in text else ''
         sys.stdout.write(f'{title}\x1b[?25l\x1b[H\x1b[2J{text.replace(chr(0), "")}{cursor}')
         sys.stdout.flush()
+
+
+class Box:
+    """A composer under whatever a stand-in printed: Vendetta types into no Codex without one.
+    What is typed shows in it, a long paste by its size, until Enter sends it or Ctrl+C clears it."""
+
+    def __init__(self):
+        tty.setraw(0)
+        self.screen, self.text, self.typed, self.above = Screen(), '', '', 0
+        sys.stdout.write('\x1b[?2004h')
+        self.draw()
+
+    def draw(self):
+        width = shutil.get_terminal_size().columns - 3
+        lines = [textwrap.wrap(line, width, drop_whitespace=False) or [''] for line in self.text.split('\n')]
+        rows = self.screen.composer('\n'.join(sum(lines, [])))
+        above, _, below = '\r\n'.join(rows).partition('\0')
+        column = len(re.sub('\x1b\\[[\\d;]*m', '', above.rpartition('\n')[2]))
+        up = f'\x1b[{self.above}A' if self.above else ''
+        down = below.count('\n')
+        back = f'\x1b[{down}A' if down else ''
+        sys.stdout.write(f'\x1b[?25l{up}\r\x1b[J{above}{below}{back}\r\x1b[{column}C\x1b[?25h')
+        sys.stdout.flush()
+        self.above = above.count('\n')
+
+    def take(self, data):
+        """Shows what `data`, read from the terminal, does to it."""
+        self.typed += data.decode(errors='replace')
+        # A paste comes whole.
+        while self.typed and not ('\x1b[200~' in self.typed and '\x1b[201~' not in self.typed):
+            paste = re.match('\x1b\\[200~(.*?)\x1b\\[201~', self.typed, re.S)
+            key = paste[0] if paste else self.typed[0]
+            self.typed = self.typed[len(key):]
+            text = paste[1] if paste else key
+            text = text if len(text) <= 1000 else f'[Pasted Content {len(text)} chars]'
+            self.text = '' if key in ('\r', '\x03') else self.text + text
+        self.draw()
+
+    def serve(self, log):
+        """Writes what is typed to `log`, as it came, until the terminal closes."""
+        while data := os.read(0, 4096):
+            log.write(data)
+            self.take(data)
