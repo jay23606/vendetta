@@ -466,7 +466,7 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
     asked = time.time()
     # tests/slot marks the check with it, and ends what the check leaves before its slot is free.
     token = uuid.uuid4().hex
-    timed_out, told, ending = False, 0, None
+    timed_out, killed, told, ending = False, False, 0, None
     process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, 'VENDETTA_SLOT_TOKEN': token, 'PYTHONUNBUFFERED': '1'}, start_new_session=True,
                                **({'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if capture else {}))
     began, own_seconds = asked, None
@@ -486,6 +486,17 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
                 # tests/slot ends what it leaves.
                 if ending and now - ending > ENDING:
                     relay.send(process, signal.SIGKILL)
+                    killed = True
+        # What a stopped check said as well, before this process ends of the signal.
+        with PRINTING:
+            if capture:
+                print(f'\n$ {command}', flush=True)
+                sys.stdout.buffer.write(output)
+            if timed_out:
+                print(f'(stopped {command!r}: still running after {timeout:.0f} s, its time limit)')
+            if killed:
+                print(f'(killed {command!r}: still running {ENDING:.0f} s after it was told to end)')
+            sys.stdout.flush()
         relay.stop_if_heard()
         with contextlib.suppress(OSError, ValueError):
             began = float(started.read_text())
@@ -497,13 +508,6 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
             shutil.rmtree(folder, ignore_errors=True)
     code = TIMED_OUT if timed_out else process.returncode
     ended = time.time()
-    if capture:
-        with PRINTING:
-            print(f'\n$ {command}', flush=True)
-            sys.stdout.buffer.write(output)
-            sys.stdout.flush()
-    if timed_out:
-        print(f'(stopped {command!r}: still running after {timeout:.0f} s, its time limit)', flush=True)
     timing = {'command': command, 'seconds': ended - began, 'waited': max(0.0, began - asked),
               'code': code, 'load': os.getloadavg()[0]}
     if own_seconds is not None:
