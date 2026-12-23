@@ -11,6 +11,9 @@ const STOP: &str = "if vendetta_shortcuts then vendetta_shortcuts.stop() end";
 /// Fails once Hyprland lost the binds, as when its config reloads.
 const ALIVE: &str = r#"assert(vendetta_shortcuts, "gone").alive = true"#;
 
+/// Fails with why Hyprland refused each key it did not bind.
+const REFUSED: &str = "local refused = vendetta_shortcuts and vendetta_shortcuts.refused; assert(not refused, refused)";
+
 /// Fails on a Hyprland whose Lua lacks what [`arm`] uses.
 const LUA: &str =
     r#"assert(hl and hl.bind and hl.timer and hl.dsp and hl.dsp.exec_cmd, "no Lua binds")"#;
@@ -102,16 +105,23 @@ pub fn key(key: &str) -> Result<String> {
 }
 
 /// The Lua that replaces the binds of an earlier call with `binds`, which
-/// Hyprland drops once their keepalive stops.
+/// Hyprland drops once their keepalive stops. A key it does not have costs
+/// that bind alone, and is named in `refused`.
 fn arm(binds: &[Bind]) -> String {
     let mut lua = String::from(
         "-- Vendetta's desktop-wide keys, kept by vendetta-shortcuts.\n\
          if vendetta_shortcuts then vendetta_shortcuts.stop() end\n\
-         local shortcuts = { alive = true, binds = {} }\n",
+         local shortcuts = { alive = true, binds = {} }\n\
+         local function try(key, bind)\n  \
+         local ok, held = pcall(bind)\n  \
+         if ok and held then table.insert(shortcuts.binds, held) return end\n  \
+         shortcuts.refused = (shortcuts.refused or \"\") .. key .. \": \" .. tostring(held) .. \"; \"\n\
+         end\n",
     );
     for bind in binds {
         lua.push_str(&format!(
-            "table.insert(shortcuts.binds, hl.bind({}, hl.dsp.exec_cmd({}), {{ description = {} }}))\n",
+            "try({}, function() return hl.bind({}, hl.dsp.exec_cmd({}), {{ description = {} }}) end)\n",
+            lua_string(&bind.key),
             lua_string(&bind.key),
             lua_string(&bind.command),
             lua_string(&bind.description),
@@ -141,9 +151,14 @@ fn eval(code: &str) -> Result<()> {
     Ok(())
 }
 
-/// Bind what `lua`, from [`arm`], names.
+/// Bind what `lua`, from [`arm`], names. A key Hyprland refuses is logged:
+/// trying again would change nothing.
 pub fn load(lua: &str) -> Result<()> {
-    eval(lua)
+    eval(lua)?;
+    if let Err(error) = eval(REFUSED) {
+        eprintln!("vendetta-shortcuts: a key is not bound: {error:#}");
+    }
+    Ok(())
 }
 
 /// Whether a Hyprland desktop is running whose Lua can bind keys, and if not,
@@ -221,6 +236,11 @@ mod tests {
         assert!(lua.contains(
             r#"hl.bind("ALT + S", hl.dsp.exec_cmd("'/it'\\''s here/vendetta' 'shortcut'"), { description = "Vendetta \"chooser\"" })"#
         ), "{lua}");
+        // One key Hyprland refuses ends no other's bind.
+        assert!(
+            lua.contains("try(\"ALT + S\", function() return hl.bind("),
+            "{lua}"
+        );
         assert!(lua.starts_with("-- Vendetta's") && lua.contains("timeout = 1000"));
         assert_eq!(lua_string("é\n"), r#""\195\169\010""#);
     }

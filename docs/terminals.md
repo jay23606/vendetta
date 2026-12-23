@@ -55,7 +55,8 @@ Use the same key for an action in both if you run tmux inside Kitty or over SSH 
 Kitty passes a key it does not handle to the tmux in front of it.
 
 An action whose key the terminal doesn't have stays unbound. When two actions have the same
-key, the lower one in the list above gets it. The worker's log names the action left out.
+key, the lower one in the list above gets it. The worker's log names the action left out; a
+key Kitty doesn't have is only in Kitty's own log.
 
 ## tmux
 

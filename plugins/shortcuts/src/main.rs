@@ -23,7 +23,7 @@ use vendetta_protocol::{
     rpc::desktop::{FOCUS_WINDOW, FOCUSED_WINDOW},
 };
 use vendetta_protocol_rt::{Client, Heartbeat};
-use vendetta_terminal::keys::Applied;
+use vendetta_terminal::keys::{Applied, combination};
 
 /// How often Hyprland hears that the binds are still wanted, and the config is
 /// checked for changes.
@@ -85,6 +85,16 @@ impl Platform {
             Self::Auto if cfg!(target_os = "macos") => Self::Macos,
             Self::Auto => Self::Hyprland,
             chosen => chosen,
+        }
+    }
+
+    /// `key` written one way: two keys that read the same are one here.
+    fn combination(self, key: &str) -> String {
+        let one = combination(key);
+        match one.strip_suffix("+BACKSPACE") {
+            // A Mac's Delete is what others call Backspace.
+            Some(held) if self == Self::Macos => format!("{held}+DELETE"),
+            _ => one,
         }
     }
 
@@ -327,9 +337,11 @@ fn offered(client: &Client) -> Result<Vec<Offered>> {
 }
 
 /// The `keys` table's rules: an action's name and a key each, and no key set for
-/// two names.
+/// two names, however each writes it.
 fn check(settings: &Settings) -> Result<()> {
     let keys = &settings.keys;
+    let platform = settings.platform.unwrap_or(Platform::Auto).resolve();
+    let mut taken = BTreeMap::new();
     for (name, key) in keys {
         ensure!(
             vendetta_protocol::valid_name(name),
@@ -339,10 +351,7 @@ fn check(settings: &Settings) -> Result<()> {
             vendetta_protocol::valid_key(key),
             "plugins.shortcuts.keys.\"{name}\" names keys as alt+s or super+shift+g, not {key}"
         );
-        if let Some((other, _)) = keys
-            .iter()
-            .find(|(other, other_key)| *other < name && *other_key == key)
-        {
+        if let Some(other) = taken.insert(platform.combination(key), name) {
             anyhow::bail!("plugins.shortcuts.keys sets {key} for both {other} and {name}");
         }
     }
@@ -507,6 +516,48 @@ mod tests {
             .unwrap();
         let keys: Vec<_> = settings.keys.iter().map(|(a, k)| (&**a, &**k)).collect();
         assert_eq!(keys, [("a:good", "alt+s"), ("mine:go", "alt+g")]);
+    }
+
+    /// A key is one however it is written, so a shared one never takes the
+    /// worker's own.
+    #[test]
+    fn a_shared_key_written_another_way_gives_way() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("config.toml");
+        let kept = |platform: &str, own: &str, shared: &str| {
+            std::fs::write(
+                &config,
+                format!(
+                    "[coordinator]\nurl = 'https://c.example'\n[plugins.shortcuts]\n\
+                     platform = '{platform}'\n[plugins.shortcuts.keys]\n\"mine:go\" = '{own}'\n"
+                ),
+            )
+            .unwrap();
+            std::fs::write(
+                directory.path().join("shared.toml"),
+                format!("[plugins.shortcuts.keys]\n\"a:taken\" = '{shared}'\n"),
+            )
+            .unwrap();
+            let settings = checked_table(Some(&config), "shortcuts", check).unwrap();
+            settings
+                .settings
+                .unwrap()
+                .keys
+                .into_keys()
+                .collect::<Vec<_>>()
+        };
+        for (own, shared) in [
+            ("super+shift+g", "shift+super+g"),
+            ("super+enter", "super+return"),
+            ("super+page_up", "super+prior"),
+        ] {
+            assert_eq!(kept("hyprland", own, shared), ["mine:go"], "{own} {shared}");
+        }
+        assert_eq!(kept("macos", "alt+backspace", "alt+delete"), ["mine:go"]);
+        assert_eq!(
+            kept("hyprland", "alt+backspace", "alt+delete"),
+            ["a:taken", "mine:go"]
+        );
     }
 
     #[test]

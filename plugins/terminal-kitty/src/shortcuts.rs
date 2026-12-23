@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 use vendetta_protocol_rt::Heartbeat;
-use vendetta_terminal::keys::Applied;
+use vendetta_terminal::keys::{Applied, combination};
 
 /// How often the config is checked.
 const CHECK: Duration = Duration::from_secs(1);
@@ -187,8 +187,7 @@ fn reload(kitty: &Kitty) {
 }
 
 /// `key` as Kitty reads it, for [`GlobalKeys::split`]: each combination of its
-/// sequence, the modifiers in one order and the names Kitty has several of as
-/// one. `None` for a key kitty.conf would not read as one word, which breaks the
+/// sequence, written one way. `None` for a key kitty.conf would not read as one word, which breaks the
 /// lines around it; a word that is no key is Kitty's to say, and skips its line.
 fn steps(key: &str) -> Option<Vec<String>> {
     if key.starts_with("--")
@@ -197,63 +196,7 @@ fn steps(key: &str) -> Option<Vec<String>> {
         return None;
     }
     let sequence = key.trim_matches('>');
-    Some(sequence.split('>').map(step).collect())
-}
-
-/// One combination of a sequence.
-fn step(combination: &str) -> String {
-    let (before, name) = match combination.strip_suffix('+') {
-        Some(before) if !before.is_empty() => (before.strip_suffix('+').unwrap_or(before), "+"),
-        _ => combination.rsplit_once('+').unwrap_or(("", combination)),
-    };
-    let mut modifiers: Vec<String> = before
-        .split('+')
-        .map(|modifier| match modifier.to_uppercase().as_str() {
-            "CTRL" | "⌃" => "CONTROL".to_owned(),
-            "OPT" | "OPTION" | "⌥" => "ALT".to_owned(),
-            "CMD" | "COMMAND" | "⌘" => "SUPER".to_owned(),
-            "⇧" => "SHIFT".to_owned(),
-            other => other.to_owned(),
-        })
-        .collect();
-    modifiers.sort();
-    modifiers.dedup();
-    let upper = name.to_uppercase();
-    let name = match upper.as_str() {
-        "SPC" => "SPACE",
-        "STAR" | "MULTIPLY" => "*",
-        "PLUS" => "+",
-        "MINUS" | "HYPHEN" => "-",
-        "BAR" | "PIPE" => "|",
-        "EQUAL" => "=",
-        "UNDERSCORE" => "_",
-        "COMMA" => ",",
-        "PERIOD" | "DOT" => ".",
-        "SLASH" => "/",
-        "BACKSLASH" => "\\",
-        "TILDE" => "~",
-        "GRAVE" | "GRAVE_ACCENT" => "`",
-        "APOSTROPHE" => "'",
-        "SEMICOLON" => ";",
-        "COLON" => ":",
-        "LEFT_BRACKET" => "[",
-        "RIGHT_BRACKET" => "]",
-        "ESC" => "ESCAPE",
-        "PGUP" | "PAGEUP" => "PAGE_UP",
-        "PGDN" | "PAGEDOWN" => "PAGE_DOWN",
-        "RETURN" => "ENTER",
-        "ARROWUP" => "UP",
-        "ARROWDOWN" => "DOWN",
-        "ARROWLEFT" => "LEFT",
-        "ARROWRIGHT" => "RIGHT",
-        "DEL" => "DELETE",
-        "KP_PLUS" => "KP_ADD",
-        "KP_MINUS" => "KP_SUBTRACT",
-        // Only the ASCII letters are one key in both cases.
-        _ if name.chars().count() == 1 && !name.is_ascii() => name,
-        _ => &upper,
-    };
-    format!("{}+{name}", modifiers.join("+"))
+    Some(sequence.split('>').map(combination).collect())
 }
 
 /// Whether a shell, and Kitty's own splitting, reads `key` as more than a word.
@@ -411,6 +354,7 @@ mod tests {
             ("alt+s", "alt+s"),
             ("alt+shift+a", "shift+opt+A"),
             ("ctrl++", "ctrl+plus"),
+            ("kitty_mod+s", "ctrl+shift+s"),
             ("alt+s", "alt+s>a"),
             ("alt+s>a", "alt+s"),
         ] {

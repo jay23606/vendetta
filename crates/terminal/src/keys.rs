@@ -185,6 +185,98 @@ fn write(path: &Path, text: &str) -> Result<()> {
     fs::rename(&temporary, path).with_context(|| format!("Write {}", path.display()))
 }
 
+/// A combination's modifiers, as written, and its key. The last `+` of `ctrl++`
+/// is the key, as a lone `+` is.
+pub fn split_key(combination: &str) -> (&str, &str) {
+    match combination.strip_suffix("++") {
+        Some(modifiers) if !modifiers.is_empty() => (modifiers, "+"),
+        _ if combination == "+" => ("", "+"),
+        _ => combination.rsplit_once('+').unwrap_or(("", combination)),
+    }
+}
+
+/// One combination, written one way: its modifiers in one order, and one name
+/// for a key Kitty, Hyprland (X's names) or macOS has several for. Kitty's
+/// `kitty_mod` is its default.
+pub fn combination(key: &str) -> String {
+    let (modifiers, name) = split_key(key);
+    let mut held: Vec<String> = Vec::new();
+    for modifier in modifiers.split('+') {
+        held.extend(match modifier.to_uppercase().as_str() {
+            "KITTY_MOD" => vec!["CONTROL".to_owned(), "SHIFT".to_owned()],
+            "CTRL" | "⌃" => vec!["CONTROL".to_owned()],
+            "OPT" | "OPTION" | "⌥" => vec!["ALT".to_owned()],
+            "CMD" | "COMMAND" | "⌘" => vec!["SUPER".to_owned()],
+            "⇧" => vec!["SHIFT".to_owned()],
+            other => vec![other.to_owned()],
+        });
+    }
+    held.sort();
+    held.dedup();
+    let upper = name.to_uppercase();
+    // X's `u0061`, and the number Kitty and X take.
+    let code = upper.strip_prefix("0X").or_else(|| upper.strip_prefix('U'));
+    let code = code
+        .filter(|digits| digits.len() > 1 && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .and_then(|digits| u32::from_str_radix(digits, 16).ok())
+        .and_then(char::from_u32)
+        .filter(|seen| *seen == ' ' || seen.is_ascii_graphic())
+        .map(|seen| seen.to_ascii_uppercase().to_string());
+    let name = match upper.as_str() {
+        "SPC" | "SPACE" => " ",
+        "EXCLAM" => "!",
+        "QUOTEDBL" => "\"",
+        "NUMBERSIGN" => "#",
+        "DOLLAR" => "$",
+        "PERCENT" => "%",
+        "AMPERSAND" => "&",
+        "APOSTROPHE" | "QUOTERIGHT" | "QUOTE" => "'",
+        "PARENLEFT" => "(",
+        "PARENRIGHT" => ")",
+        "STAR" | "MULTIPLY" | "ASTERISK" => "*",
+        "PLUS" => "+",
+        "COMMA" => ",",
+        "MINUS" | "HYPHEN" => "-",
+        "PERIOD" | "DOT" => ".",
+        "SLASH" => "/",
+        "COLON" => ":",
+        "SEMICOLON" => ";",
+        "LESS" => "<",
+        "EQUAL" | "EQUALS" => "=",
+        "GREATER" => ">",
+        "QUESTION" => "?",
+        "AT" => "@",
+        "LEFT_BRACKET" | "BRACKETLEFT" => "[",
+        "BACKSLASH" => "\\",
+        "RIGHT_BRACKET" | "BRACKETRIGHT" => "]",
+        "ASCIICIRCUM" => "^",
+        "UNDERSCORE" => "_",
+        "GRAVE" | "GRAVE_ACCENT" | "QUOTELEFT" => "`",
+        "BRACELEFT" => "{",
+        "BAR" | "PIPE" => "|",
+        "BRACERIGHT" => "}",
+        "TILDE" | "ASCIITILDE" => "~",
+        "ESC" => "ESCAPE",
+        "RETURN" => "ENTER",
+        "PGUP" | "PAGEUP" | "PRIOR" => "PAGE_UP",
+        "PGDN" | "PAGEDOWN" | "NEXT" => "PAGE_DOWN",
+        "KP_PRIOR" => "KP_PAGE_UP",
+        "KP_NEXT" => "KP_PAGE_DOWN",
+        "KP_PLUS" => "KP_ADD",
+        "KP_MINUS" => "KP_SUBTRACT",
+        "ARROWUP" | "ARROW_UP" => "UP",
+        "ARROWDOWN" | "ARROW_DOWN" => "DOWN",
+        "ARROWLEFT" | "ARROW_LEFT" => "LEFT",
+        "ARROWRIGHT" | "ARROW_RIGHT" => "RIGHT",
+        "DEL" => "DELETE",
+        "FORWARDDELETE" => "FORWARD_DELETE",
+        // Only the ASCII letters are one key in both cases.
+        _ if name.chars().count() == 1 && !name.is_ascii() => name,
+        _ => code.as_deref().unwrap_or(&upper),
+    };
+    format!("{}+{name}", held.join("+"))
+}
+
 /// The keys tmux names, in lowercase; it reads them in any case. Those on one
 /// line are one key.
 const TMUX_KEYS: &[&[&str]] = &[
@@ -219,6 +311,7 @@ const TMUX_KEYS: &[&[&str]] = &[
     &["kp/"],
     &["kp*"],
     &["kp-"],
+    &["kp+"],
     &["kp."],
     &["kpenter"],
     &["kp0"],
@@ -308,22 +401,43 @@ fn tmux_character(character: char, first: bool) -> bool {
         && !(first && matches!(character, '#' | '~' | '{'))
 }
 
+/// [`split_key`], and tmux's own `KP+`.
+fn tmux_split(key: &str) -> (&str, &str) {
+    let keypad = key
+        .len()
+        .checked_sub(3)
+        .and_then(|at| key.split_at_checked(at));
+    match keypad {
+        Some((before, name)) if name.eq_ignore_ascii_case("kp+") => match before {
+            "" => ("", name),
+            _ => before
+                .strip_suffix('+')
+                .map_or(("", key), |before| (before, name)),
+        },
+        _ => split_key(key),
+    }
+}
+
 /// `alt+shift+a` as tmux writes it: `M-A`. tmux's own `^a` and `0x41` are keys
 /// too, alone. `None` when tmux has no such key, or none a config line can hold.
 pub fn tmux_key(key: &str) -> Option<String> {
     if let Some(name) = key.strip_prefix('^').filter(|name| !name.is_empty()) {
-        // tmux reads the letter in any case.
+        // tmux reads an ASCII letter here in any case, and no other key's modifiers.
+        let bare = tmux_split(name).0.is_empty();
         let one = name.chars().count() == 1;
-        let name = if one { &name.to_lowercase() } else { name };
-        return (!name.contains(['+', '^']) || one).then(|| tmux_key(&format!("ctrl+{name}")))?;
+        let name = if one {
+            &name.to_ascii_lowercase()
+        } else {
+            name
+        };
+        return bare.then(|| tmux_key(&format!("ctrl+{name}")))?;
     }
     if tmux_code(key).is_some() || key.eq_ignore_ascii_case("any") {
         return Some(key.to_owned());
     }
-    let mut parts: Vec<&str> = key.split('+').collect();
-    let name = parts.pop()?;
+    let (modifiers, name) = tmux_split(key);
     let (mut ctrl, mut alt, mut shift) = (false, false, false);
-    for modifier in parts {
+    for modifier in modifiers.split('+').filter(|_| !modifiers.is_empty()) {
         match modifier {
             "ctrl" => ctrl = true,
             "alt" => alt = true,
@@ -341,7 +455,11 @@ pub fn tmux_key(key: &str) -> Option<String> {
     let mut characters = name.chars();
     match (characters.next(), characters.next()) {
         (Some(character), None) if !tmux_character(character, out.is_empty()) => return None,
-        (Some(character), None) if shift => out.extend(character.to_uppercase()),
+        (Some(character), None) if shift => {
+            // A capital of several letters, as ß has, is no key.
+            let mut capital = character.to_uppercase();
+            out.push(capital.next().filter(|_| capital.next().is_none())?);
+        }
         (Some(character), None) => out.push(character),
         _ => {
             let lower = name.to_ascii_lowercase();
@@ -655,6 +773,17 @@ mod tests {
             ("^F1", "C-F1"),
             ("^~", "C-~"),
             ("^", "^"),
+            ("^É", "C-É"),
+            ("^^", "C-^"),
+            ("+", "+"),
+            ("ctrl++", "C-+"),
+            ("ctrl+alt++", "C-M-+"),
+            ("^+", "C-+"),
+            ("KP+", "KP+"),
+            ("alt+shift+kp+", "M-S-kp+"),
+            ("^KP+", "C-KP+"),
+            ("alt+ß", "M-ß"),
+            ("alt+shift+é", "M-É"),
             ("0x41", "0x41"),
             ("0x23", "0x23"),
         ] {
@@ -671,6 +800,17 @@ mod tests {
             "MouseDown1Control10",
             "FocusIn",
             "alt+^a",
+            "alt+shift+ß",
+            "alt+shift+ŉ",
+            "shift+ǰ",
+            "shift+ﬁ",
+            "^İb",
+            "alt+",
+            "++",
+            "alt+++",
+            "^++",
+            "xkp+",
+            "super+kp+",
             "^;",
             "^}",
             "^alt+a",
@@ -695,12 +835,46 @@ mod tests {
             ["alt+PageUp", "alt+ppage"],
             ["alt+ctrl+x", "ctrl+alt+x"],
             ["User0", "User00"],
+            ["ctrl++", "^+"],
+            ["0x2b", "+"],
+            ["alt+KP+", "alt+kp+"],
             ["mousedown1pane", "MouseDown1Pane"],
         ] {
             assert_eq!(tmux_steps(same[0]), tmux_steps(same[1]), "{same:?}");
             assert!(tmux_steps(same[0]).is_some(), "{same:?}");
         }
         assert_ne!(tmux_steps("alt+a"), tmux_steps("alt+shift+a"));
+    }
+
+    #[test]
+    fn one_combination_has_one_spelling() {
+        for (one, other) in [
+            ("super+shift+g", "shift+super+g"),
+            ("kitty_mod+s", "ctrl+shift+s"),
+            ("shift+kitty_mod+s", "ctrl+shift+s"),
+            ("cmd+opt+A", "alt+super+a"),
+            ("ctrl++", "ctrl+plus"),
+            ("return", "enter"),
+            ("esc", "escape"),
+            ("prior", "page_up"),
+            ("alt+quoteleft", "alt+grave"),
+            ("alt+asciitilde", "alt+tilde"),
+            ("alt+0x61", "alt+a"),
+            ("alt+u0061", "alt+a"),
+        ] {
+            assert_eq!(combination(one), combination(other), "{one} {other}");
+        }
+        for (one, other) in [
+            ("alt+s", "alt+shift+s"),
+            ("up", "u"),
+            ("backspace", "delete"),
+            ("alt+é", "alt+É"),
+            ("kp_enter", "enter"),
+            ("f1", "f11"),
+            ("alt+a", "alt+0x62"),
+        ] {
+            assert_ne!(combination(one), combination(other), "{one} {other}");
+        }
     }
 
     /// A shared key gives way to the worker's own, whichever action comes

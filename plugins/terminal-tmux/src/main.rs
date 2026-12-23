@@ -296,8 +296,21 @@ fn load(tmux: &Tmux, path: &Path, previous: Option<&str>, text: &str) -> Result<
         }
     }
     let path = path.to_str().context("Non-UTF8 state directory")?;
-    tmux.call(&["source-file", path])?;
-    Ok(())
+    match tmux.call(&["source-file", path]) {
+        Err(error) if answered(&format!("{error:#}")) => {
+            eprintln!("vendetta-terminal-tmux: shortcuts: this tmux refused a line: {error:#}");
+            Ok(())
+        }
+        read => read.map(drop),
+    }
+}
+
+/// Whether `error` is only tmux's word on lines of a file it read, as on a key
+/// an older one lacks: it took the others, and would say the same again.
+fn answered(error: &str) -> bool {
+    let line =
+        |line: &str| line.starts_with("unknown key: ") || line.starts_with("invalid option: ");
+    !error.is_empty() && error.lines().all(line)
 }
 
 /// A word for tmux and the shell both, in double quotes.
@@ -470,6 +483,19 @@ mod tests {
             bound(&both).into_iter().collect::<Vec<_>>(),
             ["M-d", "User0"]
         );
+    }
+
+    #[test]
+    fn a_line_tmux_refuses_is_not_sent_again() {
+        assert!(answered("unknown key: User0\nunknown key: M-SS"));
+        for again in [
+            "",
+            "no server running on /tmp/s",
+            "No such file or directory: /tmp/k",
+            "unknown key: User0\nlost server",
+        ] {
+            assert!(!answered(again), "{again}");
+        }
     }
 
     #[test]
