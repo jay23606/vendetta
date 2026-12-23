@@ -119,13 +119,14 @@ def draw():
 
 def switch(to):
     """What is typed goes to `to` at once; the title and screen follow, after
-    the seconds in the file `lag`, or just after a paste when it says so."""
+    the seconds in the file `lag`, or just after a paste, or once it no longer
+    says `held`."""
     global shows, drawn
     shows, was = to, pasted
     lag = open(HOME + "/lag").read()
-    while lag == "paste" and pasted == was:
+    while lag == "paste" and pasted == was or lag == open(HOME + "/lag").read() == "held":
         time.sleep(.01)
-    time.sleep(.2 if lag == "paste" else float(lag))
+    time.sleep({"paste": .2, "held": 0}[lag] if lag in ("paste", "held") else float(lag))
     drawn = to
 
 def queue(to, text):
@@ -540,9 +541,11 @@ with tempfile.TemporaryDirectory(prefix='vt-cs-', dir='/tmp') as temporary:
             def got(name, text):
                 return text in Path(ask(name)['path']).read_text()
 
+            (home / 'lag').write_text('held')
             say('first', '/resume BETA')
             sent = send(left, 'FOR GAMMA')
             assert sent['submitted'], sent
+            (home / 'lag').write_text('.3')
             titled('first', 'BETA | project')
             assert not send(left, 'LATE')['submitted']
             reads('first', 'running', 'BETA')
