@@ -113,8 +113,10 @@ pub struct Applied {
     checked: Option<[Stamp; 2]>,
     /// The bindings the config asks for.
     wanted: Option<String>,
-    /// What the terminal was last given; first, what the file already held,
-    /// which a terminal that includes the file has read.
+    /// The bindings the file holds: the wanted ones once it could be written.
+    held: Option<String>,
+    /// The bindings the terminal was last given; first, what the file already
+    /// held, which a terminal that includes the file has read.
     loaded: Option<String>,
     /// A load is due whatever `loaded` says: one was asked for, or failed, and
     /// none has succeeded since.
@@ -124,13 +126,14 @@ pub struct Applied {
 impl Applied {
     /// The bindings at `path`, from the config at `config`.
     pub fn new(path: PathBuf, config: PathBuf) -> Self {
-        let loaded = fs::read_to_string(&path).ok();
+        let held = fs::read_to_string(&path).ok();
         Self {
             path,
             config,
             checked: None,
             wanted: None,
-            loaded,
+            loaded: held.clone(),
+            held,
             owed: false,
         }
     }
@@ -145,12 +148,12 @@ impl Applied {
         self.checked = None;
     }
 
-    /// Render the bindings if the config changed since the last call, and load
-    /// them if the terminal does not have them yet, or always with `again`, as
-    /// after the terminal restarted. `load` gets what the terminal had before,
-    /// to undo bindings that are gone. A config that does not render leaves the
-    /// bindings as they were. A load stays owed until one succeeds: also when it
-    /// was asked for while the config did not render.
+    /// Render the bindings if the config changed since the last call, write them
+    /// until the file holds them, and load what it holds until the terminal has
+    /// it, or always with `again`, as after the terminal restarted. `load` gets
+    /// what the terminal had before, to undo bindings that are gone. A config
+    /// that does not render, or a file that cannot be written, leaves the
+    /// bindings as they were, and a load asked for meanwhile stays owed.
     pub fn refresh(
         &mut self,
         again: bool,
@@ -162,26 +165,30 @@ impl Applied {
         let now = [stamp(&self.config), stamp(&shared)];
         if self.checked != Some(now) {
             self.checked = Some(now);
-            let text = render()?;
-            if self.wanted.as_ref() != Some(&text) {
-                // A text wanted since is in the file, loaded or not.
-                if self.wanted.is_some() || self.loaded.as_ref() != Some(&text) {
-                    write(&self.path, &text).inspect_err(|_| self.checked = None)?;
-                }
-                self.wanted = Some(text);
-            }
+            self.wanted = Some(render()?);
         }
         let Some(wanted) = &self.wanted else {
             return Ok(());
         };
-        if !self.owed && self.loaded.as_ref() == Some(wanted) {
-            return Ok(());
+        let mut written = Ok(());
+        if self.held != self.wanted {
+            written = write(&self.path, wanted);
+            if written.is_ok() {
+                self.held.clone_from(&self.wanted);
+            }
         }
-        self.owed = true;
-        load(self.loaded.as_deref(), wanted)?;
-        self.owed = false;
-        self.loaded = Some(wanted.clone());
-        Ok(())
+        if let Some(held) = &self.held
+            && (self.owed || self.loaded != self.held)
+        {
+            self.owed = true;
+            let loaded = load(self.loaded.as_deref(), held);
+            if loaded.is_ok() {
+                self.owed = false;
+                self.loaded.clone_from(&self.held);
+            }
+            return written.and(loaded);
+        }
+        written
     }
 }
 
@@ -774,6 +781,50 @@ mod tests {
         let given = refreshed(&mut applied, false, true);
         assert_eq!(given.as_deref(), Some("alt+s"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "alt+s");
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_costs_no_load_and_no_render() {
+        let directory = tempfile::tempdir().unwrap();
+        let (config, path) = (directory.path().join("c"), directory.path().join("k"));
+        fs::write(&config, "alt+s").unwrap();
+        let mut applied = Applied::new(path.clone(), config.clone());
+        let renders = std::cell::Cell::new(0);
+        // What was loaded, and whether the refresh went well.
+        let mut pass = |again| {
+            let mut given = None;
+            let outcome = applied.refresh(
+                again,
+                || {
+                    renders.set(renders.get() + 1);
+                    Ok(fs::read_to_string(&config)?)
+                },
+                |_, text| {
+                    given = Some(text.to_owned());
+                    Ok(())
+                },
+            );
+            (given, outcome.is_ok())
+        };
+        let (before, after) = (Some("alt+s".to_owned()), Some("alt+x".to_owned()));
+        assert_eq!(pass(true), (before.clone(), true));
+
+        // The keys change while the file cannot be written.
+        let blocked = path.with_extension("tmp");
+        fs::create_dir(&blocked).unwrap();
+        fs::write(&config, "alt+x").unwrap();
+        assert_eq!(pass(false), (None, false));
+        // The server restarts: it gets what the file still holds, once.
+        assert_eq!(pass(true), (before, false));
+        assert_eq!(pass(false), (None, false));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "alt+s");
+
+        // The file can be written again.
+        fs::remove_dir(&blocked).unwrap();
+        assert_eq!(pass(false), (after, true));
+        assert_eq!(pass(false), (None, true));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "alt+x");
+        assert_eq!(renders.get(), 2);
     }
 
     #[test]
