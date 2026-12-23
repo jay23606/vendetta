@@ -94,6 +94,17 @@ child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], 
 left = reaper.kill_marked(reaper.RUN, sys.argv[2])
 assert set(left) == {child.pid}, left
 assert child.wait(timeout=10) < 0
+# One without the mark keeps starting marked ones: they are named and left after a while.
+loop = """import os, subprocess, sys, time
+while True:
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env={**os.environ, sys.argv[1]: sys.argv[2]})
+    time.sleep(0.05)"""
+spring = subprocess.Popen([sys.executable, "-c", loop, reaper.RUN, sys.argv[2]])
+reaper.kill_marked(reaper.RUN, sys.argv[2], grace=0.1)
+assert spring.poll() is None
+spring.kill()
+spring.wait()
+reaper.kill_marked(reaper.RUN, sys.argv[2])
 if sys.argv[3]:
     found = reaper.sweep()
     # Through ps every tmux naming the socket is swept: a server mid-fork shows twice.
@@ -116,7 +127,7 @@ def check_reaper(temp, path):
         env = {**portable_env(path, temp / 'locks'), 'PYTHONPATH': ''}
         done = subprocess.run([sys.executable, '-c', REAP, str(ROOT / 'tests'), uuid.uuid4().hex, socket], env=env,
                               capture_output=True, text=True, timeout=60)
-        assert done.returncode == 0 and done.stdout.strip() == 'ok', done
+        assert done.returncode == 0 and done.stdout.strip() == 'ok' and 'keep coming' in done.stderr, done
     finally:
         if socket:
             subprocess.run([tmux, '-S', socket, 'kill-server'], capture_output=True, timeout=30)

@@ -129,11 +129,16 @@ def _marked(name, token):
 def kill_marked(name, token, grace=GRACE):
     """Stops every process of this user whose environment has `name=token`: SIGTERM once,
     as a second one cuts some programs' cleaning up short, then SIGKILL `grace` seconds later.
-    Returns the command name of each process it signalled, by PID."""
-    signalled, asked, killed = {}, {}, {}
+    Returns the command name of each process it signalled, by PID. After `grace` twenty times over, a
+    minute, it names what something without the mark keeps starting, and leaves it."""
+    signalled, asked, killed, began = {}, {}, {}, None
     while found := _marked(name, token):
         # Each has its own time: `ps` can take seconds on a loaded Mac, and miss one at first.
         now = time.monotonic()
+        began = began or now
+        if now - began > 20 * grace:
+            print(f'gave up on processes that keep coming: {", ".join(sorted(set(found.values())))}', file=sys.stderr)
+            break
         if all(now - killed.get(pid, now) > 2 for pid in found):
             break  # They cannot be.
         for pid, comm in found.items():
