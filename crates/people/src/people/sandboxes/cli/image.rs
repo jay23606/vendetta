@@ -428,8 +428,8 @@ pub(in crate::people::sandboxes) fn pinned_claude(tag: &str) -> Option<&str> {
 /// (keeping a pinned Claude), then every stopped sandbox on another image
 /// recreated onto it (one whose process is gone counts as stopped). A
 /// running one is named and left alone: its agents may be working, and only
-/// its owner recreates it. A person's left on an old image fails the
-/// refresh, so the admin's `people update` says so.
+/// its owner recreates it. A person's worker moves theirs once those are done:
+/// one it will not move fails the refresh, so the admin's `people update` says so.
 pub(in crate::people::sandboxes) fn refresh(context: &Sandboxes) -> Result<()> {
     if context.settings.projects.is_empty() {
         println!("No sandboxes");
@@ -452,8 +452,14 @@ pub(in crate::people::sandboxes) fn refresh(context: &Sandboxes) -> Result<()> {
                 continue;
             }
         };
-        if context.runs_built(&sandbox, &container, built) {
-            continue;
+        match context.runs_built(&sandbox, &container, built) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(error) => {
+                eprintln!("{name}: {error:#}");
+                failed.push(name.clone());
+                continue;
+            }
         }
         match container.status {
             Status::Stopped => {
@@ -537,7 +543,9 @@ fn runs_current(
         return true;
     };
     match context.owned(&sandbox) {
-        Ok(Some(container)) => context.runs_built(&sandbox, &container, built),
+        Ok(Some(container)) => context
+            .runs_built(&sandbox, &container, built)
+            .unwrap_or(true),
         Ok(None) | Err(_) => true,
     }
 }

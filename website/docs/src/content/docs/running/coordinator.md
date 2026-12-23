@@ -1,7 +1,7 @@
 ---
 title: "Coordinator"
 description: "A coordinator links your workers: one per host, each running its own agents."
-lastUpdated: 2026-12-22
+lastUpdated: 2026-12-23
 lead: false
 ---
 
@@ -120,7 +120,8 @@ while a worker is linked, the coordinator's app pushes for it.
 
 It starts once a first worker links. Devices already paired with a worker carry over:
 the coordinator takes each linked worker's, with their push tokens, and pushes to them;
-they need no new pairing and keep connecting to their worker. On a first start the
+they need no new pairing and keep connecting to their worker. A [host](/running/hosts/) one of your
+workers made is left out: pair a device with the coordinator to get pushes for its agents. On a first start the
 coordinator's app also takes the Master's worker's web push key, so browsers subscribed
 there still get pushes from it. A browser subscribed on another worker, with that
 worker's own key, gets its pushes from that worker, which alone can sign them. Pair a
@@ -133,7 +134,7 @@ vendetta coordinator revoke ID         # here and on every worker
 ```
 
 The device sees every worker's agents, and gets each push once, from the coordinator.
-Every worker gets the coordinator's devices beside its own, so the same device also
+Every worker but such a host gets the coordinator's devices beside its own, so the same device also
 connects to a worker directly while the coordinator is down: give each worker's
 `[plugins.app]` its `public_url`, which the snapshot names. A worker never loses a
 device of its own this way; only `vendetta coordinator revoke` removes one everywhere.
@@ -475,11 +476,10 @@ links and whenever the file changes, and writes what applies to it to
 `~/.config/vendetta/shared.toml`. It keeps that file while the coordinator is down and
 deletes it when it leaves. Edits to `shared.toml` are overwritten.
 
-A worker's own `config.toml` wins over a shared value. Flipping a switch in a worker's
-Settings writes that worker's config, and the row says "Set here"; **Reset to shared**
-removes it again, and **Override here** copies a shared value into the worker's config.
-To change a value for every worker, edit `coordinator.toml`, or flip its switch in the
-Settings of an app paired with the coordinator.
+A worker's own `config.toml` wins over a shared value: `vendetta config set KEY VALUE` there
+overrides it, `vendetta config unset KEY` takes the shared one again, and `vendetta config
+show` says where each value comes from. To change a value for every worker, edit
+`coordinator.toml`.
 
 Only keys the Shared column of [Configuration keys](/running/configuration-keys/) marks can be
 shared; paths, sockets, devices, and `[coordinator]` stay each worker's. Of a plugin's
@@ -493,7 +493,11 @@ credential takes a `pass://` reference, never its value. `vendetta config check`
 coordinator refuses any other (for a plugin it doesn't ship, only the never-list's); a
 worker ignores one and logs it. A worker also leaves out,
 and logs, a value it can't take, such as a plugin or default harness not installed there,
-also when its own `config.toml` changes after the layer arrived; the rest applies.
+also when its own `config.toml` changes after the layer arrived; the rest applies. A plugin
+does the same with a shared value its own rules refuse, such as a key tmux doesn't have, a key
+the worker's own config gives another action, or `voice.provider` without `voice.brain`: it runs with the others and names the one it left
+out in the worker's log, while `config show` still lists it. A plugin you installed checks
+its own ([Write a plugin](/building/plugin-reference/)).
 
 `[[placement]]` in `coordinator.toml` is enforced: a joined worker takes it instead of
 its own.
