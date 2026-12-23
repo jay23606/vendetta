@@ -647,6 +647,7 @@ def people_add(slug, person, called, cols=106, rows=48):
     """`vendetta people add`, run for real against the test's stand-ins for systemctl and tailscale."""
     sys.path.insert(0, str(W.REPO / 'tests'))
     import people_cli
+    W.SCRATCH.mkdir(parents=True, exist_ok=True)
     scratch = tempfile.TemporaryDirectory(prefix='people-', dir=W.SCRATCH)
     fixture = people_cli.Fixture(Path(scratch.name), W.BINARY.resolve())
     try:
