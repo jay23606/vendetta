@@ -22,8 +22,9 @@ a checkout that asks for the same compile gets reflink copies and the same messa
 run. rustc's incremental folder is left as it was: a stale one only makes its next compile redo
 more. Which files and variables a crate reads is known after it compiled, so a first key
 (arguments, compiler, linked crates) names the input lists its compiles had, and each list gives a
-full key. Paths of the checkout in what is kept stand for any checkout's; a variable's value
-naming the checkout does too in a type check (`--emit=dep-info,metadata`: cargo check, clippy),
+full key. A compile one of whose files changed while it ran is not kept: its outputs may be the old
+contents', and its key would name the new. Paths of the checkout in what is kept stand for any
+checkout's; a variable's value naming the checkout does too in a type check (`--emit=dep-info,metadata`: cargo check, clippy),
 whose output never runs, and in nothing else. A compile whose first key another checkout is
 compiling waits for it (VENDETTA_CRATE_CACHE_WAIT seconds, 600) and copies its result. Contents
 are hashed once per file state (inode, size, times), kept in digests.sqlite.
@@ -43,7 +44,7 @@ import tempfile
 import time
 from pathlib import Path
 
-VERSION = b'crate-cache 5\0'
+VERSION = b'crate-cache 6\0'
 ROOT = '\0ROOT\0'
 FIXED = '\0FIXED\0'
 FICLONE = 0x40049409
@@ -292,8 +293,15 @@ def option(args, name):
     return None
 
 
-def keep(store, digest, first, args, real, outdir, stderr, seconds, check):
-    """Keeps a compile's outputs under its key and the input list under its first key."""
+def now(store):
+    """The time as the kernel stamps a file changed now, which runs behind time.time_ns()."""
+    with tempfile.NamedTemporaryFile(dir=store / 'tmp') as f:
+        return os.stat(f.name).st_ctime_ns
+
+
+def keep(store, digest, first, args, real, outdir, stderr, seconds, check, began):
+    """Keeps a compile's outputs under its key and the input list under its first key; None when it
+    can't, as when a file it read changed since it `began`."""
     name = f"{option(args, 'crate-name')}{option(args, 'extra-filename') or ''}.d"
     targets, files, env = dep_info(Path(outdir, name).read_text())
     outputs = sorted({os.path.basename(t) for t in targets if os.path.dirname(t) == outdir})
@@ -303,7 +311,8 @@ def keep(store, digest, first, args, real, outdir, stderr, seconds, check):
                   if not (os.path.dirname(f) == outdir and os.path.basename(f) in outputs)})
     inputs = {'files': rel, 'env': sorted(env)}
     key = full_key(digest, first, inputs, real, check)
-    if not key:
+    # After the hashing, so an edit during it counts too.
+    if not key or any(os.stat(os.path.join(real, name)).st_ctime_ns >= began for name in rel):
         return None
     entry = store / 'e' / key
     if not entry.exists():
@@ -455,6 +464,7 @@ def main(argv):
                 if waited is not None:
                     meta = restore(store, digest, first, real, fixed, outdir, check)
             digest.save()
+            began = now(store)
         except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error) as error:
             log(store, crate=crate(args), error=f'{type(error).__name__}: {error}', cwd=real)
             store = None
@@ -487,7 +497,7 @@ def main(argv):
     if store is not None and code == 0:
         try:
             text = captured.replace(fixed, FIXED).replace(real, ROOT)
-            key = keep(store, digest, first, args, real, outdir, text, seconds, check)
+            key = keep(store, digest, first, args, real, outdir, text, seconds, check, began)
             digest.save()
             log(store, crate=crate(args), hit=False, seconds=round(seconds, 3), waited=round(waited or 0, 3),
                 kept=bool(key), check=check, first=first, key=key, cwd=real)

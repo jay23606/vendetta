@@ -7,6 +7,7 @@ tests/fixtures/rustc-wrapper:
   naming this checkout's files, rustc never run; a copied test binary runs;
 - an edited file, a changed variable the crate read, or a changed crate it links compiles again,
   a third-party one built to other bytes too;
+- a file edited while its crate compiles: that compile is not kept, and the edit compiles;
 - a variable naming the checkout (CARGO_MANIFEST_DIR) is any checkout's in a check, and this
   checkout's own in a build;
 - a compile another checkout holds the lock of waits for it and copies its result;
@@ -171,6 +172,23 @@ def main():
         assert not hit()
         compile(b, 'uses')
         assert not hit()
+
+        # A file edited while rustc runs, after it was read: what came out is the old contents', and
+        # nothing may find it under the new.
+        real = subprocess.run(['rustc', '--print', 'sysroot'], capture_output=True, text=True, check=True, timeout=60)
+        slow = temp / 'slow'
+        slow.mkdir()
+        (slow / 'rustc').write_text(f'#!/bin/sh\n"{real.stdout.strip()}/bin/rustc" "$@" || exit\n'
+                                    '[ -z "$EDITED" ] || cp "$EDITED" dep/src/lib.rs\n')
+        (slow / 'rustc').chmod(0o755)
+        (temp / 'edited.rs').write_text(LIB.replace('unused', 'edited'))
+        path = f"{slow}:{env['PATH']}"
+        assert 'unused' in compile(b, 'dep', PATH=path, EDITED=str(temp / 'edited.rs'))
+        assert not hit() and not log()[-1]['kept'], log()[-1]
+        assert 'edited' in compile(b, 'dep', PATH=path), 'the compile before the edit was served'
+        assert not hit() and log()[-1]['kept'], log()[-1]
+        compile(b, 'dep', PATH=path)
+        assert hit()
 
         # Past its size, or short of free disk, the least recently used entries go.
         (store / 'pruned').unlink()
