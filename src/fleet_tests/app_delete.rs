@@ -322,10 +322,14 @@ fn chats_of_agents_deleted_while_the_coordinators_app_is_away_go_once_it_is_back
             let listed = app.call("deletions_list", json!({})).unwrap();
             gone.iter()
                 .map(|(conversation, _)| {
+                    // A's own delete made one of no chat, as the app was away.
                     listed["requests"]
                         .as_array()?
                         .iter()
-                        .find(|request| request["conversation_key"] == conversation.as_str())
+                        .find(|request| {
+                            request["conversation_key"] == conversation.as_str()
+                                && request["topics"][0].is_object()
+                        })
                         .cloned()
                 })
                 .collect::<Option<Vec<_>>>()

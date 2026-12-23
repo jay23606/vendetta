@@ -450,6 +450,7 @@ mod tests {
     /// coordinator's app may hold a chat of it.
     #[test]
     fn a_conversation_only_forgotten_is_told_as_deleted() {
+        crate::agents::above::stand_in();
         static TOLD: std::sync::Mutex<Vec<DeletedConversation>> = std::sync::Mutex::new(Vec::new());
         on_deleted(|gone| TOLD.lock().unwrap().extend_from_slice(gone));
         forgotten("c", vec!["p".into(), "q".into()]);
