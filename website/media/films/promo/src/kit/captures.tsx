@@ -26,8 +26,8 @@ export const CAPS = {
   "chooser-jump": { file: "media/chooser-jump.mp4", w: 1920, h: 1308, seconds: 10.03 },
   "agent-question": { file: "media/agent-question.mp4", w: 1824, h: 1992, seconds: 11.9, marks: { asked: 2.74, answered: 7.41 } },
   restore: { file: "media/restore.mp4", w: 1920, h: 1308, seconds: 8.2 },
-  "people-add": { file: "media/people-add.png", w: 0, h: 0 },
-  "people-add-family": { file: "media/people-add-family.png", w: 0, h: 0 },
+  "people-add": { file: "media/people-add.png", w: 1898, h: 1824 },
+  "people-add-family": { file: "media/people-add-family.png", w: 1898, h: 1824 },
   // Native iPhone (sequences of states).
   "question-arrives": { file: "media/question-arrives.mp4", w: 1206, h: 2622, seconds: 11.9, marks: { asked: 2.3, tapped: 6.7, answered: 6.85 }, dissolves: [[69, 74], [201, 206], [249, 254]] },
   approval: { file: "media/approval.mp4", w: 1206, h: 2622, seconds: 9.3, marks: { allowed: 3.5, reported: 5.3 }, dissolves: [[105, 110], [159, 164]] },
@@ -35,7 +35,7 @@ export const CAPS = {
   // The web client.
   "change-diff": { file: "media/change-diff.mp4", w: 1846, h: 1400, seconds: 14.5, marks: { lineMarked: 4.77, typed: 7.4, added: 8.6 } },
   "marks-photo": { file: "media/marks-photo.mp4", w: 1840, h: 1320, seconds: 15 },
-  "schedule-history": { file: "media/schedule-history.mp4", w: 1838, h: 1280, seconds: 14.6 },
+  "schedule-history": { file: "media/schedule-history.mp4", w: 1846, h: 1280, seconds: 17.4 },
   // film-friends: Dessi's trail-maps project, shared with Tom and Rui.
   "friends-chat-web": { file: "media/friends-chat-web.png", w: 1170, h: 2532 },
   "shared-with-you-focus": { file: "media/shared-with-you-focus-dark.png", w: 2000, h: 1400 },
@@ -43,7 +43,7 @@ export const CAPS = {
   // film-founders: Ilya's company, project northwind.
   "company-overview": { file: "media/company-overview.png", w: 2140, h: 1280 },
   "team-tree": { file: "media/team-tree.mp4", w: 2140, h: 1520, seconds: 11.3, marks: { tree: 3.33, question: 7.77 } },
-  "webhook-run": { file: "media/webhook-run.mp4", w: 1838, h: 1280, seconds: 12.5, marks: { history: 2.17, overview: 8.47, newAgent: 9.33 } },
+  "webhook-run": { file: "media/webhook-run.mp4", w: 1846, h: 1280, seconds: 13.2, marks: { history: 2.1, newRun: 5.6, overview: 7.77, newAgent: 9.77 } },
   "listen-web": { file: "media/listen-web.mp4", w: 1170, h: 2532, seconds: 11.95, marks: { menu: 3.47, listen: 4.83, player: 5.07, stopped: 7.53 } },
   "company-pricing-web": { file: "media/company-pricing-web.png", w: 1170, h: 2532 },
   "beat-company": { file: "media/beat-company-dark.png", w: 1206, h: 2622 },
