@@ -641,7 +641,6 @@ fn a_replaced_helpers_state_stands_however_far_its_exit_got() {
         process_start(helper.id())
     );
     let path = dir.path().join(name);
-    helper.kill().unwrap();
     let write = |replaced: bool, heartbeat_ms: i64| -> HookRecord {
         let value = serde_json::json!({
             "provider": "bridged", "pid": pid, "process_start": start,
@@ -653,8 +652,19 @@ fn a_replaced_helpers_state_stands_however_far_its_exit_got() {
         serde_json::from_value(value).unwrap()
     };
     let now = chrono::Utc::now().timestamp_millis();
+    let last = write(true, now);
+    assert_eq!(record_fresh(&path, &last), Some(false), "not the root's");
+    helper.kill().unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while vendetta_protocol_rt::process::executable(helper.id()).is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the helper never ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     let before = write(false, now - 1);
-    assert_eq!(record_fresh(&path, &before), Some(false), "it only ended");
+    assert_eq!(record_fresh(&path, &before), Some(false), "not replaced");
     let last = write(true, now);
     assert_eq!(record_fresh(&path, &last), Some(true), "not reaped yet");
     // Read just before the helper wrote its last record.
