@@ -140,7 +140,9 @@ export const windowing = { size: 0, unsent: "" };
 
 /** The messages a snapshot sends, and the chats (`""` the root) whose older ones it leaves for `older`. */
 function windowed(): { sent: J[]; older: string[] } {
-  if (!windowing.size) return { sent: messages, older: [] };
+  if (!windowing.size && !windowing.unsent) return { sent: messages, older: [] };
+  const size = windowing.size || Infinity;
+  const unsent = (k: string) => k !== "" && k === windowing.unsent;
   const counts = new Map<string, number>();
   for (const m of messages) counts.set(m.topic ?? "", (counts.get(m.topic ?? "") ?? 0) + 1);
   const seen = new Map<string, number>();
@@ -148,9 +150,9 @@ function windowed(): { sent: J[]; older: string[] } {
     const k = m.topic ?? "";
     const n = (seen.get(k) ?? 0) + 1;
     seen.set(k, n);
-    return n > counts.get(k)! - windowing.size && k !== windowing.unsent;
+    return n > counts.get(k)! - size && !unsent(k);
   });
-  return { sent, older: [...counts].filter(([k, n]) => n > windowing.size || (k && k === windowing.unsent)).map(([k]) => k) };
+  return { sent, older: [...counts].filter(([k, n]) => n > size || unsent(k)).map(([k]) => k) };
 }
 
 /** The full state, without transcript history the client already holds in the

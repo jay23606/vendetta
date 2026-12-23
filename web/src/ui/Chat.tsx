@@ -280,9 +280,13 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   }
   // Nothing reads as empty while the chats, a resumed transcript, or a starting agent are still loading.
   // A new agent's start says itself in its message box.
-  const loading = !synced ? "Loading the chat" : awaitingHistory ? "Loading history" : info?.state === "starting" && !info.start ? stateLabel.starting : undefined;
   // Nor while it asks for the messages Vendetta holds of it.
-  const nothing = !messages.length && !info?.history && !loading && !scroll.older;
+  const loading = !synced ? "Loading the chat"
+    : awaitingHistory ? "Loading history"
+    : info?.state === "starting" && !info.start ? stateLabel.starting
+    : scroll.older ? "Loading messages"
+    : undefined;
+  const nothing = !messages.length && !info?.history && !loading;
 
   const voiceHere = voiceTopic !== null && (voiceTopic || undefined) === topic;
   // The command screen's line stands for voice mode there.
@@ -366,7 +370,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
               Show earlier messages
             </button>
           )}
-          {start === 0 && scroll.older && (
+          {start === 0 && messages.length > 0 && scroll.older && (
             <div className="older" data-testid="older-messages" aria-hidden={!scroll.loadingOlder}>
               {scroll.loadingOlder && (
                 <>

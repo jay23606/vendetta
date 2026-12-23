@@ -9,8 +9,12 @@ test("a chat holding none of its messages asks for them as it opens, and never r
   // The device listed them as held, and holds them no more: the snapshot sends none.
   await openApp("#/topic/t4", { before: async () => { await mock("/window?n=20&hold"); await mock("/unsent?topic=t4"); } });
   const chat = () => within(screen.getByRole("main", { name: "Checkout copy" }));
-  await waitFor(() => expect(chat().getAllByText("Loading earlier messages").length).toBeGreaterThan(0));
+  const says = () => all(".chat__scroll .empty").map((e) => e.textContent);
+  await waitFor(() => expect(says()).toEqual(["Loading messages"]));
   expect(laidOut()).toHaveLength(0);
+  // One loading state: the line above the messages is for a chat that has some.
+  expect(screen.queryByTestId("older-messages")).toBeNull();
+  expect(all(".chat__scroll .spin")).toHaveLength(1);
   expect(chat().queryByText("No messages yet")).toBeNull();
   const older = JSON.parse(await mock("/older")) as { topic?: string; before: string }[];
   expect(older.map(({ topic, before }) => ({ topic, before }))).toEqual([{ topic: "t4", before: "" }]);
