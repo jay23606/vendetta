@@ -2394,7 +2394,7 @@ coordinator each send `"ping"` every 10 s and answer `"pong"`; a link silent 30 
 and the worker relinks with backoff (1 to 30 s). A removed worker's link ends with
 `refused`. A channel the coordinator does not serve is answered `closed`. A worker's
 `hello` carries `app_url`, its app plugin's `public_url` as `wss://…/v1`, which apps
-fall back to.
+fall back to; the coordinator keeps and lists none for a [host](#hosts) a worker made.
 
 ### Routing
 
@@ -2496,7 +2496,8 @@ plugin its hello says `secrets: true`, so the plugin's live connection is left a
 A linked worker tells the coordinator its own paired devices at link and on every
 change, as `{"paired": {"devices": [...], "web_push": KEY}}` (its app's `app-devices.json`
 devices and `web-push.json`); the coordinator adopts every linked worker's into its own
-app. The coordinator sends each linked worker the `devices` of its own app
+app, but not those of a [host](#hosts) a worker made. The coordinator sends each linked
+worker but such a host the `devices` of its own app
 (`{"devices": {"devices": [...], "revoked": [DIGEST, ...], "web_push_key": KEY}}`, token
 digests and push tokens, and the public key its app pushes with) at link and on every
 change. A browser subscription names the key it was made with; only that key's holder
