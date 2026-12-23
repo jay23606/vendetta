@@ -17,8 +17,8 @@ if [ -n "$check_cmd" ]; then
     least=""
     while true; do
         r=$(eval "$check_cmd") || { echo "FAIL [gate_then]: active check failed: $check_cmd" >&2; exit 1; }
-        # A round that was killed switches nothing.
-        kill -0 "$PPID" 2>/dev/null || { echo "FAIL [gate_then]: the round is gone: nothing run" >&2; exit 1; }
+        # A round that was killed switches nothing, reaped by its own parent (Z) or not.
+        [[ "$(ps -o stat= -p "$PPID")" == [!Z]* ]] || { echo "FAIL [gate_then]: the round is gone: nothing run" >&2; exit 1; }
         active=${r%% *}
         waited=$(( $(date +%s) - t0 ))
         [ "$active" = 0 ] && { window="quiet window ($r)"; break; }

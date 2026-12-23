@@ -163,7 +163,7 @@ if checks:
 ' "$cfg_json" "$SCRIPT_DIR/remote_active.sh" "${ssh_options[*]}"
 }
 
-# Runs CMD in the quiet window CHECK finds: gated CHECK -- CMD...
+# Runs CMD in the window gate_then.sh finds by CHECK: gated CHECK -- CMD...
 gated() {
     bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$BUSY_MAX" "$BUSY_WAIT" "$@"
 }
@@ -387,18 +387,18 @@ step_switch() {
         swap_cmds+=("ssh ${ssh_options[*]} $(printf '%q' "$ssh_dest") bash -s -- $(printf '%q' "$unit") $(printf '%q' "$rbin") < $(printf '%q' "$SCRIPT_DIR/remote_swap.sh")")
     done
 
-    # Claude requests through [deploy.probes] sockets, from the quiet window until after the
+    # Claude requests through [deploy.probes] sockets, from the gate's window until after the
     # post-install restart: their failures are the requests a restart cut.
     local req_cmd=""
     REQ_SOCKETS=$(python3 -c 'import json,os,sys; print(" ".join(os.path.expanduser(x) for x in json.loads(sys.argv[1]).get("probes",{}).get("sockets",[])))' "$cfg_json")
     if [ -n "$REQ_SOCKETS" ]; then
         local model
         model=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("probes",{}).get("request_model","claude-haiku-4-5"))' "$cfg_json")
-        rm -f "$LOG_DIR/requests-$tag.stop" "$LOG_DIR/requests-$tag.log"
+        rm -f "$LOG_DIR/requests-$tag.stop" "$LOG_DIR/requests-$tag.stop.pause" "$LOG_DIR/requests-$tag.log"
         req_cmd="bash '$SCRIPT_DIR/request_probe.sh' '$LOG_DIR/requests-$tag.stop' $$ '$model' $REQ_SOCKETS > '$LOG_DIR/requests-$tag.log' 2>&1 &"
     fi
 
-    # In the quiet window: each remote host's swap, and this host's (the worker restarts only
+    # In the gate's window: each remote host's swap, and this host's (the worker restarts only
     # when one of its binaries is staged), at once; the stop observer starts just before.
     gated "$chk" -- bash -c "
         set -uo pipefail
@@ -483,9 +483,10 @@ step_after_install() {
     grep -q ' current$' <<<"$out" || { echo "FAIL [after_install]: exe_check.py could not run: $out" >&2; exit 1; }
     main=$(systemctl --user show "$WORKER_UNIT" -p MainPID --value 2>/dev/null || echo 0)
     if grep -qE "^STALE [0-9]+ vendetta $WORKER_UNIT " <<<"$out" || grep -qE "^STALE $main " <<<"$out"; then
-        echo "worker runs a replaced binary: restarting in quiet window"
+        echo "worker runs a replaced binary: restarting once the gate opens"
         chk=$(combined_active_check)
-        gated "$chk" -- systemctl --user restart "$WORKER_UNIT"
+        touch "$LOG_DIR/requests-$tag.stop.pause"
+        gated "$chk" -- bash -c "rm -f '$LOG_DIR/requests-$tag.stop.pause'; exec systemctl --user restart '$WORKER_UNIT'"
         python3 "$SCRIPT_DIR/exe_check.py" --bin-dir "$BIN_DIR" --unit "$WORKER_UNIT" | tail -3 || {
             echo "FAIL [after_install]: the worker still runs a replaced binary" >&2
             exit 1
@@ -536,6 +537,7 @@ step_verify() {
         [ -n "$target" ] || rstage+="/target/release"
         packages="${packages//-plugin,/,}"
         packages="${packages%-plugin}"
+        echo "verify $ssh_dest: comparing binaries; a Claude proxy still ending gets up to 11 min"
         # shellcheck disable=SC2086 # one word per binary
         out=$(ssh "${ssh_options[@]}" "$ssh_dest" bash -s -- "$rstage" "$rbin" "$COMMIT" ${packages//,/ } \
             < "$SCRIPT_DIR/remote_verify.sh" 2>&1) || true

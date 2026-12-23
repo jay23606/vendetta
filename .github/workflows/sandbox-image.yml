@@ -1,13 +1,14 @@
 # The project sandbox image (docs/sandboxes.md) and its VM images, guest and host
 # (docs/dev/plans/vms.md), built from each push to main that changes what they hold and
 # published to ghcr.io/vendetta-corp, each under the hash of its sources
-# (integrations/sandbox/sources.sh) and labeled with the commit: an install of any commit pulls its
-# own, so no run cancels another. It uses the run's own token alone. The build cache is the tag
+# (integrations/sandbox/sources.sh) and labeled with the commit: an install pulls its own commit's, so
+# no run cancels another. They stay for 14 days, a release's (tagged with its version too) for good. It uses the run's own token alone. The build cache is the tag
 # :buildcache beside it: in the repository's Actions cache (10 GB) it would push out ci.yml's.
 name: sandbox-image
 on:
   push:
     branches: [main]
+    tags: ["v*"] # paths do not count for these
     # integrations/sandbox/sources.sh's paths, and the build's own files.
     paths:
       - src/**
@@ -85,7 +86,16 @@ jobs:
               --cache-to "type=registry,ref=$REGISTRY/$image:buildcache,mode=min,image-manifest=true,oci-mediatypes=true" \
               --tag "$REGISTRY/$image:$HASH" --push .
           done
-      - name: Keep each image's newest 100 and its build cache
+      # A copy of the manifest, not an index of it: the version keeps both tags.
+      - name: Name a release's images
+        if: github.ref_type == 'tag'
+        env:
+          HASH: ${{ steps.sources.outputs.hash }}
+        run: |
+          for image in $IMAGES; do
+            docker buildx imagetools create --prefer-index=false --tag "$REGISTRY/$image:$GITHUB_REF_NAME" "$REGISTRY/$image:$HASH"
+          done
+      - name: Remove images older than 14 days, but releases'
         if: steps.sources.outputs.build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,8 +103,11 @@ jobs:
           for image in $IMAGES; do
             versions="/orgs/$GITHUB_REPOSITORY_OWNER/packages/container/$image/versions"
             gh api --paginate "$versions?per_page=100" \
-                --jq '.[] | [.created_at, .id, (.metadata.container.tags | join(","))] | @tsv' \
-              | sort -r | awk -F'\t' '$3 == "" || ($3 != "buildcache" && ++kept > 100) {print $2}' > old
-            # Another run may have removed one meanwhile.
-            while read -r id; do gh api -X DELETE "$versions/$id" || echo "$image: $id not removed"; done < old
+                --jq '.[] | ((now - (.created_at | fromdate)) / 86400) as $days | .metadata.container.tags as $tags
+                  | select(if $tags == [] then $days > 1
+                      else $days > 14 and all($tags[]; . != "buildcache" and (startswith("v") | not)) end) | .id' > old
+            while read -r id; do
+              # Another run may have removed it meanwhile.
+              gh api -X DELETE "$versions/$id" 2> error || grep -q "HTTP 404" error || { cat error; exit 1; }
+            done < old
           done

@@ -330,7 +330,7 @@ pub(crate) fn built_is_current(context: &Sandboxes, built: &Built) -> Result<boo
 /// until an install replaces it, then the installed one's, asked once per
 /// install. A worker outlives installs; what it judges current is the
 /// install, as `image refresh` and `people update` get it.
-fn installed_sources() -> Result<Option<String>> {
+pub(crate) fn installed_sources() -> Result<Option<String>> {
     sources_of(&std::env::current_exe()?, &installed_exe()?)
 }
 
@@ -634,17 +634,17 @@ pub(crate) fn obtain_for_people(context: &Sandboxes) -> Result<()> {
 }
 
 /// CI's image built from `sources`, in its `registry`: each has a tag of its own.
-pub(super) fn published(registry: &str, sources: &str) -> String {
+pub(crate) fn published(registry: &str, sources: &str) -> String {
     format!("{registry}:{sources}")
 }
 
 /// Why this install's image was not pulled: its commit is `installed`.
 pub(super) fn not_pulled(installed: &str, local: &str) -> String {
     format!(
-        "CI has no image of this install's commit {installed} that could be pulled: it builds one \
-         after each push to main that changes the image, so this commit is unpushed or \
-         {not_published}. Run vendetta sandbox image refresh once CI is done, or build it here with \
-         {local}",
+        "No image of this install's commit {installed} could be pulled: {not_published} (it does \
+         after each push to main), or the commit is unpushed, its build failed, or it is over 14 \
+         days old and no release. Run vendetta sandbox image refresh once CI is done, or build it \
+         here with {local}",
         not_published = super::super::updates::NOT_PUBLISHED,
     )
 }

@@ -569,17 +569,23 @@ def the_round_verifies_every_host(r: Remote) -> None:
     r.clear("ssh.fails")
     assert not verify()
     # The old proxy, its binary replaced, still answers its last requests.
-    old = Path(shutil.copy("/usr/bin/sleep", r.base / "old-proxy"))
-    with subprocess.Popen([str(old), "300"]) as proxy:
-        try:
-            old.unlink()
-            r.stand_in("pgrep", f"echo {proxy.pid}")
-            r.clear("bin/.vendetta-commit")
-            assert f"one: {proxy.pid} runs a replaced binary: " in verify()
-            r.stand_in("sleep", f"kill {proxy.pid}")
-            assert not verify()
-        finally:
-            proxy.kill()
+    for name, waited in (("vendetta-claude-proxy", True), ("vendetta-app", False)):
+        old = r.base / name
+        # By a process of its own: a test forking meanwhile would hold a file open for writing here.
+        run(["cp", "/usr/bin/sleep", str(old)], check=True)
+        with subprocess.Popen([str(old), "300"]) as process:
+            try:
+                old.unlink()
+                r.stand_in("pgrep", f"echo {process.pid}")
+                r.stand_in("sleep", "")
+                r.clear("bin/.vendetta-commit")
+                stale = f"one: {process.pid} runs a replaced binary: "
+                assert stale in verify()
+                r.stand_in("sleep", f"kill {process.pid}")
+                assert not verify() if waited else stale in verify()
+                r.write("bin/.vendetta-commit")
+            finally:
+                process.kill()
 
 
 def a_rollback_brings_back_what_the_install_removed(r: Remote) -> None:
@@ -656,10 +662,12 @@ def the_switch_takes_a_busy_moment_only_after_the_quiet_wait(r: Remote) -> None:
     code, out = gate("9 3 5 1 1 0", most=0)
     assert code == 0 and " quiet window (0 9): " in out, out
     # The round is killed while it waits: nothing is switched, however quiet it gets.
-    r.stand_in("sample", 'kill -KILL $ROUND 2>/dev/null && echo 9 9 || echo 0 9')
+    r.stand_in("sample", 'kill -KILL $ROUND 2>/dev/null; [[ "$(ps -o stat= -p $ROUND)" == [!Z]* ]] && echo 9 9 || echo 0 9')
     r.write("round", f"export ROUND=$$; bash {SCRIPTS}/gate_then.sh 9999999 4 1 sample -- echo switched; true\n")
-    res = run(["bash", "-c", 'bash "$T/round"; true'], env=r.env, timeout=30)
-    assert "the round is gone" in res.stderr and "switched" not in res.stdout, res.stdout + res.stderr
+    # Its parent reaps it at once, or, as `run` does, only once the gate has ended.
+    for parent in (["bash", "-c", 'bash "$T/round"; true'], ["bash", str(r.base / "round")]):
+        res = run(parent, env=r.env, timeout=30)
+        assert "the round is gone" in res.stderr and "switched" not in res.stdout, res.stdout + res.stderr
 
 
 def nothing_beside_a_round_outlives_it(r: Remote) -> None:
@@ -688,6 +696,27 @@ def nothing_beside_a_round_outlives_it(r: Remote) -> None:
         switch(call, code)
     r.write("restart.fails", "--user restart w.service\n")
     switch("step_switch", 1)
+
+
+def the_request_probes_rest_while_a_gate_waits(r: Remote) -> None:
+    r.stand_in("curl", 'echo asked >> "$T/requests"; printf 200')
+    r.write("requests")
+    paused = r.state / "logs" / "requests-t1.stop.pause"
+    # The worker's binary was replaced; the gate opens at its second look, and no request came between.
+    r.stand_in("python3", 'echo "STALE 1 vendetta w.service x"; echo "0 current"')
+    r.stand_in("sample", """
+if [ -e "$T/looked" ]; then sleep 1; wc -l < "$T/requests" > "$T/second"; echo 0 1; exit; fi
+[ -e "$PAUSE" ] && touch "$T/looked"; /usr/bin/sleep 1; wc -l < "$T/requests" > "$T/first"; echo 9 9""")
+    r.env["PAUSE"] = str(paused)
+    res = r.round_step(
+        "combined_active_check() { echo sample; }\n"
+        f"bash {SCRIPTS}/request_probe.sh $LOG_DIR/requests-t1.stop $$ m a.sock >$T/probes &\n"
+        'until [ -s "$T/requests" ]; do :; done\nstep_after_install\n'
+        'n=$(wc -l < "$T/requests"); until [ "$(wc -l < "$T/requests")" -gt "$n" ]; do :; done; echo asks again',
+        {"hosts": {}})
+    assert res.returncode == 0 and "asks again" in res.stdout, res.stdout + res.stderr
+    assert r.read("first") == r.read("second"), f"asked while the gate waited: {r.read('first')}, {r.read('second')}"
+    assert "--user restart w.service" in r.read("systemctl.calls") and not paused.exists()
 
 
 def an_update_installs_only_over_a_worker_that_is_down(r: Remote) -> None:
@@ -900,6 +929,7 @@ REMOTE_TESTS = [
     an_unreadable_proxy_is_not_quiet,
     the_switch_takes_a_busy_moment_only_after_the_quiet_wait,
     nothing_beside_a_round_outlives_it,
+    the_request_probes_rest_while_a_gate_waits,
     an_update_installs_only_over_a_worker_that_is_down,
     settings_that_cannot_be_read_are_said,
     testflight_waits_and_runs_with_a_limit,

@@ -173,7 +173,7 @@ vendetta sandbox detach groceries          # forget it here; it keeps running th
 | `[sandboxes] runtime_path` | found on `PATH` | The runtime's CLI, which the provisioner runs. |
 | `[hosts.NAME]` | none | An [SSH host](#on-another-host): `ssh`, `runtime`, `runtime_path`, `ssh_config`, and `tags`, its sandboxes' tags; `vendetta = true` (and `vendetta_path`) for one whose own Vendetta's sandboxes are [attached to](#attach-to-another-vendettas-sandbox). |
 | `[worker] tags` | `[]` | This host's tags, as a place agents run. |
-| `[sandboxes] image` | `"vendetta-sandbox"` | Local image name; builds are tagged with the Vendetta version, pulls with the commit. |
+| `[sandboxes] image` | `"vendetta-sandbox"` | Local image name; builds are tagged with the Vendetta version, pulls with their sources' hash. |
 | `[sandboxes] registry` | `ghcr.io/vendetta-corp/vendetta-sandbox` | Where CI publishes the images, each tagged with its sources' hash. `""` builds it locally. |
 | `[sandboxes] cpus`, `pids` | unlimited | Each sandbox's CPUs and processes. |
 | `[sandboxes] max_projects` | unlimited | The most sandbox projects. |
@@ -214,9 +214,9 @@ project already has it, which the refusal names.
 
 CI builds the image from each push to `main` that changes what it is built from and
 publishes it in `[sandboxes] registry`, tagged with a hash of those sources
-(`integrations/sandbox/sources.sh`) and labeled with its commit; the newest 100 stay. An
-install pulls the one with its own hash, which `install.sh` records from a clean checkout.
-Where there is none, it says so and stops: wait for CI and run
+(`integrations/sandbox/sources.sh`) and labeled with its commit. It keeps them for 14
+days, and a release's for good. An install pulls the one with its own hash, which
+`install.sh` records from a clean checkout. Where there is none, it says so and stops: wait for CI and run
 `vendetta sandbox image refresh`, or build it here with `vendetta sandbox image build
 --local`, which an install of an unpushed commit or uncommitted changes, or a change to
 `integrations/sandbox/`, needs.

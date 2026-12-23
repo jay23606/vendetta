@@ -51,7 +51,7 @@ web = true
 [deploy.probes]
 provider = "claude"
 # sockets = ["~/.local/state/vendetta/coordinator/proxies/claude.sock"]  # Claude proxy sockets:
-#                                          # one request each, in turn, from the quiet window until
+#                                          # one request each, in turn, from the switch until
 #                                          # 20 s after the last restart; failures are listed
 # request_model = "claude-haiku-4-5"
 # targets = [
