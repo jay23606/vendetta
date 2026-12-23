@@ -370,6 +370,8 @@ step_switch() {
     rm -f "$LOG_DIR/watch-$tag.stop"
     python3 "$SCRIPT_DIR/watch_claude.py" "$LOG_DIR/watch-$tag.stop" > "$LOG_DIR/watch-$tag.log" 2>&1 &
     WATCH_PID=$!
+    # However the round ends (done, failed, timed out), its watcher and request probes end with it.
+    trap 'touch "$LOG_DIR/watch-$tag.stop" "$LOG_DIR/requests-$tag.stop"' EXIT
 
     local swap_cmds=()
     mapfile -t hosts < <(ssh_hosts_json)
