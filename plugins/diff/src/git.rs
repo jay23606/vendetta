@@ -14,7 +14,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
-use vendetta_protocol_rt::child::OwnedChild;
+use vendetta_protocol_rt::child::LastingChild;
 
 /// No git call runs longer: below the main loop's heartbeat limit.
 pub(crate) const LIMIT: Duration = Duration::from_secs(60);
@@ -153,7 +153,8 @@ fn run_on(
     limit: Duration,
 ) -> Result<(bool, Vec<u8>)> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = OwnedChild::spawn(&mut command).context("Running git")?;
+    // A fetch or repack cut by a restart would be for nothing, or leave locks behind.
+    let mut child = LastingChild::spawn(&mut command).context("Running git")?;
     let writer = input.map(|input| {
         let mut stdin = child.stdin.take().expect("piped");
         let input = input.to_vec();
@@ -222,13 +223,13 @@ pub(crate) fn piped(
     git.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut producer = OwnedChild::spawn(&mut git).context("Running git")?;
+    let mut producer = LastingChild::spawn(&mut git).context("Running git")?;
     let between = producer.stdout.take().expect("piped");
     let mut git = command(dir, second);
     git.stdin(Stdio::from(between))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut consumer = OwnedChild::spawn(&mut git).context("Running git")?;
+    let mut consumer = LastingChild::spawn(&mut git).context("Running git")?;
     // Its own copy of the read end: left open, the first would write on once the second is gone.
     drop(git);
     let mut stdin = producer.stdin.take().expect("piped");

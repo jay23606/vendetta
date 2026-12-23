@@ -150,7 +150,7 @@ fn remove_server(paths: &Paths, name: &str, limit: std::time::Duration) -> Resul
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    let mut child = vendetta_protocol_rt::child::OwnedChild::spawn_lasting(&mut command)
+    let mut child = vendetta_protocol_rt::child::LastingChild::spawn(&mut command)
         .context("claude could not start")?;
     let status = child.wait_until(std::time::Instant::now() + limit)?;
     let status = status.context("claude mcp remove timed out")?;

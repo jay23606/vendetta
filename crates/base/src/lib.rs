@@ -9,6 +9,7 @@ pub mod config;
 pub mod enrollment;
 pub mod file_wake;
 pub mod files;
+pub mod git_ssh;
 pub mod harnesses;
 pub mod install;
 pub mod link;

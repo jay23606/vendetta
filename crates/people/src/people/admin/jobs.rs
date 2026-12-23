@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::Event;
-use vendetta_protocol_rt::child::OwnedChild;
+use vendetta_protocol_rt::child::LastingChild;
 
 const KEPT: usize = 32;
 /// The most output a job keeps, for its error.
@@ -249,8 +249,8 @@ fn follow(
     id: &str,
     command: &mut Command,
     tail: &Arc<Mutex<String>>,
-) -> Result<(OwnedChild, [thread::JoinHandle<()>; 2])> {
-    let mut child = OwnedChild::spawn_lasting(command).context("Start the job's command")?;
+) -> Result<(LastingChild, [thread::JoinHandle<()>; 2])> {
+    let mut child = LastingChild::spawn(command).context("Start the job's command")?;
     let stdout = child.stdout.take().context("No stdout")?;
     let stderr = child.stderr.take().context("No stderr")?;
     let (out_id, out_tail) = (id.to_owned(), tail.clone());

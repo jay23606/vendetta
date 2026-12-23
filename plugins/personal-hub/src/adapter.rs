@@ -10,7 +10,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_protocol_rt::child::{OwnedChild, nonblocking};
+use vendetta_protocol_rt::child::{LastingChild, nonblocking};
 
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -78,8 +78,7 @@ impl Adapter {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         // It may be writing to the vault.
-        let mut child =
-            OwnedChild::spawn_lasting(&mut command).context("Start personal hub adapter")?;
+        let mut child = LastingChild::spawn(&mut command).context("Start personal hub adapter")?;
         let stdin = child.stdin.take().context("Missing hub stdin")?;
         let mut stdout = child.stdout.take().context("Missing hub stdout")?;
         let mut stderr = child.stderr.take().context("Missing hub stderr")?;

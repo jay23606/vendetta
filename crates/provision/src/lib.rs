@@ -2,7 +2,7 @@
 //! (docs/plugins.md, "Writing a provisioner"). A provisioner is a program the
 //! core runs once per call (`vendetta-provision-NAME call REQUEST`), never a
 //! supervised process: [`Driver`] is the core's side, [`run`] a provisioner's
-//! `main`. Each call is bounded by its deadline, its process group killed past
+//! `main`. Each call is bounded by its deadline, ended with all it started past
 //! it; nothing retries. [`host`] is the host contract the same programs
 //! may answer as `host REQUEST`. Shared OCI runtime (`oci`) and SSH (`ssh`)
 //! helpers live here for provisioner binaries and VM backends.
@@ -19,11 +19,12 @@ use std::{
     collections::BTreeMap,
     ffi::OsString,
     io::Read,
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
-use vendetta_protocol_rt::child::OwnedChild;
+use vendetta_protocol_rt::child::LastingChild;
 
 #[cfg(feature = "test-hooks")]
 /// A provisioner a test runs in its own process, found by [`Driver::find`]
@@ -836,7 +837,7 @@ pub fn run(provisioner: &impl Provisioner) -> ! {
     std::process::exit(code);
 }
 
-/// Runs `command` with no input, killing its process group past `deadline`;
+/// Runs `command` with no input, ending it with all it started past `deadline`;
 /// its output is bounded too.
 pub fn bounded(command: Command, deadline: Duration) -> Result<Ran> {
     bounded_input(command, None, deadline, true, MAX_ANSWER)
@@ -848,8 +849,8 @@ pub fn bounded_whole(command: Command, deadline: Duration) -> Result<Ran> {
     bounded_input(command, None, deadline, true, u64::MAX)
 }
 
-/// Runs `command`, `input` written to its stdin and closed, killing its
-/// process group past `deadline`; at most `max_stdout` of its stdout kept.
+/// Runs `command`, `input` written to its stdin and closed, ending it with all
+/// it started past `deadline`; at most `max_stdout` of its stdout kept.
 fn bounded_input(
     mut command: Command,
     input: Option<Vec<u8>>,
@@ -868,9 +869,10 @@ fn bounded_input(
             Stdio::piped()
         } else {
             Stdio::inherit()
-        });
-    // Lasting: a restart must not leave a sandbox half made or an image half copied.
-    let mut child = OwnedChild::spawn_lasting(&mut command)
+        })
+        // Out of a terminal's reach: a Ctrl+C would leave a sandbox half made.
+        .process_group(0);
+    let mut child = LastingChild::spawn(&mut command)
         .with_context(|| format!("Run {}", command.get_program().to_string_lossy()))?;
     let writer = match (input, child.stdin.take()) {
         (Some(input), Some(mut stdin)) => Some(vendetta_instance::spawn(move || {

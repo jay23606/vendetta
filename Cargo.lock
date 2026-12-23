@@ -4863,6 +4863,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "vendetta-child",
  "vendetta-dictation",
  "vendetta-protocol",
 ]

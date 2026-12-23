@@ -16,7 +16,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_protocol_rt::child::OwnedChild;
+use vendetta_protocol_rt::child::LastingChild;
 
 pub use crate::token::{Refresh, now_ms};
 
@@ -295,7 +295,7 @@ fn run_refresh(codex: &Path, home: Option<&Path>) -> bool {
         command.env("CODEX_HOME", home);
     }
     // Cut between the new token and its saving, the login would be lost.
-    let Ok(mut child) = OwnedChild::spawn_lasting(&mut command) else {
+    let Ok(mut child) = LastingChild::spawn(&mut command) else {
         return false;
     };
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {

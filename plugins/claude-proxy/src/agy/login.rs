@@ -15,7 +15,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_protocol_rt::child::OwnedChild;
+use vendetta_protocol_rt::child::LastingChild;
 
 pub use crate::token::{Refresh, now_ms};
 
@@ -351,7 +351,7 @@ fn run_refresh(agy: &Path, file: bool) -> bool {
         command.env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
     }
     // Cut between the new token and its saving, the login would be lost.
-    let Ok(mut child) = OwnedChild::spawn_lasting(&mut command) else {
+    let Ok(mut child) = LastingChild::spawn(&mut command) else {
         return false;
     };
     matches!(child.wait_until(Instant::now() + DEADLINE), Ok(Some(status)) if status.success())

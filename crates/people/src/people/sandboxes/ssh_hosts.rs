@@ -15,11 +15,12 @@ use std::{
     collections::HashSet,
     fs::File,
     io::Read,
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
-use vendetta_protocol_rt::child::OwnedChild;
+use vendetta_protocol_rt::child::LastingChild;
 
 /// How long moving a bundle may take.
 const BUNDLE_TIME: Duration = Duration::from_secs(600);
@@ -37,9 +38,13 @@ fn run(
     deadline: Duration,
     what: &str,
 ) -> Result<()> {
-    command.stdin(stdin).stdout(stdout).stderr(Stdio::piped());
+    command
+        .stdin(stdin)
+        .stdout(stdout)
+        .stderr(Stdio::piped())
+        .process_group(0);
     let mut child =
-        OwnedChild::spawn_lasting(&mut command).with_context(|| format!("{what}: starting"))?;
+        LastingChild::spawn(&mut command).with_context(|| format!("{what}: starting"))?;
     let mut stderr = child.stderr.take().context("No stderr")?;
     let said = vendetta_instance::spawn(move || {
         let mut text = Vec::new();
@@ -414,9 +419,10 @@ pub fn sync(runtime: &Runtime, sandbox: &Sandbox) -> Result<()> {
         tar.args(mounts.iter().map(|mount| mount.trim_start_matches('/')));
         tar.stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        // Lasting as what it feeds: cut alone, that would unpack half of it.
-        let mut tar = OwnedChild::spawn_lasting(&mut tar).context("Packing the sandbox's files")?;
+            .stderr(Stdio::null())
+            // As what it feeds: cut alone, that would unpack half of it.
+            .process_group(0);
+        let mut tar = LastingChild::spawn(&mut tar).context("Packing the sandbox's files")?;
         let stream = tar.stdout.take().context("No tar stream")?;
         let script = "for d in \"$@\"; do rm -rf \"$d\"; done && tar -x --no-same-owner \
             --no-same-permissions -C / && for d in \"$@\"; do chown -R root:root \"$d\" \

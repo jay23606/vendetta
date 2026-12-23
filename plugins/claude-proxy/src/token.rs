@@ -12,7 +12,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_protocol_rt::child::OwnedChild;
+use vendetta_protocol_rt::child::LastingChild;
 
 /// Claude refreshes only within this much of the expiry.
 pub const WINDOW_MS: u64 = 5 * 60 * 1000;
@@ -371,7 +371,7 @@ fn run_refresh(claude: &Path, config_dir: Option<&Path>) -> bool {
         command.env("CLAUDE_CONFIG_DIR", config_dir);
     }
     // Cut between the new token and its saving, the login would be lost.
-    let Ok(mut child) = OwnedChild::spawn_lasting(&mut command) else {
+    let Ok(mut child) = LastingChild::spawn(&mut command) else {
         return false;
     };
     matches!(child.wait_until(Instant::now() + DEADLINE), Ok(Some(status)) if status.success())
