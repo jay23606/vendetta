@@ -15,9 +15,9 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use vendetta_plugin_rt::{load_config, terminating};
+use vendetta_plugin_rt::{load_config, own_table, terminating};
 use vendetta_protocol_rt::{Heartbeat, TERMINAL_TMUX};
-use vendetta_terminal::keys::{Applied, GlobalKeys, tmux_key};
+use vendetta_terminal::keys::{Applied, GlobalKeys, tmux_key, tmux_steps};
 use vendetta_tmux::Tmux;
 use vendetta_ui_common::icons::{IconSet, Icons};
 
@@ -106,8 +106,8 @@ fn main() {
     vendetta_protocol_rt::run_main("Error", run);
 }
 
-/// What the plugin needs to start. Its keys are checked where they are bound:
-/// a bad one of this worker's own costs the keys, not the terminal.
+/// What the plugin needs to start. Its keys are checked where they are bound
+/// ([`wanted`]): a bad one never costs the terminal.
 fn check(config: &Config) -> Result<()> {
     ensure!(
         (8..=200).contains(&config.plugins.tmux.tab_label_width),
@@ -116,14 +116,21 @@ fn check(config: &Config) -> Result<()> {
     Ok(())
 }
 
-/// The bindings the config at `explicit` asks for, each running `program`.
+/// The bindings the config at `explicit` asks for, each running `program`. A
+/// shared key tmux does not have, or that the worker's own table already uses,
+/// is left out; one of its own tmux does not have costs that action alone.
 fn wanted(explicit: Option<&Path>, program: &[String]) -> Result<String> {
-    let render = |config: &Config| {
+    let own = own_table::<Settings>(explicit, TERMINAL_TMUX)?;
+    let own = own.settings.unwrap_or_default().keys;
+    let config = load_config(explicit, TERMINAL_TMUX, |config: &Config| {
         check(config)?;
-        keys(&config.plugins.tmux.keys, program)
-    };
-    let config = load_config(explicit, TERMINAL_TMUX, |config| render(config).map(drop))?;
-    render(&config)
+        config.plugins.tmux.keys.check(&own, tmux_steps)
+    })?;
+    let table = config.plugins.tmux.keys;
+    for (action, why) in table.split(tmux_steps).1 {
+        eprintln!("vendetta-terminal-tmux: shortcuts: keys.{action} is not bound: {why}");
+    }
+    keys(&table, program)
 }
 
 fn run() -> Result<()> {
@@ -304,7 +311,7 @@ fn quoted(word: &str) -> Result<String> {
     Ok(format!("\"{word}\""))
 }
 
-/// The tmux lines for every key of `table`, each running `program`, or the
+/// The tmux lines for every key of `table` tmux can bind, each running `program`, or the
 /// chooser beside it for the chooser's popups.
 fn keys(table: &GlobalKeys, program: &[String]) -> Result<String> {
     let words = |program: &[String]| -> Result<String> {
@@ -322,7 +329,9 @@ fn keys(table: &GlobalKeys, program: &[String]) -> Result<String> {
     let mut lines = String::from(
         "# Vendetta's shortcuts, kept by vendetta-terminal-tmux from [plugins.terminal-tmux.keys].\n",
     );
-    for (action, key) in table.bindings() {
+    let bindings = table.split(tmux_steps).0;
+    for (action, key) in &bindings {
+        let (action, key) = (*action, *key);
         let key = tmux_key(key).with_context(|| format!("tmux has no key {key}"))?;
         let popup = |view: ChooserView| -> Result<String> {
             Ok(format!(
@@ -350,7 +359,7 @@ fn keys(table: &GlobalKeys, program: &[String]) -> Result<String> {
         });
     }
     // Server-wide settings only for a server that has some of Vendetta's keys.
-    if !table.bindings().is_empty() {
+    if !bindings.is_empty() {
         lines.push_str(SERVER);
     }
     Ok(lines)
@@ -426,14 +435,41 @@ mod tests {
         .unwrap();
         let text = wanted(Some(&config), &program()).unwrap();
         assert_eq!(bound(&text).into_iter().collect::<Vec<_>>(), ["M-a", "M-d"]);
-        // This worker's own bad key is its own error, and stops no terminal.
-        std::fs::write(
-            &config,
-            "[plugins.terminal-tmux.keys]\nagents = 'nonsense'\n",
-        )
-        .unwrap();
-        assert!(wanted(Some(&config), &program()).is_err());
-        assert!(load_config(Some(&config), TERMINAL_TMUX, check).is_ok());
+    }
+
+    /// The worker's own config wins, also for the key itself, and a mistake in
+    /// it costs that action alone.
+    #[test]
+    fn a_shared_key_never_takes_the_workers_own() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("config.toml");
+        let text = |own: &str, shared: &str| {
+            let raw = "[coordinator]\nurl = 'https://c.example'\n[plugins.terminal-tmux.keys]\n";
+            std::fs::write(&config, format!("{raw}{own}")).unwrap();
+            let shared = format!("[plugins.terminal-tmux.keys]\n{shared}");
+            std::fs::write(directory.path().join("shared.toml"), shared).unwrap();
+            wanted(Some(&config), &program()).unwrap()
+        };
+        let both = text(
+            "chooser = 'alt+s'\n",
+            "history = 'alt+s'\nmaster = 'alt+m'\n",
+        );
+        assert!(!both.contains("\"history\""), "{both}");
+        assert_eq!(bound(&both).into_iter().collect::<Vec<_>>(), ["M-m", "M-s"]);
+        // A later action's own key, written another way.
+        let both = text("layout = 'ctrl+b'\n", "chooser = '^b'\n");
+        assert!(
+            !both.contains("tui") && both.contains("agents-layout"),
+            "{both}"
+        );
+        let both = text(
+            "agents = 'nonsense'\nchooser = 'User0'\n",
+            "history = 'alt+d'\nmaster = 'bogus'\n",
+        );
+        assert_eq!(
+            bound(&both).into_iter().collect::<Vec<_>>(),
+            ["M-d", "User0"]
+        );
     }
 
     #[test]

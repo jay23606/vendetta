@@ -486,8 +486,8 @@ coordinator refuses any other (for a plugin it doesn't ship, only the never-list
 worker ignores one and logs it. A worker also leaves out,
 and logs, a value it can't take, such as a plugin or default harness not installed there,
 also when its own `config.toml` changes after the layer arrived; the rest applies. A plugin
-does the same with a shared value its own rules refuse, such as a key tmux doesn't have or
-`voice.provider` without `voice.brain`: it runs with the others and names the one it left
+does the same with a shared value its own rules refuse, such as a key tmux doesn't have, a key
+the worker's own config gives another action, or `voice.provider` without `voice.brain`: it runs with the others and names the one it left
 out in the worker's log, while `config show` still lists it. A plugin you installed checks
 its own ([Write a plugin](plugin-authoring.md)).
 

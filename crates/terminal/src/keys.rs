@@ -1,7 +1,7 @@
 //! The shortcuts that work anywhere. Each terminal has its own `keys` table, turns it
 //! into its terminal's bindings, and keeps them applied: [`Applied`] renders the
 //! bindings again when the config changes and has the terminal load them.
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{
     fs,
@@ -31,6 +31,11 @@ pub struct GlobalKeys {
     pub layout: String,
 }
 
+/// A key as a terminal reads it: the combinations it waits for, one after the
+/// other, each written one way however the config writes it. `None` when the
+/// terminal has no such key.
+pub type Read = fn(&str) -> Option<Vec<String>>;
+
 impl GlobalKeys {
     /// Every action and its key; an empty key leaves that action unbound.
     pub fn bindings(&self) -> Vec<(&'static str, &str)> {
@@ -46,6 +51,46 @@ impl GlobalKeys {
         .into_iter()
         .filter(|(_, key)| !key.is_empty())
         .collect()
+    }
+
+    /// The [`Self::bindings`] a terminal that has the keys `read` does can hold,
+    /// and each other action with why not: no such key, or one a later action
+    /// takes, alone or as the start of its sequence.
+    pub fn split(&self, read: Read) -> (Vec<(&'static str, &str)>, Vec<(&'static str, String)>) {
+        let all = self.bindings();
+        let steps: Vec<_> = all.iter().map(|(_, key)| read(key)).collect();
+        let (mut bound, mut unbound) = (Vec::new(), Vec::new());
+        for (index, (action, key)) in all.iter().enumerate() {
+            let Some(own) = &steps[index] else {
+                unbound.push((*action, format!("there is no key {key:?}")));
+                continue;
+            };
+            let taken = (index + 1..all.len()).find(|later| {
+                let later = steps[*later].as_ref();
+                later.is_some_and(|later| later.starts_with(own) || own.starts_with(later))
+            });
+            match taken {
+                Some(later) => {
+                    unbound.push((*action, format!("{} takes {key}", all[later].0)));
+                }
+                None => bound.push((*action, *key)),
+            }
+        }
+        (bound, unbound)
+    }
+
+    /// Refuses a table that leaves an action unbound which the worker's `own`
+    /// does not leave so itself: a shared key is at fault, and is the one to go.
+    /// The worker's own mistake costs that action alone.
+    pub fn check(&self, own: &Self, read: Read) -> Result<()> {
+        let known = own.split(read).1;
+        for (action, why) in self.split(read).1 {
+            ensure!(
+                known.iter().any(|(own, _)| *own == action),
+                "keys.{action}: {why}"
+            );
+        }
+        Ok(())
     }
 }
 
@@ -140,13 +185,119 @@ fn write(path: &Path, text: &str) -> Result<()> {
     fs::rename(&temporary, path).with_context(|| format!("Write {}", path.display()))
 }
 
-/// The keys tmux names, in lowercase; it reads them in any case.
-const TMUX_KEYS: &[&str] = &[
-    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "ic", "insert",
-    "dc", "delete", "home", "end", "npage", "pagedown", "pgdn", "ppage", "pageup", "pgup", "btab",
-    "tab", "space", "bspace", "enter", "escape", "up", "down", "left", "right", "kp/", "kp*",
-    "kp-", "kp7", "kp8", "kp9", "kp4", "kp5", "kp6", "kp1", "kp2", "kp3", "kpenter", "kp0", "kp.",
+/// The keys tmux names, in lowercase; it reads them in any case. Those on one
+/// line are one key.
+const TMUX_KEYS: &[&[&str]] = &[
+    &["ic", "insert"],
+    &["dc", "delete"],
+    &["npage", "pagedown", "pgdn"],
+    &["ppage", "pageup", "pgup"],
+    &["f1"],
+    &["f2"],
+    &["f3"],
+    &["f4"],
+    &["f5"],
+    &["f6"],
+    &["f7"],
+    &["f8"],
+    &["f9"],
+    &["f10"],
+    &["f11"],
+    &["f12"],
+    &["home"],
+    &["end"],
+    &["btab"],
+    &["tab"],
+    &["space"],
+    &["bspace"],
+    &["enter"],
+    &["escape"],
+    &["up"],
+    &["down"],
+    &["left"],
+    &["right"],
+    &["kp/"],
+    &["kp*"],
+    &["kp-"],
+    &["kp."],
+    &["kpenter"],
+    &["kp0"],
+    &["kp1"],
+    &["kp2"],
+    &["kp3"],
+    &["kp4"],
+    &["kp5"],
+    &["kp6"],
+    &["kp7"],
+    &["kp8"],
+    &["kp9"],
 ];
+
+/// tmux's mouse keys, in lowercase: what the mouse does, with a button and
+/// where, as `mousedown3status`; the wheel has no button.
+const TMUX_MOUSE: &[&str] = &[
+    "mousedown",
+    "mouseup",
+    "mousedrag",
+    "mousedragend",
+    "secondclick",
+    "doubleclick",
+    "tripleclick",
+];
+const TMUX_WHEEL: &[&str] = &["wheelup", "wheeldown"];
+const TMUX_BUTTONS: &[&str] = &["1", "2", "3", "6", "7", "8", "9", "10", "11"];
+const TMUX_PLACES: &[&str] = &[
+    "pane",
+    "status",
+    "statusleft",
+    "statusright",
+    "statusdefault",
+    "border",
+    "empty",
+    "scrollbarup",
+    "scrollbarslider",
+    "scrollbardown",
+    "control0",
+    "control1",
+    "control2",
+    "control3",
+    "control4",
+    "control5",
+    "control6",
+    "control7",
+    "control8",
+    "control9",
+];
+
+/// Whether `name`, in lowercase, is one of tmux's mouse keys.
+fn tmux_mouse(name: &str) -> bool {
+    let place = |rest: &str| TMUX_PLACES.contains(&rest);
+    let after = |starts: &[&str], rest: &dyn Fn(&str) -> bool| {
+        let mut rests = starts.iter().filter_map(|start| name.strip_prefix(start));
+        rests.any(rest)
+    };
+    let buttoned = |rest: &str| {
+        let mut rests = TMUX_BUTTONS.iter().filter_map(|b| rest.strip_prefix(b));
+        rests.any(place)
+    };
+    after(TMUX_WHEEL, &place) || after(TMUX_MOUSE, &buttoned)
+}
+
+/// The number of tmux's `User` key `name`, one of its `user-keys`; that name
+/// alone keeps its case, and tmux reads three digits of it.
+fn tmux_user(name: &str) -> Option<u16> {
+    let number = name.strip_prefix("User")?;
+    let digits = number.bytes().all(|byte| byte.is_ascii_digit());
+    (digits && number.len() <= 3).then(|| number.parse().ok())?
+}
+
+/// The character tmux's `0x41` names: one that is seen, never a control code.
+fn tmux_code(name: &str) -> Option<char> {
+    let digits = name.strip_prefix("0x")?;
+    let hex = digits.len() <= 8 && digits.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let code = u32::from_str_radix(digits, 16).ok().filter(|_| hex)?;
+    char::from_u32(code).filter(|seen| !seen.is_control() && !seen.is_whitespace())
+}
 
 /// Whether tmux reads `character` in a config line as the key itself: these end
 /// or quote the word they are in; the second set only does when it starts it.
@@ -157,8 +308,18 @@ fn tmux_character(character: char, first: bool) -> bool {
         && !(first && matches!(character, '#' | '~' | '{'))
 }
 
-/// `alt+shift+a` as tmux writes it: `M-A`. `None` when tmux has no such key.
+/// `alt+shift+a` as tmux writes it: `M-A`. tmux's own `^a` and `0x41` are keys
+/// too, alone. `None` when tmux has no such key, or none a config line can hold.
 pub fn tmux_key(key: &str) -> Option<String> {
+    if let Some(name) = key.strip_prefix('^').filter(|name| !name.is_empty()) {
+        // tmux reads the letter in any case.
+        let one = name.chars().count() == 1;
+        let name = if one { &name.to_lowercase() } else { name };
+        return (!name.contains(['+', '^']) || one).then(|| tmux_key(&format!("ctrl+{name}")))?;
+    }
+    if tmux_code(key).is_some() || key.eq_ignore_ascii_case("any") {
+        return Some(key.to_owned());
+    }
     let mut parts: Vec<&str> = key.split('+').collect();
     let name = parts.pop()?;
     let (mut ctrl, mut alt, mut shift) = (false, false, false);
@@ -182,8 +343,14 @@ pub fn tmux_key(key: &str) -> Option<String> {
         (Some(character), None) if !tmux_character(character, out.is_empty()) => return None,
         (Some(character), None) if shift => out.extend(character.to_uppercase()),
         (Some(character), None) => out.push(character),
-        _ if !TMUX_KEYS.contains(&name.to_ascii_lowercase().as_str()) => return None,
         _ => {
+            let lower = name.to_ascii_lowercase();
+            let known = TMUX_KEYS
+                .iter()
+                .any(|names| names.contains(&lower.as_str()));
+            if !known && !tmux_mouse(&lower) && tmux_user(name).is_none() {
+                return None;
+            }
             if shift {
                 out.push_str("S-");
             }
@@ -191,6 +358,33 @@ pub fn tmux_key(key: &str) -> Option<String> {
         }
     }
     Some(out)
+}
+
+/// `key` as tmux takes it, for [`GlobalKeys::split`].
+pub fn tmux_steps(key: &str) -> Option<Vec<String>> {
+    let written = tmux_key(key)?;
+    let mut name = written.as_str();
+    for modifier in ["C-", "M-", "S-"] {
+        name = name
+            .strip_prefix(modifier)
+            .filter(|rest| !rest.is_empty())
+            .unwrap_or(name);
+    }
+    let modifiers = &written[..written.len() - name.len()];
+    let lower = name.to_ascii_lowercase();
+    let name = if name.chars().count() == 1 {
+        name.to_owned()
+    } else if let Some(character) = tmux_code(name) {
+        character.to_string()
+    } else if let Some(number) = tmux_user(name) {
+        format!("User{number}")
+    } else {
+        let same = TMUX_KEYS
+            .iter()
+            .find(|names| names.contains(&lower.as_str()));
+        same.map_or(lower, |names| names[0].to_owned())
+    };
+    Some(vec![format!("{modifiers}{name}")])
 }
 
 /// What the chooser opens on (docs/terminals.md, "The chooser's command line").
@@ -443,6 +637,109 @@ mod tests {
         ] {
             assert_eq!(tmux_key(bad), None, "{bad}");
         }
+    }
+
+    /// What tmux 3.8a binds besides its named keys, and what it refuses.
+    #[test]
+    fn tmux_binds_its_user_and_mouse_keys() {
+        for (key, written) in [
+            ("User0", "User0"),
+            ("alt+User12", "M-User12"),
+            ("Any", "Any"),
+            ("MouseDown3Status", "MouseDown3Status"),
+            ("alt+mousedragend1border", "M-mousedragend1border"),
+            ("ctrl+WheelUpPane", "C-WheelUpPane"),
+            ("MouseDown11ScrollbarUp", "MouseDown11ScrollbarUp"),
+            ("^a", "C-a"),
+            ("^A", "C-a"),
+            ("^F1", "C-F1"),
+            ("^~", "C-~"),
+            ("^", "^"),
+            ("0x41", "0x41"),
+            ("0x23", "0x23"),
+        ] {
+            assert_eq!(tmux_key(key).as_deref(), Some(written), "{key}");
+        }
+        for bad in [
+            "user0",
+            "User",
+            "User1000",
+            "alt+Any",
+            "MouseDown4Pane",
+            "MouseDownPane",
+            "WheelUp1Pane",
+            "MouseDown1Control10",
+            "FocusIn",
+            "alt+^a",
+            "^;",
+            "^}",
+            "^alt+a",
+            "^ab",
+            "alt+0x41",
+            "0X41",
+            "0x",
+            "0x+1",
+            "0x1b",
+            "0xa",
+            "0x110000",
+        ] {
+            assert_eq!(tmux_key(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn one_tmux_key_has_one_spelling() {
+        for same in [
+            ["ctrl+a", "^a"],
+            ["0x41", "shift+a"],
+            ["alt+PageUp", "alt+ppage"],
+            ["alt+ctrl+x", "ctrl+alt+x"],
+            ["User0", "User00"],
+            ["mousedown1pane", "MouseDown1Pane"],
+        ] {
+            assert_eq!(tmux_steps(same[0]), tmux_steps(same[1]), "{same:?}");
+            assert!(tmux_steps(same[0]).is_some(), "{same:?}");
+        }
+        assert_ne!(tmux_steps("alt+a"), tmux_steps("alt+shift+a"));
+    }
+
+    /// A shared key gives way to the worker's own, whichever action comes
+    /// first; the worker's own mistakes cost those actions alone.
+    #[test]
+    fn a_table_is_refused_only_for_what_the_own_one_does_not_get_wrong() {
+        let keys = |chooser: &str, history: &str, master: &str| GlobalKeys {
+            chooser: chooser.into(),
+            history: history.into(),
+            master: master.into(),
+            ..GlobalKeys::default()
+        };
+        let own = keys("alt+s", "", "nonsense");
+        assert!(own.check(&own, tmux_steps).is_ok());
+        assert!(
+            keys("alt+s", "alt+d", "nonsense")
+                .check(&own, tmux_steps)
+                .is_ok()
+        );
+        assert!(
+            keys("alt+s", "alt+s", "nonsense")
+                .check(&own, tmux_steps)
+                .is_err()
+        );
+        assert!(
+            keys("alt+s", "bogus", "nonsense")
+                .check(&own, tmux_steps)
+                .is_err()
+        );
+        let last = keys("", "", "alt+s");
+        assert!(keys("alt+s", "", "alt+s").check(&last, tmux_steps).is_err());
+        // Of two of its own on one key, the later has it, as in tmux.
+        let twice = keys("alt+s", "alt+s", "");
+        assert_eq!(twice.split(tmux_steps).0, [("history", "alt+s")]);
+        assert!(
+            keys("alt+s", "alt+s", "alt+s")
+                .check(&twice, tmux_steps)
+                .is_err()
+        );
     }
 
     #[test]

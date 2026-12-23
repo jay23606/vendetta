@@ -92,6 +92,18 @@ pub fn checked_table<T: DeserializeOwned>(
     )
 }
 
+/// [`plugin_table`] of this worker's own file alone, with nothing of a
+/// coordinator's shared layer: whose a setting is.
+pub fn own_table<T: DeserializeOwned>(
+    explicit: Option<&Path>,
+    name: &str,
+) -> Result<PluginTable<T>> {
+    let (path, raw) = config_text(explicit)?;
+    parse_table(&raw.unwrap_or_default(), &path, |raw| {
+        parse_plugin_table(raw, name)
+    })
+}
+
 /// [`plugin_table`] from a config file's text.
 pub fn parse_plugin_table<T: DeserializeOwned>(
     raw: &str,
@@ -109,19 +121,38 @@ fn load_with<T>(
     parse: impl Fn(&str) -> Result<T, toml::de::Error>,
     check: impl Fn(&T) -> Result<()>,
 ) -> Result<T> {
-    let (path, explicit) = config_path(explicit.map(Path::to_path_buf));
+    let (path, raw) = config_text(explicit)?;
     let read = |raw: &str| {
-        let read = parse(raw)
-            .map_err(|error| vendetta_protocol_rt::config::unread(&error, raw))
-            .with_context(|| format!("Parse {}", path.display()))?;
+        let read = parse_table(raw, &path, &parse)?;
         check(&read)?;
         Ok(read)
     };
+    match raw {
+        Some(raw) => vendetta_protocol_rt::config::read_plugin(&path, &raw, name, read),
+        None => read(""),
+    }
+}
+
+/// The config file at `explicit`, else the one Vendetta uses, and its text;
+/// none for a missing default file.
+fn config_text(explicit: Option<&Path>) -> Result<(PathBuf, Option<String>)> {
+    let (path, explicit) = config_path(explicit.map(Path::to_path_buf));
     if !explicit && !path.exists() {
-        return read("");
+        return Ok((path, None));
     }
     let raw = std::fs::read_to_string(&path).with_context(|| format!("Read {}", path.display()))?;
-    vendetta_protocol_rt::config::read_plugin(&path, &raw, name, read)
+    Ok((path, Some(raw)))
+}
+
+/// `raw`, the text of the config file at `path`, as `parse` reads it.
+fn parse_table<T>(
+    raw: &str,
+    path: &Path,
+    parse: impl Fn(&str) -> Result<T, toml::de::Error>,
+) -> Result<T> {
+    parse(raw)
+        .map_err(|error| vendetta_protocol_rt::config::unread(&error, raw))
+        .with_context(|| format!("Parse {}", path.display()))
 }
 
 /// The config file, read for one plugin's table.
