@@ -23,10 +23,12 @@ final class AppModelTests: XCTestCase {
         MockSocket.resetRecords()
         MockList.reset()
         MockSocket.said = [:]
+        UserDefaults.standard.removeObject(forKey: BarLayout.storageKey)
     }
 
     override func tearDown() {
         try? FileManager.default.removeItem(at: directory)
+        UserDefaults.standard.removeObject(forKey: BarLayout.storageKey)
     }
 
     func model(paired: Bool = true, paths: PathSource? = nil) -> AppModel {
@@ -5013,6 +5015,62 @@ extension AppModelTests {
         XCTAssertEqual(model.homeAction, .editPins)
         XCTAssertTrue(model.path.isEmpty)
         XCTAssertEqual(model.tab, .inbox)
+    }
+
+    func testTheBarIsKeptAsTheOwnerArrangedIt() {
+        var bar = BarLayout()
+        XCTAssertEqual(bar.stored, "inbox,tasks,voice,more")
+        bar.show(.voice, false)
+        bar.show(.more, false)
+        XCTAssertTrue(bar.shows(.more), "More always stays")
+        // With no Voice on offer the screen lists three; Voice keeps its slot.
+        bar.move([.inbox, .tasks, .more], from: [2], to: 0)
+        XCTAssertEqual(bar.stored, "more,inbox,-voice,tasks")
+        XCTAssertEqual(BarLayout(stored: bar.stored), bar)
+        XCTAssertEqual(BarLayout(stored: ""), BarLayout())
+        XCTAssertEqual(BarLayout(stored: "-more,tasks,nowhere,tasks").stored, "more,tasks,inbox,voice")
+    }
+
+    func testTheBarHoldsWhatIsShownOfferedAndOnScreen() {
+        let listing = Listing()
+        var bar = BarLayout()
+        XCTAssertEqual(bar.places(listing), [.inbox, .more], "the server offers no tasks or voice")
+        bar.show(.inbox, false)
+        XCTAssertEqual(bar.places(listing), [.more])
+        XCTAssertEqual(bar.places(listing, on: .inbox), [.inbox, .more], "a chat opened by a push marks where it is")
+        XCTAssertEqual(bar.places(listing, on: .tasks), [.tasks, .more], "no longer offered, it stays until left")
+        XCTAssertEqual(bar.start(tasks: true), .tasks)
+        XCTAssertEqual(bar.start(tasks: false), .more)
+        XCTAssertEqual(BarLayout().start(tasks: true), .inbox)
+    }
+
+    func testAPlaceOffTheBarOpensFromMore() {
+        let model = model()
+        model.bar.show(.inbox, false)
+        model.bar.show(.tasks, false)
+        model.tab = .more
+        UserDefaults.standard.set(true, forKey: "tasksCalendar")
+        model.perform(.place(.tasks))
+        XCTAssertEqual(model.morePath, [.tasks])
+        XCTAssertEqual(model.tab, .more)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: "tasksCalendar"), "Tasks opens in its list")
+        model.morePath = []
+        model.perform(.calendar)
+        XCTAssertEqual(model.morePath, [.tasks])
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: "tasksCalendar"))
+        UserDefaults.standard.removeObject(forKey: "tasksCalendar")
+        model.path = [.history]
+        model.perform(.place(.inbox))
+        XCTAssertEqual(model.tab, .inbox)
+        XCTAssertTrue(model.path.isEmpty, "Inbox opens on its list")
+        // A chat open beside the list stays on screen as the window narrows.
+        model.tab = .more
+        model.wide = true
+        model.selection = .history
+        model.wide = false
+        XCTAssertEqual(model.path, [.history])
+        XCTAssertEqual(model.tab, .inbox)
+        XCTAssertEqual(self.model().tab, .more, "a launch with Inbox off the bar starts elsewhere")
     }
 
     func testASectionStaysAsTheOwnerFoldedIt() {

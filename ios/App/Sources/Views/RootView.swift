@@ -253,6 +253,7 @@ struct RouteDestination: View {
         case .projectSchedules(let project): SchedulesView(project: project)
         case .schedule(let id): ScheduleDetailView(id: id)
         case .settings: SettingsView()
+        case .bottomBar: BarSettings()
         case .history: HistoryScreen()
         case .plugin(let plugin, let page): PluginPageScreen(plugin: plugin, page: page)
         }
@@ -266,7 +267,11 @@ extension RootView {
         restored = true
         // A link or a push that came first has the screen.
         if model.hasCredentials, model.current == nil, model.pendingPush == nil, let route = Route(path: savedRoute) {
-            model.movingScreens { model.show(route) }
+            model.movingScreens {
+                // The saved screen stood on Inbox's stack, whatever tab the launch starts on.
+                if !model.wide { model.tab = .inbox }
+                model.show(route)
+            }
         }
     }
 }

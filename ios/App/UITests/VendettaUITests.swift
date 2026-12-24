@@ -1063,6 +1063,57 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home-grouping"].exists)
     }
 
+    /// Settings turns places off and drags them; More holds what is off, and Reset brings the bar back.
+    func testTheBottomBarIsArrangedInSettings() {
+        let app = launch("paired", ["-homeGrouping", "state"])
+        let bar = app.tabBars.firstMatch
+        XCTAssertTrue(app.tabBars.buttons["Tasks"].waitForExistence(timeout: 5))
+        goTo(app, "Settings")
+        let link = app.buttons["bottom-bar"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Bottom bar"].waitForExistence(timeout: 5))
+        for place in ["Tasks", "Inbox"] {
+            let toggle = app.switches["bar-\(place.lowercased())"]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            toggle.switches.firstMatch.tap()
+            XCTAssertTrue(app.tabBars.buttons[place].waitForNonExistence(timeout: 5), place)
+        }
+        XCTAssertTrue(app.navigationBars["Bottom bar"].exists, "the screen stays as the bar changes under it")
+        // Voice's handle, dragged under More's row.
+        let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'"))
+        XCTAssertTrue(handles.firstMatch.waitForExistence(timeout: 5))
+        // Dropped on the lower half of More's row: past the last row the list puts it back.
+        let below = handles.element(boundBy: 3).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+        handles.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.5, thenDragTo: below, withVelocity: .slow, thenHoldForDuration: 0.5)
+        let voice = app.tabBars.buttons["Voice"], more = app.tabBars.buttons["More"]
+        expectation(for: NSPredicate { _, _ in voice.frame.minX > more.frame.minX }, evaluatedWith: bar)
+        waitForExpectations(timeout: 5)
+        screenshot(app, "bar-settings")
+        app.navigationBars["Bottom bar"].buttons.firstMatch.tap()
+        app.navigationBars["Settings"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["more-tasks"].waitForExistence(timeout: 5))
+        screenshot(app, "bar-more")
+        app.buttons["more-tasks"].tap()
+        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 5))
+        app.navigationBars["Tasks"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["more-inbox"].waitForExistence(timeout: 5))
+        app.buttons["more-inbox"].tap()
+        XCTAssertTrue(app.buttons["home-grouping"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Inbox"].isSelected, "marked while it shows")
+        screenshot(app, "bar-inbox-from-more")
+        app.tabBars.buttons["More"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Inbox"].waitForNonExistence(timeout: 5))
+        goTo(app, "Settings")
+        XCTAssertTrue(app.buttons["bottom-bar"].waitForExistence(timeout: 5))
+        app.buttons["bottom-bar"].tap()
+        XCTAssertTrue(app.buttons["bar-reset"].waitForExistence(timeout: 5))
+        app.buttons["bar-reset"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Tasks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Inbox"].exists)
+    }
+
     /// The title's menu groups the list by state or by project.
     func testTheGroupingSwitchChangesTheList() {
         // No `-homeGrouping`: an argument outranks what the menu stores. Whichever it starts on, it goes there and back.
