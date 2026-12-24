@@ -957,4 +957,74 @@ fn a_contained_workers_agents_are_the_fleets_and_the_fleets_are_not_its() {
         "{launched}"
     );
     assert!(into.join(".git").is_dir());
+
+    // A schedule placed there runs there, and `a` reads how it ended.
+    super::schedules::scheduler(&made);
+    let (_, mut schedule) = super::schedules::schedule("on-box", 2, Some("box"));
+    schedule["project_id"] = json!(shop);
+    a.call("create_schedule", schedule);
+    let ran = wait(
+        || {
+            format!(
+                "no result on a: {:?}",
+                super::schedules::listed(&a, "on-box")
+            )
+        },
+        || {
+            super::schedules::listed(&a, "on-box")
+                .filter(|record| record["last_outcome"]["finished"] == true)
+        },
+    );
+    assert_eq!(ran["target"]["worker"], made_id.as_str(), "{ran}");
+    assert_eq!(ran["last_outcome"]["status"], "succeeded", "{ran}");
+}
+
+#[test]
+fn a_contained_worker_is_told_the_schedules_it_runs_alone() {
+    timers(&[("COORDINATOR_POLL", "100")]);
+    let coordinator = Coordinator::start("");
+    let a = Worker::start("a", "icons = \"text\"\n");
+    a.join(&coordinator, "a");
+    let maker = StandIn::join(&coordinator, "maker");
+    let link_maker = maker.link(&coordinator, refuse_all());
+    let lab = made(&coordinator, &maker, &link_maker, "lab");
+    let link = lab.link(&coordinator, refuse_all());
+    wait(
+        || "a did not link".into(),
+        || (a.status()["state"] == "linked").then_some(()),
+    );
+    let told = |link: &Linked| -> Vec<Vec<String>> {
+        let heard = link.heard.0.lock().unwrap();
+        let names = |own: &Own| match own {
+            Own::Schedules { records, .. } => {
+                let ids = records.iter().map(|record| record.schedule.id.clone());
+                Some(ids.collect())
+            }
+            _ => None,
+        };
+        heard.iter().filter_map(names).collect()
+    };
+    let last = |link: &Linked, ids: &[&str]| {
+        wait(
+            || format!("told {:?}, not {ids:?}", told(link).last()),
+            || (told(link).last()? == ids).then_some(()),
+        );
+    };
+    let place = |method: &str, id: &str, place: &str| {
+        a.call(method, super::schedules::schedule(id, 600, Some(place)).1);
+    };
+    place("create_schedule", "on-a", "a");
+    place("create_schedule", "on-lab", "lab");
+    last(&link_maker, &["on-a", "on-lab"]);
+    last(&link, &["on-lab"]);
+    // Moved to it, then away: it is no longer among those it holds.
+    place("create_schedule", "moves", "a");
+    last(&link_maker, &["on-a", "on-lab", "moves"]);
+    last(&link, &["on-lab"]);
+    assert!(!told(&link).concat().contains(&"moves".into()));
+    place("update_schedule", "moves", "lab");
+    last(&link, &["on-lab", "moves"]);
+    place("update_schedule", "moves", "a");
+    last(&link, &["on-lab"]);
+    assert!(!told(&link).concat().contains(&"on-a".into()));
 }

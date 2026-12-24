@@ -420,9 +420,15 @@ impl Told {
                 grants: coordinator.leases.all(),
             }))?;
         }
-        // Every schedule, whenever they change: the worker's cache.
+        // Every schedule, whenever they change: the worker's cache. A
+        // contained worker's holds those it runs alone.
         if coordinator.schedules.version() != self.schedules {
-            let (version, records) = coordinator.schedules.records();
+            let (version, mut records) = coordinator.schedules.records();
+            if !coordinator.registry.is_owner_worker(id) {
+                records.retain(|record| {
+                    (record.target.as_ref()).is_some_and(|target| target.worker == id)
+                });
+            }
             self.schedules = version;
             link.send(&Line::Other(Own::Schedules { version, records }))?;
         }
