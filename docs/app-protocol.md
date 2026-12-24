@@ -184,7 +184,8 @@ Events (`type`):
   updates setting: `true` when its replies to team updates alert the owner as any reply
   does, `false` while they are quiet (a muted manager's always are); a `topic` event
   follows each change, live or exited. Clients show a member beneath each of its managers, marked there with
-  the other managers' names. `pins` lists the pages pinned to the chat in the
+  the other managers' names. A chat keeps its place in a team while its
+  host, or its manager's, is unreachable. `pins` lists the pages pinned to the chat in the
   order they were pinned, each `{page,title,blob}`: `page` is the page's file
   name without `.html`, kept as the agent rewrites the page; `title` its
   `<title>` or readable file name; `blob` the ID `fetch` returns its current

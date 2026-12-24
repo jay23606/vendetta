@@ -107,6 +107,10 @@ pub(crate) struct TopicMeta {
     /// lack, or a restart while the coordinator is down, still names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<wire::TopicWorker>,
+    /// The place in a team last shown, kept for while the listings lack the
+    /// chat or a manager of it, as while that host is offline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Placement>,
     /// The picture last drawn for its conversation, a `gen-` blob, kept so
     /// a chat whose worker the listings lack, such as one unreachable, still shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -295,6 +299,8 @@ pub(crate) struct State {
     /// Each chat's place in a team, as the core's teams last read: whether
     /// it manages one, and its manager's chat. Never persisted.
     teams: HashMap<String, Placement>,
+    /// Whether the teams were read since this endpoint started.
+    teams_read: bool,
     /// Each bound chat's managers' conversations as the worker lists its
     /// agent: its place until `teams` has it. Never persisted.
     listed_managers: HashMap<String, Vec<String>>,
@@ -472,7 +478,8 @@ pub(crate) struct BoundChat {
 }
 
 /// A chat's place in a team.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub(crate) struct Placement {
     pub manager: bool,
     /// Its managers' chats, oldest first.
@@ -584,6 +591,7 @@ impl Hub {
                 shown_pins: HashMap::new(),
                 pins_checked: None,
                 teams: HashMap::new(),
+                teams_read: false,
                 listed_managers: HashMap::new(),
                 chats: HashMap::new(),
                 links: HashMap::new(),

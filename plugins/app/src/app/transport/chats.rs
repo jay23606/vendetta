@@ -137,6 +137,7 @@ impl App {
             launch: None,
             fleet_key: None,
             worker: None,
+            place: None,
             picture: None,
             unread: Vec::new(),
             master: false,
