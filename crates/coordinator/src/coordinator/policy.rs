@@ -1,11 +1,11 @@
-//! Which calls a worker may make on its link, and which of them a contained
-//! worker may: one on a host another worker made (docs/dev/hosts.md). A
+//! Which calls and lines a worker may send on its link, and which of them a
+//! contained worker may: one on a host another worker made (docs/dev/hosts.md). A
 //! contained worker reaches no other worker, but to tell a manager of its own
 //! agents what they did, and changes nothing they share.
 //! [`CALLS`] names every call, and [`admit`] is asked before any is served,
 //! so one that is not named is served to nobody.
 
-use super::serve::Coordinator;
+use super::{Own, serve::Coordinator};
 use anyhow::{Context, Result, ensure};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +62,47 @@ pub const CALLS: &[(&str, For)] = &[
     ("schedules_commit", For::Owners),
     ("worker_set_icon", For::Owners),
 ];
+
+/// Whose line `own` is on a worker's link; none for one no worker sends there.
+/// It names every line, so a new one is to be classified here.
+pub(super) fn line(own: &Own) -> Option<For> {
+    match own {
+        // Pipes to its own proxy targets, and for the owner's the library.
+        Own::Connect { .. } | Own::ResumePipe { .. } | Own::ResumedPipe { .. } => Some(For::Every),
+        // The owner's devices and read markers, and what the fleet installs.
+        Own::Paired { .. } | Own::Reads { .. } | Own::PluginsState(_) => Some(For::Owners),
+        // A connection's first line, answered before any link.
+        Own::Hello(_)
+        | Own::Join(_)
+        | Own::Leave { .. }
+        | Own::Upload { .. }
+        | Own::UploadEnd
+        | Own::Fetch { .. }
+        | Own::UpdateReport { .. } => None,
+        // The link's own beat, answered before it comes here.
+        Own::Ping | Own::Pong => None,
+        // The coordinator's to say.
+        Own::Welcome { .. }
+        | Own::ProxyFolders { .. }
+        | Own::Joined(_)
+        | Own::Left
+        | Own::Refused { .. }
+        | Own::Leases { .. }
+        | Own::Devices { .. }
+        | Own::Credentials { .. }
+        | Own::Uploaded { .. }
+        | Own::Release(_)
+        | Own::FetchEnd
+        | Own::Noted
+        | Own::Update { .. }
+        | Own::Rollback { .. }
+        | Own::Master(_)
+        | Own::Shared { .. }
+        | Own::Schedules { .. }
+        | Own::SharedSettings { .. }
+        | Own::Installs(_) => None,
+    }
+}
 
 /// Refuses worker `id`'s call of `method` unless [`CALLS`] gives it that; and
 /// whether the worker is contained. One no longer enrolled makes none: what it

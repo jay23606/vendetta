@@ -859,7 +859,9 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>, slot: Slot) -> Result
             return Ok(None);
         }
     };
-    if let Some(plugins) = &hello.plugins_state {
+    if let Some(plugins) = &hello.plugins_state
+        && coordinator.registry.is_owner_worker(&id)
+    {
         coordinator
             .installs
             .report(&id, &hello_name(coordinator, &id), plugins);

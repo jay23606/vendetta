@@ -344,10 +344,10 @@ impl At {
     fn own(&self, link: &Arc<Link>, own: Own) -> Result<()> {
         let (coordinator, id, name) = (&self.coordinator, self.id.as_str(), &self.name);
         let contained = !coordinator.registry.is_owner_worker(id);
+        if contained && super::policy::line(&own) == Some(super::policy::For::Owners) {
+            return Ok(());
+        }
         match own {
-            // The owner's devices pair with the owner's own workers, whose
-            // read markers alone move the owner's.
-            Own::Paired { .. } | Own::Reads { .. } if contained => {}
             Own::Paired { devices, web_push } => {
                 if let Err(error) =
                     super::plugins::adopt(coordinator, id, &devices, web_push.as_ref())

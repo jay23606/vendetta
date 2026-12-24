@@ -296,3 +296,54 @@ fn a_contained_workers_run_and_hello_say_little() {
         "{long:.300?}"
     );
 }
+
+#[test]
+fn a_contained_workers_plugins_are_no_part_of_the_fleets_installs() {
+    timers(&[("COORDINATOR_POLL", "100")]);
+    let coordinator = Coordinator::start("");
+    let a = StandIn::join(&coordinator, "a");
+    let link_a = a.link(&coordinator, refuse_all());
+    let lab = made(&coordinator, &a, &link_a, "lab");
+    let plugins = |name: &str| PluginsState {
+        installed: Vec::new(),
+        wanted: vec![WantedPlugin {
+            name: name.into(),
+            source: format!("https://git.example.dev/{name}/plugin"),
+            commit: "a".repeat(40),
+            asks: Vec::new(),
+            state: InstallState::NeedsConfirm,
+        }],
+    };
+    // In its hello, then on its link.
+    lab.instance.run(|| {
+        let mut socket = client::dial(&coordinator.direct, WAIT).unwrap();
+        let hello = vendetta_protocol::rpc::coordinator::LinkHello {
+            plugins_state: Some(plugins("from-hello")),
+            ..lab.hello("stand-in")
+        };
+        serve::send(&mut socket, &Line::Other(Own::Hello(hello))).unwrap();
+        let answer = client::answer(&mut socket, WAIT).unwrap();
+        assert!(matches!(answer, Own::Welcome { .. }), "{answer:?}");
+    });
+    let link = lab.link(&coordinator, refuse_all());
+    let says = |link: &Linked, name: &str| {
+        let line = Line::Other(Own::PluginsState(plugins(name)));
+        link.instance.run(|| link.link.send(&line)).unwrap();
+        // Answered once the line before it was taken.
+        link.call("list_workers", json!({})).unwrap();
+    };
+    says(&link, "from-lab");
+    says(&link_a, "from-a");
+    let installs = wait(
+        || "a's plugin is not in the installs".into(),
+        || {
+            let installs = link_a.call("plugin_installs", json!({})).unwrap();
+            installs.to_string().contains("from-a").then_some(installs)
+        },
+    );
+    assert_eq!(
+        installs["entries"].as_array().unwrap().len(),
+        1,
+        "{installs}"
+    );
+}
