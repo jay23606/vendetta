@@ -9,17 +9,19 @@
 //! handles in their arguments. A listing's entries pass through as the
 //! worker wrote them, keys wrapped.
 
-use super::link::Link;
-use anyhow::{Context, Result, bail};
+use super::{link::Link, shared::Stores};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use vendetta_people::people::remote::{Bounds, Wrapping};
 use vendetta_protocol::rpc::coordinator::WORKER_UNCERTAIN;
-use vendetta_protocol::{Event, worker_identity, worker_key};
+use vendetta_protocol::{
+    Event, prompt_lines::Own, rpc::control::TeamUpdate, worker_identity, worker_key,
+};
 
 /// The listings a worker may ask the fleet's of.
 pub(crate) const LISTINGS: &[&str] = &[
@@ -88,7 +90,14 @@ struct Session {
 #[derive(Default)]
 pub struct Router {
     sessions: Mutex<HashMap<String, Session>>,
+    /// When each contained worker told each manager last: `(worker, manager)`.
+    updates: Mutex<HashMap<(String, String), VecDeque<Instant>>>,
 }
+
+/// The team updates one contained worker sends one manager in a minute. Its
+/// relay sends three at most, and idle notices and reminders beside them.
+const UPDATES_A_MINUTE: usize = 6;
+const MINUTE: Duration = Duration::from_secs(60);
 
 impl Router {
     /// Worker `id`'s newest link. One it replaces ends at once, with every
@@ -276,6 +285,70 @@ impl Router {
         })?;
         WRAPPING.wrap(id, &mut result);
         Ok(result)
+    }
+
+    /// Contained worker `caller`'s one `fleet_call`: a team update to a
+    /// manager with an agent of its own in its team. The manager's worker
+    /// hears it is from `host`, not the owner's, and quotes it whole.
+    pub fn team_update(
+        &self,
+        shared: &Stores,
+        caller: &str,
+        host: &str,
+        params: &Value,
+    ) -> Result<Value> {
+        let refused = |why: &str| {
+            format!(
+                "{}: worker {caller} runs on a host another worker made, and {why}",
+                vendetta_protocol::rpc::hosts::PROVISIONED_HOST
+            )
+        };
+        let told = (params["method"] == "team_update")
+            .then(|| serde_json::from_value::<TeamUpdate>(params["params"].clone()).ok())
+            .flatten()
+            .filter(|told| {
+                told.update
+                    && told.name == Own::TeamUpdate.name()
+                    && told.request.is_none()
+                    && params["key"] == told.manager.as_str()
+            })
+            .with_context(|| refused("tells another worker's agents team updates alone"))?;
+        ensure!(
+            shared.has_member_on(&told.manager, caller),
+            refused("no agent of its is in that manager's team")
+        );
+        ensure!(
+            self.may_update(caller, &told.manager, Instant::now()),
+            refused("it told that manager enough this minute")
+        );
+        let told = TeamUpdate {
+            host: Some(host.to_owned()),
+            ..told
+        };
+        self.call(
+            false,
+            json!({"key": told.manager, "method": "team_update", "params": told}),
+        )
+    }
+
+    /// Counts an update of `caller`'s to `manager` at `now`, unless that is
+    /// one more than [`UPDATES_A_MINUTE`].
+    fn may_update(&self, caller: &str, manager: &str, now: Instant) -> bool {
+        let mut updates = self.updates.lock().unwrap();
+        updates.retain(|_, sent| {
+            while sent.front().is_some_and(|at| now - *at >= MINUTE) {
+                sent.pop_front();
+            }
+            !sent.is_empty()
+        });
+        let sent = updates
+            .entry((caller.to_owned(), manager.to_owned()))
+            .or_default();
+        let may = sent.len() < UPDATES_A_MINUTE;
+        if may {
+            sent.push_back(now);
+        }
+        may
     }
 
     /// A call for the Master, on worker `master`, which runs it: `{method,

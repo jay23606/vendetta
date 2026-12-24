@@ -310,6 +310,15 @@ impl Shared for Teams {
     }
 }
 
+impl Teams {
+    /// How many of `manager`'s members, in the coordinator's form, are worker
+    /// `by`'s agents.
+    pub fn members_on(&self, manager: &str, by: &str) -> usize {
+        let members = self.members(manager).iter();
+        members.filter(|member| of(by, member)).count()
+    }
+}
+
 impl Team {
     /// Whether `after` is this team with worker `by`'s own members renamed or
     /// gone, `joins` of them new at most; `leads` when `by` runs its manager,

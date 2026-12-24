@@ -936,6 +936,10 @@ pub(super) fn worker_call(
     params: Value,
 ) -> Result<Value> {
     let contained = super::policy::admit(coordinator, id, method)?;
+    if method == "fleet_call" && contained {
+        let host = hello_name(coordinator, id);
+        return (coordinator.router).team_update(&coordinator.shared, id, &host, &params);
+    }
     if method == "fleet_master" {
         let master = coordinator
             .master

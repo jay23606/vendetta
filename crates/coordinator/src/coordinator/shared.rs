@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeSet,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -56,6 +57,7 @@ impl<T: Shared> One<T> {
 
     /// `value` from worker `by` (`name` in the log), made from version `base`:
     /// of its own agents alone with `contained`, the teams it is joining now.
+    /// The answer, and the value this one replaced.
     fn set(
         &self,
         base: u64,
@@ -63,11 +65,13 @@ impl<T: Shared> One<T> {
         by: &str,
         name: &str,
         contained: Option<&[String]>,
-    ) -> Result<Value> {
+    ) -> Result<(Value, Option<T>)> {
         let mut saved = self.saved.lock().unwrap();
         if base != saved.version {
-            return Ok(json!({"conflict": true, "version": saved.version, "value": saved.value}));
+            let newer = json!({"conflict": true, "version": saved.version, "value": saved.value});
+            return Ok((newer, None));
         }
+        let mut replaced = None;
         if value != saved.value {
             let beyond = contained.and_then(|joining| saved.value.beyond(&value, by, joining));
             if let Some(refused) = beyond.or_else(|| saved.value.refused(&value, by)) {
@@ -75,9 +79,9 @@ impl<T: Shared> One<T> {
                     "Coordinator: refused {name}'s change to the {}: {refused}",
                     self.what()
                 );
-                return Ok(
-                    json!({"refused": refused, "version": saved.version, "value": saved.value}),
-                );
+                let kept =
+                    json!({"refused": refused, "version": saved.version, "value": saved.value});
+                return Ok((kept, None));
             }
             for dropped in saved.value.dropped(&value) {
                 eprintln!(
@@ -90,9 +94,9 @@ impl<T: Shared> One<T> {
                 value,
             };
             self.save(&next)?;
-            *saved = next;
+            replaced = Some(std::mem::replace(&mut *saved, next).value);
         }
-        Ok(json!({"version": saved.version}))
+        Ok((json!({"version": saved.version}), replaced))
     }
 
     /// The store's name, as its file has it.
@@ -131,20 +135,32 @@ pub struct Stores {
     mutes: One<Mutes>,
     order: One<Order>,
     pins: One<Pins>,
-    /// Contained workers starting an agent for a team now: `(worker, manager)`.
-    joining: Mutex<Vec<(String, String)>>,
+    /// The agents contained workers are starting for a team now.
+    joining: Mutex<Vec<Start>>,
 }
 
-/// While held, its contained worker may add an agent to its manager's team.
+struct Start {
+    worker: String,
+    manager: String,
+    /// Its agent is in the team: it adds no other.
+    joined: bool,
+}
+
+/// While held, its contained worker may add one agent to its manager's team.
 pub struct Joining<'a> {
     stores: &'a Stores,
-    started: (String, String),
+    worker: String,
+    manager: String,
 }
 
 impl Drop for Joining<'_> {
     fn drop(&mut self) {
         let mut joining = self.stores.joining.lock().unwrap();
-        if let Some(at) = joining.iter().position(|one| *one == self.started) {
+        // Of two alike, the one that joined.
+        let at = (0..joining.len())
+            .filter(|at| joining[*at].worker == self.worker && joining[*at].manager == self.manager)
+            .max_by_key(|at| joining[*at].joined);
+        if let Some(at) = at {
             joining.swap_remove(at);
         }
     }
@@ -165,13 +181,24 @@ impl Stores {
         })
     }
 
+    /// Whether an agent of worker `worker`'s is in `manager`'s team.
+    pub fn has_member_on(&self, manager: &str, worker: &str) -> bool {
+        let teams = self.teams.saved.lock().unwrap();
+        teams.value.members_on(manager, worker) > 0
+    }
+
     /// An owner's worker has worker `worker` start an agent for `manager`'s team.
     pub fn joining(&self, worker: &str, manager: &str) -> Joining<'_> {
-        let started = (worker.to_owned(), manager.to_owned());
-        self.joining.lock().unwrap().push(started.clone());
+        let (worker, manager) = (worker.to_owned(), manager.to_owned());
+        self.joining.lock().unwrap().push(Start {
+            worker: worker.clone(),
+            manager: manager.clone(),
+            joined: false,
+        });
         Joining {
             stores: self,
-            started,
+            worker,
+            manager,
         }
     }
 
@@ -196,6 +223,30 @@ impl Stores {
         (name, version, value)
     }
 
+    /// The teams from contained worker `by`, each agent it adds to another's
+    /// team one of those it is starting now.
+    fn set_joining(&self, base: u64, value: Teams, by: &str, name: &str) -> Result<Value> {
+        let mut joining = self.joining.lock().unwrap();
+        let open: Vec<String> = joining
+            .iter()
+            .filter(|one| one.worker == by && !one.joined)
+            .map(|one| one.manager.clone())
+            .collect();
+        let (answer, replaced) = self.teams.set(base, value.clone(), by, name, Some(&open))?;
+        if let Some(before) = replaced {
+            for manager in open.iter().collect::<BTreeSet<_>>() {
+                if value.members_on(manager, by) > before.members_on(manager, by)
+                    && let Some(one) = joining
+                        .iter_mut()
+                        .find(|one| one.worker == by && one.manager == *manager && !one.joined)
+                {
+                    one.joined = true;
+                }
+            }
+        }
+        Ok(answer)
+    }
+
     /// `shared_set` and `shared_merge` from worker `by`'s link, `name` in the
     /// log: a `contained` one's reach its own agents alone.
     pub fn serve(
@@ -212,19 +263,17 @@ impl Stores {
                 let base = params["base"]
                     .as_u64()
                     .context("shared_set names its base")?;
-                let joining: Option<Vec<String>> = contained.then(|| {
-                    let joining = self.joining.lock().unwrap();
-                    let its = joining.iter().filter(|(worker, _)| worker == by);
-                    its.map(|(_, manager)| manager.clone()).collect()
-                });
-                let joining = joining.as_deref();
-                match store {
-                    TEAMS => self.teams.set(base, parse(params)?, by, name, joining),
-                    MUTES => self.mutes.set(base, parse(params)?, by, name, joining),
-                    ORDER => self.order.set(base, parse(params)?, by, name, joining),
-                    PINS => self.pins.set(base, parse(params)?, by, name, joining),
-                    _ => bail!("No store {store}"),
+                if contained && store == TEAMS {
+                    return self.set_joining(base, parse(params)?, by, name);
                 }
+                let contained: Option<&[String]> = contained.then_some(&[]);
+                Ok(match store {
+                    TEAMS => self.teams.set(base, parse(params)?, by, name, contained)?.0,
+                    MUTES => self.mutes.set(base, parse(params)?, by, name, contained)?.0,
+                    ORDER => self.order.set(base, parse(params)?, by, name, contained)?.0,
+                    PINS => self.pins.set(base, parse(params)?, by, name, contained)?.0,
+                    _ => bail!("No store {store}"),
+                })
             }
             ("shared_merge", TEAMS) => self.teams.merge(parse(params)?, by, contained),
             ("shared_merge", MUTES) => self.mutes.merge(parse(params)?, by, contained),

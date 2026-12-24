@@ -1,6 +1,7 @@
 //! Which calls a worker may make on its link, and which of them a contained
 //! worker may: one on a host another worker made (docs/dev/hosts.md). A
-//! contained worker reaches no other worker and changes nothing they share.
+//! contained worker reaches no other worker, but to tell a manager of its own
+//! agents what they did, and changes nothing they share.
 //! [`CALLS`] names every call, and [`admit`] is asked before any is served,
 //! so one that is not named is served to nobody.
 
@@ -21,6 +22,8 @@ pub const CALLS: &[(&str, For)] = &[
     ("lease_acquire", For::Every),
     // Its own conversations, wrapped as its.
     ("fleet_chats_deleted", For::Every),
+    // A team update to a manager of its own agents (`Router::team_update`).
+    ("fleet_call", For::Every),
     // Answered that no other worker is there, as to a worker alone.
     ("fleet_list", For::Every),
     // Itself alone.
@@ -41,7 +44,6 @@ pub const CALLS: &[(&str, For)] = &[
     ("credential_list", For::Owners),
     ("credential_put", For::Owners),
     ("credential_recipients", For::Owners),
-    ("fleet_call", For::Owners),
     ("fleet_create", For::Owners),
     ("fleet_final", For::Owners),
     ("fleet_host", For::Owners),
