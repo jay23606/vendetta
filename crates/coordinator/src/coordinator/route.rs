@@ -313,6 +313,11 @@ impl Router {
                     && params["key"] == told.manager.as_str()
             })
             .with_context(|| refused("tells another worker's agents team updates alone"))?;
+        // It tells its own managers itself; carried, each would wait on it.
+        ensure!(
+            worker_identity(&told.manager).is_none_or(|(worker, _)| worker != caller),
+            refused("that manager is its own")
+        );
         ensure!(
             shared.has_member_on(&told.manager, caller),
             refused("no agent of its is in that manager's team")

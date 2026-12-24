@@ -609,6 +609,13 @@ fn a_contained_worker_tells_a_manager_of_its_agents_team_updates_alone_and_quote
                "params": {"text": "PLANTED", "name": "Command feed"}}),
     );
 
+    // Nor carried to a manager of its own, which it tells itself.
+    let own_lead = key(&lab.id, "own-lead");
+    let teams = json!({"managers": {&own_lead: {"members": [key(&lab.id, "own-2")]}}});
+    link.call("shared_merge", json!({"store": "teams", "value": teams}))
+        .unwrap();
+    refused("its own manager", update(&own_lead, "PLANTED"));
+
     // Whatever it says it is, and whoever it says it is from.
     let told = |text: &str, host: Option<&str>| {
         let before = agents[0].received().join("\n").len();
