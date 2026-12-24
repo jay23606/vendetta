@@ -879,11 +879,9 @@ fn an_exited_chat_is_not_called_gone_by_another_worker() {
     assert_eq!((told()[0].ended.clone(), told()[0].muted), (None, true));
 }
 
-/// A chat bound with no worker recorded, asked of another worker by its plain
-/// key, is not called gone while its own worker can't answer, and follows it
-/// once it answers under its wrapped one.
-#[test]
-fn an_exited_chat_with_no_recorded_worker_is_followed_not_called_gone() {
+/// The relay moves to A while B, which holds an exited chat bound with no
+/// worker recorded, is away.
+fn unrecorded_chat_of_a_worker_away() -> (tempfile::TempDir, Arc<Mutex<Harness>>, Router, Value) {
     let (directory, harness, mut router) = fixture("idle");
     let agent = bound_through_b(&mut router, &harness);
     exits_on_b(&harness, &agent);
@@ -898,30 +896,62 @@ fn an_exited_chat_with_no_recorded_worker_is_followed_not_called_gone() {
         router.tick().unwrap();
     }
     router.state.topics[0].worker = None;
-    router.persist().unwrap();
-    drop(router);
     relay_moves_to_a(&harness);
-    harness.lock().history.clear();
-    harness.lock().workers = Some(json!({"workers": [{"id": B, "state": "unreachable"}]}));
-    let mut router = reopen(&directory, &harness);
-    let ended = || harness.lock().chats.clone().unwrap()[0].ended.clone();
+    router.learn_fleet();
+    {
+        let mut h = harness.lock();
+        h.history.clear();
+        h.workers = Some(json!({"workers": [{"id": B, "state": "unreachable"}]}));
+    }
+    router.chats.ended.clear();
+    router.tick().unwrap();
+    (directory, harness, router, agent)
+}
+
+fn worker_returns(harness: &Arc<Mutex<Harness>>, agent: &Value) {
+    harness.lock().workers = Some(json!({"workers": [{"id": B, "state": "linked"}]}));
+    exits_on_b(harness, agent);
+}
+
+fn told_ended(harness: &Arc<Mutex<Harness>>) -> Option<String> {
+    harness.lock().chats.clone().unwrap()[0].ended.clone()
+}
+
+/// A chat bound with no worker recorded is not called gone while its own
+/// worker can't answer, and follows it once it does, soon after.
+#[test]
+fn an_exited_chat_with_no_recorded_worker_is_followed_not_called_gone() {
+    let (_directory, harness, mut router, agent) = unrecorded_chat_of_a_worker_away();
+    assert_eq!(told_ended(&harness), None);
+    worker_returns(&harness, &agent);
+    // Not read again on every tick.
+    router.tick().unwrap();
+    assert_eq!(router.state.topics[0].conversation_key, inner());
+    // Due long before a chat known gone or resumable is.
+    for (_, again) in router.chats.ended.values_mut() {
+        assert!(*again <= Instant::now() + Duration::from_secs(60));
+        *again = Instant::now();
+    }
     for _ in 0..2 {
         router.tick().unwrap();
-        assert_eq!(ended(), None);
+        assert_eq!(told_ended(&harness), None);
     }
+    assert_eq!(router.state.topics[0].conversation_key, on_b());
+}
+
+#[test]
+fn a_send_to_an_unrecorded_chat_of_a_worker_away_or_just_back_never_calls_it_gone() {
+    let (_directory, harness, mut router, agent) = unrecorded_chat_of_a_worker_away();
     update(&mut router, &harness, 1, "hello", false);
     router.tick().unwrap();
     assert_eq!(times(&harness, "can't be checked now"), 1);
+    // Back, and not yet read again: the send asks every worker.
+    worker_returns(&harness, &agent);
+    update(&mut router, &harness, 2, "again", false);
+    router.tick().unwrap();
+    router.tick().unwrap();
+    assert_eq!(times(&harness, "can't be checked now"), 2);
     assert_eq!(times(&harness, "conversation is gone"), 0);
-    router.persist().unwrap();
-    drop(router);
-    harness.lock().workers = Some(json!({"workers": [{"id": B, "state": "linked"}]}));
-    exits_on_b(&harness, &agent);
-    let mut router = reopen(&directory, &harness);
-    for _ in 0..2 {
-        router.tick().unwrap();
-        assert_eq!(ended(), None);
-    }
     assert_eq!(router.state.topics[0].conversation_key, on_b());
 }
 

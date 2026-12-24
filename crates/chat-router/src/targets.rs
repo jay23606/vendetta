@@ -472,8 +472,15 @@ impl Router {
                     return Err(sandboxes::SandboxRefused::new(&sentence).into());
                 }
             }
-            if self.another_workers(&key, entries, &mut None) {
-                return Err(sandboxes::SandboxRefused::new(UNCHECKED_WORKER).into());
+            // The relay answers one plain key from its own history alone; asked
+            // by a list, every worker answers.
+            if vendetta_protocol::worker_identity(&key).is_none()
+                && self.transport.capabilities().away_from_worker
+            {
+                let fleet = self.call("list_history", json!({"conversation_keys": [key]}))?;
+                if self.another_workers(&key, &fleet) {
+                    return Err(sandboxes::SandboxRefused::new(UNCHECKED_WORKER).into());
+                }
             }
             let process_key = self.state.topics[index].process_key.clone();
             let sentence = self.ended_sentence(&process_key);

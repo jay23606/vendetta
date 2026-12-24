@@ -20,6 +20,7 @@ mod leases;
 mod links;
 mod master;
 mod notes;
+mod partial_history;
 mod proxies;
 mod schedules;
 mod tool_detail;

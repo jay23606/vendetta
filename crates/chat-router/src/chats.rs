@@ -25,6 +25,8 @@ const MAX_REPLY_RECEIPTS: usize = 64;
 /// before it is read again: a transcript removed meanwhile is rare, and a
 /// send finds it at once.
 const ENDED_RECHECK: Duration = Duration::from_secs(10 * 60);
+/// The same for one a worker that did not answer may still hold.
+const UNHEARD_RECHECK: Duration = Duration::from_secs(60);
 /// The most conversations one read asks about.
 const MAX_ENDED_READ: usize = 256;
 
@@ -37,7 +39,7 @@ pub(super) struct Chats {
     /// Keeps made here, by conversation, until listings agree.
     kept: HashMap<String, (bool, Instant)>,
     /// Exited conversations no listing names: why each can't continue
-    /// (`None`: it can), and when that was read.
+    /// (`None`: it can, or that is not known), and when to read it again.
     pub(super) ended: HashMap<String, (Option<&'static str>, Instant)>,
 }
 
@@ -339,8 +341,9 @@ impl Router {
 
     /// Why each bound exited chat this worker's listings leave out can't
     /// continue, by conversation: those its history no longer resumes, read
-    /// together, each again after [`ENDED_RECHECK`]. Another worker's,
-    /// person's, or sandbox's is theirs to say; a failed read changes nothing.
+    /// together, each again after [`ENDED_RECHECK`], or [`UNHEARD_RECHECK`].
+    /// Another worker's, person's, or sandbox's is theirs to say; a failed read
+    /// changes nothing.
     fn ended_chats(
         &mut self,
         agents: &[Agent],
@@ -370,7 +373,7 @@ impl Router {
                 self.chats
                     .ended
                     .get(*key)
-                    .is_none_or(|(_, at)| now.duration_since(*at) >= ENDED_RECHECK)
+                    .is_none_or(|(_, again)| now >= *again)
             })
             .take(MAX_ENDED_READ)
             .collect();
@@ -385,12 +388,16 @@ impl Router {
                 .iter()
                 .filter_map(|entry| entry["conversation_key"].as_str())
                 .collect();
-            let mut all_linked = None;
             for key in due {
-                let gone = !resumes.contains(key.as_str())
-                    && !self.another_workers(key, entries, &mut all_linked);
-                let why = gone.then(|| self.ended_sentence(&unlisted[key]));
-                self.chats.ended.insert(key.clone(), (why, now));
+                let listed = resumes.contains(key.as_str());
+                let elsewhere = !listed && self.another_workers(key, &history);
+                let why = (!listed && !elsewhere).then(|| self.ended_sentence(&unlisted[key]));
+                let after = if elsewhere {
+                    UNHEARD_RECHECK
+                } else {
+                    ENDED_RECHECK
+                };
+                self.chats.ended.insert(key.clone(), (why, now + after));
             }
         }
         self.chats
@@ -400,23 +407,19 @@ impl Router {
             .collect()
     }
 
-    /// Whether the plain `key`, which history's `entries` do not resume, may
+    /// Whether the plain `key`, which `history`'s entries do not resume, may
     /// still be another worker's, seen from the coordinator's app: a chat with
     /// no worker recorded is not one [`Self::follow_relay`] can move. The
     /// worker the answer names it under is recorded, so the next tick moves it;
-    /// with none, a worker that is not linked may still hold it. `all_linked`
-    /// keeps that answer for the keys asked together.
-    pub(super) fn another_workers(
-        &mut self,
-        key: &str,
-        entries: &[Value],
-        all_linked: &mut Option<bool>,
-    ) -> bool {
+    /// with none, an `incomplete` answer may lack the worker that holds it.
+    pub(super) fn another_workers(&mut self, key: &str, history: &Value) -> bool {
         if !self.transport.capabilities().away_from_worker {
             return false;
         }
-        let holder = entries
-            .iter()
+        let holder = history["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
             .filter_map(|entry| entry["conversation_key"].as_str())
             .filter_map(vendetta_protocol::worker_identity)
             .find(|(_, own)| *own == key)
@@ -430,18 +433,7 @@ impl Router {
                 }
             }
         }
-        holder.is_some()
-            || (unrecorded && !*all_linked.get_or_insert_with(|| self.every_worker_linked()))
-    }
-
-    fn every_worker_linked(&mut self) -> bool {
-        self.call("list_workers", json!({}))
-            .ok()
-            .and_then(|listed| {
-                let workers = listed["workers"].as_array()?;
-                Some(workers.iter().all(|worker| worker["state"] == "linked"))
-            })
-            .unwrap_or(false)
+        holder.is_some() || (unrecorded && history["incomplete"] == true)
     }
 
     /// Why a conversation its history no longer resumes can't continue, said
