@@ -1024,28 +1024,19 @@ pub(super) fn worker_call(
             workers.retain(|worker| !contained || worker.id == id);
             return Ok(serde_json::to_value(ListWorkersReply { workers })?);
         }
-        // The owner's, whom the asking worker checked; a host another worker made runs agents
-        // the owner did not vouch for, and sets none.
+        // The owner's, whom the asking worker checked.
         "worker_set_icon" => {
-            ensure!(
-                !coordinator.registry.provisioned(id),
-                "admin_only: worker {id} runs on a host another worker made, and sets no icons"
-            );
             let set: WorkerSetIcon = serde_json::from_value(params)?;
             coordinator.registry.set_icon(&set.id, set.icon)?;
             return Ok(json!({}));
         }
         // The owner's fleet installs (`installs.rs`), whom the asking worker
-        // checked at their terminal; a host another worker made confirms none.
+        // checked at their terminal.
         "plugin_installs" => {
             let _: PluginInstalls = serde_json::from_value(params)?;
             return Ok(serde_json::to_value(coordinator.installs.whole())?);
         }
         "plugin_install_confirm" | "plugin_install_retry" => {
-            ensure!(
-                !coordinator.registry.provisioned(id),
-                "admin_only: worker {id} runs on a host another worker made, and confirms no installs"
-            );
             let entry = if method == "plugin_install_confirm" {
                 let confirm: PluginInstallConfirm = serde_json::from_value(params)?;
                 coordinator.installs.confirm(confirm.id, |entry| {
@@ -1058,12 +1049,8 @@ pub(super) fn worker_call(
             return Ok(serde_json::to_value(entry)?);
         }
         // The owner's save into the coordinator's `local://`, whom the asking
-        // worker checked at their terminal; a made host saves none.
+        // worker checked at their terminal.
         "coordinator_local_secret" => {
-            ensure!(
-                coordinator.registry.is_owner_worker(id),
-                "admin_only: worker {id} is not one of the owner's own, and saves no secrets here"
-            );
             return super::plugin_secrets::owner_call(coordinator, &params);
         }
         "schedules_commit" => {
@@ -1144,10 +1131,6 @@ fn hosts_call(
                 asked.provisioned_by == id,
                 "A worker asks an invite for its own host only"
             );
-            // A worker on a made host makes none itself.
-            coordinator
-                .registry
-                .refuse_provisioned(id, "makes no hosts")?;
             serde_json::to_value(coordinator.invites.invite_for(asked.name, id)?)?
         }
         "coordinator_provisioned" => {
