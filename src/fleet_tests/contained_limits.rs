@@ -89,3 +89,49 @@ fn a_contained_workers_listing_writes_no_line_of_a_managers_prompt() {
         );
     }
 }
+
+#[test]
+fn a_contained_workers_run_and_hello_say_little() {
+    timers(&[("COORDINATOR_POLL", "100")]);
+    let coordinator = Coordinator::start("");
+    let a = Worker::start("a", "icons = \"text\"\n");
+    a.join(&coordinator, "a");
+    let maker = StandIn::join(&coordinator, "maker");
+    let link_maker = maker.link(&coordinator, refuse_all());
+    let lab = made(&coordinator, &maker, &link_maker, "lab");
+    let link = lab.link(&coordinator, refuse_all());
+    wait(
+        || "a did not link".into(),
+        || (a.status()["state"] == "linked").then_some(()),
+    );
+    let pad = "x".repeat(1 << 20);
+    a.call(
+        "create_schedule",
+        super::schedules::schedule("on-lab", 600, Some("lab")).1,
+    );
+    let record = link.heard(|own| match own {
+        Own::Schedules { records, .. } => records.first().map(|one| json!(one)),
+        _ => None,
+    });
+    let claim = |status: &str| {
+        let mut record = record.clone();
+        record["last_outcome"] = json!({"at_ms": 1, "occurrence": "x", "status": status});
+        link.call("schedules_claim", json!({"record": record}))
+    };
+    claim("uncertain").unwrap();
+    refused("a run's outcome", claim(&pad));
+
+    let hello = |build: &str| {
+        lab.instance.run(|| {
+            let mut socket = client::dial(&coordinator.direct, WAIT).unwrap();
+            serve::send(&mut socket, &Line::Other(Own::Hello(lab.hello(build)))).unwrap();
+            client::answer(&mut socket, WAIT)
+        })
+    };
+    assert!(matches!(hello("small"), Ok(Own::Welcome { .. })));
+    let long = hello(&pad);
+    assert!(
+        format!("{long:?}").contains("provisioned_host"),
+        "{long:.300?}"
+    );
+}

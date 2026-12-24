@@ -1069,6 +1069,11 @@ pub(super) fn worker_call(
             )?);
         }
         "schedules_claim" => {
+            ensure!(
+                !contained || said(&params["record"]) <= MADE_RUN,
+                "{}: worker {id} says too much of a run",
+                vendetta_protocol::rpc::hosts::PROVISIONED_HOST
+            );
             let claimed = coordinator
                 .schedules
                 .claim(id, params)
@@ -1088,6 +1093,18 @@ pub(super) fn worker_call(
         coordinator.registry.changed();
     }
     result
+}
+
+/// The most bytes of a run a contained worker's claim says: every worker is
+/// told them.
+const MADE_RUN: usize = 8 * 1024;
+
+/// The bytes of a claim's record that are the run's.
+fn said(record: &Value) -> usize {
+    ["last_claimed_at", "last_outcome", "conversation"]
+        .iter()
+        .map(|field| record[field].to_string().len())
+        .sum()
 }
 
 /// While an owner's worker has an agent started on a contained one for a

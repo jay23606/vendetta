@@ -83,7 +83,21 @@ impl Record {
     pub(super) fn made(&self) -> bool {
         self.provisioned_by.is_some()
     }
+
+    /// Refuses a made host's that says more of itself than one has to: every
+    /// record is in one file, and in what each worker lists.
+    fn short(&self) -> Result<()> {
+        ensure!(
+            !self.made() || serde_json::to_vec(self)?.len() <= MADE_RECORD,
+            "{}: the worker says too much of itself",
+            vendetta_protocol::rpc::hosts::PROVISIONED_HOST
+        );
+        Ok(())
+    }
 }
+
+/// The most bytes of a made host's record.
+const MADE_RECORD: usize = 8 * 1024;
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -319,6 +333,7 @@ impl Registry {
         if record.enrolled_ms == 0 {
             record.enrolled_ms = now_ms();
         }
+        record.short()?;
         let id = record.id.clone();
         match known {
             Some(index) => records[index] = record,
@@ -408,6 +423,7 @@ impl Registry {
         record.master_harness = hello.master_harness.clone();
         record.master_logins = hello.master_logins.clone();
         record.last_seen_ms = now_ms();
+        record.short()?;
         self.save(&records)?;
         drop(records);
         let session = self.next_session.fetch_add(1, Ordering::Relaxed);
