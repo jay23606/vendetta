@@ -2512,7 +2512,8 @@ and its [lease](#leases) and schedule calls.
 
 A worker on a [host](#hosts) another worker made is refused each of these `provisioned_host:`,
 and reaches no other worker, but for what is its own: `coordinator_app`, `lease_acquire`
-(answered the holder), `fleet_chats_deleted`, `schedules_claim` of a run that targets it,
+(answered the holder), `fleet_chats_deleted`, `fleet_call` of a
+[`team_update`](#teams-and-mutes), `schedules_claim` of a run that targets it,
 `fleet_list` (`{workers: []}`), `list_workers` (itself), `projects_sync` (files its `places`
 only; `trust` and `bindings` answered empty), and `shared_set` and `shared_merge` of its own
 agents' entries (else `refused`, or `provisioned_host:` for a merge). Its `reads` line is
@@ -2641,7 +2642,9 @@ from the copy it last heard, never its saved file. A
 worker's first link adds what it held alone with `shared_merge {store, value}`. While the
 coordinator is down, a change is refused `coordinator_unreachable`. A team update for a
 manager on another worker goes there as `team_update {manager, text, update, name,
-request?}`, which only the coordinator's link may call; a manager's `create_agent {place}`
+request?}`, which only the coordinator's link may call. From a [host](#hosts) another worker
+made, the coordinator passes on a team update alone, to a manager with an agent of that host
+in its team, six a minute, and adds `host`; the manager gets the text quoted. A manager's `create_agent {place}`
 on another worker adds the agent to its team, muted, and answers `team` and `muted`; it
 runs with the team's model and effort for its provider, named in the call there.
 `launch_options` lists `places`: `host`, this worker's sandboxes, then each other linked
@@ -2736,7 +2739,8 @@ the one worker that fires it, or none while no worker can:
   on the worker that made it.
 
 `epoch` rises whenever the target moves. The coordinator sends each linked worker
-`{"schedules": {version, records}}` at welcome and whenever they change; `version`
+`{"schedules": {version, records}}` at welcome and whenever they change (a [host](#hosts)
+another worker made gets those that target it alone); `version`
 only rises. On the link, worker to coordinator:
 
 | Method | Result |
