@@ -1178,11 +1178,11 @@ fn app_owner_texts(hub: &crate::app::Hub) -> Vec<String> {
 
 #[test]
 fn app_chats_keep_messages_a_turn_joined_as_they_were_sent() {
-    // Claude's Mod submits the prompts it held as one, a blank line between them.
-    for sent in [
-        &["Forgejo should have them", "Or proton pass"][..],
-        &["First\n\nwith a second paragraph", "Second", "Third"][..],
-    ] {
+    // Claude's Mod submits the prompts it held as one, a blank line between
+    // them. The worker may no longer list them, or be another one.
+    let two: &[&str] = &["Forgejo should have them", "Or proton pass"];
+    let three: &[&str] = &["First\n\nwith a second paragraph", "Second", "Third"];
+    for (sent, listed) in [(two, true), (three, true), (two, false), (three, false)] {
         let (_directory, harness, hub, mut router) = app_fixture("running");
         router.tick().unwrap();
         let topic = app_topic(&hub)["id"].as_str().unwrap().to_owned();
@@ -1202,6 +1202,7 @@ fn app_chats_keep_messages_a_turn_joined_as_they_were_sent() {
             let mut h = harness.lock();
             h.prompts = prompts
                 .iter()
+                .filter(|_| listed)
                 .enumerate()
                 .map(|(index, text)| {
                     json!({"prompt":format!("p{index}"),"conversation_key":"conversation-a",

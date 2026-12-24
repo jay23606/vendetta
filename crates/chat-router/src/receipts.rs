@@ -521,12 +521,13 @@ fn part_joined(entries: &mut Vec<crate::HistoryEntry>, conversation_key: &str, l
             parted.push(entry);
             continue;
         };
-        // Keys of their own, in the order sent: a chat's history ids take a
-        // key modulo 500.
-        let first = (entry.key % 500).min((500 - prompts.len()) as u64);
-        for (key, text) in (first..).zip(prompts) {
+        // A chat's history id is the time and the key modulo 500: each part
+        // gets its own, in the order sent, the first the turn's, so a later
+        // read of it unparted adds nothing.
+        for (at, text) in (entry.key % 500..).zip(prompts) {
             parted.push(crate::HistoryEntry {
-                key,
+                key: at % 500,
+                ts_ms: entry.ts_ms.saturating_add((at / 500) as i64),
                 text: text.to_owned(),
                 // Who sent each is its own first line's to say.
                 origin: vendetta_protocol::prompt_lines::read(text)
