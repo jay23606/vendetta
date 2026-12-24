@@ -5102,5 +5102,9 @@ extension AppModelTests {
         let read = await wait { facts.modelName != nil }
         XCTAssertTrue(read)
         XCTAssertEqual(MockSocket.unbound[info.id], 0)
+        // A tool call is progress too, off the feed of a running chat.
+        let working = model.state.topics.values.first { !$0.tools.isEmpty }
+        let feed = model.feed(try XCTUnwrap(working, "the mock has a chat at work").id)
+        XCTAssertNotNil(ChatFacts.Progress(feed).tool)
     }
 }

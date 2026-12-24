@@ -774,8 +774,7 @@ private struct FactsReader: ViewModifier {
     let running: Bool
 
     func body(content: Content) -> some View {
-        let feed = topic.map { model.feed($0) }
-        let progress = ChatFacts.Progress(message: feed?.messages.last?.id, tool: feed?.topic?.currentTool)
+        let progress = ChatFacts.Progress(topic.map { model.feed($0) })
         content
             .task(id: ChatFacts.Moment(topic: topic, info: info, running: running)) { facts.read(model, topic: topic) }
             .onChange(of: progress) { facts.progressed(model, topic: topic) }

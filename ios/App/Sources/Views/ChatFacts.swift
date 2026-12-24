@@ -13,6 +13,8 @@ final class ChatFacts {
     private var shownTopic: String?
     /// Asked again while the read was out, whose answer may be older than what asked.
     private var again = false
+    /// The chat moved on while the read was out: once more only if no model came.
+    private var movedOn = false
     /// The harness records none of this: progress asks no more.
     private var unsupported = false
 
@@ -35,11 +37,22 @@ final class ChatFacts {
     /// What a new agent does before it records its model, which it may only once it answers.
     struct Progress: Equatable {
         var message: String?
-        var tool: CurrentTool?
+        var tool: ToolCall?
+
+        /// Off the feed, which keeps the tools apart from its topic.
+        @MainActor init(_ feed: ChatFeed?) {
+            message = feed?.messages.last?.id
+            tool = feed?.tools.last
+        }
     }
 
     func progressed(_ model: AppModel, topic: String?) {
-        if modelName == nil, !unsupported { read(model, topic: topic) }
+        guard modelName == nil, !unsupported else { return }
+        if reading != nil, readingTopic == topic {
+            movedOn = true
+        } else {
+            read(model, topic: topic)
+        }
     }
 
     /// The model's short name, `Opus 5.5`.
@@ -57,6 +70,7 @@ final class ChatFacts {
             return
         }
         again = false
+        movedOn = false
         reading?.cancel()
         if readingTopic != topic { unsupported = false }
         if shownTopic != topic { info = nil }
@@ -72,7 +86,7 @@ final class ChatFacts {
                 }
             }
             reading = nil
-            if again { read(model, topic: topic) }
+            if again || movedOn && modelName == nil && !unsupported { read(model, topic: topic) }
         }
     }
 }
