@@ -716,7 +716,7 @@ struct ChatDialogs: ViewModifier {
     @Binding var picturing: Bool
     @Binding var inspecting: AgentInfoPage?
     @Binding var viewingChanges: Bool
-    @Binding var changedFile: String?
+    @Binding var changedFile: ChangesTarget?
     let facts: ChatFacts
     let running: Bool
     @Binding var choosingTeam: Bool
@@ -730,7 +730,7 @@ struct ChatDialogs: ViewModifier {
         content
             .modifier(FactsReader(facts: facts, topic: topic, info: info, running: running))
             .fullScreenCover(isPresented: $viewingChanges, onDismiss: { changedFile = nil }) {
-                if let topic { ChangesScreen(topic: topic, file: changedFile).environment(model) }
+                if let topic { ChangesScreen(topic: topic, file: changedFile?.path, edit: changedFile?.edit).environment(model) }
             }
             .sheet(isPresented: $picturing) {
                 if let topic { ChatPictureSheet(topic: topic).environment(model) }
