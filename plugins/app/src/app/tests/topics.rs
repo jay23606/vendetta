@@ -896,6 +896,8 @@ struct Fleet {
     member: String,
     /// Whether the lead and the member run on the other host.
     remote: (bool, bool),
+    /// The lead exited long ago: once offline, unlisted even on this host.
+    exited: bool,
 }
 
 impl Fleet {
@@ -911,6 +913,7 @@ impl Fleet {
             lead,
             member,
             remote,
+            exited: false,
         }
     }
 
@@ -921,13 +924,14 @@ impl Fleet {
             id: HERE.into(),
             name: "mac".into(),
         }));
+        state.set_workers(workers(online));
         let chats = [
             (&self.lead, "lead", self.remote.0),
             (&self.member, "member", self.remote.1),
         ]
         .map(|(topic, name, remote)| {
             let inner = vendetta_protocol::serialized_key("conversation", &["omp", name]);
-            let listed = online || !remote;
+            let listed = online || !(remote || (self.exited && name == "lead"));
             crate::app::BoundChat {
                 topic: topic.clone(),
                 conversation_key: if remote {
@@ -996,6 +1000,24 @@ impl Fleet {
             .map(|row| (row.topic.clone(), row.depth))
             .collect()
     }
+}
+
+/// This worker, its own link down, and the other, linked or not.
+fn workers(other_linked: bool) -> Vec<wire::WorkerAddress> {
+    [(HERE, "mac", false), (AWAY, "arch", other_linked)]
+        .map(|(id, name, linked)| wire::WorkerAddress {
+            id: id.into(),
+            name: name.into(),
+            state: if linked {
+                wire::WorkerState::Linked
+            } else {
+                wire::WorkerState::Unreachable
+            },
+            url: None,
+            os: String::new(),
+            icon: None,
+        })
+        .into()
 }
 
 fn reopened(directory: &tempfile::TempDir) -> Arc<Hub> {
@@ -1067,4 +1089,85 @@ fn a_released_member_stays_released_over_a_restart() {
         fleet.chats(&mut state, false);
         fleet.flat(&mut state);
     }
+}
+
+/// The listings lack an agent long exited too: a team dismissed where its
+/// manager's host is in reach, this one or a linked one, is gone, also when
+/// the teams are read before the hosts are known again.
+#[test]
+fn a_dismissed_team_of_an_exited_manager_on_a_reachable_host_stays_gone() {
+    for remote in [false, true] {
+        let (directory, hub, mut app) = hub();
+        let mut fleet = Fleet::new(&hub, &mut app, (remote, false));
+        fleet.exited = true;
+        // The lead left every listing, its host in reach.
+        let unlisted = |state: &mut State| {
+            fleet.chats(state, false);
+            state.set_workers(workers(true));
+        };
+        {
+            let mut state = hub.lock();
+            fleet.chats(&mut state, true);
+            state.set_teams(fleet.team());
+        }
+        {
+            let hub = reopened(&directory);
+            let mut state = hub.lock();
+            state.set_teams(HashMap::new());
+            unlisted(&mut state);
+            fleet.flat(&mut state);
+            assert!(!state.wire_topic(state.topic(&fleet.lead).unwrap()).manager);
+        }
+        let hub = reopened(&directory);
+        let mut state = hub.lock();
+        fleet.flat(&mut state);
+        assert!(!state.wire_topic(state.topic(&fleet.lead).unwrap()).manager);
+    }
+}
+
+/// An offline manager's team that the teams still name no longer holds a
+/// member that left it.
+#[test]
+fn a_member_released_from_an_offline_managers_team_leaves_it() {
+    let (directory, hub, mut app) = hub();
+    let fleet = Fleet::new(&hub, &mut app, (true, false));
+    {
+        let mut state = hub.lock();
+        fleet.chats(&mut state, true);
+        state.set_teams(fleet.team());
+        fleet.chats(&mut state, false);
+        let mut released = fleet.team();
+        released.remove(&fleet.member);
+        state.set_teams(released);
+        fleet.flat(&mut state);
+        assert!(state.wire_topic(state.topic(&fleet.lead).unwrap()).manager);
+    }
+    let hub = reopened(&directory);
+    fleet.flat(&mut hub.lock());
+}
+
+/// A team only the listings name is kept too.
+#[test]
+fn a_team_the_listings_name_is_kept_over_a_restart() {
+    let (directory, hub, mut app) = hub();
+    let fleet = Fleet::new(&hub, &mut app, (false, false));
+    {
+        let mut state = hub.lock();
+        state.set_teams(HashMap::new());
+        let bound = |topic: &str, key: &str, managers: &[&str]| crate::app::BoundChat {
+            topic: topic.to_owned(),
+            conversation_key: key.into(),
+            local: true,
+            managers: managers.iter().map(|key| (*key).to_owned()).collect(),
+            ..Default::default()
+        };
+        state.set_chats(vec![
+            bound(&fleet.lead, "conv-lead", &[]),
+            bound(&fleet.member, "conv-member", &["conv-lead"]),
+        ]);
+    }
+    let hub = reopened(&directory);
+    let state = hub.lock();
+    let member = state.wire_topic(state.topic(&fleet.member).unwrap());
+    assert_eq!(member.managers, std::slice::from_ref(&fleet.lead));
 }

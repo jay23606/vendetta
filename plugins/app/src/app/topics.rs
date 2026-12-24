@@ -141,9 +141,9 @@ impl State {
 
     /// A chat's place in a team as devices see it: what the listings and the
     /// teams say now, and, while they cannot say (#915), what was last shown.
-    /// They cannot until the teams are read, nor for a manager whose host's
-    /// listings lack it and whose team the teams lack. A release from a team
-    /// the teams still name stands.
+    /// They cannot until the teams are read, nor for a manager [`Self::away`]
+    /// whose team the teams lack. A release from a team the teams still name
+    /// stands.
     pub(super) fn placement(&self, topic: &TopicMeta) -> Placement {
         let read = self.teams.get(&topic.id);
         let mut place = Placement {
@@ -173,12 +173,26 @@ impl State {
         place
     }
 
-    /// Whether the listings lack a chat of a fleet's worker, as while its
-    /// host is offline.
+    /// Whether a chat's host is out of reach: the listings lack it, and its
+    /// worker is another one not known to be linked. The listings alone lack
+    /// an agent long exited too.
     fn away(&self, topic: &TopicMeta) -> bool {
-        topic.worker.is_some()
-            && !self.topic_workers.contains_key(&topic.id)
+        let Some(worker) = &topic.worker else {
+            return false;
+        };
+        // This endpoint's worker: its own, or the one the coordinator's app
+        // is relayed through.
+        let own = self.worker_id.as_deref().or_else(|| {
+            let named = self.own_worker.as_ref().or(self.self_worker.as_ref());
+            named.map(|worker| worker.id.as_str())
+        });
+        !self.topic_workers.contains_key(&topic.id)
             && !self.locals.contains(&topic.id)
+            && own != Some(worker.id.as_str())
+            && !self
+                .workers
+                .iter()
+                .any(|at| at.id == worker.id && at.state == wire::WorkerState::Linked)
     }
 
     /// A chat's managers' chats, as [`Self::placement`] gives them.
@@ -187,7 +201,7 @@ impl State {
     }
 
     /// Every chat's [`Self::placement`], by chat.
-    fn placements_shown(&self) -> HashMap<String, Placement> {
+    pub(super) fn placements_shown(&self) -> HashMap<String, Placement> {
         self.persisted
             .topics
             .values()
@@ -1446,6 +1460,12 @@ impl State {
         let before = self.placements_shown();
         self.teams = teams;
         self.teams_read = true;
+        self.places_moved(&before);
+    }
+
+    /// Saves each chat's place and tells devices of those that differ from
+    /// `before`.
+    pub(super) fn places_moved(&mut self, before: &HashMap<String, Placement>) {
         let places = self.placements_shown();
         let mut changed: Vec<&String> = places
             .iter()
