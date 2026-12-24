@@ -906,12 +906,20 @@ impl Router {
         };
         let mut result = Ok(());
         let mut moved = false;
+        let left = if relayed {
+            self.left_behind(agents, &here)
+        } else {
+            Default::default()
+        };
         for index in 0..self.state.topics.len() {
             let topic = &self.state.topics[index];
             if !open(topic) {
                 continue;
             }
-            let full = fleet_form(&topic.conversation_key, topic.worker.as_deref());
+            let full = left
+                .get(&index)
+                .cloned()
+                .unwrap_or_else(|| fleet_form(&topic.conversation_key, topic.worker.as_deref()));
             if !relayed || (listed(&topic.conversation_key) && !listed(&full)) {
                 // Its own under an id it had in another fleet, or before it joined again.
                 if topic.worker.as_ref().is_some_and(|worker| *worker != here) {
@@ -967,6 +975,85 @@ impl Router {
             self.save()?;
         }
         result
+    }
+
+    /// Where each chat left behind goes on, by topic: one bound by a plain key
+    /// before its worker was recorded, or under the id of a worker no longer in
+    /// the fleet, that no listing names, while an enrolled worker lists its
+    /// conversation or holds another chat of it. Its wrapped key there.
+    fn left_behind(&mut self, agents: &[Agent], here: &str) -> HashMap<usize, String> {
+        use vendetta_protocol::worker_identity;
+        let open = |topic: &&Topic| !topic.deleted && !topic.superseded;
+        // Each conversation's wrapped forms, a listed one first.
+        let mut forms: HashMap<String, Vec<String>> = HashMap::new();
+        let listed = agents
+            .iter()
+            .map(|agent| fleet_form(&agent.conversation_key, Some(here)));
+        let held = self
+            .state
+            .topics
+            .iter()
+            .filter(open)
+            .map(|topic| fleet_form(&topic.conversation_key, topic.worker.as_deref()));
+        for form in listed.chain(held) {
+            if let Some((_, own)) = worker_identity(&form) {
+                forms.entry(own.to_owned()).or_default().push(form);
+            }
+        }
+        let worker = |key: &str| worker_identity(key).map(|(worker, _)| worker.to_owned());
+        let stale: Vec<(usize, Option<String>, &Vec<String>)> = self
+            .state
+            .topics
+            .iter()
+            .enumerate()
+            .filter(|(_, topic)| open(topic))
+            .filter_map(|(index, topic)| {
+                let key = &topic.conversation_key;
+                let bound = worker(key);
+                if (bound.is_none() && topic.worker.is_some())
+                    || agents.iter().any(|agent| agent.conversation_key == *key)
+                {
+                    return None;
+                }
+                let own = worker_identity(key).map_or(key.as_str(), |(_, own)| own);
+                let others = forms.get(own)?;
+                others
+                    .iter()
+                    .any(|form| worker(form) != bound)
+                    .then_some((index, bound, others))
+            })
+            .collect();
+        if stale.is_empty() {
+            return HashMap::new();
+        }
+        // Without the coordinator's list, no worker is known to have left.
+        let Some(enrolled) = self
+            .call("list_workers", json!({}))
+            .ok()
+            .and_then(|listed| {
+                let workers = listed["workers"].as_array()?;
+                Some(
+                    workers
+                        .iter()
+                        .filter_map(|worker| worker["id"].as_str().map(str::to_owned))
+                        .collect::<HashSet<_>>(),
+                )
+            })
+        else {
+            return HashMap::new();
+        };
+        let in_fleet = |id: &str| id == here || enrolled.contains(id);
+        stale
+            .into_iter()
+            .filter(|(_, bound, _)| bound.as_deref().is_none_or(|id| !in_fleet(id)))
+            .filter_map(|(index, bound, others)| {
+                let form = others.iter().find(|form| {
+                    let other = worker(form);
+                    other != bound && other.as_deref().is_some_and(in_fleet)
+                })?;
+                Some((index, form.clone()))
+            })
+            .collect()
     }
 
     /// Whether topic `index` still goes by the plain key of a worker that the
