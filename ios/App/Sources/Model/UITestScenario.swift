@@ -37,7 +37,10 @@ struct UITestScenario {
             ? StoredCredentials(server: URL(string: "wss://mock.invalid/v1")!, token: MockServer.token, device: "mock-device")
             : nil
         // Each launch starts with the default bar.
-        if Self.argument("-UITestKeepData") == nil { UserDefaults.standard.removeObject(forKey: BarLayout.storageKey) }
+        if Self.argument("-UITestKeepData") == nil {
+            UserDefaults.standard.removeObject(forKey: BarLayout.storageKey)
+            UserDefaults.standard.removeObject(forKey: NavPage.storageKey)
+        }
         let model = AppModel(
             factory: MockServer(), keychain: MemoryCredentialStore(credentials),
             persistence: StatePersistence(url: base.appendingPathComponent("state.json")),
