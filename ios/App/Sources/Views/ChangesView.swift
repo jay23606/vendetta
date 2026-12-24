@@ -75,7 +75,7 @@ struct ChangesScreen: View {
                     }
                     ChangesPager(topic: topic, pageID: page, change: Array(pages.values), root: root, file: landing, edit: edit, dismiss: { dismiss() })
                         .id(page)
-                } else if problem != nil, let edit {
+                } else if problem != nil, landing != nil, let edit {
                     ScrollView {
                         MissingChange(file: edit.file.path, edit: edit).padding(.horizontal, Quiet.Metrics.chatEdge)
                     }
@@ -477,7 +477,8 @@ private struct MissingChange: View {
     var body: some View {
         if let edit, edit.file.path == file {
             VStack(alignment: .leading, spacing: 0) {
-                edit.line(weight: .semibold).padding(.horizontal, 12).frame(minHeight: 40)
+                // Its status is as of the tap: a write in progress is not said here.
+                EditedFile(file: edit.file, status: edit.status == .pending ? .applied : edit.status).line(weight: .semibold).padding(.horizontal, 12).frame(minHeight: 40)
                 Hairline()
                 LiveEditLines(file: edit.file)
             }
