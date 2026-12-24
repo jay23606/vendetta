@@ -567,6 +567,11 @@ extension MockSocket {
             case "info":
                 // As an agent's records read: model, context, session, and limits.
                 let topic = frame["args"]["topic"].string ?? ""
+                if Self.unbound.contains(topic) {
+                    push(["type": "agents_result", "request": frame["request"], "action": frame["action"], "ok": false,
+                          "message": "That chat has no conversation"])
+                    return
+                }
                 let provider = Self.provider(topic), codex = provider == "codex"
                 let soon = (now + 8_040_000)
                 let choice = Self.agentChoices[topic] ?? (name: codex ? "GPT-5.5" : "Opus 5.5", effort: "xhigh")

@@ -5081,3 +5081,32 @@ extension AppModelTests {
         }
     }
 }
+
+extension AppModelTests {
+    /// A new agent's chat opens before the agent is bound: its model comes without leaving the chat.
+    func testANewChatsModelIsReadAgainAsTheChatMoves() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        MockSocket.unbound = ["t-running"]
+        addTeardownBlock { @MainActor in MockSocket.unbound = [] }
+        let facts = ChatFacts()
+        let opened = facts.moment(topic: "t-running", starting: true, running: false, latest: nil)
+        XCTAssertNotEqual(opened, facts.moment(topic: "t-running", starting: false, running: false, latest: nil))
+        XCTAssertNotEqual(opened, facts.moment(topic: "t-running", starting: true, running: true, latest: nil))
+        XCTAssertNotEqual(opened, facts.moment(topic: "t-running", starting: true, running: false, latest: "m1"))
+
+        // Asked again while the first read is out: the bound agent answers the second.
+        facts.read(model, topic: "t-running")
+        facts.read(model, topic: "t-running")
+        _ = await wait(0.05) { false }
+        MockSocket.unbound = []
+        facts.read(model, topic: "t-running")
+        let read = await wait { facts.modelName != nil }
+        XCTAssertTrue(read)
+        XCTAssertEqual(
+            facts.moment(topic: "t-running", starting: false, running: true, latest: "m1"),
+            facts.moment(topic: "t-running", starting: false, running: true, latest: "m2"),
+            "a known model is not read with each message")
+    }
+}

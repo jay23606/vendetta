@@ -64,6 +64,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         MockSocket.made += 1
         return MockSocket.made
     }
+    /// Chats whose agent is not bound yet, as a new one's: their info reads fail.
+    nonisolated(unsafe) static var unbound: Set<String> = []
     /// `MUX_START_QUEUED=1`: a message waits behind a starting agent's first.
     nonisolated(unsafe) static var queues: [String: [[String: JSON]]] = ProcessInfo.processInfo.environment["MUX_START_QUEUED"] == nil
         ? runningQueue : runningQueue.merging(["t-starting": [["id": "s1", "text": "Then compare the sizes before and after"]]]) { $1 }

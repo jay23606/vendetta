@@ -2,8 +2,8 @@ import SwiftUI
 import VendettaKit
 
 /// What a chat's agent records about its model, effort and context window, read
-/// when the chat opens and again as each turn ends: the composer's chips and
-/// context ring read it, never the chat's rows.
+/// as its `Moment` changes: the composer's chips and context ring read it, never
+/// the chat's rows.
 @MainActor
 @Observable
 final class ChatFacts {
@@ -11,6 +11,21 @@ final class ChatFacts {
     private var reading: Task<Void, Never>?
     private var readingTopic: String?
     private var shownTopic: String?
+    /// Asked again while the read was out, whose answer may be older than what asked.
+    private var again = false
+
+    /// When to read: as the chat opens, its agent's start finishes and its turns begin and end, and
+    /// with each new message while no model is known, as a new agent records its own only once it answers.
+    struct Moment: Equatable {
+        var topic: String?
+        var starting: Bool
+        var running: Bool
+        var latest: String?
+    }
+
+    func moment(topic: String?, starting: Bool, running: Bool, latest: String?) -> Moment {
+        Moment(topic: topic, starting: starting, running: running, latest: modelName == nil ? latest : nil)
+    }
 
     /// The model's short name, `Opus 5.5`.
     var modelName: String? { info?.model?.name ?? info?.model?.id }
@@ -22,7 +37,11 @@ final class ChatFacts {
     /// read keeps what was known; another chat's figures never stand for this one.
     func read(_ model: AppModel, topic: String?) {
         guard let topic else { return }
-        if reading != nil, readingTopic == topic { return }
+        if reading != nil, readingTopic == topic {
+            again = true
+            return
+        }
+        again = false
         reading?.cancel()
         if shownTopic != topic { info = nil }
         readingTopic = topic
@@ -34,6 +53,7 @@ final class ChatFacts {
                 shownTopic = topic
             }
             reading = nil
+            if again { read(model, topic: topic) }
         }
     }
 }
