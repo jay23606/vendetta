@@ -268,8 +268,8 @@ struct BarSettings: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let on = model.bar.shown.filter(model.offers)
-        let off = model.allPlaces.filter { !model.bar.shows($0) }
+        let on = model.barPlaces()
+        let off = model.allPlaces.filter { !on.contains($0) }
         let full = on.count >= BarLayout.most
         List {
             ListLabel("On the bar", count: on.count).padding(.top, Quiet.Metrics.labelAbove).quietSettingsRow(separator: false)

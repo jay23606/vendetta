@@ -153,7 +153,8 @@ extension AppModel {
         answered = [:]
         answerErrors = [:]
         uiSlots = []
-        navPages = [:]
+        navPages = []
+        leftPage = nil
         navKnown = false
         UserDefaults.standard.removeObject(forKey: NavPage.storageKey)
         uiPages = [:]
@@ -190,7 +191,9 @@ extension AppModel {
         hasCredentials = false
         link = .idle
         path = []
+        stacks = [:]
         selection = nil
+        tab = startTab()
         UNUserNotificationCenter.current().setBadgeCount(0)
         sendsOut.keys.forEach(letSleep)
     }

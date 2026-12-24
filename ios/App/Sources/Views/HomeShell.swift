@@ -305,9 +305,13 @@ struct BarLayout: Equatable {
 
     func shows(_ place: HomeTabID) -> Bool { shown.contains(place) }
 
-    /// Puts a place at the bar's end, before More where that is last.
+    /// Puts a place at the bar's end, before More where that is last. One already kept there, for which a full bar had
+    /// no room, moves there.
     mutating func add(_ place: HomeTabID) {
-        if !shows(place) { Self.append(place, to: &shown) }
+        if place != .more || !shows(.more) {
+            remove(place)
+            Self.append(place, to: &shown)
+        }
     }
 
     mutating func remove(_ place: HomeTabID) {
@@ -350,9 +354,18 @@ struct BarLayout: Equatable {
     }
 }
 
+/// The tab the phone shows, and the identity it stands under: another's, whose place it took on a full bar. That holds
+/// until the owner leaves, whatever changes on the bar: a shown tab that goes as another comes leaves a blank screen.
+struct ShownTab: Equatable {
+    var place: HomeTabID
+    var id: HomeTabID
+}
+
 /// A plugin's page the bar can hold, kept so a launch draws its tab before the server has listed it.
 struct NavPage: Codable, Equatable {
     static let storageKey = "navPages"
+    /// `UiContribution.id`.
+    var id: String
     var label: String
     var symbol: String?
     var plugin: String
@@ -360,24 +373,29 @@ struct NavPage: Codable, Equatable {
 
     init?(_ entry: UiContribution) {
         guard case .page(let page) = entry.on else { return nil }
-        (label, symbol, plugin, self.page) = (entry.label, entry.symbol, entry.plugin, page)
+        (id, label, symbol, plugin, self.page) = (entry.id, entry.label, entry.symbol, entry.plugin, page)
     }
 
-    static func kept() -> [String: NavPage] {
-        UserDefaults.standard.data(forKey: storageKey).flatMap { try? JSONDecoder().decode([String: NavPage].self, from: $0) } ?? [:]
+    static func kept() -> [NavPage] {
+        UserDefaults.standard.data(forKey: storageKey).flatMap { try? JSONDecoder().decode([NavPage].self, from: $0) } ?? []
     }
 }
 
 extension AppModel {
     private func entry(_ id: String) -> UiContribution? { uiSlots.first { $0.id == id && $0.slot == "nav" } }
 
-    /// The plugins' entries as the newest `ui` frame lists them.
+    private func page(_ id: String) -> NavPage? { navPages.first { $0.id == id } ?? (leftPage?.id == id ? leftPage : nil) }
+
+    /// The plugins' entries as the newest `ui` frame lists them. A server still starting lists none: then those known
+    /// before stand until it has read its plugins.
     func takeNav() {
-        let pages = Dictionary(uiSlot("nav").compactMap { entry in NavPage(entry).map { (entry.id, $0) } }, uniquingKeysWith: { first, _ in first })
-        if navKnown, pages.allSatisfy({ navPages[$0.key] == $0.value }), pages.count == navPages.count { return }
-        navKnown = true
-        // One gone keeps its name while its screen is open.
-        navPages.merge(pages) { $1 }
+        navKnown = !uiSlots.isEmpty
+        guard navKnown else { return }
+        let pages = uiSlot("nav").compactMap(NavPage.init)
+        guard pages != navPages else { return }
+        // One gone while its screen is open keeps its name.
+        if case .plugin(let id) = tab, let open = page(id) { leftPage = open }
+        navPages = pages
         UserDefaults.standard.set(try? JSONEncoder().encode(pages), forKey: NavPage.storageKey)
     }
 
@@ -386,9 +404,41 @@ extension AppModel {
         switch place {
         case .tasks, .calendar: homeListing.personalHub
         case .voice, .command: homeListing.transcription
-        case .plugin(let id): navKnown ? entry(id) != nil : navPages[id] != nil
+        case .plugin(let id): navKnown ? entry(id) != nil : navPages.contains { $0.id == id }
         case .inbox, .schedules, .history, .pins, .settings, .more: true
         }
+    }
+
+    /// The tab a launch, or a new pairing, starts on.
+    func startTab() -> HomeTabID {
+        bar.start { place in
+            switch place {
+            case .tasks, .calendar: chat.personalHub
+            case .plugin(let id): navPages.contains { $0.id == id }
+            case .schedules, .history, .settings: true
+            case .inbox, .voice, .pins, .command, .more: false
+            }
+        }
+    }
+
+    /// Keeps the identity `tab` stands under as it changes. An action holds the selection only for a moment.
+    func standTab() {
+        guard tab != shownTab.place, !acts(tab) else { return }
+        let bar = barPlaces()
+        let instead = bar.contains(tab) || bar.count < BarLayout.most ? nil : bar.last { $0 != .more }
+        shownTab = ShownTab(place: tab, id: instead ?? tab)
+    }
+
+    /// The phone's tabs: the bar's places with the one shown, each with its identity.
+    var tabs: [(id: HomeTabID, place: HomeTabID)] {
+        let (place, id) = (shownTab.place, shownTab.id)
+        var places = barPlaces()
+        if id != place, let taken = places.firstIndex(of: id) {
+            if places.contains(place) { places.remove(at: taken) } else { places[taken] = place }
+        } else {
+            places = barPlaces(on: place)
+        }
+        return places.map { (id: $0 == place ? id : $0, place: $0) }
     }
 
     /// What stands on the bar.
@@ -396,7 +446,8 @@ extension AppModel {
 
     /// Every place offered but More, in More's order.
     var allPlaces: [HomeTabID] {
-        (HomeTabID.leading + uiSlot("nav").map { .plugin($0.id) } + HomeTabID.trailing).filter(offers)
+        let plugins = navKnown ? uiSlot("nav").map(\.id) : navPages.map(\.id)
+        return (HomeTabID.leading + plugins.map { .plugin($0) } + HomeTabID.trailing).filter(offers)
     }
 
     /// What More lists: every place offered that is not on the bar.
@@ -408,7 +459,7 @@ extension AppModel {
 
     func title(_ place: HomeTabID) -> String {
         switch place {
-        case .plugin(let id): entry(id)?.label ?? navPages[id]?.label ?? ""
+        case .plugin(let id): entry(id)?.label ?? page(id)?.label ?? ""
         case .command: "Command mode"
         default: place.name.capitalized
         }
@@ -426,7 +477,7 @@ extension AppModel {
         case .command: "headphones"
         case .settings: "gearshape"
         case .more: "ellipsis"
-        case .plugin(let id): UiSymbol.system(entry(id)?.symbol ?? navPages[id]?.symbol)
+        case .plugin(let id): UiSymbol.system(entry(id)?.symbol ?? page(id)?.symbol)
         }
     }
 
@@ -455,7 +506,7 @@ extension AppModel {
         case .schedules: .schedules
         case .history: .history
         case .settings: .settings
-        case .plugin(let id): (entry(id).map(NavPage.init) ?? navPages[id]).map { .plugin(plugin: $0.plugin, page: $0.page) }
+        case .plugin(let id): (entry(id).map(NavPage.init) ?? page(id)).map { .plugin(plugin: $0.plugin, page: $0.page) }
         default: nil
         }
     }
@@ -515,7 +566,13 @@ extension AppModel {
         case .calendar:
             // Tasks opens in its calendar view.
             UserDefaults.standard.set(true, forKey: "tasksCalendar")
-            if wide { show(.tasks) } else if barPlaces().contains(.tasks) { tab = .tasks } else { morePath.append(.tasks) }
+            if wide { show(.tasks) } else if barPlaces().contains(.tasks) {
+                tab = .tasks
+                // To every task, not to a project's left open there.
+                stacks[.tasks] = nil
+            } else {
+                morePath.append(.tasks)
+            }
         case .inbox:
             tab = .inbox
             // To the list, not to what was last open over it.
@@ -683,25 +740,20 @@ extension View {
 /// The phone's root: the bar's places as the owner set them. The bar stays on each tab's screens and goes only inside a chat.
 struct CompactTabs: View {
     @Environment(AppModel.self) private var model
-    /// The tab under a tap on an action, as Voice, which holds the selection for a moment.
-    @State private var under: HomeTabID?
 
     private var inChat: Bool {
         if case .topic = model.path.last { true } else { false }
     }
 
     var body: some View {
-        let places = model.barPlaces(on: under ?? model.tab)
-        // One standing in another's place keeps that tab's identity: a tab added as another goes left the next screen blank.
-        let kept = model.barPlaces()
-        let tabs = zip(kept.count == places.count ? kept : places, places).map { (id: $0, place: $1) }
+        let tabs = model.tabs
         TabView(selection: Binding(get: { model.tab }, set: { choose($0) })) {
             ForEach(tabs, id: \.id) { tab in
                 let place = tab.place
                 screen(place)
                     .tabItem { Label(place == .command ? "Command" : model.title(place), systemImage: model.symbol(place)) }
                     // With Inbox off the bar, More says who needs the owner.
-                    .badge(place == .more && !places.contains(.inbox) ? model.needsYou : model.badge(place))
+                    .badge(place == .more && !tabs.contains { $0.place == .inbox } ? model.needsYou : model.badge(place))
                     .tag(place)
             }
         }
@@ -746,11 +798,9 @@ struct CompactTabs: View {
         if model.acts(tab) {
             // The bar has already moved to it, and moves back only when the selection changes.
             let stays = model.tab
-            under = stays
             model.tab = tab
             Task { @MainActor in
                 model.tab = stays
-                under = nil
                 // Once back: Pins goes to Inbox, and a plugin's may open a screen where the owner is.
                 model.perform(tab)
             }

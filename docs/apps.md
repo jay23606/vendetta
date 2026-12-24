@@ -74,8 +74,8 @@ More: every plugin screen (Overview, Changes, Issues, Resources, Apps, Usage, �
 what it has new, then Calendar, Schedules, History, Pins, Command mode and Settings. **Settings →
 Bottom bar** adds any of these to the bar, takes others off and, dragged, sets their order, on this
 device. The bar holds up to five; More always stays and lists the rest. Voice, Pins and Command mode
-act at once, the others are tabs with their own screen. **Reset** brings the first four back. The
-iPad's list is its Inbox, so there that button only comes and goes. Tap
+act at once; the others open their screen, on the iPhone in a tab of its own. **Reset** brings the
+first four back. The iPad's list is its Inbox, so there that button only comes and goes. Tap
 **Tasks** for the list or the calendar. A project's screen has a line saying how its agents stand
 ("2 need you · 3 working"), its tasks and schedules as rows, its `vendetta.toml` (the row says when
 it waits for you, and opens its details with Trust or Untrust), then its agents; **Pin project**, its

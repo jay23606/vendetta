@@ -267,8 +267,10 @@ extension AppModel {
     func renamedProject(from old: String, to new: String) {
         if wide {
             if selection == .project(old) { selection = .project(new) }
-        } else if let last = path.indices.last, path[last] == .project(old) {
-            path[last] = .project(new)
+        } else {
+            let renamed = { (route: Route) in route == .project(old) ? Route.project(new) : route }
+            path = path.map(renamed)
+            stacks = stacks.mapValues { $0.map(renamed) }
         }
     }
 
