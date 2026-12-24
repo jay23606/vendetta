@@ -281,6 +281,10 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
         "process_replaced" => {
             return teams::keys_call(control, &links, name, args, &["previous", "current"]);
         }
+        // A sandbox's conversation is saved in its sandbox.
+        "conversation_unsaved" => {
+            return teams::keys_call(control, &links, name, args, &["conversation_key"]);
+        }
         // A project still recorded is asked in its sandbox; one removed, here.
         "process_gone" => {
             let recorded = args["process_key"]

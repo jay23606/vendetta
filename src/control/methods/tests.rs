@@ -776,6 +776,22 @@ fn final_reads_and_replacement_checks_validate_their_arguments() {
             .call("process_replaced", json!({"previous":"only"}))
             .is_err()
     );
+    // Never saved: a conversation no transcript holds; never a process key.
+    let unsaid = vendetta_protocol::conversation_key(
+        "",
+        vendetta_layers_testing::STRICT,
+        0,
+        "",
+        "0f6c2a9e-5b1d-4c7e-9a43-2d8e6b1f7c05",
+    );
+    for (key, unsaved) in [(unsaid.as_str(), true), ("not a key", false)] {
+        assert_eq!(
+            control
+                .call("conversation_unsaved", json!({"conversation_key": key}))
+                .unwrap(),
+            json!({"unsaved": unsaved})
+        );
+    }
     // Proven gone: a process of another boot, or a sandbox's whose project
     // is no longer recorded; never a key it cannot read.
     let earlier =

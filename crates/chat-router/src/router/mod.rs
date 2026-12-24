@@ -244,6 +244,8 @@ pub struct Router {
     /// The owner name each exited chat was last archived under, by
     /// conversation key: one that changed since is archived first.
     archived_names: HashMap<String, String>,
+    /// Conversations a process left that the worker says were saved.
+    saved: HashSet<String>,
     /// Conversations whose transcript history this process already showed.
     history_shown: HashSet<String>,
     /// Conversations whose history could not be read: when to ask again, and
@@ -518,6 +520,7 @@ impl Router {
             handles: HashMap::new(),
             synced_titles: HashMap::new(),
             archived_names: HashMap::new(),
+            saved: HashSet::new(),
             history_shown: HashSet::new(),
             history_retry: HashMap::new(),
             harnesses: Default::default(),
@@ -1225,6 +1228,7 @@ fn is_observation(method: &str) -> bool {
             "agent_info"
                 | "agent_notes"
                 | "alerts"
+                | "conversation_unsaved"
                 | "coordinator_status"
                 | "harnesses"
                 | "idle_agent_status"

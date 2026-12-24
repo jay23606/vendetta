@@ -3,10 +3,10 @@
 use super::*;
 use vendetta_protocol::rpc::agents::{
     AgentInWindow, AgentText, BindSessionProfile, CloseAgent, CloseIdleAgent, Conversation,
-    ConversationCommands, ConversationInfo, Gone, HistoryListing, IdleAgentStatus, InputCheck,
-    KillAgent, KnownProject, LaunchChoices, LaunchOptions, ListHistory, ListTmuxSessions,
-    ProcessGone, ProcessReplaced, ProfileBound, ProjectItem, ReadAgent, RenameAgent, Renamed,
-    Replaced, Screen, TmuxSessions, WaitForAgent, Waited,
+    ConversationCommands, ConversationInfo, ConversationUnsaved, Gone, HistoryListing,
+    IdleAgentStatus, InputCheck, KillAgent, KnownProject, LaunchChoices, LaunchOptions,
+    ListHistory, ListTmuxSessions, ProcessGone, ProcessReplaced, ProfileBound, ProjectItem,
+    ReadAgent, RenameAgent, Renamed, Replaced, Screen, TmuxSessions, Unsaved, WaitForAgent, Waited,
 };
 use vendetta_protocol::rpc::control::{AdoptDeclared, Done, ProjectFiles, SetDeclared};
 use vendetta_protocol::rpc::harnesses::HarnessLogo;
@@ -14,6 +14,7 @@ use vendetta_protocol::rpc::harnesses::HarnessLogo;
 pub(super) const METHODS: &[Method] = &[
     ("process_replaced", process_replaced),
     ("process_gone", process_gone),
+    ("conversation_unsaved", conversation_unsaved),
     ("screen", screen),
     ("launch_options", launch_options),
     ("harnesses", harnesses),
@@ -64,6 +65,14 @@ fn process_gone(_control: &mut Control, _name: &str, arguments: Value) -> Result
         deleted,
         ended: vendetta_agents::agents::stopping::ended(&args.process_key),
     })?)
+}
+
+/// Whether a conversation was never saved, for a chat of one its agent left.
+fn conversation_unsaved(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+    let args: ConversationUnsaved = serde_json::from_value(arguments)?;
+    let unsaved = vendetta_protocol::conversation_identity(&args.conversation_key)
+        .is_some_and(|(provider, session)| history::never_saved(provider, session));
+    Ok(serde_json::to_value(Unsaved { unsaved })?)
 }
 
 /// Untrusted terminal output, for clients that draw it themselves.

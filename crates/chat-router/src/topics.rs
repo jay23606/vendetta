@@ -378,6 +378,21 @@ impl Router {
             self.retire_duplicate(newer, own)?;
             self.save()?;
         }
+        // A conversation its live process left with nothing saved in it, as by
+        // Claude's /resume right after a start: its chat goes on as this one's,
+        // or goes when this one has its own.
+        if !agent.session_id.is_empty()
+            && let Some(left) = self.left_unsaved(agent)
+        {
+            if exact.is_none() && revived.is_none() {
+                self.rekey(left, &agent.conversation_key);
+                self.state.topics[left].start_over();
+                self.save()?;
+                return Ok(());
+            }
+            self.drop_chat(left)?;
+            return self.adopt(agent, master);
+        }
         let provisional = (!agent.session_id.is_empty())
             .then(|| {
                 self.state.topics.iter().position(|topic| {
@@ -407,9 +422,7 @@ impl Router {
                 let topic = &mut self.state.topics[index];
                 topic.conversation_key = agent.conversation_key.clone();
                 topic.session_known = true;
-                topic.cursor = None;
-                topic.supported = None;
-                topic.progress.clear();
+                topic.start_over();
                 self.save()?;
                 return Ok(());
             }
@@ -717,6 +730,47 @@ impl Router {
         (0..self.state.topics.len())
             .filter(|&index| over(&self.state.topics[index]))
             .collect()
+    }
+
+    /// The topic of a conversation `agent`'s process left for the one it
+    /// shows now with nothing saved, and nothing of it uncertain or waiting.
+    fn left_unsaved(&mut self, agent: &Agent) -> Option<usize> {
+        let left: Vec<(usize, String)> = (0..self.state.topics.len())
+            .filter(|&index| {
+                let topic = &self.state.topics[index];
+                let key = &topic.conversation_key;
+                self.usable_for(agent, index)
+                    && topic.session_known
+                    && topic.process_key == agent.process_key
+                    && *key != agent.conversation_key
+                    && !self.names_otherwise(agent, index)
+                    && !self.saved.contains(key)
+                    && !self.held_in_memory(key)
+                    && !self.state.holds_input(key)
+            })
+            .map(|index| (index, self.state.topics[index].conversation_key.clone()))
+            .collect();
+        left.into_iter()
+            .find(|(_, key)| {
+                let answer = self.control.conversation_unsaved(key);
+                if answer == Some(false) {
+                    self.saved.insert(key.clone());
+                }
+                answer == Some(true)
+            })
+            .map(|(index, _)| index)
+    }
+
+    /// Deletes topic `index`'s chat, keeping the record of its conversation.
+    fn drop_chat(&mut self, index: usize) -> Result<()> {
+        if let Some(destination) = self.state.topics[index].destination.clone() {
+            self.active()?;
+            self.effect()?
+                .delete_topic(&destination)
+                .context("Deleting the chat of a conversation never saved")?;
+        }
+        self.release_chat(index);
+        self.save()
     }
 
     /// Topic `index` gives up its chat and stays as the deleted record of its

@@ -538,6 +538,27 @@ fn an_exited_process_that_never_recorded_a_conversation_is_none() {
 }
 
 #[test]
+fn a_conversation_no_record_or_transcript_holds_was_never_saved() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let strict = vendetta_layers_testing::STRICT;
+    let id = "0f6c2a9e-5b1d-4c7e-9a43-2d8e6b1f7c05";
+    let mut observed = entry();
+    observed.provider = strict.into();
+    observed.session_id = id.into();
+    observed.session_file = String::new();
+    append(dir.path(), "observed", &observed).unwrap();
+    assert!(never_saved_in(dir.path(), strict, id));
+    // Only a harness whose transcript a resume needs proves it.
+    assert!(!never_saved_in(dir.path(), "fixture", id));
+    assert!(!never_saved_in(dir.path(), strict, ""));
+    observed.session_file = "/transcripts/said.jsonl".into();
+    observed.updated_ms += 1;
+    append(dir.path(), "observed", &observed).unwrap();
+    assert!(!never_saved_in(dir.path(), strict, id));
+}
+
+#[test]
 fn a_transcript_hint_comes_from_the_journal_named_for_its_process() {
     let dir = vendetta_layers_testing::tempdir().unwrap();
     let mut observed = entry();

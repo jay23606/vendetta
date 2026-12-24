@@ -159,6 +159,7 @@ pub(super) fn is_read_method(name: &str) -> bool {
                 | "caller_identity"
                 | "check_links"
                 | "check_project_file"
+                | "conversation_unsaved"
                 | "coordinator_status"
                 | "deletions_list"
                 | "expose_targets"

@@ -364,6 +364,11 @@ pub fn open_with(
                     "worker_id": harness.fleet_id,
                 }))
             }
+            "conversation_unsaved" => Ok(json!({
+                "unsaved": args["conversation_key"]
+                    .as_str()
+                    .is_some_and(|key| harness.unsaved.contains(key)),
+            })),
             "process_gone" => {
                 // Another fleet worker's process is that worker's to judge.
                 let key = args["process_key"].as_str().unwrap_or_default();

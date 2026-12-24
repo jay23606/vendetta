@@ -129,6 +129,8 @@ pub struct Harness {
     pub refuse_reads: Option<String>,
     /// The worker's fired alerts, newest first.
     pub alerts: Vec<Value>,
+    /// The conversations the worker says nothing was ever saved of.
+    pub unsaved: std::collections::HashSet<String>,
     /// The worker's notes for agents' chats, oldest first.
     pub notes: Vec<Value>,
     /// Notes between people in the shared chat of `conversation-a`.
