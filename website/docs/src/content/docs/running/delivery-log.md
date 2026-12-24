@@ -1,7 +1,7 @@
 ---
 title: "Delivery log"
 description: "The worker logs how it handled each message you send from the apps, Telegram, or Discord as one messagingdelivery line of JSON, with ids and the fixed codes below, never what you sent."
-lastUpdated: 2026-12-22
+lastUpdated: 2026-12-24
 lead: false
 ---
 
@@ -15,6 +15,13 @@ you sent. Read them with:
 
 ```sh
 journalctl --user -u vendetta-notify -o cat | grep messaging_delivery
+```
+
+On a Mac, read the worker's log instead:
+
+```sh
+cd ~/.local/state/vendetta/notifications
+cat worker.log.old worker.log 2>/dev/null | grep messaging_delivery
 ```
 
 Each line has `event`, how far the message got; on `rejected`, `reason`, why it was
