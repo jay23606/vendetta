@@ -20,7 +20,7 @@ impl App {
             return None;
         }
         // An ended chat the history no longer holds: its chat, where a
-        // message resumes it.
+        // message resumes one that can still continue.
         if self.focus == Focus::Tree
             && self
                 .rows
@@ -141,7 +141,7 @@ impl App {
             if let Some(target) = row.target(&self.panes) {
                 return Some(target);
             }
-            let entry = self
+            let Some(entry) = self
                 .history
                 .iter()
                 .find(|entry| entry.project == row.label)
@@ -171,7 +171,15 @@ impl App {
                         tab: String::new(),
                         background: Vec::new(),
                     })
-                })?;
+                })
+            else {
+                // One only the apps' ended chats hold has no folder known.
+                self.error = format!(
+                    "{} has no session or folder here; open a row beneath it.",
+                    clean(&row.label)
+                );
+                return None;
+            };
             open_project(terminals.socket(), entry)
         } else {
             return self.selected_target();

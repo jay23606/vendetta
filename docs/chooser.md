@@ -240,8 +240,9 @@ stopped reporting reads unknown, with how long ("status stale for 3h").
 - **Enter on a project header** opens the project; a missing session is recreated with a
   shell in its folder.
 - **x on an exited row** [deletes](agents.md#keeping-and-deleting) it; its files stay.
-- **Enter on an ended chat older than the history**, in its project, opens its chat, where a
-  message resumes it.
+- **Enter on an ended chat older than the history**, in its project, opens its chat. A
+  message there resumes it, if the worker it ran on is reachable and still has its saved
+  conversation.
 - **!** in history shows agents that asked for something: questions, approvals,
   completions, usage limits, and errors.
 

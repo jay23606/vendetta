@@ -153,6 +153,8 @@ pub(crate) struct Model {
     pub toast: Option<(String, bool)>,
     /// An agent whose chat to open once the app lists it: a new one.
     pub wanted: Option<(super::KeyNames, std::time::Instant)>,
+    /// Chats deleted while connected, for the chooser's rows to drop.
+    pub deleted: Vec<super::ChatName>,
     /// This worker's id in its coordinator's fleet, which wraps its
     /// conversations' keys there.
     pub own_worker: Option<String>,
@@ -216,6 +218,7 @@ impl Model {
             outbox: Vec::new(),
             toast: None,
             wanted: None,
+            deleted: Vec::new(),
             own_worker: None,
             resume,
             unanswered: HashMap::new(),
@@ -435,8 +438,6 @@ impl Model {
         if matches!(frame["type"].as_str(), Some("ui" | "ui_action_result")) {
             return self.plugin_frame(frame);
         }
-        let effects = vendetta_kit::passed::expand(self.chat.apply(frame), frame);
-        let mut changed = self.changes();
         let events: Vec<&Value> = if frame["type"] == "events" {
             frame["events"]
                 .as_array()
@@ -445,6 +446,15 @@ impl Model {
         } else {
             vec![frame]
         };
+        // Named before the engine drops it.
+        for event in events.iter().filter(|e| e["type"] == "topic_deleted") {
+            let topic = event["topic"]
+                .as_str()
+                .and_then(|id| self.chat.state.topics.get(id));
+            self.deleted.extend(topic.map(super::ChatName::of));
+        }
+        let effects = vendetta_kit::passed::expand(self.chat.apply(frame), frame);
+        let mut changed = self.changes();
         for effect in effects {
             changed.merge(self.effect(effect, frame, &events));
         }

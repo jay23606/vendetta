@@ -415,6 +415,11 @@ impl ChatView {
         }
     }
 
+    /// The chats deleted since last asked.
+    pub(crate) fn take_deleted(&mut self) -> Vec<ChatName> {
+        std::mem::take(&mut self.model.deleted)
+    }
+
     /// Takes what the link reported and writes what the model asked to send;
     /// true when something changed to draw.
     pub(crate) fn poll(&mut self) -> bool {

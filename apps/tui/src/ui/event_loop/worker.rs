@@ -815,6 +815,7 @@ mod tests {
         flow.worker
             .reply("list_history", json!({"entries": [listed]}));
         let aged = "vendetta:conversation:v1/6:claude/4:aged";
+        let lone = "vendetta:conversation:v1/6:claude/4:lone";
         flow.worker.reply(
             "service_call",
             json!({"chats": [
@@ -822,6 +823,8 @@ mod tests {
                  "project": "Chats", "provider": "codex", "worker": "mac"},
                 {"conversation_key": aged, "title": "From last month",
                  "project": "Chats", "provider": "claude"},
+                {"conversation_key": lone, "title": "Only the apps hold it",
+                 "project": "lab", "provider": "claude"},
             ]}),
         );
         let state = Arc::new(std::sync::Mutex::new(None::<WorkerRead>));
@@ -869,7 +872,13 @@ mod tests {
         };
         assert_eq!(
             labels(&app),
-            ["Chats", "On another machine", "From last month"]
+            [
+                "Chats",
+                "On another machine",
+                "From last month",
+                "lab",
+                "Only the apps hold it"
+            ]
         );
         let screen = rendered(&mut app, 120, 30);
         assert!(screen.contains("From last month (exited)"), "{screen}");
@@ -887,6 +896,27 @@ mod tests {
         assert_eq!(
             wanted.map(|(names, _)| names),
             Some(&app.chats.as_ref().unwrap().names(aged))
+        );
+
+        // Its header has no folder to open a shell in, and says so.
+        app.chats_shown = false;
+        app.selected = 3;
+        assert!(app.open_selected(&flow.terminals).is_none());
+        assert!(app.error.starts_with("lab has no session"), "{}", app.error);
+
+        // Deleted in Chats or on another device, its row goes at once.
+        let mut frames = crate::chat::tests::fixture("sync.json")[..1].to_vec();
+        frames[0]["topics"][1]["fleet_key"] =
+            json!(vendetta_protocol::reference::place_hash(aged, None));
+        let id = frames[0]["topics"][1]["id"].clone();
+        let seq = frames[0]["seq"].as_u64().unwrap() + 1;
+        frames.push(json!({"type": "topic_deleted", "seq": seq, "topic": id}));
+        app.chats = Some(crate::chat::ChatView::detached(&frames));
+        app.forget_deleted_chats();
+        assert!(
+            !labels(&app).contains(&"From last month".to_owned()),
+            "{:?}",
+            labels(&app)
         );
 
         app.hide_exited = true;

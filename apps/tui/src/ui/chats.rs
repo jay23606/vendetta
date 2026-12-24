@@ -345,6 +345,33 @@ impl App {
         }
     }
 
+    /// Drops the ended rows of chats deleted in Chats or on another device,
+    /// before `ended_chats` is read again.
+    pub(super) fn forget_deleted_chats(&mut self) {
+        let Some(gone) = self.chats.as_mut().map(ChatView::take_deleted) else {
+            return;
+        };
+        if gone.is_empty() {
+            return;
+        }
+        let own = self.chats_own_worker();
+        let keys: Vec<String> = self
+            .teams
+            .ended
+            .iter()
+            .filter(|chat| {
+                let names = KeyNames::of(&chat.conversation_key, own);
+                gone.iter().any(|gone| names.is(gone))
+            })
+            .map(|chat| chat.conversation_key.clone())
+            .collect();
+        if !keys.is_empty() {
+            self.deleted_chats.extend(keys);
+            self.rows_stale = true;
+            self.settle_rows();
+        }
+    }
+
     fn chats_own_worker(&self) -> Option<&str> {
         self.chats.as_ref().and_then(ChatView::own_worker)
     }

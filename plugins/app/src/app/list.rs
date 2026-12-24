@@ -175,10 +175,10 @@ impl State {
     /// `ended_chats` answers. One never bound to a conversation is left out.
     pub(crate) fn ended_chats(&mut self) -> Vec<EndedChat> {
         self.flush_list();
-        let projects: HashMap<String, Option<String>> = self
+        let groups: HashMap<String, wire::Group> = self
             .wire_groups()
             .into_iter()
-            .map(|group| (group.id, group.project_id))
+            .map(|group| (group.id.clone(), group))
             .collect();
         let mut seen = HashSet::new();
         self.list
@@ -193,15 +193,20 @@ impl State {
                 }
                 let conversation_key = self.conversation_keys.get(&row.topic)?.clone();
                 // The router names a chat `PROJECT / TITLE` by its project's name.
-                let project = meta
+                let label = meta
                     .group
                     .as_deref()
                     .and_then(|group| self.group_label(group));
+                // Its own project: a team member's row nests under its manager
+                // in the manager's, which may come first.
+                let own = meta.group.as_ref().and_then(|group| groups.get(group));
                 Some(EndedChat {
                     conversation_key,
-                    title: wire::clean_title(parse_name(&meta.name).1, project.as_deref()),
-                    project: section.title.clone(),
-                    project_id: projects.get(&section.id).cloned().flatten(),
+                    title: wire::clean_title(parse_name(&meta.name).1, label.as_deref()),
+                    project: own.map_or_else(|| section.title.clone(), wire::Group::title),
+                    project_id: own
+                        .or_else(|| groups.get(&section.id))
+                        .and_then(|group| group.project_id.clone()),
                     provider: self.providers.get(&row.topic).cloned().unwrap_or_default(),
                     worker: self
                         .elsewhere(&row.topic)

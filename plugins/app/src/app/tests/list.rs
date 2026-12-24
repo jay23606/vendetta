@@ -215,7 +215,27 @@ fn ended_chats_are_the_exited_ones_the_list_holds() {
     let ended = topic(&mut app).thread.unwrap();
     let running = topic(&mut app).thread.unwrap();
     let unbound = topic(&mut app).thread.unwrap();
+    // A Chats agent's team member in another project, and that member's own.
+    let chats = app.create_group("Chats", "Chats").unwrap();
+    let lead = app.create("▶ Chats / lead", Some(&chats)).unwrap();
+    let lead = lead.thread.unwrap();
+    let group = hub.lock().topic(&ended).unwrap().group.clone();
+    let [member, under] = ["member", "under"].map(|name| {
+        let name = format!("▶ vendetta / {name}");
+        app.create(&name, group.as_deref()).unwrap().thread.unwrap()
+    });
     let mut state = hub.lock();
+    let managed = |manager: &String| Placement {
+        managers: vec![manager.clone()],
+        ..Default::default()
+    };
+    state.set_teams(HashMap::from([
+        (member.clone(), managed(&lead)),
+        (under.clone(), managed(&member)),
+    ]));
+    for (chat, key) in [(&member, "conv-member"), (&under, "conv-under")] {
+        state.conversation_keys.insert(chat.clone(), key.into());
+    }
     for (chat, key) in [(&ended, "conv-ended"), (&running, "conv-running")] {
         state.conversation_keys.insert(chat.clone(), key.into());
     }
@@ -227,12 +247,30 @@ fn ended_chats_are_the_exited_ones_the_list_holds() {
     state.set_live_states(&HashMap::from([
         ("conv-ended".to_owned(), live(TopicState::Exited)),
         ("conv-running".to_owned(), live(TopicState::Running)),
+        ("conv-member".to_owned(), live(TopicState::Exited)),
+        ("conv-under".to_owned(), live(TopicState::Exited)),
     ]));
     // One that never got a conversation has no key to name it by.
     state.persisted.topics.get_mut(&unbound).unwrap().name = "× vendetta / tests".into();
     let listed = state.ended_chats();
-    assert_eq!(listed.len(), 1, "{listed:?}");
-    assert_eq!(listed[0].conversation_key, "conv-ended");
-    assert_eq!(listed[0].title, "tests");
-    assert_eq!(listed[0].project, "vendetta");
+    let mut places: Vec<(&str, &str, &str)> = listed
+        .iter()
+        .map(|chat| {
+            (
+                chat.conversation_key.as_str(),
+                chat.project.as_str(),
+                chat.title.as_str(),
+            )
+        })
+        .collect();
+    places.sort_unstable();
+    // Each once, in its own project, though Chats nests the team first.
+    assert_eq!(
+        places,
+        [
+            ("conv-ended", "vendetta", "tests"),
+            ("conv-member", "vendetta", "member"),
+            ("conv-under", "vendetta", "under"),
+        ]
+    );
 }
