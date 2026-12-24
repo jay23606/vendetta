@@ -8,6 +8,7 @@
 
 mod app_delete;
 mod contained;
+mod contained_limits;
 mod coordinator;
 mod credentials;
 mod declared_resume;
@@ -540,24 +541,29 @@ impl StandIn {
         }
     }
 
+    /// Its hello, of `build`.
+    pub(crate) fn hello(&self, build: &str) -> LinkHello {
+        LinkHello {
+            worker_id: self.id.clone(),
+            token: self.token.clone(),
+            protocol: LINK_PROTOCOL,
+            version: "0".into(),
+            revision: None,
+            build: build.into(),
+            app_url: None,
+            master_harness: None,
+            master_logins: None,
+            plugins_state: None,
+        }
+    }
+
     /// Links it, answering the coordinator's channels with `answer`.
     pub(crate) fn link(&self, coordinator: &Coordinator, answer: Answer) -> Linked {
         let _entered = self.instance.enter();
         let mut socket = client::dial(&coordinator.direct, WAIT).unwrap();
         serve::send(
             &mut socket,
-            &Line::Other(Own::Hello(LinkHello {
-                worker_id: self.id.clone(),
-                token: self.token.clone(),
-                protocol: LINK_PROTOCOL,
-                version: "0".into(),
-                revision: None,
-                build: "stand-in".into(),
-                app_url: None,
-                master_harness: None,
-                master_logins: None,
-                plugins_state: None,
-            })),
+            &Line::Other(Own::Hello(self.hello("stand-in"))),
         )
         .unwrap();
         client::tick(&socket, Duration::from_millis(100)).unwrap();

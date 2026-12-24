@@ -453,6 +453,8 @@ pub struct Listed {
 
 /// The most of an agent's title a brief or notice has.
 const TITLE_CHARS: usize = 80;
+/// And of its provider and its state.
+const WORD_CHARS: usize = 20;
 
 /// An agent's title as the worker's own prompts name it: one line.
 fn title(listed: &Listed) -> Option<String> {
@@ -471,8 +473,8 @@ fn listing(members: &[Listed]) -> String {
             format!(
                 "- {} ({}, {} in {}{}): {}",
                 title(member).unwrap_or_else(|| "Untitled".into()),
-                member.provider,
-                member.state,
+                super::relay::line(&member.provider, WORD_CHARS),
+                super::relay::line(&member.state, WORD_CHARS),
                 project_name(&member.project),
                 if member.muted { ", muted" } else { "" },
                 member.key

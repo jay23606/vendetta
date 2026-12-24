@@ -9,7 +9,12 @@ use base64::Engine;
 use vendetta_coordinator::coordinator::policy::{CALLS, For};
 
 /// A host of `maker`'s, joined as `name`.
-fn made(coordinator: &Coordinator, maker: &StandIn, link: &Linked, name: &str) -> StandIn {
+pub(super) fn made(
+    coordinator: &Coordinator,
+    maker: &StandIn,
+    link: &Linked,
+    name: &str,
+) -> StandIn {
     let code = link
         .call(
             "coordinator_invite_for",
@@ -27,7 +32,7 @@ fn serve_all() -> Answer {
     Arc::new(|method, _| Ok(json!({"reached": method})))
 }
 
-fn key(worker: &str, session: &str) -> String {
+pub(super) fn key(worker: &str, session: &str) -> String {
     let inner = vendetta_protocol::conversation_key("boot", "claude", 7, "11", session);
     vendetta_protocol::worker_key(worker, &inner).unwrap()
 }
@@ -261,7 +266,7 @@ fn a_contained_workers_link_reaches_no_other_worker_and_changes_nothing_shared()
 }
 
 /// The four stores as the coordinator holds them: `(version, value)`.
-fn shared(coordinator: &Coordinator, store: &str) -> (u64, Value) {
+pub(super) fn shared(coordinator: &Coordinator, store: &str) -> (u64, Value) {
     let path = coordinator
         .world
         .run(vendetta_coordinator::coordinator::state_directory)
@@ -507,7 +512,7 @@ fn a_contained_workers_other_lines_reach_nothing_of_the_coordinators() {
 }
 
 /// Puts `agent`, on any worker, in `manager`'s team, as the owner does.
-fn put(coordinator: &Coordinator, link: &Linked, manager: &str, agent: &str) {
+pub(super) fn put(coordinator: &Coordinator, link: &Linked, manager: &str, agent: &str) {
     let (base, mut value) = shared(coordinator, "teams");
     let members = &mut value["managers"][manager]["members"];
     if !members.is_array() {
