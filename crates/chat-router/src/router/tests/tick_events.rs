@@ -245,6 +245,41 @@ fn a_restart_does_not_end_its_chat_while_the_new_agent_is_unlisted() {
     );
 }
 
+#[test]
+fn a_restarted_idle_agent_stopped_at_once_reads_exited() {
+    let (_directory, harness, mut router, inbox, far) = many_chats();
+    let key = router.state.topics[far].conversation_key.clone();
+    let old = router.state.topics[far].process_key.clone();
+    // Restarted, in the same state.
+    {
+        let mut harness = harness.lock();
+        let agent = harness
+            .agents
+            .iter_mut()
+            .find(|agent| agent["conversation_key"] == key.as_str())
+            .unwrap();
+        agent["process_key"] = json!("restarted-process");
+        agent["id"] = json!("restarted");
+        harness.ended.insert(old, "restarted");
+    }
+    inbox.push(vendetta_protocol::Event::Agents);
+    router.tick().unwrap();
+    // Then stopped.
+    let entry = unlist(&harness, &router, far);
+    {
+        let mut harness = harness.lock();
+        harness.history = vec![entry];
+        harness.ended.insert("restarted-process".into(), "stopped");
+    }
+    inbox.push(vendetta_protocol::Event::Agents);
+    router.tick().unwrap();
+    assert!(
+        router.state.topics[far].closed,
+        "{}",
+        router.state.topics[far].name
+    );
+}
+
 /// An exited chat renamed to `name` is put first once, then never again
 /// until the next rename, whatever its platform makes of the name.
 fn exited_rename_settles(name: &str, discord: bool) {

@@ -105,7 +105,7 @@ impl Router {
     }
 
     /// Chats whose agent's listed state differs from what the chat last
-    /// showed, or that list a question the chat has not shown, and chats
+    /// showed, or that another process now runs, as after a restart, or that list a question the chat has not shown, and chats
     /// whose open question another step saw first. A question the bridge
     /// shows before the listing does keeps its chat out. An unknown state passes on its own grace, and a
     /// chat waiting on a fence syncs once it settles.
@@ -125,7 +125,8 @@ impl Router {
                     && (self.unannounced.contains(&topic.conversation_key)
                         || agents.iter().any(|agent| {
                             agent.conversation_key == topic.conversation_key
-                                && ((agent.question_pending && !topic.question_pending)
+                                && (topic.process_key != agent.process_key
+                                    || (agent.question_pending && !topic.question_pending)
                                     || (agent.state != AgentState::Unknown
                                         && topic.state != Some(agent.state))
                                     // An approval the owner answered shows its end at once.
