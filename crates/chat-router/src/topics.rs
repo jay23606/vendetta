@@ -708,7 +708,7 @@ impl Router {
             topic.destination.as_ref() == Some(destination)
                 && topic.pending.is_none()
                 && (topic.deleted
-                    || (!self.held_prompts.contains_key(key)
+                    || (!self.held_in_memory(key)
                         && !self.state.holds_input(key)
                         && self
                             .control

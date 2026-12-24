@@ -413,15 +413,7 @@ fn a_chat_bound_while_starting_keeps_its_launch_until_ready() {
         state.opened_for(&agent("proc-2", "conv-2", "%10")),
         crate::Opened::Bind(_)
     ));
-    // Until its conversation is named, its pane finds it.
-    assert!(matches!(
-        state.opened_for(&agent("other", "other", "%9")),
-        crate::Opened::Bind(_)
-    ));
-    // Once it is, a second process in that pane takes no chat.
-    let mut launch = state.launch_of(&topic).cloned().unwrap();
-    launch.conversation_key = Some("conv-2".into());
-    state.set_launch(&topic, Some(launch)).unwrap();
+    // A second process in its pane takes no chat from the launched one.
     assert_eq!(
         state.opened_for(&agent("child", "child", "%9")),
         crate::Opened::None

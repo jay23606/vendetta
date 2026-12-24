@@ -282,14 +282,10 @@ impl State {
                     .conversation_key
                     .as_deref()
                     .is_some_and(|key| key == agent.conversation_key);
-            // A chat bound to this launch takes no other agent for sharing
-            // its pane, and one still showing the conversation before takes
-            // one only until the new conversation is named.
-            let shown = self.conversation_keys.get(&meta.id);
-            let open =
-                !launch.bound(shown) && (shown.is_none() || launch.conversation_key.is_none());
+            // A bound chat takes no other agent for sharing its pane: only
+            // the launched process, as after a Retry.
             let by_pane = match (&launch.server_key, &launch.pane) {
-                (Some(server), Some(pane)) if open => {
+                (Some(server), Some(pane)) if !self.conversation_keys.contains_key(&meta.id) => {
                     agent.server_key.as_deref() == Some(server.as_str()) && agent.pane == *pane
                 }
                 _ => false,
