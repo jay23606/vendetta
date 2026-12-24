@@ -1,7 +1,7 @@
 ---
 title: "Plugins"
 description: "A plugin is a separate program that the worker starts, keeps running, and stops with itself."
-lastUpdated: 2026-12-23
+lastUpdated: 2026-12-24
 lead: false
 ---
 
@@ -559,7 +559,7 @@ waits while it starts; once the worker is stopping, a call fails at once instead
 
 A plugin's stderr goes to the worker's log,
 `~/.local/state/vendetta/notifications/worker.log`, which each `notify start` empties,
-or to the journal under a service manager.
+or to the journal under systemd.
 
 Plugins run on your host as you, unsandboxed, with your permissions. Enable only programs you
 trust. To install one someone published, see [Installing one](#installing-one).

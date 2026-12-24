@@ -144,7 +144,8 @@ key, or link; `vendetta agent info KEY` then shows its model, context, and cost,
 
 - The worker logs each message the owner sends as `messaging_delivery` lines, with ids
   and fixed codes, never content: `journalctl --user -u vendetta-notify -o cat | grep
-  messaging_delivery`.
+  messaging_delivery`, on a Mac `grep -h messaging_delivery
+  ~/.local/state/vendetta/notifications/worker.log*`.
 - `event` says how far it got (`received`, `dispatching`, `accepted`, `rejected`,
   `unconfirmed`, …); a `rejected` line's `reason` says why, and `cause` what failed
   underneath. The [delivery log reference](https://docs.vendetta.sh/running/delivery-log/)
