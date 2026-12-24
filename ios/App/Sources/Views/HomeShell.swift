@@ -425,8 +425,16 @@ extension AppModel {
     func standTab() {
         guard tab != shownTab.place, !acts(tab) else { return }
         let bar = barPlaces()
-        let instead = bar.contains(tab) || bar.count < BarLayout.most ? nil : bar.last { $0 != .more }
-        shownTab = ShownTab(place: tab, id: instead ?? tab)
+        let id: HomeTabID
+        if bar.contains(tab) {
+            id = tab
+        } else if !bar.contains(shownTab.place) {
+            // From one off the bar to another: the same tab, showing the next.
+            id = shownTab.id
+        } else {
+            id = bar.count < BarLayout.most ? tab : bar.last { $0 != .more } ?? tab
+        }
+        shownTab = ShownTab(place: tab, id: id)
     }
 
     /// The phone's tabs: the bar's places with the one shown, each with its identity.
@@ -581,7 +589,7 @@ extension AppModel {
             // Tasks opens in its list, not its calendar.
             UserDefaults.standard.set(false, forKey: "tasksCalendar")
             if wide { show(.tasks) } else { morePath.append(.tasks) }
-        case .voice: startVoiceMode(topic: homeListing.tree().master?.id)
+        case .voice: startVoiceMode(topic: listing.tree().master?.id)
         case .pins:
             tab = .inbox
             path = []

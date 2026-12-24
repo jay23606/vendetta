@@ -263,15 +263,20 @@ extension AppModel {
         return false
     }
 
-    /// The project's screen follows its new name.
+    /// The project's screens follow its new name.
     func renamedProject(from old: String, to new: String) {
-        if wide {
-            if selection == .project(old) { selection = .project(new) }
-        } else {
-            let renamed = { (route: Route) in route == .project(old) ? Route.project(new) : route }
-            path = path.map(renamed)
-            stacks = stacks.mapValues { $0.map(renamed) }
+        let renamed = { (route: Route) -> Route in
+            switch route {
+            case .project(old): .project(new)
+            case .projectTasks(old): .projectTasks(new)
+            case .projectSchedules(old): .projectSchedules(new)
+            default: route
+            }
         }
+        selection = selection.map(renamed)
+        widened = widened.map(renamed)
+        path = path.map(renamed)
+        stacks = stacks.mapValues { $0.map(renamed) }
     }
 
     /// The `create` argument a new agent's photos and voice notes go in, as a send's attachments.

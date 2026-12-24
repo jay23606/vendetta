@@ -5164,6 +5164,15 @@ extension AppModelTests {
         model.tab = .schedules
         XCTAssertEqual(places(), [.schedules, .history, .plugin("p/q"), .inbox, .more])
         XCTAssertEqual(ids(), places())
+        // From one off the bar straight to another, the tab stays and shows the next.
+        model.bar = BarLayout(stored: "pins,schedules,history,settings,more")
+        model.tab = .settings
+        model.bar.remove(.settings)
+        model.bar.add(.plugin("p/q"))
+        model.tab = .inbox
+        XCTAssertEqual(places(), [.pins, .schedules, .history, .inbox, .more])
+        XCTAssertEqual(model.shownTab, ShownTab(place: .inbox, id: .settings))
+        XCTAssertEqual(ids(), [.pins, .schedules, .history, .settings, .more])
     }
 
     /// A screen open on a tab follows the window as it widens, and is on its tab again as it narrows.
@@ -5172,8 +5181,8 @@ extension AppModelTests {
         model.tab = .tasks
         model.push(.project("shop"))
         XCTAssertEqual(model.onScreen, .project("shop"))
-        model.renamedProject(from: "shop", to: "store")
         model.wide = true
+        model.renamedProject(from: "shop", to: "store")
         XCTAssertEqual(model.selection, .project("store"))
         model.wide = false
         XCTAssertEqual(model.tab, .tasks)

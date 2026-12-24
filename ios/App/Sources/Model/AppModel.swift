@@ -330,11 +330,11 @@ final class AppModel {
     /// What the owner is looking at, in the active layout.
     var current: Route? { wide ? selection : path.last }
     /// The screen open on the phone's tab, over its first.
-    private var onTab: Route? { tab == .inbox ? path.last : stacks[tab]?.last }
+    private var onTab: Route? { shownTab.place == .inbox ? path.last : stacks[shownTab.place]?.last }
     /// The screen shown, whichever tab it stands on; nil on a tab's first.
     var onScreen: Route? { wide ? selection : onTab }
     /// What stood open on the tab as the window widened.
-    @ObservationIgnored private var widened: Route?
+    @ObservationIgnored var widened: Route?
 
     /// Where the owner is: the tab, and what stands open on each.
     struct Place: Equatable {

@@ -192,6 +192,7 @@ extension AppModel {
         link = .idle
         path = []
         stacks = [:]
+        homeCovered = false
         selection = nil
         tab = startTab()
         UNUserNotificationCenter.current().setBadgeCount(0)

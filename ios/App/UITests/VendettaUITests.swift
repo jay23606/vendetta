@@ -1191,6 +1191,7 @@ final class VendettaUITests: XCTestCase {
         calendar.tap()
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Calendar"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["task-new"].isHittable, "the calendar is drawn, not a blank screen")
         XCTAssertTrue(app.tabBars.buttons["Inbox"].exists)
         app.tabBars.buttons["Pins"].tap()
         XCTAssertTrue(app.navigationBars["Pinned projects"].waitForExistence(timeout: 5))
