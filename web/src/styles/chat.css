@@ -788,9 +788,6 @@ button.thinking__label {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.tool-field.is-code .tool-field__value {
-  font-family: var(--font-mono);
-}
 .tool-field__prose,
 .tool-field__code {
   max-height: 320px;

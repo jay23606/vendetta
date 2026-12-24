@@ -10,12 +10,16 @@ export function ToolInput({ fields }: { fields: Wire.ToolField[] }) {
       {fields.map((field, index) => (
         <div
           key={index}
-          className={cx("tool-field", field.short && "is-short", field.style === "code" && "is-code")}
+          className={cx("tool-field", field.short && "is-short")}
           style={{ marginInlineStart: (field.depth ?? 0) * 12 }}
         >
           {field.label && <span className="tool-field__label">{field.label}</span>}
           {!field.text ? null : field.short ? (
-            <span className="tool-field__value">{field.text}</span>
+            field.style === "code" ? (
+              <code className="tool-field__value">{field.text}</code>
+            ) : (
+              <span className="tool-field__value">{field.text}</span>
+            )
           ) : field.style === "prose" ? (
             <div className="tool-field__prose">
               <Markdown text={field.text} />
