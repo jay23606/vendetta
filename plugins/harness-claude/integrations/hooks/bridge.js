@@ -691,7 +691,12 @@ export class NativeBridge {
   // so ordinary running tools allow it; questions and permission checks do not.
   canSubmit() {
     const blocking = [...this.tools.values()].some(t => t.tool === 'AskUserQuestion' || t.checking);
-    return !this.suspended && !this.pending && !this.dialog && this.activePrompts === 0 && !blocking && !this.asking() && (this.state === 'idle' || this.state === 'running');
+    return !this.suspended && !this.pending && !this.dialog && !blocking && !this.asking() && (this.state === 'idle' || this.state === 'running');
+  }
+  // What is sent now is held: a turn runs, or another prompt (a background
+  // task's end, one typed) is entering Claude and may start one.
+  holds() {
+    return this.activePrompts > 0 || (this.currentTurn !== null && this.state === 'running');
   }
   // A permission dialog, the main loop's or a subagent's, holds the session
   // until the owner answers it, there or from Vendetta. Claude tells only when one
@@ -1329,11 +1334,11 @@ export class NativeBridge {
     // A panel or dialog someone opened in Claude's terminal holds its keys,
     // and Claude would keep the prompt queued behind it: told as a dialog,
     // the prompt refused, so the worker can close a panel or the owner answer.
-    if (this.currentTurn === null) {
+    if (this.currentTurn === null && !this.holds()) {
       this.pending = command;
       const covered = await this.covered(api);
       if (this.pending === command) this.pending = null;
-      if (command.session_id !== this.session || this.suspended || socket !== this.socket || !this.canSubmit()) return this.settle(api, command, 'rejected', socket);
+      if (command.session_id !== this.session || this.suspended || socket !== this.socket || !this.canSubmit() || (command.require_idle && this.shownState() !== 'idle')) return this.settle(api, command, 'rejected', socket);
       if (covered) {
         this.openDialog(api, `covered:${command.id}`, { options: [] });
         return this.settle(api, command, 'terminal', socket);
@@ -1348,7 +1353,7 @@ export class NativeBridge {
       this.named !== this.session && this.renamed !== this.session ? command.naming.from : null;
     // Prompts sent while a fresh session is named wait with its first.
     if (this.naming) return this.hold(api, command, socket, false);
-    if (this.currentTurn !== null && this.state === 'running')
+    if (this.holds())
       return from ? this.holdNamed(api, command, socket, from) : this.hold(api, command, socket);
     if (!unnamed && this.named !== this.session && (from || this.firstNamed !== this.session)) {
       this.pending = command;
@@ -1357,7 +1362,7 @@ export class NativeBridge {
       if (this.pending === command) this.pending = null;
       // The guards above, again after the wait.
       if (command.session_id !== this.session || this.suspended || socket !== this.socket || !this.canSubmit() || (command.require_idle && this.shownState() !== 'idle')) return this.settle(api, command, 'rejected', socket);
-      if (this.currentTurn !== null && this.state === 'running')
+      if (this.holds())
         return from ? this.holdNamed(api, command, socket, from) : this.hold(api, command, socket);
       if (turns === 0 || (from && Number.isSafeInteger(turns))) return this.nameFirst(api, command, socket, from ?? command.text, turns);
     }
@@ -1370,7 +1375,7 @@ export class NativeBridge {
       await this.remind(api);
       if (this.pending === command) this.pending = null;
       if (command.session_id !== this.session || this.suspended || socket !== this.socket || !this.canSubmit() || (command.require_idle && this.shownState() !== 'idle')) return this.settle(api, command, 'rejected', socket);
-      if (this.currentTurn !== null && this.state === 'running') return this.hold(api, command, socket);
+      if (this.holds()) return this.hold(api, command, socket);
     }
     const before = { state: this.state, epoch: this.epoch, activity: this.activity };
     // No await between the final identity/readiness guard and native dispatch.
@@ -1526,7 +1531,7 @@ export class NativeBridge {
       // Vendetta reloads the plugin of what the admin shares.
       const known = name === 'reload-plugins' || (await api.command.list()).some(entry => entry.name === name);
       if (known && this.pending === command && command.session_id === this.session && !this.suspended) {
-        if (this.command || (this.currentTurn !== null && this.state === 'running')) {
+        if (this.command || this.holds()) {
           this.pending = null;
           await this.hold(api, command, socket);
           return;
@@ -1791,7 +1796,8 @@ export class NativeBridge {
   // stays held until their turn ends; then it runs, and what is behind it stays
   // held until it is over (startCommand).
   async flushHeld(api) {
-    if (this.command || this.flushing || this.currentTurn !== null) return;
+    // A prompt entering flushes them once it is in or refused (register.js).
+    if (this.command || this.flushing || this.currentTurn !== null || this.activePrompts > 0) return;
     let behind = false;
     const first = (prompt, i, all) => {
       const at = all.findIndex(({ text }) => slashCommand(text));

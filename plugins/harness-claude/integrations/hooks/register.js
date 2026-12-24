@@ -179,8 +179,13 @@ export const register = on => {
       }
       return result;
     } catch (error) { bridge.activity++; bridge.state = 'unknown'; void bridge.publish(api); throw error; }
-    // Submittable again once no prompt is entering: told now, not at the next heartbeat.
-    finally { bridge.activePrompts--; void bridge.publish(api); }
+    // What was sent meanwhile is held: it goes now, unless a turn took it over or
+    // the session is still being named from it.
+    finally {
+      bridge.activePrompts--;
+      if (!bridge.naming) void bridge.flushHeld(api);
+      void bridge.publish(api);
+    }
   });
   on('turn.start', async ($, e, next) => {
     // A subagent's run is not the main loop's turn, which its end must close;

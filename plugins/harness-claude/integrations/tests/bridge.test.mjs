@@ -757,14 +757,14 @@ test('a root question dialog is input even when drawn with reordered keys after 
   }
 });
 
-test('a running tool takes queued prompts once its check allows it, and a prompt once entered, without waiting for a heartbeat', { timeout: 2000 }, async () => {
+test('a prompt entering takes others, and a running tool once its check allows it, without waiting for a heartbeat', { timeout: 2000 }, async () => {
   const harness = await nativeHookHarness();
   const local = deferred();
   let call;
   try {
     const entered = deferred();
     const entering = harness.invoke('prompt.submit', { text: 'run', origin: { kind: 'user' } }, () => entered.promise);
-    await harness.stateWhere(state => state.state === 'running' && !state.can_submit);
+    await harness.stateWhere(state => state.state === 'running' && state.can_submit);
     entered.resolve({ text: 'run' });
     await entering;
     assert.equal(harness.states.at(-1).can_submit, true);
@@ -2110,6 +2110,63 @@ test('prompts held when the turn ends without a tool result run next, once, and 
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(harness.deliveries.map(({ id, state }) => [id[0], state]), [['1', 'read'], ['2', 'read'], ['3', 'read']]);
   } finally { await harness.close(); }
+});
+
+// Another prompt (a background task's end, one typed) on its way into Claude:
+// `enter` lets it in, `result` what Claude made of it.
+const entering = async harness => {
+  const gate = deferred();
+  const entered = harness.invoke('prompt.submit', { text: 'a task ended' }, () => gate.promise);
+  await harness.stateWhere(state => state.state === 'running');
+  return { enter: result => { gate.resolve(result); return entered; } };
+};
+
+test('a prompt sent while another enters is held, never refused, and goes once', { timeout: 4000 }, async () => {
+  for (const turn of [true, false]) {
+    const harness = await nativeHookHarness();
+    try {
+      const submitted = [];
+      harness.$.prompt.submit = async ({ text }) => { submitted.push(text); return { text }; };
+      const other = await entering(harness);
+      assert.equal(harness.states.at(-1).can_submit, true);
+      harness.poll({ id: commandId, session_id: 'session', op: 'submit', text: 'Done' });
+      assert.equal((await harness.settled.promise).status, 'accepted');
+      assert.deepEqual(submitted, []);
+      assert.deepEqual(harness.store.get('held').value.map(({ text }) => text), ['Done']);
+      // Let in, or refused with no turn to end: it goes either way.
+      await other.enter(turn ? { text: 'a task ended' } : { drop: 'refused' });
+      await settle();
+      assert.deepEqual(submitted, ['Done']);
+      assert.deepEqual(harness.store.get('held').value, []);
+      assert.deepEqual(harness.deliveries.map(({ state }) => state), ['read']);
+    } finally { await harness.close(); }
+  }
+});
+
+test('a prompt overtaken by another while the screen is looked at is held', async () => {
+  const { bridge, $, calls } = fixture();
+  const submitted = [];
+  $.held = heldStore();
+  $.prompt.submit = async ({ text }) => { submitted.push(text); return { text }; };
+  const looked = deferred();
+  bridge.covered = () => looked.promise;
+  const sent = bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: 'Done' }, bridge.socket);
+  await settle();
+  bridge.activePrompts++; bridge.state = 'running';
+  looked.resolve(false);
+  await sent;
+  assert.equal(calls.find(call => call.url.endsWith('/settle')).body.status, 'accepted');
+  assert.deepEqual(submitted, []);
+  assert.deepEqual((await $.held.get()).value.map(({ text }) => text), ['Done']);
+});
+
+test('a prompt that must find Claude idle is refused while another enters', async () => {
+  const { bridge, $, calls } = fixture();
+  $.held = heldStore();
+  bridge.activePrompts++; bridge.state = 'running';
+  await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: 'Done', require_idle: true }, bridge.socket);
+  assert.equal(calls.at(-1).body.status, 'rejected');
+  assert.deepEqual((await $.held.get()).value, []);
 });
 
 test('held prompts Claude refuses as the turn ends, as after Escape, are dropped, never sent again', { timeout: 2000 }, async () => {
