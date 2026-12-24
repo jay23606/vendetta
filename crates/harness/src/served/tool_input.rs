@@ -9,28 +9,34 @@ const SHORT_CHARS: usize = 100;
 /// Objects and arrays deeper than this read as JSON.
 const MAX_DEPTH: u32 = 6;
 
-/// Arguments holding code, a command or a path, by name without `_` and case.
+/// Arguments naming the file a call works on, by name without `_` and case, as the
+/// harnesses' tools have them.
+const PATHS: &[&str] = &["filepath", "notebookpath", "path", "targetfile"];
+/// A file's contents, when a path stands beside them.
+const CONTENT: &[&str] = &["codecontent", "content", "filetext"];
+/// What an edit replaces, and what it puts there: shown in that order.
+const OLD: &[&str] = &["oldstr", "oldstring", "oldtext", "target", "targetcontent"];
+const NEW: &[&str] = &[
+    "newstr",
+    "newstring",
+    "newtext",
+    "replacement",
+    "replacementcontent",
+];
+/// Arguments that are a command, also when given as its words.
+const COMMANDS: &[&str] = &["cmd", "command", "commandline"];
+/// Other code and paths.
 const CODE: &[&str] = &[
     "args",
     "argv",
-    "cmd",
     "code",
-    "command",
     "cwd",
     "diff",
     "expression",
-    "filepath",
-    "filetext",
     "function",
     "glob",
     "js",
-    "newstr",
-    "newstring",
-    "notebookpath",
-    "oldstr",
-    "oldstring",
     "patch",
-    "path",
     "paths",
     "pattern",
     "regex",
@@ -41,20 +47,8 @@ const CODE: &[&str] = &[
     "urls",
     "workdir",
 ];
-/// Those that stand on their own lines however short.
-const BLOCKS: &[&str] = &[
-    "cmd",
-    "code",
-    "command",
-    "diff",
-    "filetext",
-    "newstr",
-    "newstring",
-    "oldstr",
-    "oldstring",
-    "patch",
-    "script",
-];
+/// Code that stands on its own lines however short, as commands and edits do.
+const BLOCKS: &[&str] = &["code", "codecontent", "diff", "filetext", "patch", "script"];
 /// Arguments holding words for someone to read.
 const PROSE: &[&str] = &[
     "activeform",
@@ -99,10 +93,7 @@ pub(crate) fn input_fields(input: &Value) -> (Vec<ToolField>, bool) {
 }
 
 fn object(map: &Map<String, Value>, depth: u32, fields: &mut Vec<ToolField>) {
-    // A file's contents, not words about it.
-    let file = map
-        .keys()
-        .any(|key| matches!(plain(key).as_str(), "path" | "filepath" | "notebookpath"));
+    let file = map.keys().any(|key| PATHS.contains(&plain(key).as_str()));
     let mut entries: Vec<(u8, Vec<ToolField>)> = map
         .iter()
         .map(|(name, value)| {
@@ -111,7 +102,7 @@ fn object(map: &Map<String, Value>, depth: u32, fields: &mut Vec<ToolField>) {
             let rank = match own.first() {
                 Some(first) if first.short => 0,
                 // What is replaced reads before what replaces it.
-                _ if matches!(plain(name).as_str(), "newstr" | "newstring") => 2,
+                _ if NEW.contains(&plain(name).as_str()) => 2,
                 _ => 1,
             };
             (rank, own)
@@ -143,20 +134,19 @@ fn entry(name: &str, value: &Value, file: bool, depth: u32, fields: &mut Vec<Too
     }
 }
 
-/// An array of one-line strings or numbers reads as one field; any other item by
-/// item, each numbered.
+/// A command's words read as typed, and an array of one-line strings or numbers
+/// as one field; any other item by item, each numbered.
 fn array(name: &str, items: &[Value], depth: u32, fields: &mut Vec<ToolField>) {
+    let typed = COMMANDS.contains(&plain(name).as_str());
     let lines: Option<Vec<String>> = items
         .iter()
         .map(|item| match item {
-            Value::String(text) if !text.contains('\n') => Some(text.clone()),
+            Value::String(text) if typed || !text.contains('\n') => Some(text.clone()),
             Value::Number(_) | Value::Bool(_) => Some(item.to_string()),
             _ => None,
         })
         .collect();
     if let Some(lines) = lines {
-        // A command given as its words reads as typed.
-        let typed = matches!(plain(name).as_str(), "command" | "cmd");
         let text = lines.join(if typed { " " } else { "\n" });
         fields.push(string(name, &text, false, depth));
         return;
@@ -180,20 +170,23 @@ fn string(name: &str, text: &str, file: bool, depth: u32) -> ToolField {
         return field(name, "\"\"".to_owned(), FieldStyle::Code, true, depth);
     }
     let lines = text.contains('\n');
+    let fits = !lines && text.chars().count() <= SHORT_CHARS;
     let named = |names: &[&str]| names.contains(&key.as_str());
-    let style = if named(CODE) || (file && key == "content" && lines) {
+    let block = named(COMMANDS) || named(OLD) || named(NEW) || named(BLOCKS);
+    let code = block || named(PATHS) || named(CODE) || (file && named(CONTENT));
+    let style = if code {
         FieldStyle::Code
     } else if named(PROSE) || key == "content" {
         FieldStyle::Prose
-    // Unnamed: several lines keep their layout, one word like a path keeps its letters.
-    } else if lines || (!text.contains(char::is_whitespace) && text.contains(['/', '\\', '_', '.']))
+    // Unnamed: only a few words read as such. Anything else is shown as written,
+    // never as Markdown: several lines, a long one, or one word like a path.
+    } else if !fits || (!text.contains(char::is_whitespace) && text.contains(['/', '\\', '_', '.']))
     {
         FieldStyle::Code
     } else {
         FieldStyle::Prose
     };
-    let short = !lines && !named(BLOCKS) && text.chars().count() <= SHORT_CHARS;
-    field(name, text.to_owned(), style, short, depth)
+    field(name, text.to_owned(), style, fits && !block, depth)
 }
 
 fn json(name: &str, value: &Value, depth: u32) -> ToolField {
@@ -218,6 +211,15 @@ fn field(label: &str, text: String, style: FieldStyle, short: bool, depth: u32) 
     }
 }
 
+/// A character's bytes of the cap: a control character is written as `\u00XX`.
+fn cost(c: char) -> usize {
+    if c.is_control() && !matches!(c, '\n' | '\r' | '\t') {
+        6
+    } else {
+        c.len_utf8()
+    }
+}
+
 /// The fields within the count and byte caps: the first whole, the one crossing
 /// them cut, the rest left out.
 fn bounded(mut fields: Vec<ToolField>) -> (Vec<ToolField>, bool) {
@@ -229,11 +231,12 @@ fn bounded(mut fields: Vec<ToolField>) -> (Vec<ToolField>, bool) {
         let Some(room) = left.checked_sub(field.label.len()) else {
             break;
         };
-        if field.text.len() > room {
-            let mut end = room;
-            while !field.text.is_char_boundary(end) {
-                end -= 1;
-            }
+        let mut used = 0;
+        let over = field.text.char_indices().find(|(_, c)| {
+            used += cost(*c);
+            used > room
+        });
+        if let Some((end, _)) = over {
             field.text.truncate(end);
             truncated = true;
             // An emptied value would read as a header.
@@ -242,7 +245,7 @@ fn bounded(mut fields: Vec<ToolField>) -> (Vec<ToolField>, bool) {
             }
             break;
         }
-        left = room - field.text.len();
+        left = room - used;
         kept += 1;
     }
     truncated |= kept < fields.len();
@@ -314,6 +317,40 @@ mod tests {
                 "0 where code short: src/a.rs"
             ]
         );
+    }
+
+    #[test]
+    fn other_harnesses_names_read_as_code_and_only_named_words_as_markdown() {
+        assert_eq!(
+            read(json!({"CommandLine": "cargo test"})),
+            ["0 CommandLine code: cargo test"]
+        );
+        assert_eq!(
+            read(json!({"command": ["bash", "-lc", "cd web\nbun test"]})),
+            ["0 command code: bash -lc cd web\nbun test"]
+        );
+        assert_eq!(
+            read(json!({"TargetFile": "/a.py", "Content": "__init__\n"})),
+            [
+                "0 Content code short: __init__",
+                "0 TargetFile code short: /a.py"
+            ]
+        );
+        assert_eq!(
+            read(json!({"Replacement": "b", "Target": "a"})),
+            ["0 Target code: a", "0 Replacement code: b"]
+        );
+        let query = "select * from a ".repeat(10);
+        assert_eq!(
+            read(json!({"query": query})),
+            [format!("0 query code: {query}")]
+        );
+    }
+
+    #[test]
+    fn control_characters_count_as_their_escapes() {
+        let (fields, cut) = input_fields(&json!({"content": "\u{1}".repeat(DETAIL_INPUT_BYTES)}));
+        assert!(cut && serde_json::to_string(&fields).unwrap().len() < DETAIL_INPUT_BYTES + 200);
     }
 
     #[test]

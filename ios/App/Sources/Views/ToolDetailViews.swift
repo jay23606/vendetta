@@ -236,12 +236,13 @@ struct ToolDetailCard: View {
         .padding(.vertical, 6)
         .accessibilityIdentifier("tool-detail-status-\(detail.status.rawValue)")
         Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline)
-        ToolInputBlock(fields: detail.input, cut: detail.input_truncated == true)
+        let given = !detail.input.isEmpty || detail.input_truncated == true
+        if given { ToolInputBlock(fields: detail.input, cut: detail.input_truncated == true) }
         if let output = detail.output, !output.isEmpty {
-            Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline)
+            if given { Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline) }
             self.output(output, cut: detail.output_truncated == true)
         } else if detail.status == .running {
-            Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline)
+            if given { Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline) }
             Text("No output yet").font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).padding(8)
         }
     }
@@ -321,6 +322,8 @@ struct ToolInputBlock: View {
         let value = Group {
             if field.style == .prose {
                 MarkdownView(text: field.text)
+                    .textSelection(.enabled)
+                    .environment(\.selectableText, true)
             } else {
                 Text(field.text)
                     .font(scale.font)
