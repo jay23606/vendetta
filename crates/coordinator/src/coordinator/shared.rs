@@ -7,13 +7,14 @@
 //! worker's first link folds in what it held alone (`shared_merge`). Every
 //! link hears each store whole at its welcome and whenever its version rises.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
     sync::Mutex,
+    time::{Duration, Instant},
 };
 use vendetta_agents::agents::shared::{MUTES, ORDER, PINS, Shared, TEAMS};
 use vendetta_agents::agents::{mutes::Mutes, order::Order, pins::Pins, teams::Teams};
@@ -33,6 +34,29 @@ enum Whose<'a> {
     /// A contained worker's, of its own agents alone, with the managers whose
     /// teams it is joining now.
     Made(&'a [String]),
+}
+
+/// How many changes a contained worker makes at once, and one more each
+/// [`CHANGE_EVERY`]: each has the others make theirs again on the new copy.
+const CHANGES: u32 = 120;
+const CHANGE_EVERY: Duration = Duration::from_millis(500);
+
+/// When a contained worker has all its [`CHANGES`] back.
+#[derive(Default)]
+struct Spent(Option<Instant>);
+
+impl Spent {
+    /// How long until it may make one more: none when it may now.
+    fn wait(&self, now: Instant) -> Option<Duration> {
+        let left = self.0?.saturating_duration_since(now);
+        (left + CHANGE_EVERY)
+            .checked_sub(CHANGE_EVERY * CHANGES)
+            .filter(|wait| !wait.is_zero())
+    }
+
+    fn spend(&mut self, now: Instant) {
+        self.0 = Some(self.0.unwrap_or(now).max(now) + CHANGE_EVERY);
+    }
 }
 
 struct One<T> {
@@ -169,6 +193,8 @@ pub struct Stores {
     pins: One<Pins>,
     /// The agents contained workers are starting for a team now.
     joining: Mutex<Vec<Start>>,
+    /// What each contained worker spent of its changes, held while it makes one.
+    spent: Mutex<HashMap<String, Spent>>,
 }
 
 struct Start {
@@ -210,11 +236,13 @@ impl Stores {
             order: One::open(state.join("order.json"))?,
             pins: One::open(state.join("pins.json"))?,
             joining: Mutex::default(),
+            spent: Mutex::default(),
         })
     }
 
     /// Contained worker `id` was removed, or left: nothing of its agents stays.
     pub fn drop_worker(&self, id: &str) -> Result<()> {
+        self.spent.lock().unwrap().remove(id);
         self.teams.drop_worker(id)?;
         self.mutes.drop_worker(id)?;
         self.order.drop_worker(id)?;
@@ -285,6 +313,40 @@ impl Stores {
                     one.joined = true;
                 }
             }
+        }
+        Ok(answer)
+    }
+
+    /// `shared_set` and `shared_merge` from contained worker `by`'s link: its
+    /// own agents' alone, and so many in a while. One over them is told when to
+    /// make it again.
+    pub fn serve_made(&self, by: &str, name: &str, method: &str, params: &Value) -> Result<Value> {
+        let mut spent = self.spent.lock().unwrap();
+        let spent = spent.entry(by.to_owned()).or_default();
+        if let Some(wait) = spent.wait(Instant::now()) {
+            let store = params["store"].as_str().unwrap_or_default();
+            let (_, version, value) = (0..self.versions().len())
+                .map(|index| self.whole(index))
+                .find(|(name, ..)| *name == store)
+                .with_context(|| format!("No store {store}"))?;
+            ensure!(
+                method == "shared_set",
+                "{}: worker {by} changes the {store} too often; try again in a moment",
+                vendetta_protocol::rpc::hosts::PROVISIONED_HOST
+            );
+            if params["base"] == version && params["value"] == value {
+                return Ok(json!({"version": version}));
+            }
+            let wait = wait.as_millis().max(1) as u64;
+            return Ok(
+                json!({"conflict": true, "version": version, "value": value, "wait_ms": wait}),
+            );
+        }
+        let answer = self.serve(by, name, None, method, params)?;
+        // One not taken, or that changes nothing, costs the others nothing.
+        let taken = answer["conflict"].is_null() && answer["refused"].is_null();
+        if taken && answer["version"] != params["base"] {
+            spent.spend(Instant::now());
         }
         Ok(answer)
     }

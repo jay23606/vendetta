@@ -21,7 +21,11 @@ use crate::agents::{
 use anyhow::{Result, bail};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, sync::Mutex, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 use vendetta_protocol::{rpc::coordinator::COORDINATOR_UNREACHABLE, worker_identity, worker_key};
 
 /// The stores the coordinator holds, by the name the link carries.
@@ -468,16 +472,30 @@ fn heard(store: &'static str) -> Option<(u64, Value)> {
 
 /// Changes `store` (`name` on the link): this worker's own file, or the
 /// coordinator's copy while it has joined one. `change` may run again, on a
-/// newer copy, when another worker's change came first.
+/// newer copy, when another worker's change came first. A made host's worker
+/// told to wait (docs/dev/hosts.md) does, and makes it then.
 pub fn update<T: Shared, R>(
     store: &Store<T>,
     name: &'static str,
+    change: impl FnMut(&mut T) -> Result<R>,
+) -> Result<R> {
+    update_within(store, name, CALL, change)
+}
+
+/// [`update`] that waits `patience` at most: none for a change its caller
+/// makes again later.
+pub fn update_within<T: Shared, R>(
+    store: &Store<T>,
+    name: &'static str,
+    patience: Duration,
     mut change: impl FnMut(&mut T) -> Result<R>,
 ) -> Result<R> {
     let Some(id) = vendetta_base::enrollment::worker_id() else {
         return store.update(change);
     };
-    for _ in 0..TRIES {
+    let until = Instant::now() + patience;
+    let mut tries = 0;
+    while tries < TRIES {
         let Some((base, copy)) = heard(name) else {
             bail!(
                 "{COORDINATOR_UNREACHABLE}: this worker has not heard its coordinator's {name} yet"
@@ -506,6 +524,11 @@ pub fn update<T: Shared, R>(
             // Another change came first: make this one again on its copy.
             let newer: T = serde_json::from_value(answer["value"].clone())?;
             received_as(store, name, &id, version, &newer);
+            match answer["wait_ms"].as_u64() {
+                Some(_) if Instant::now() >= until => break,
+                Some(wait) => std::thread::sleep(Duration::from_millis(wait.min(1000))),
+                None => tries += 1,
+            }
             continue;
         }
         received_as(store, name, &id, version, &shared);

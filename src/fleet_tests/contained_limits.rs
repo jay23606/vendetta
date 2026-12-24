@@ -491,3 +491,154 @@ fn the_owner_releases_a_contained_workers_agent_whatever_teams_and_names_it_has_
     let answer = named(&own);
     assert!(answer["refused"].is_null(), "{answer}");
 }
+
+#[test]
+fn a_contained_workers_changes_leave_room_for_the_others() {
+    timers(&[("COORDINATOR_POLL", "100"), ("AGENT_SCAN", "250")]);
+    let coordinator = Coordinator::start("");
+    let a = Worker::start("a", "icons = \"text\"\n");
+    let a_id = a.join(&coordinator, "a");
+    let lead = vendetta_protocol::worker_key(&a_id, &leads(&a)).unwrap();
+    let maker = StandIn::join(&coordinator, "maker");
+    let link_maker = maker.link(&coordinator, refuse_all());
+    let lab = made(&coordinator, &maker, &link_maker, "lab");
+    let link = lab.link(&coordinator, refuse_all());
+    let one = key(&lab.id, "one-0");
+    // A merge names no base, so nothing but the bound stops one.
+    let merge = |n: usize| {
+        let lead = key(&lab.id, &format!("lead-{}", n % 50));
+        let member = key(&lab.id, &format!("one-{}", n / 50 % 4));
+        let team = json!({"managers": {lead: {"members": [member]}}});
+        link.call("shared_merge", json!({"store": "teams", "value": team}))
+    };
+    let taken = (0..200).take_while(|n| merge(*n).is_ok()).count();
+    assert!((120..200).contains(&taken), "{taken} taken");
+    refused("one more", merge(taken));
+    link_maker
+        .call(
+            "shared_merge",
+            json!({"store": "mutes", "value": [key(&maker.id, "m")]}),
+        )
+        .unwrap();
+    // A change from the newest copy hears when to make it again.
+    let mutes = |change: &dyn Fn(&mut Vec<Value>)| {
+        let (base, mut value) = shared(&coordinator, "mutes");
+        change(value.as_array_mut().unwrap());
+        let set = json!({"store": "mutes", "base": base, "value": value});
+        link.call("shared_set", set).unwrap()
+    };
+    let waits = |answer: &Value| answer["wait_ms"].as_u64();
+    let answer = wait(
+        || "it is never told to wait".into(),
+        || {
+            let answer = mutes(&|mutes| {
+                match mutes.iter().position(|mute| *mute == json!(one)) {
+                    Some(at) => drop(mutes.remove(at)),
+                    None => mutes.push(json!(one)),
+                };
+            });
+            waits(&answer).is_some().then_some(answer)
+        },
+    );
+    assert_eq!(answer["conflict"], true, "{answer:.300}");
+    assert!(
+        (1..=1000).contains(&waits(&answer).unwrap()),
+        "{answer:.300}"
+    );
+    // One that changes nothing is taken all the same.
+    assert_eq!(waits(&mutes(&|_| ())), None);
+
+    // While it goes on as fast as it can, the owner's change lands.
+    put(&coordinator, &link_maker, &lead, &one);
+    let stop = AtomicBool::new(false);
+    thread::scope(|scope| {
+        for from in 0..4 {
+            let (merge, stop) = (&merge, &stop);
+            scope.spawn(move || {
+                let mut n = from * 31;
+                while !stop.load(Ordering::Acquire) {
+                    let _ = merge(n);
+                    n += 1;
+                }
+            });
+        }
+        // Heard first, then made at the first try.
+        let there = || {
+            let listed = a.call("teams", json!({}));
+            listed.to_string().contains(&one).then_some(())
+        };
+        let heard = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            wait(|| "a does not hear of its member".into(), there)
+        }));
+        let released = a.try_owner(
+            "release_agents",
+            json!({"agents": [one], "manager": leads_of(&lead)}),
+        );
+        stop.store(true, Ordering::Release);
+        heard.unwrap();
+        released.unwrap();
+    });
+}
+
+/// A wrapped key as its own worker has it.
+fn leads_of(key: &str) -> &str {
+    vendetta_protocol::worker_identity(key).unwrap().1
+}
+
+#[test]
+fn a_contained_workers_own_changes_over_the_bound_are_made_later_and_none_is_lost() {
+    timers(&[("COORDINATOR_POLL", "100"), ("AGENT_SCAN", "250")]);
+    let coordinator = Coordinator::start("");
+    let maker = StandIn::join(&coordinator, "maker");
+    let link_maker = maker.link(&coordinator, refuse_all());
+    let code = link_maker
+        .call(
+            "coordinator_invite_for",
+            json!({"name": "lab", "provisioned_by": maker.id}),
+        )
+        .unwrap();
+    let lab = Worker::start("lab", "icons = \"text\"\n");
+    let code = code["code"].as_str().unwrap();
+    (lab.0.enroll(&coordinator.url, code, Some("lab"), &[])).unwrap();
+    let id = lab.0.linked_to(&coordinator.world, "lab");
+    let agents: Vec<String> = (0..130)
+        .map(|n| {
+            vendetta_protocol::conversation_key("boot", "claude", 7, "11", &format!("own-{n}"))
+        })
+        .collect();
+    let mute = |agent: &String| {
+        lab.0.run(|| {
+            vendetta_agents::agents::mutes::update(|mutes| {
+                vendetta_agents::agents::mutes::set(mutes, std::slice::from_ref(agent), true)
+            })
+        })
+    };
+    wait(
+        || "it does not hear the mutes".into(),
+        || mute(&agents[0]).ok(),
+    );
+    // One after another until it is told to wait, then four at once: each waits
+    // its turn. A listing's change does not, and is made at a later one.
+    for agent in &agents[1..126] {
+        mute(agent).unwrap();
+    }
+    let started = Instant::now();
+    let now = lab.0.run(|| {
+        vendetta_agents::agents::mutes::update_now(|mutes| {
+            vendetta_agents::agents::mutes::set(mutes, &["late".to_owned()], true)
+        })
+    });
+    assert!(format!("{:#}", now.unwrap_err()).contains("shared_conflict"));
+    assert!(started.elapsed() < Duration::from_millis(400));
+    thread::scope(|scope| {
+        for agent in &agents[126..] {
+            let mute = &mute;
+            scope.spawn(move || mute(agent).unwrap());
+        }
+    });
+    let muted = shared(&coordinator, "mutes").1;
+    let keys: Vec<Value> = (agents.iter())
+        .map(|agent| json!(vendetta_protocol::worker_key(&id, agent).unwrap()))
+        .collect();
+    assert!((keys.iter()).all(|key| muted.as_array().unwrap().contains(key)));
+}

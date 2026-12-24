@@ -980,9 +980,11 @@ pub(super) fn worker_call(
     }
     if method.starts_with("shared_") {
         let name = hello_name(coordinator, id);
+        if contained {
+            return (coordinator.shared).serve_made(id, &name, method, &params);
+        }
         let made = coordinator.registry.all_provisioned();
-        let made = (!contained).then_some(&made[..]);
-        return (coordinator.shared).serve(id, &name, made, method, &params);
+        return (coordinator.shared).serve(id, &name, Some(&made), method, &params);
     }
     if method.starts_with("projects_") {
         // The projects a schedule runs in, which keep their records.
