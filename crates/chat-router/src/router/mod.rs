@@ -240,8 +240,11 @@ pub struct Router {
     handles: HashMap<String, Agent>,
     /// The conversations the last reconcile found listed.
     listed: HashSet<String>,
-    /// Those gone from the listing since, until their chats are visited.
-    left: HashSet<String>,
+    /// Those gone from the listing since, until the history records their
+    /// exit: since when, and when it was last asked.
+    left: HashMap<String, (Instant, Option<Instant>)>,
+    /// How often it is asked again while it does not.
+    pub(crate) left_retry: std::time::Duration,
     /// The title each chat's agent had when its chat was last synced, by
     /// conversation key: one that changed since is synced first.
     synced_titles: HashMap<String, String>,
@@ -521,7 +524,8 @@ impl Router {
             stop,
             handles: HashMap::new(),
             listed: HashSet::new(),
-            left: HashSet::new(),
+            left: HashMap::new(),
+            left_retry: std::time::Duration::from_secs(1),
             synced_titles: HashMap::new(),
             archived_names: HashMap::new(),
             history_shown: HashSet::new(),

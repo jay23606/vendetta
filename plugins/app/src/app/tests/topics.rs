@@ -571,37 +571,59 @@ fn the_workers_state_shows_at_once_and_only_changes_reemit() {
 }
 
 #[test]
-fn a_stopped_chat_reads_exited_until_its_conversation_runs_again() {
+fn a_stopped_chat_reads_exited_until_another_process_runs_its_conversation() {
     let (_directory, hub, mut app) = hub();
     let chat = topic(&mut app).thread.unwrap();
     let mut state = hub.lock();
     let key = "vendetta:conversation:v1/k";
     state.conversation_keys.insert(chat.clone(), key.into());
-    let idle: std::collections::HashMap<_, _> = [(
-        key.to_owned(),
-        crate::app::Live {
+    let list = |state: &mut State, process: Option<&str>| {
+        let idle = crate::app::Live {
             state: TopicState::Idle,
             turn_started_ms: None,
             permission_mode: None,
-        },
-    )]
-    .into_iter()
-    .collect();
-    let shown = |state: &State| state.topic_state(&state.persisted.topics[&chat]);
-    state.set_live_states(&idle);
+        };
+        state.set_live_states(
+            &process
+                .map(|_| (key.to_owned(), idle))
+                .into_iter()
+                .collect(),
+        );
+        state.set_processes(
+            process
+                .map(|process| (key.to_owned(), process.to_owned()))
+                .into_iter()
+                .collect(),
+        );
+    };
+    let shown = |state: &State| state.wire_topic(state.topic(&chat).unwrap()).state;
+    list(&mut state, Some("first"));
     // The Stop is confirmed while the router's name still says idle.
     let (epoch, seq) = (state.epoch.clone(), state.seq);
-    state.mark_stopped(&chat);
+    state.mark_stopped(&chat, "first");
     let events = state.events_after(&epoch, seq).unwrap();
     let event: Value = serde_json::from_str(&events[0]).unwrap();
     assert_eq!(event["topic"]["state"], "exited");
     // A listing read before the exit, then one after it, change nothing.
-    state.set_live_states(&idle);
+    list(&mut state, Some("first"));
     assert_eq!(shown(&state), TopicState::Exited);
-    state.set_live_states(&Default::default());
+    list(&mut state, None);
     assert_eq!(shown(&state), TopicState::Exited);
-    // Resumed.
-    state.set_live_states(&idle);
+    list(&mut state, Some("second"));
+    assert_eq!(shown(&state), TopicState::Idle);
+
+    // The listing without the agent came before the Stop's reply, and the
+    // first one after it already has the resumed agent.
+    list(&mut state, None);
+    state.mark_stopped(&chat, "second");
+    assert_eq!(shown(&state), TopicState::Exited);
+    list(&mut state, Some("third"));
+    assert_eq!(shown(&state), TopicState::Idle);
+    list(&mut state, Some("third"));
+    assert_eq!(shown(&state), TopicState::Idle);
+
+    // Resumed before the Stop's reply.
+    state.mark_stopped(&chat, "second");
     assert_eq!(shown(&state), TopicState::Idle);
 }
 

@@ -76,7 +76,7 @@ pub(super) fn command_request(
             action,
             move |worker| {
                 if action_name != "interrupt" {
-                    let done = if action_name == "stop" {
+                    let (done, process) = if action_name == "stop" {
                         stop_agent(worker, &conversation)?
                     } else {
                         force_stop_agent(worker, &conversation)?
@@ -85,7 +85,7 @@ pub(super) fn command_request(
                     if done["stopping"] != true
                         && let Some(topic) = &topic
                     {
-                        worker.hub.lock().mark_stopped(topic);
+                        worker.hub.lock().mark_stopped(topic, &process);
                         worker.hub.changed.notify_all();
                     }
                     Ok(done)

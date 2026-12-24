@@ -387,9 +387,11 @@ pub(crate) struct State {
     /// agent, shown before the router's saved name catches up
     /// (`watch_states`). Never persisted.
     live_states: HashMap<String, Live>,
-    /// Chats whose agent a Stop here ended: exited until the worker lists
-    /// their conversation again. True once a listing came without it.
-    stopped: HashMap<String, bool>,
+    /// Each listed conversation's process, as last read.
+    processes: HashMap<String, String>,
+    /// Chats whose agent a Stop here ended, with that process: exited until
+    /// another runs their conversation.
+    stopped: HashMap<String, String>,
     /// On a worker's own app, its id in its coordinator's fleet, while it has one.
     pub(crate) worker_id: Option<String>,
     /// Whether `worker_id` was read since this app started: `None` then says
@@ -633,6 +635,7 @@ impl Hub {
                 locals: HashSet::new(),
                 conversation_keys: HashMap::new(),
                 live_states: HashMap::new(),
+                processes: HashMap::new(),
                 stopped: HashMap::new(),
                 worker_id: None,
                 worker_read: false,

@@ -2,6 +2,10 @@
 
 use super::{running::Drained, *};
 
+/// How long an exit the history does not record is asked after, before its
+/// chat is left to the rotation.
+const LEFT_WAIT: Duration = Duration::from_secs(15);
+
 impl Router {
     /// Notes which conversations are gone from the listing since the last one.
     pub(super) fn note_left(&mut self, agents: &[Agent]) {
@@ -9,15 +13,18 @@ impl Router {
             .iter()
             .map(|agent| agent.conversation_key.clone())
             .collect();
-        self.left.extend(self.listed.difference(&listed).cloned());
-        self.left.retain(|key| !listed.contains(key));
+        for key in self.listed.difference(&listed) {
+            self.left.insert(key.clone(), (Instant::now(), None));
+        }
+        self.left
+            .retain(|key, (since, _)| !listed.contains(key) && since.elapsed() < LEFT_WAIT);
         self.listed = listed;
     }
 
     /// Chats in `order`, leaving out `fresh`, whose agent left the listing and
     /// whose exit the history records: each shows at once, once. One the history
-    /// does not have as exited, as while its worker is out of reach, waits for
-    /// its turn in the rotation.
+    /// does not have as exited yet, as while its worker is out of reach, is
+    /// asked about again for a while, then waits for its turn in the rotation.
     pub(super) fn exited_topics(&mut self, order: &[usize], fresh: &[usize]) -> Vec<usize> {
         let mut exited = Vec::new();
         let mut asked = 0;
@@ -29,7 +36,6 @@ impl Router {
             if fresh.contains(&index)
                 || topic.closed
                 || topic.pending.is_some()
-                || !self.left.contains(&topic.conversation_key)
                 || topic
                     .destination
                     .as_ref()
@@ -38,11 +44,18 @@ impl Router {
                 continue;
             }
             let key = topic.conversation_key.clone();
-            self.left.remove(&key);
+            let Some(&(since, last)) = self.left.get(&key) else {
+                continue;
+            };
+            if last.is_some_and(|at| at.elapsed() < self.left_retry) {
+                continue;
+            }
             asked += 1;
-            // A history it cannot read leaves the chat to the rotation.
-            if matches!(self.exit_entry(&key), Ok(Some(_))) {
+            if matches!(self.exit_entry(&key), Ok(Some(_))) && !self.restarting(index) {
+                self.left.remove(&key);
                 exited.push(index);
+            } else {
+                self.left.insert(key, (since, Some(Instant::now())));
             }
         }
         exited
@@ -1656,6 +1669,10 @@ impl Router {
         let topic = &self.state.topics[index];
         if self.idle_exit_unconfirmed(&topic.conversation_key, &topic.process_key) {
             // Discovery absence is not proof that a signaled process actually exited.
+            return Ok(false);
+        }
+        // A restart's old process is no exit while its new one is yet to be listed.
+        if !self.state.topics[index].closed && self.restarting(index) {
             return Ok(false);
         }
         let named = owner.and_then(|title| named_topic_name(&self.state.topics[index], &title));

@@ -1419,18 +1419,54 @@ impl State {
         self.release_list();
     }
 
-    /// Shows chat `id` exited at once: a Stop's confirmed exit reaches the
-    /// listing and the router's name only later.
-    pub(crate) fn mark_stopped(&mut self, id: &str) {
+    /// Shows chat `id` exited at once, as a Stop's confirmed exit of
+    /// `process` reaches the listing and the router's name only later. Not one
+    /// whose conversation another process already runs.
+    pub(crate) fn mark_stopped(&mut self, id: &str, process: &str) {
         let Some(topic) = self.persisted.topics.get(id).cloned() else {
             return;
         };
-        if topic.deleted || self.stopped.contains_key(id) {
+        let resumed = self
+            .conversation_keys
+            .get(id)
+            .and_then(|key| self.processes.get(key))
+            .is_some_and(|listed| listed != process);
+        if topic.deleted || resumed {
             return;
         }
         self.hold_list();
-        self.stopped.insert(id.to_owned(), false);
+        self.stopped.insert(id.to_owned(), process.to_owned());
         self.emit_topic(&topic);
+        self.release_list();
+    }
+
+    /// Takes each listed conversation's process: a stopped chat another
+    /// process runs is stopped no more.
+    pub(crate) fn set_processes(&mut self, processes: HashMap<String, String>) {
+        self.processes = processes;
+        let resumed: Vec<String> = self
+            .stopped
+            .iter()
+            .filter(|(topic, process)| {
+                self.conversation_keys
+                    .get(*topic)
+                    .and_then(|key| self.processes.get(key))
+                    .is_some_and(|listed| listed != *process)
+            })
+            .map(|(topic, _)| topic.clone())
+            .collect();
+        if resumed.is_empty() {
+            return;
+        }
+        self.hold_list();
+        for id in resumed {
+            self.stopped.remove(&id);
+            if let Some(topic) = self.persisted.topics.get(&id).cloned()
+                && !topic.deleted
+            {
+                self.emit_topic(&topic);
+            }
+        }
         self.release_list();
     }
 
@@ -1444,18 +1480,6 @@ impl State {
         for topic in self.live_states.keys().chain(live.keys()) {
             if self.live_states.get(topic) != live.get(topic) && !changed.contains(topic) {
                 changed.push(topic.clone());
-            }
-        }
-        // A stopped chat whose conversation is listed again runs anew.
-        let mut resumed: Vec<String> = Vec::new();
-        for (topic, unlisted) in &mut self.stopped {
-            if !live.contains_key(topic) {
-                *unlisted = true;
-            } else if *unlisted {
-                resumed.push(topic.clone());
-                if !changed.contains(topic) {
-                    changed.push(topic.clone());
-                }
             }
         }
         changed.sort();
@@ -1473,9 +1497,6 @@ impl State {
             })
             .collect();
         self.live_states = live;
-        for id in &resumed {
-            self.stopped.remove(id);
-        }
         for (id, before) in changed.iter().zip(before) {
             if let Some(topic) = self.persisted.topics.get(id).cloned()
                 && !topic.deleted
