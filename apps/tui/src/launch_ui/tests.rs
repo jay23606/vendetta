@@ -550,6 +550,7 @@ fn a_manager_without_its_brief_says_so_and_never_launches_again() {
                 target: "$1:@1.%1".into(),
                 server_key: "test,1".into(),
                 launch_token: None,
+                process: None,
             }),
             warning: Some(
                 "The manager started, but it did not take its brief: The manager is not running."

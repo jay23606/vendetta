@@ -31,6 +31,9 @@ pub(crate) struct LaunchRecord {
     pub project: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub process_key: Option<String>,
+    /// Why the launch's receipt named no process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -151,9 +154,16 @@ impl State {
         })
     }
 
-    /// The agent is ready: the chat shows its own state from now on.
+    /// The agent is ready: the chat shows its own state from now on. One the
+    /// router bound while it started is done with its launch.
     pub(crate) fn end_start(&mut self, topic: &str) -> Result<()> {
-        self.update_topic(topic, |meta| meta.start = None)
+        let bound = self.conversations.contains_key(topic);
+        self.update_topic(topic, |meta| {
+            meta.start = None;
+            if bound {
+                meta.launch = None;
+            }
+        })
     }
 
     pub(crate) fn set_launch(&mut self, topic: &str, launch: Option<LaunchRecord>) -> Result<()> {
@@ -234,6 +244,10 @@ impl State {
             let Some(launch) = &meta.launch else {
                 continue;
             };
+            // Bound while still starting: its chat takes no other agent.
+            if self.conversations.contains_key(&meta.id) {
+                continue;
+            }
             // A launch whose provider is not known yet is the worker default's: any.
             if !launch.provider.is_empty() && launch.provider != agent.provider.as_str() {
                 continue;
@@ -278,11 +292,13 @@ impl State {
         }
     }
 
-    /// Chats the router bound: their launch has done its work.
+    /// Chats the router bound: their launch has done its work, but one still
+    /// starting keeps it, for Retry to find what it began.
     pub(crate) fn launches_bound(&mut self, topics: &[String]) {
         let mut changed = false;
         for topic in topics {
             if let Some(meta) = self.persisted.topics.get_mut(topic)
+                && meta.start.is_none()
                 && meta.launch.take().is_some()
             {
                 changed = true;

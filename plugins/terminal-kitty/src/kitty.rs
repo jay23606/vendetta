@@ -546,6 +546,7 @@ impl Backend for Kitty {
             target: location.target,
             server_key: location.server,
             launch_token: None,
+            process: None,
         })
     }
 

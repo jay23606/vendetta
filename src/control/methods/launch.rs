@@ -537,7 +537,13 @@ fn create_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<
     // The agent is the pane's process until discovery says otherwise.
     let started = control
         .terminals
-        .master_receipt(&receipt.location())
+        .launched(&receipt)
+        .inspect_err(|error| {
+            eprintln!(
+                "The process of the agent started in {} is unknown: {error:#}",
+                receipt.target
+            );
+        })
         .map(|root| {
             process_key(
                 vendetta_ui_common::process::boot_id(),
@@ -696,6 +702,7 @@ fn create_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<
         ephemeral,
         next: NEXT.into(),
         login,
+        process_error: started.as_ref().err().map(|error| format!("{error:#}")),
         process_key: started.ok(),
         conversation_key: None,
         prompted: None,

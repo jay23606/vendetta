@@ -241,6 +241,9 @@ pub struct Managed {
     /// `deliver_first` takes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub process_key: Option<String>,
+    /// Why it has no `process_key`: its pane's process could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_error: Option<String>,
     /// Its conversation, once a first message or brief named it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_key: Option<String>,
