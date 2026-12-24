@@ -56,7 +56,7 @@ struct ChatView: View {
     @State private var viewingChanges = false
     /// The edited file Changes opens at.
     @State private var changedFile: String?
-    /// The agent's model, effort and context use, read as the chat opens and its turns end.
+    /// The agent's model, effort and context use, as `FactsReader` reads them.
     @State private var facts = ChatFacts()
     /// A manager's team model and effort, open.
     @State private var choosingTeam = false

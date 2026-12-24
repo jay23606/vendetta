@@ -5081,3 +5081,30 @@ extension AppModelTests {
         }
     }
 }
+
+extension AppModelTests {
+    /// A new agent's chat opens before the agent is bound: its model comes without leaving the chat.
+    func testANewChatsModelIsReadAgainAsTheAgentIsBound() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        var info = Topic(id: "t-running", title: "New")
+        let unbound = ChatFacts.Moment(topic: info.id, info: info, running: true)
+        info.conversation = "hash"
+        XCTAssertNotEqual(unbound, ChatFacts.Moment(topic: info.id, info: info, running: true), "bound alone reads")
+
+        // Asked again while a read that fails is out: it goes once more.
+        MockSocket.unbound = [info.id: 1]
+        addTeardownBlock { @MainActor in MockSocket.unbound = [:] }
+        let facts = ChatFacts()
+        facts.read(model, topic: info.id)
+        facts.progressed(model, topic: info.id)
+        let read = await wait { facts.modelName != nil }
+        XCTAssertTrue(read)
+        XCTAssertEqual(MockSocket.unbound[info.id], 0)
+        // A tool call is progress too, off the feed of a running chat.
+        let working = model.state.topics.values.first { !$0.tools.isEmpty }
+        let feed = model.feed(try XCTUnwrap(working, "the mock has a chat at work").id)
+        XCTAssertNotNil(ChatFacts.Progress(feed).tool)
+    }
+}
