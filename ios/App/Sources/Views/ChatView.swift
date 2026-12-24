@@ -55,7 +55,7 @@ struct ChatView: View {
     /// The chat's Changes screen, open.
     @State private var viewingChanges = false
     /// The edited file Changes opens at.
-    @State private var changedFile: String?
+    @State private var changedFile: ChangesTarget?
     /// The agent's model, effort and context use, as `FactsReader` reads them.
     @State private var facts = ChatFacts()
     /// A manager's team model and effort, open.
@@ -310,7 +310,7 @@ struct ChatView: View {
             let environment = ProcessInfo.processInfo.environment
             // `MUX_CHANGED_FILE=path` opens them at that file, as a tap on it does.
             if let shown = environment["MUX_OPEN_CHANGES"], shown == topic {
-                changedFile = environment["MUX_CHANGED_FILE"]
+                changedFile = environment["MUX_CHANGED_FILE"].map { ChangesTarget(path: $0) }
                 viewingChanges = true
             }
             // `MUX_OPEN_INFO=agent|usage` opens the info sheet with the chat.
@@ -396,8 +396,8 @@ struct ChatView: View {
                     withTransaction(transaction) { shown = 0 }
                 }
                 puller.prefetch = { ids in prefetch(ids) }
-                puller.openFile = { path in
-                    changedFile = path
+                puller.openFile = { edit in
+                    changedFile = ChangesTarget(path: edit.file.path, edit: edit)
                     viewingChanges = true
                 }
             }

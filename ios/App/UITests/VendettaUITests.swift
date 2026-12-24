@@ -399,6 +399,19 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(code.waitForNonExistence(timeout: 5))
     }
 
+    /// No published change holds the file: Changes shows the chat's own lines of it.
+    func testATappedEditedFileNoChangeHoldsShowsItsLines() {
+        let app = launch("paired", ["-UITestLiveDiffs"])
+        openChat(app, "topic-t-running")
+        let file = app.buttons["live-edit-card-attempt.rs"]
+        XCTAssertTrue(file.waitForExistence(timeout: 10))
+        file.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "changes-edit").firstMatch.waitForExistence(timeout: 15))
+        let code = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'let result = attempt'")).firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        screenshot(app, "edited-file-in-changes")
+    }
+
     func testARangeOfADiffIsMarkedWithItsNoteInSight() {
         let app = launch()
         app.open(URL(string: "vendetta://page/diff/change-c7f3a")!)
