@@ -707,6 +707,7 @@ impl State {
                 ),
                 None => ensure!(
                     matches!(topic.pending, Some(Pending::Create))
+                        || topic.deleted
                         || recovery::quarantined_create(topic),
                     "Unbound topic lacks its creation intent"
                 ),

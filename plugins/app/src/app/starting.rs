@@ -283,11 +283,13 @@ impl State {
                     .as_deref()
                     .is_some_and(|key| key == agent.conversation_key);
             // A chat bound to this launch takes no other agent for sharing
-            // its pane.
+            // its pane, and one still showing the conversation before takes
+            // one only until the new conversation is named.
+            let shown = self.conversation_keys.get(&meta.id);
+            let open =
+                !launch.bound(shown) && (shown.is_none() || launch.conversation_key.is_none());
             let by_pane = match (&launch.server_key, &launch.pane) {
-                (Some(server), Some(pane))
-                    if !launch.bound(self.conversation_keys.get(&meta.id)) =>
-                {
+                (Some(server), Some(pane)) if open => {
                     agent.server_key.as_deref() == Some(server.as_str()) && agent.pane == *pane
                 }
                 _ => false,

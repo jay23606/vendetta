@@ -123,11 +123,11 @@ impl State {
         });
     }
 
-    /// Whether a prompt of conversation `key` is still recorded as held.
+    /// Whether a prompt of conversation `key` is held and its loss unreported.
     pub(super) fn holds_input(&self, key: &str) -> bool {
         self.held_inputs
             .iter()
-            .any(|receipt| receipt.conversation_key == key)
+            .any(|receipt| receipt.conversation_key == key && !receipt.recovery_notified)
     }
 
     /// Inactivity stops and held prompts naming no topic of theirs, as

@@ -406,17 +406,26 @@ fn a_chat_bound_while_starting_keeps_its_launch_until_ready() {
     // it: the old conversation, still reported, ends nothing of this launch.
     let mut launch = state.launch_of(&topic).cloned().unwrap();
     launch.process_key = Some("proc-2".into());
+    launch.conversation_key = None;
     launch.replaces = Some("conv".into());
     state.set_launch(&topic, Some(launch)).unwrap();
     assert!(matches!(
         state.opened_for(&agent("proc-2", "conv-2", "%10")),
         crate::Opened::Bind(_)
     ));
-    // It may list another process in its pane, too.
+    // Until its conversation is named, its pane finds it.
     assert!(matches!(
-        state.opened_for(&agent("child", "child", "%9")),
+        state.opened_for(&agent("other", "other", "%9")),
         crate::Opened::Bind(_)
     ));
+    // Once it is, a second process in that pane takes no chat.
+    let mut launch = state.launch_of(&topic).cloned().unwrap();
+    launch.conversation_key = Some("conv-2".into());
+    state.set_launch(&topic, Some(launch)).unwrap();
+    assert_eq!(
+        state.opened_for(&agent("child", "child", "%9")),
+        crate::Opened::None
+    );
     state.end_start(&topic).unwrap();
     report(&mut state, "conv");
     assert!(state.launch_of(&topic).is_some());
