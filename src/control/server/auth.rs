@@ -62,6 +62,23 @@ impl Peer {
     }
 }
 
+/// Refuses what no other worker asks over the coordinator's link, whose
+/// calls run as the owner's here: a secret of this worker's to any, and its
+/// hosts to all but the owner's workers. The coordinator refuses them too.
+pub(super) fn refuse_linked(control: &Control, method: &str) -> Result<()> {
+    if !control.is_coordinator_link() {
+        return Ok(());
+    }
+    ensure!(
+        !method.starts_with("secret_"),
+        "owner_only: {method} is not served over the coordinator's link"
+    );
+    if method.starts_with("host_") {
+        control.require_linked_owner(method)?;
+    }
+    Ok(())
+}
+
 /// A live supervised peer as secrets' caller: its name, whether it
 /// holds `approves_secrets`, and whether it is also the app plugin
 /// (`serves_apps`), which alone changes the policy.
