@@ -531,6 +531,12 @@ impl App {
             Ok(continues) => {
                 let gone = deletion.entries.iter().map(|(entry, _)| entry.agent_key());
                 self.deleted_history.extend(gone);
+                let gone: Vec<String> = deletion
+                    .entries
+                    .iter()
+                    .map(|(entry, _)| self.conversation(entry))
+                    .collect();
+                self.deleted_chats.extend(gone);
                 self.rows_stale = true;
                 self.settle_rows();
                 self.notice = deletion_done(&deletion);
@@ -685,6 +691,11 @@ impl App {
                 }
                 Err(error) => self.error = error.to_string(),
             }
+        } else if chosen.iter().any(|row| row.key.starts_with(ENDED_ROW)) {
+            self.error = format!(
+                "{} opens this chat; delete it from its menu there.",
+                self.config.keys.label(Action::Confirm)
+            );
         } else if chosen.iter().any(|row| {
             row.hostless()
                 .is_some_and(|index| self.sandbox(self.unplaced[index].pid).is_some())

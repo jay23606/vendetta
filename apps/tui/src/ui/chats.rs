@@ -57,6 +57,9 @@ impl App {
             return Some(live_key(&entry.provider, entry.pid, &entry.session_id));
         }
         let row = self.rows.get(self.selected)?;
+        if let Some(key) = row.key.strip_prefix(ENDED_ROW) {
+            return Some(key.to_owned());
+        }
         row.agents
             .first()
             .and_then(|index| self.unplaced.get(*index))
@@ -96,7 +99,7 @@ impl App {
     /// The conversation key of a live agent: a sandbox's, a shared one's or
     /// another worker's as wrapped here, since its session alone may also be
     /// this host's.
-    fn agent_key(&self, agent: &vendetta_protocol::agent::Agent) -> String {
+    pub(super) fn agent_key(&self, agent: &vendetta_protocol::agent::Agent) -> String {
         match self.sandbox(agent.pid) {
             Some(sandbox) => sandbox.conversation_key.clone(),
             None => {

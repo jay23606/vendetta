@@ -1,7 +1,7 @@
 ---
 title: "The chooser"
 description: "The chooser is Vendetta's screen in your terminal."
-lastUpdated: 2026-12-23
+lastUpdated: 2026-12-25
 lead: false
 ---
 
@@ -30,10 +30,12 @@ The projects are on the left, each with how many of its agents are waiting, work
 ready, and exited (`4 ▶  3 ○  5 ×`), and the selected project's agents beneath them:
 pinned, then declared in its [`vendetta.toml`](/running/project-file/), then live, then other
 tabs, then exited conversations, each group in the order the apps keep (newest first until
-you move one). The Master is always first, then **Chats**, which holds every chat outside a
-project, then pinned projects, then the rest, the one with the newest agent first. A new
-message or a change of state never moves a row; **O** cycles to sorting by activity, name,
-or status instead.
+you move one). Exited conversations include the ended chats the apps list, however old and
+wherever they ran (up to 2,000, while the app plugin runs); **e** hides them all. The
+Master is always first, then **Chats**, which holds every chat outside a project, then
+pinned projects, then the rest, the one with the newest agent first. A new message or a
+change of state never moves a row; **O** cycles to sorting by activity, name, or status
+instead.
 
 **\*** pins the selected agent or project, or unpins it, on every device, and `⚲` marks it.
 A pinned member stays beneath its manager, first among its team.
@@ -245,6 +247,8 @@ stopped reporting reads unknown, with how long ("status stale for 3h").
 - **Enter on a project header** opens the project; a missing session is recreated with a
   shell in its folder.
 - **x on an exited row** [deletes](/using/agents/#keeping-and-deleting) it; its files stay.
+- **Enter on an ended chat older than the history**, in its project, opens its chat, where a
+  message resumes it.
 - **!** in history shows agents that asked for something: questions, approvals,
   completions, usage limits, and errors.
 

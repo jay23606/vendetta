@@ -153,6 +153,7 @@ impl App {
                 || row.archive.is_some()
                 || row.hostless().is_some()
                 || row.key.starts_with("cron:")
+                || row.key.starts_with(ENDED_ROW)
                 || row.key.starts_with(crate::project_file_ui::ROW_PREFIX)
             {
                 self.icons.get(Icon::Pane)
@@ -389,6 +390,33 @@ impl App {
                 ];
                 frame.render_widget(
                     Paragraph::new(Line::from(spans)).style(style),
+                    Rect::new(rect.x + (rect.width - available), rect.y, available, 1),
+                );
+                continue;
+            }
+            if let Some(chat) = self.ended_chat(row) {
+                let (provider, _) = self.icons.badge(&chat.provider);
+                let pinned = if self.row_pinned(row) {
+                    format!(" {}", self.icons.get(Icon::Pinned))
+                } else {
+                    String::new()
+                };
+                let badges = format!("{provider}{pinned} ");
+                let tail = match &chat.worker {
+                    Some(worker) => format!(" (exited) · {}", clean(worker)),
+                    None => " (exited)".into(),
+                };
+                let label = clean(label);
+                let mut spans = vec![Span::raw(fit(&badges, available))];
+                spans.extend(self.tagged(
+                    ("", &label, &tail),
+                    self.manages(row),
+                    self.row_member_tag(row).as_deref(),
+                    usize::from(available).saturating_sub(team::width(&badges)),
+                    Style::default().fg(MUTED),
+                ));
+                frame.render_widget(
+                    Paragraph::new(Line::from(spans)).style(style.fg(MUTED)),
                     Rect::new(rect.x + (rect.width - available), rect.y, available, 1),
                 );
                 continue;

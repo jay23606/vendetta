@@ -208,3 +208,31 @@ fn a_batch_keeps_the_last_list_in_the_first_ones_place() {
         ]})
     );
 }
+
+#[test]
+fn ended_chats_are_the_exited_ones_the_list_holds() {
+    let (_directory, hub, mut app) = hub();
+    let ended = topic(&mut app).thread.unwrap();
+    let running = topic(&mut app).thread.unwrap();
+    let unbound = topic(&mut app).thread.unwrap();
+    let mut state = hub.lock();
+    for (chat, key) in [(&ended, "conv-ended"), (&running, "conv-running")] {
+        state.conversation_keys.insert(chat.clone(), key.into());
+    }
+    let live = |state| crate::app::Live {
+        state,
+        turn_started_ms: None,
+        permission_mode: None,
+    };
+    state.set_live_states(&HashMap::from([
+        ("conv-ended".to_owned(), live(TopicState::Exited)),
+        ("conv-running".to_owned(), live(TopicState::Running)),
+    ]));
+    // One that never got a conversation has no key to name it by.
+    state.persisted.topics.get_mut(&unbound).unwrap().name = "× vendetta / tests".into();
+    let listed = state.ended_chats();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].conversation_key, "conv-ended");
+    assert_eq!(listed[0].title, "tests");
+    assert_eq!(listed[0].project, "vendetta");
+}

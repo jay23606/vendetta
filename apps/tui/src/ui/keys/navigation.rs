@@ -280,6 +280,7 @@ impl App {
             && row.archive.is_none()
             && row.hostless().is_none()
             && !row.key.starts_with("cron:")
+            && !row.key.starts_with(ENDED_ROW)
         {
             if self.is_expanded(&row.key) {
                 self.move_by(1);
@@ -300,6 +301,7 @@ impl App {
             }
             if row.kind != Kind::Pane
                 && row.archive.is_none()
+                && !row.key.starts_with(ENDED_ROW)
                 && row.hostless().is_none()
                 && self.is_expanded(&row.key)
             {

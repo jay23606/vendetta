@@ -1,7 +1,7 @@
 //! Opening targets, overview integration, schedule/task launchers, and sandbox/history actions.
 use super::{
-    App, Focus, Mark, Mode, PAST_SCHEDULES, Row, clean, live_unplaced, open_project, planned,
-    restore, resume_shared, sandbox_deletion,
+    App, ENDED_ROW, Focus, Mark, Mode, PAST_SCHEDULES, Row, clean, live_unplaced, open_project,
+    planned, restore, resume_shared, sandbox_deletion,
 };
 use crate::keys::Action;
 use crate::terminal::{TerminalRef, Terminals};
@@ -17,6 +17,17 @@ impl App {
         }
         if let Some(refusal) = self.share_refusal(Action::Confirm) {
             self.error = refusal;
+            return None;
+        }
+        // An ended chat the history no longer holds: its chat, where a
+        // message resumes it.
+        if self.focus == Focus::Tree
+            && self
+                .rows
+                .get(self.selected)
+                .is_some_and(|row| row.key.starts_with(ENDED_ROW))
+        {
+            self.open_agent_chat();
             return None;
         }
         // A sandbox project has no session here to open until an agent
