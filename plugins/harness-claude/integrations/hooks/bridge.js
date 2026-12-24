@@ -1811,6 +1811,7 @@ export class NativeBridge {
   }
   // With a command behind them, whatever comes is held from now until their
   // turn starts, whose end runs it; it runs at once where Claude takes none.
+  // The chat router parts the one turn again at these blank lines.
   flushPrompts(api, prompts, behind) {
     const flushing = behind ? { read: false } : null;
     this.flushing = flushing;
