@@ -2,8 +2,8 @@ import SwiftUI
 import VendettaKit
 
 /// What a chat's agent records about its model, effort and context window, read
-/// as its `Moment` changes: the composer's chips and context ring read it, never
-/// the chat's rows.
+/// as its `Moment` changes and, while no model is known, as its `Progress` does:
+/// the composer's chips and context ring read it, never the chat's rows.
 @MainActor
 @Observable
 final class ChatFacts {
@@ -13,18 +13,33 @@ final class ChatFacts {
     private var shownTopic: String?
     /// Asked again while the read was out, whose answer may be older than what asked.
     private var again = false
+    /// The harness records none of this: progress asks no more.
+    private var unsupported = false
 
-    /// When to read: as the chat opens, its agent's start finishes and its turns begin and end, and
-    /// with each new message while no model is known, as a new agent records its own only once it answers.
+    /// When to read: as the chat opens, its agent's start finishes, the agent is bound to the chat,
+    /// and its turns begin and end.
     struct Moment: Equatable {
         var topic: String?
+        var conversation: String?
         var starting: Bool
         var running: Bool
-        var latest: String?
+
+        init(topic: String?, info: Topic?, running: Bool) {
+            self.topic = topic
+            conversation = info?.conversation
+            starting = info?.starting == true
+            self.running = running
+        }
     }
 
-    func moment(topic: String?, starting: Bool, running: Bool, latest: String?) -> Moment {
-        Moment(topic: topic, starting: starting, running: running, latest: modelName == nil ? latest : nil)
+    /// What a new agent does before it records its model, which it may only once it answers.
+    struct Progress: Equatable {
+        var message: String?
+        var tool: CurrentTool?
+    }
+
+    func progressed(_ model: AppModel, topic: String?) {
+        if modelName == nil, !unsupported { read(model, topic: topic) }
     }
 
     /// The model's short name, `Opus 5.5`.
@@ -43,14 +58,18 @@ final class ChatFacts {
         }
         again = false
         reading?.cancel()
+        if readingTopic != topic { unsupported = false }
         if shownTopic != topic { info = nil }
         readingTopic = topic
         reading = Task {
             let result = await model.agentInfo(topic: topic)
             guard !Task.isCancelled, readingTopic == topic else { return }
-            if case .success(let value) = result, value.supported != false {
-                info = value
-                shownTopic = topic
+            if case .success(let value) = result {
+                unsupported = value.supported == false
+                if !unsupported {
+                    info = value
+                    shownTopic = topic
+                }
             }
             reading = nil
             if again { read(model, topic: topic) }

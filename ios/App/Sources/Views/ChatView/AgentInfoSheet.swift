@@ -728,7 +728,7 @@ struct ChatDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .modifier(FactsReader(facts: facts, topic: topic, starting: info?.starting == true, running: running))
+            .modifier(FactsReader(facts: facts, topic: topic, info: info, running: running))
             .fullScreenCover(isPresented: $viewingChanges, onDismiss: { changedFile = nil }) {
                 if let topic { ChangesScreen(topic: topic, file: changedFile).environment(model) }
             }
@@ -764,20 +764,21 @@ struct ChatDialogs: ViewModifier {
 }
 
 
-/// Reads the agent's model and context at each of the chat's `ChatFacts.Moment`s.
+/// Reads the agent's model and context at each of the chat's `ChatFacts.Moment`s, and on its
+/// `Progress` while they are not known.
 private struct FactsReader: ViewModifier {
     @Environment(AppModel.self) private var model
     let facts: ChatFacts
     let topic: String?
-    let starting: Bool
+    let info: Topic?
     let running: Bool
 
     func body(content: Content) -> some View {
-        let last = topic.flatMap { model.feed($0).messages.last }
-        let moment = facts.moment(
-            topic: topic, starting: starting, running: running, latest: last.map { "\($0.id) \($0.edited ?? 0)" })
+        let feed = topic.map { model.feed($0) }
+        let progress = ChatFacts.Progress(message: feed?.messages.last?.id, tool: feed?.topic?.currentTool)
         content
-            .task(id: moment) { facts.read(model, topic: topic) }
+            .task(id: ChatFacts.Moment(topic: topic, info: info, running: running)) { facts.read(model, topic: topic) }
+            .onChange(of: progress) { facts.progressed(model, topic: topic) }
     }
 }
 
