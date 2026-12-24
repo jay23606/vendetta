@@ -487,6 +487,13 @@ impl Registry {
             .any(|record| record.id == id && record.provisioned_by.is_none())
     }
 
+    /// The workers on hosts other workers made.
+    pub fn all_provisioned(&self) -> Vec<String> {
+        let records = self.records.lock().unwrap();
+        let made = records.iter().filter(|record| record.made());
+        made.map(|record| record.id.clone()).collect()
+    }
+
     /// Refuses `what` for worker `id` when it runs on a host another worker
     /// made: such a worker is never sealed a synced credential, granted a
     /// lease, nor makes hosts itself.

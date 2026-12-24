@@ -395,3 +395,99 @@ fn the_coordinators_plugins_ask_the_owners_workers_alone_of_the_owner() {
     let _link_b = b.link(&coordinator, says("b"));
     assert_eq!(asked()["me"]["display_name"], "b");
 }
+
+/// Worker `a`'s agent `lead`, listed: its conversation's key there.
+fn leads(a: &Worker) -> String {
+    let folder = a.0.dir.join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let lead = a.0.start_agent(&folder, "lead");
+    wait(
+        || "a does not list its agent".into(),
+        || {
+            let listing = a.call("list_agents", json!({}));
+            (listing["agents"].as_array().unwrap().iter())
+                .find(|listed| listed["pid"] == lead.pid && listed["session_id"] != "")
+                .map(|listed| listed["conversation_key"].as_str().unwrap().to_owned())
+        },
+    )
+}
+
+/// `link`'s change of the teams, from the coordinator's copy.
+fn change(coordinator: &Coordinator, link: &Linked, change: impl Fn(&mut Value)) -> Value {
+    let (base, mut value) = shared(coordinator, "teams");
+    change(&mut value);
+    let set = json!({"store": "teams", "base": base, "value": value});
+    link.call("shared_set", set).unwrap()
+}
+
+#[test]
+fn the_owner_releases_a_contained_workers_agent_whatever_teams_and_names_it_has_there() {
+    timers(&[("COORDINATOR_POLL", "100"), ("AGENT_SCAN", "250")]);
+    let coordinator = Coordinator::start("");
+    let a = Worker::start("a", "icons = \"text\"\n");
+    let a_id = a.join(&coordinator, "a");
+    let lead = vendetta_protocol::worker_key(&a_id, &leads(&a)).unwrap();
+    let maker = StandIn::join(&coordinator, "maker");
+    let link_maker = maker.link(&coordinator, refuse_all());
+    let lab = made(&coordinator, &maker, &link_maker, "lab");
+    let own = key(&lab.id, "own");
+    let own_lead = key(&lab.id, "own-lead");
+    let entries: Vec<Value> = (["own", "own-lead"].iter())
+        .map(|session| {
+            let inner = vendetta_protocol::conversation_key("boot", "claude", 7, "11", session);
+            json!({"id": session, "pid": 7, "conversation_key": inner, "process_key": inner,
+                   "session_id": session, "title": session, "project": "p",
+                   "provider": "claude", "state": "idle", "cwd": "/w"})
+        })
+        .collect();
+    let answer: Answer = Arc::new(move |method, _| match method {
+        "list_agents" => Ok(json!({"agents": entries})),
+        "list_history" => Ok(json!({"entries": []})),
+        _ => bail!("no {method}"),
+    });
+    let link = lab.link(&coordinator, answer);
+    let theirs = |manager: &str| shared(&coordinator, "teams").1["managers"][manager].clone();
+    let released = |method: &str, params: Value| {
+        // Once `a` heard the teams: until then its agent is in none.
+        wait(
+            || format!("{method} {params} does not land: {}", theirs(&lead)),
+            || {
+                let _ = a.try_owner(method, params.clone());
+                (!theirs(&lead).to_string().contains(&own)
+                    && !theirs(&own_lead).to_string().contains(&own))
+                .then_some(())
+            },
+        );
+    };
+    for (method, params) in [
+        ("release_agents", json!({"agents": [own]})),
+        ("set_managers", json!({"agent": own, "managers": []})),
+    ] {
+        put(&coordinator, &link_maker, &lead, &own);
+        let team = json!({"managers": {&own_lead: {"members": [own]}}});
+        link.call("shared_merge", json!({"store": "teams", "value": team}))
+            .unwrap();
+        released(method, params);
+    }
+    // Its own manager's team goes too.
+    let team = json!({"managers": {&own_lead: {"members": [own]}}});
+    link.call("shared_merge", json!({"store": "teams", "value": team}))
+        .unwrap();
+    released("release_agents", json!({"agents": [own_lead]}));
+
+    // A member keeps its name, but for a process its provider named.
+    put(&coordinator, &link_maker, &lead, &own);
+    let named = |name: &str| {
+        change(&coordinator, &link, |teams| {
+            teams["managers"][&lead] = json!({"members": [name]});
+        })
+    };
+    let answer = named(&key(&lab.id, "hidden"));
+    assert!(answer["refused"].is_string(), "{answer}");
+    released("release_agents", json!({"agents": [own]}));
+    let process = vendetta_protocol::process_key("boot", "claude", 7, "11");
+    let process = vendetta_protocol::worker_key(&lab.id, &process).unwrap();
+    put(&coordinator, &link_maker, &lead, &process);
+    let answer = named(&own);
+    assert!(answer["refused"].is_null(), "{answer}");
+}

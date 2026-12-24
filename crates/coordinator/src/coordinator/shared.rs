@@ -25,6 +25,16 @@ struct Saved<T> {
     value: T,
 }
 
+/// Whose change it is.
+#[derive(Clone, Copy)]
+enum Whose<'a> {
+    /// An owner's worker's, with the contained workers there are.
+    Owners(&'a [String]),
+    /// A contained worker's, of its own agents alone, with the managers whose
+    /// teams it is joining now.
+    Made(&'a [String]),
+}
+
 struct One<T> {
     path: PathBuf,
     saved: Mutex<Saved<T>>,
@@ -56,7 +66,6 @@ impl<T: Shared> One<T> {
     }
 
     /// `value` from worker `by` (`name` in the log), made from version `base`:
-    /// of its own agents alone with `contained`, the teams it is joining now.
     /// The answer, and the value this one replaced.
     fn set(
         &self,
@@ -64,7 +73,7 @@ impl<T: Shared> One<T> {
         value: T,
         by: &str,
         name: &str,
-        contained: Option<&[String]>,
+        whose: Whose,
     ) -> Result<(Value, Option<T>)> {
         let mut saved = self.saved.lock().unwrap();
         if base != saved.version {
@@ -73,11 +82,13 @@ impl<T: Shared> One<T> {
         }
         let mut replaced = None;
         if value != saved.value {
-            let beyond = contained.and_then(|joining| {
-                (saved.value.beyond(&value, by, joining))
+            let refused = match whose {
+                Whose::Made(joining) => (saved.value.beyond(&value, by, joining))
                     .or_else(|| saved.value.crowded(&value, by))
-            });
-            if let Some(refused) = beyond.or_else(|| saved.value.refused(&value, by)) {
+                    .or_else(|| saved.value.refused(&value, by, &[])),
+                Whose::Owners(made) => saved.value.refused(&value, by, made),
+            };
+            if let Some(refused) = refused {
                 eprintln!(
                     "Coordinator: refused {name}'s change to the {}: {refused}",
                     self.what()
@@ -261,7 +272,9 @@ impl Stores {
             .filter(|one| one.worker == by && !one.joined)
             .map(|one| one.manager.clone())
             .collect();
-        let (answer, replaced) = self.teams.set(base, value.clone(), by, name, Some(&open))?;
+        let (answer, replaced) =
+            self.teams
+                .set(base, value.clone(), by, name, Whose::Made(&open))?;
         if let Some(before) = replaced {
             for manager in open.iter().collect::<BTreeSet<_>>() {
                 if value.members_on(manager, by) > before.members_on(manager, by)
@@ -277,15 +290,17 @@ impl Stores {
     }
 
     /// `shared_set` and `shared_merge` from worker `by`'s link, `name` in the
-    /// log: a `contained` one's reach its own agents alone.
+    /// log: an owner's, with the contained workers there are, or none for a
+    /// contained one's own.
     pub fn serve(
         &self,
         by: &str,
         name: &str,
-        contained: bool,
+        made: Option<&[String]>,
         method: &str,
         params: &Value,
     ) -> Result<Value> {
+        let contained = made.is_none();
         let store = params["store"].as_str().unwrap_or_default();
         match (method, store) {
             ("shared_set", _) => {
@@ -295,12 +310,12 @@ impl Stores {
                 if contained && store == TEAMS {
                     return self.set_joining(base, parse(params)?, by, name);
                 }
-                let contained: Option<&[String]> = contained.then_some(&[]);
+                let whose = made.map_or(Whose::Made(&[]), Whose::Owners);
                 Ok(match store {
-                    TEAMS => self.teams.set(base, parse(params)?, by, name, contained)?.0,
-                    MUTES => self.mutes.set(base, parse(params)?, by, name, contained)?.0,
-                    ORDER => self.order.set(base, parse(params)?, by, name, contained)?.0,
-                    PINS => self.pins.set(base, parse(params)?, by, name, contained)?.0,
+                    TEAMS => self.teams.set(base, parse(params)?, by, name, whose)?.0,
+                    MUTES => self.mutes.set(base, parse(params)?, by, name, whose)?.0,
+                    ORDER => self.order.set(base, parse(params)?, by, name, whose)?.0,
+                    PINS => self.pins.set(base, parse(params)?, by, name, whose)?.0,
                     _ => bail!("No store {store}"),
                 })
             }
@@ -337,7 +352,7 @@ mod tests {
                 .serve(
                     by,
                     by,
-                    false,
+                    Some(&[]),
                     "shared_set",
                     &json!({"store": "teams", "base": base, "value": teams}),
                 )
@@ -384,7 +399,7 @@ mod tests {
             .serve(
                 A,
                 "a",
-                false,
+                Some(&[]),
                 "shared_set",
                 &json!({"store": "pins", "base": 0, "value": pins}),
             )
@@ -394,7 +409,7 @@ mod tests {
             .serve(
                 B,
                 "b",
-                false,
+                Some(&[]),
                 "shared_merge",
                 &json!({"store": "pins", "value": {"agents": [key(B, "theirs")], "projects": ["web", "ios"]}}),
             )
@@ -416,7 +431,7 @@ mod tests {
                 .serve(
                     A,
                     "a",
-                    false,
+                    Some(&[]),
                     "shared_set",
                     &json!({"store": "mutes", "base": base, "value": keys}),
                 )
@@ -432,7 +447,7 @@ mod tests {
             .serve(
                 A,
                 "a",
-                false,
+                Some(&[]),
                 "shared_merge",
                 &json!({"store": "mutes", "value": ["c"]}),
             )
@@ -447,7 +462,7 @@ mod tests {
                 .serve(
                     A,
                     "a",
-                    false,
+                    Some(&[]),
                     "shared_set",
                     &json!({"store": "x", "base": 0, "value": []})
                 )
