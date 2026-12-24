@@ -25,8 +25,16 @@ const EVERY: Duration = Duration::from_secs(30);
 /// leaves the process as it was.
 pub fn keep_log(path: &Path) {
     if let Err(error) = keep(path) {
-        eprintln!("Could not keep the log {}: {error:#}", path.display());
+        say(format_args!(
+            "Could not keep the log {}: {error:#}",
+            path.display()
+        ));
     }
+}
+
+/// `eprintln!` panics when the write fails, as on a full disk, and a panic ends a service.
+fn say(line: std::fmt::Arguments<'_>) {
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 fn keep(path: &Path) -> Result<()> {
@@ -48,15 +56,18 @@ fn keep(path: &Path) -> Result<()> {
     }
     if ours {
         let path = path.to_owned();
-        trim(&path, MAX_BYTES)?;
+        let look = move || {
+            if let Err(error) = trim(&path, MAX_BYTES) {
+                say(format_args!("Could not trim the log: {error:#}"));
+            }
+        };
+        look();
         std::thread::Builder::new()
             .name("log-trim".into())
             .spawn(move || {
                 loop {
                     std::thread::sleep(EVERY);
-                    if let Err(error) = trim(&path, MAX_BYTES) {
-                        eprintln!("Could not trim the log: {error:#}");
-                    }
+                    look();
                 }
             })?;
     }
@@ -104,8 +115,11 @@ fn trim(path: &Path, max: u64) -> Result<()> {
     log.seek(SeekFrom::Start(length - max))?;
     let mut tail = Vec::new();
     Read::by_ref(&mut log).take(max).read_to_end(&mut tail)?;
-    open_old(path)?.write_all(&tail)?;
-    log.set_len(0)?;
+    // Empty when another process has just trimmed it: its `.old` stays.
+    if !tail.is_empty() {
+        open_old(path)?.write_all(&tail)?;
+        log.set_len(0)?;
+    }
     Ok(())
 }
 

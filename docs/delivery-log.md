@@ -13,7 +13,8 @@ journalctl --user -u vendetta-notify -o cat | grep messaging_delivery
 On a Mac, read the worker's log instead:
 
 ```sh
-grep -h messaging_delivery ~/.local/state/vendetta/notifications/worker.log*
+cd ~/.local/state/vendetta/notifications
+cat worker.log.old worker.log 2>/dev/null | grep messaging_delivery
 ```
 
 Each line has `event`, how far the message got; on `rejected`, `reason`, why it was
