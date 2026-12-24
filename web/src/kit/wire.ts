@@ -1305,6 +1305,25 @@ export interface ToolDetailRequest {
 	key: string;
 }
 
+/** How a [`ToolField`]'s value reads. */
+export type FieldStyle = "prose" | "code";
+
+/** One argument of a tool call, or one part of an object or array argument. */
+export interface ToolField {
+	/** The argument's name, or an array item's number from 1; empty for an input that is one string. */
+	label: string;
+	/**
+	 * Its value, with real line breaks and quotes. Empty for an object or array, whose
+	 * parts follow it one level deeper.
+	 */
+	text: string;
+	style: FieldStyle;
+	/** It fits beside its label. */
+	short?: boolean;
+	/** How many objects and arrays it is inside. */
+	depth?: number;
+}
+
 /** Where a tool call stands. */
 export type ToolStatus = "running" | "ok" | "failed";
 
@@ -1315,10 +1334,10 @@ export interface ToolDetail {
 	name: string;
 	status: ToolStatus;
 	/**
-	 * What it was given, pretty-printed: a command as it was typed, arguments
-	 * as indented JSON. At most [`DETAIL_INPUT_BYTES`], from its start.
+	 * What it was given, as fields, short ones before long ones at each depth. At most
+	 * [`DETAIL_INPUT_FIELDS`] and [`DETAIL_INPUT_BYTES`], from the first field on.
 	 */
-	input: string;
+	input: ToolField[];
 	/** `input` stops short of the whole. */
 	input_truncated?: boolean;
 	/**

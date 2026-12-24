@@ -8,6 +8,7 @@ mod fates;
 mod sessions;
 mod titles;
 mod tool_detail;
+mod tool_input;
 pub(crate) mod transcripts;
 mod usage;
 mod watch;

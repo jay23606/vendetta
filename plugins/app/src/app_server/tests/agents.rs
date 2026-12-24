@@ -1532,7 +1532,8 @@ fn a_tool_call_is_read_on_its_own_connection() {
             .push((connection, method.to_owned()));
         match method {
             "read_agent_tool" => Some(Ok(json!({"detail": {"key": params["key"], "name": "Bash",
-                "status": "ok", "input": "ls", "output": "files"}}))),
+                "status": "ok", "input": [{"label": "command", "text": "ls", "style": "code"}],
+                "output": "files"}}))),
             "mute_agents" => Some(Ok(
                 json!({"agents":params["agents"],"muted":params["muted"]}),
             )),

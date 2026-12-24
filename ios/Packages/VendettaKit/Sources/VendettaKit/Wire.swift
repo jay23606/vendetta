@@ -2032,6 +2032,36 @@ public struct WireToolDetailRequest: Codable, Equatable, Sendable {
 	}
 }
 
+/// How a [`ToolField`]'s value reads.
+public enum WireFieldStyle: String, Codable, Equatable, Sendable {
+	/// Words, in the text font; a long value is Markdown.
+	case prose
+	/// Code, a command or a path: monospaced, as written.
+	case code
+}
+
+/// One argument of a tool call, or one part of an object or array argument.
+public struct WireToolField: Codable, Equatable, Sendable {
+	/// The argument's name, or an array item's number from 1; empty for an input that is one string.
+	public let label: String
+	/// Its value, with real line breaks and quotes. Empty for an object or array, whose
+	/// parts follow it one level deeper.
+	public let text: String
+	public let style: WireFieldStyle
+	/// It fits beside its label.
+	public let short: Bool?
+	/// How many objects and arrays it is inside.
+	public let depth: UInt32?
+
+	public init(label: String, text: String, style: WireFieldStyle, short: Bool?, depth: UInt32?) {
+		self.label = label
+		self.text = text
+		self.style = style
+		self.short = short
+		self.depth = depth
+	}
+}
+
 /// Where a tool call stands.
 public enum WireToolStatus: String, Codable, Equatable, Sendable {
 	/// Made, its result not yet written.
@@ -2047,9 +2077,9 @@ public struct WireToolDetail: Codable, Equatable, Sendable {
 	/// The tool's own name, as its line shows it.
 	public let name: String
 	public let status: WireToolStatus
-	/// What it was given, pretty-printed: a command as it was typed, arguments
-	/// as indented JSON. At most [`DETAIL_INPUT_BYTES`], from its start.
-	public let input: String
+	/// What it was given, as fields, short ones before long ones at each depth. At most
+	/// [`DETAIL_INPUT_FIELDS`] and [`DETAIL_INPUT_BYTES`], from the first field on.
+	public let input: [WireToolField]
 	/// `input` stops short of the whole.
 	public let input_truncated: Bool?
 	/// What it returned, as text: the last [`DETAIL_OUTPUT_LINES`] lines and
@@ -2059,7 +2089,7 @@ public struct WireToolDetail: Codable, Equatable, Sendable {
 	/// `output` starts after the output's start.
 	public let output_truncated: Bool?
 
-	public init(key: String, name: String, status: WireToolStatus, input: String, input_truncated: Bool?, output: String?, output_truncated: Bool?) {
+	public init(key: String, name: String, status: WireToolStatus, input: [WireToolField], input_truncated: Bool?, output: String?, output_truncated: Bool?) {
 		self.key = key
 		self.name = name
 		self.status = status

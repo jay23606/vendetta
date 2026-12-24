@@ -3433,7 +3433,7 @@ fn enter_on_tool_row_fetches_detail_caches_in_memory_refreshes_running_and_handl
                 "key": "kb2",
                 "name": "Bash",
                 "status": "running",
-                "input": "cargo test -p vendetta-tui"
+                "input": [{"label": "command", "text": "cargo test -p vendetta-tui", "style": "code"}]
             }
         })),
         &mut changed,
@@ -3481,7 +3481,7 @@ fn enter_on_tool_row_fetches_detail_caches_in_memory_refreshes_running_and_handl
                 "key": "kb2",
                 "name": "Bash",
                 "status": "ok",
-                "input": "cargo test -p vendetta-tui",
+                "input": [{"label": "command", "text": "cargo test -p vendetta-tui", "style": "code"}],
                 "output": "test result: ok. 42 passed",
                 "output_truncated": true
             }
