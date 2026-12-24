@@ -58,7 +58,7 @@ A made host is yours to use from every other worker, and its agents reach no oth
 | Its agents can | They cannot |
 |---|---|
 | Be listed, read, prompted, managed, and stopped from any of your workers | List, read, prompt, start, or stop an agent of another worker, the Master included |
-| Run teams of the host's own agents | Put an agent in a team led elsewhere, or take one from elsewhere into theirs |
+| Run teams of the host's own agents, which you change from any of your workers | Put an agent in a team led elsewhere, or take one from elsewhere into theirs |
 | Mute, order, and pin the host's own agents | Change another worker's agents', or the pinned projects |
 | Work in checkouts there, and be launched there for any project | Rename or trust a project, change where it runs, or run the agents a project file declares |
 | Run the schedules you place on the host | See, make, change, or run another schedule |
@@ -68,8 +68,10 @@ Another worker's manager can start agents on a made host for its team. It hears 
 team updates as from any member: the update names the host, and quotes all the host sent.
 A host gets six updates a minute to one manager; what is over alerts you instead.
 
-Its teams, mutes, and order hold at most 256 of its agents each, and its pins 16. All of it
-goes when the host is destroyed.
+Its teams, mutes, and order hold at most 256 of its agents each, and its pins 16. An agent
+started past that runs, but starts unmuted, so it alerts you itself, and outside its team
+once the teams are full. All of it goes when the host is destroyed. A host that changes them
+over 120 times at once waits for the rest, two a second.
 
 `vendetta` on the host itself has the same limits, for you too. Refused calls start
 `provisioned_host`; a refused change to teams, mutes, order, or pins starts `shared_refused`.
@@ -81,9 +83,9 @@ Manage the fleet from one of your own workers.
 |---|---|
 | `vendetta host list [--json]` | Hosts made here (kind, state, sizes, disk used, linked) and your `[hosts]` SSH hosts. |
 | `vendetta host start NAME` / `stop NAME` | A start waits until its worker links again. |
-| `vendetta host update NAME` | A new OS disk on this install's host image; its home disk (`/home`, the worker's state, its Podman store) stays. A running host is stopped and started again. Vendetta inside updates with the [fleet](/running/coordinator/#update-every-host). |
+| `vendetta host update NAME` | A new OS disk on this install's host image; its home disk (`/home`, the worker's state, its Podman store) stays. A running host is stopped and started again. Refused while its agents run, as `destroy` is; one you stopped first stays stopped. Vendetta inside updates with the [fleet](/running/coordinator/#update-every-host). |
 | `vendetta host shell NAME [-- COMMAND]` | A root shell inside, through its guest agent. |
-| `vendetta host destroy NAME [--yes]` | Its worker leaves the coordinator, and its VM and every disk of it go. Refused while its agents run, naming them. |
+| `vendetta host destroy NAME [--yes]` | Its worker leaves the coordinator, and its VM and every disk of it go. Refused while its agents run, naming them: `vendetta host stop NAME` first gets around it. |
 | `vendetta host options [--json]` | The kinds this worker can make, their default sizes, and the VM folder's budget. |
 | `vendetta vm prune` | Removes VM base images nothing uses, and says what the VM folder holds. |
 

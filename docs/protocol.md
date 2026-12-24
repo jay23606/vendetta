@@ -2512,7 +2512,10 @@ and reaches no other worker, but for what is its own: `coordinator_app`, `lease_
 only; `trust` and `bindings` answered empty), and `shared_set` and `shared_merge` of its own
 agents' entries (else `refused`, or `provisioned_host:` for a merge). Its own entries are at
 most 256 in `teams`, `mutes`, and `order` each, and 16 in `pins`, of 128 KiB a store; a change
-may shrink what is over. They are dropped when it leaves or is removed. A `team_update` for a
+may shrink what is over. In a team with another worker's agent, its own keys change from a
+process key to a conversation key alone. It makes 120 changes at once and one more each half
+second: a `shared_set` over that is answered `{conflict: true, version, value, wait_ms}`, to
+make again then, and a `shared_merge` refused. They are dropped when it leaves or is removed. A `team_update` for a
 manager of its own, a hello, join, or claim that makes its record or its run larger than 8 KiB,
 and more than 256 KiB of deleted chats waiting are refused too; of its `places`, those not
 named `host` or as a sandbox are left out, as are an `os` or `tags` no place has. Its `reads`,
@@ -2636,7 +2639,8 @@ its own keys unwrapped, and reads it as its own. A change is the whole new copy 
 version it was made from, `shared_set {store, base, value}`: `{version}`, or, when another
 came first, `{conflict: true, version, value}`, the newer copy to make it again on; a
 change that drops a team managed on another worker, or that team's members on other
-workers, is answered `{refused, version, value}` and not taken. A worker makes each change
+workers, is answered `{refused, version, value}` and not taken, but for an owner's worker's
+of a team managed on a made [host](#hosts). A worker makes each change
 from the copy it last heard, never its saved file. A
 worker's first link adds what it held alone with `shared_merge {store, value}`. While the
 coordinator is down, a change is refused `coordinator_unreachable`. A team update for a
