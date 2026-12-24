@@ -1167,6 +1167,88 @@ fn a_team_update_the_worker_no_longer_lists_keeps_the_origin_its_history_names()
     assert!(by_text("Typed").get("origin").is_none());
 }
 
+/// The owner's messages in the chat, as their texts.
+fn app_owner_texts(hub: &crate::app::Hub) -> Vec<String> {
+    app_messages(hub)
+        .into_iter()
+        .filter(|message| message["from"] == "owner")
+        .map(|message| message["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn app_chats_keep_messages_a_turn_joined_as_they_were_sent() {
+    // Claude's Mod submits the prompts it held as one, a blank line between them.
+    for sent in [
+        &["Forgejo should have them", "Or proton pass"][..],
+        &["First\n\nwith a second paragraph", "Second", "Third"][..],
+    ] {
+        let (_directory, harness, hub, mut router) = app_fixture("running");
+        router.tick().unwrap();
+        let topic = app_topic(&hub)["id"].as_str().unwrap().to_owned();
+        for text in sent {
+            app_text(&hub, &topic, text);
+            router.tick().unwrap();
+        }
+        let prompts: Vec<String> = harness
+            .lock()
+            .calls
+            .iter()
+            .filter(|(name, _)| name == "send_message")
+            .map(|(_, args)| args["text"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(prompts.len(), sent.len(), "{prompts:?}");
+        {
+            let mut h = harness.lock();
+            h.prompts = prompts
+                .iter()
+                .enumerate()
+                .map(|(index, text)| {
+                    json!({"prompt":format!("p{index}"),"conversation_key":"conversation-a",
+                        "delivery":"read",
+                        "text_hash":vendetta_protocol::reference::prompt_hash(text)})
+                })
+                .collect();
+            h.transcript_history = vec![json!({"owner":true,"text":prompts.join("\n\n"),
+                "ts_ms":1_700_000_000_000_i64,"key":7})];
+        }
+        commentary(&harness, "turn-1", "On it");
+        router.tick().unwrap();
+        assert_eq!(prompt_reads(&harness), 1);
+        assert_eq!(app_owner_texts(&hub), sent);
+    }
+}
+
+#[test]
+fn app_history_shows_each_prompt_a_turn_joined_with_its_sender() {
+    let (_directory, harness, hub, mut router) = app_fixture("idle");
+    let hash = vendetta_protocol::reference::prompt_hash;
+    let update = "Vendetta team update\n\n- \"web\" finished.";
+    let sent = [update, "Ship it", "Then tag it"];
+    {
+        let mut h = harness.lock();
+        h.transcript_history = vec![json!({"owner":true,"text":sent.join("\n\n"),
+            "ts_ms":1_700_000_000_000_i64,"key":499,
+            "origin":{"kind":"worker","name":"Team update"}})];
+        h.prompts = sent
+            .iter()
+            .map(|text| {
+                let kind = if *text == update { "worker" } else { "owner" };
+                json!({"prompt":text,"conversation_key":"conversation-a","delivery":"read",
+                    "origin":{"kind":kind},"text_hash":hash(text)})
+            })
+            .collect();
+    }
+    router.tick().unwrap();
+    // A fresh chat has none of them: each shows, in the order sent.
+    assert_eq!(app_owner_texts(&hub), sent);
+    let origins: Vec<Value> = app_messages(&hub)
+        .into_iter()
+        .map(|message| message["origin"]["kind"].clone())
+        .collect();
+    assert_eq!(origins, [json!("worker"), Value::Null, Value::Null]);
+}
+
 /// What the core sends for the app's progress content, which always selects
 /// reasoning: each thinking block a marked response of its own.
 fn thinking(harness: &Arc<Mutex<Harness>>, turn: &str, text: &str) {
