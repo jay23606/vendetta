@@ -7,6 +7,8 @@ use vendetta_protocol::{ResumedReadiness, resumed_agent_readiness};
 /// agent again, and how long it waits between looks, before refusing.
 const RUNNING_RETRIES: u32 = 5;
 const RUNNING_RETRY_DELAY: Duration = Duration::from_millis(200);
+const UNCHECKED_WORKER: &str =
+    "Which worker this chat's agent runs on can't be checked now. Send it again shortly";
 
 impl Router {
     /// Asks which worker this endpoint is in its fleet now; a status not read
@@ -385,10 +387,7 @@ impl Router {
             .iter()
             .any(|agent| agent.conversation_key == key);
         if !live && self.elsewhere(index) {
-            return Err(sandboxes::SandboxRefused::new(
-                "Which worker this chat's agent runs on can't be checked now. Send it again shortly",
-            )
-            .into());
+            return Err(sandboxes::SandboxRefused::new(UNCHECKED_WORKER).into());
         }
         // History has it running, but this discovery did not name it: a scan
         // that briefly lost the agent's session. The running agent gets the
@@ -472,6 +471,9 @@ impl Router {
                 if let Some(sentence) = sentence {
                     return Err(sandboxes::SandboxRefused::new(&sentence).into());
                 }
+            }
+            if self.another_workers(&key, entries, &mut None) {
+                return Err(sandboxes::SandboxRefused::new(UNCHECKED_WORKER).into());
             }
             let process_key = self.state.topics[index].process_key.clone();
             let sentence = self.ended_sentence(&process_key);

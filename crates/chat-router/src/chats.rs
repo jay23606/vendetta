@@ -8,7 +8,7 @@ use super::{Agent, Router, Topic, bounded};
 use crate::{Chat, Destination};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -385,9 +385,11 @@ impl Router {
                 .iter()
                 .filter_map(|entry| entry["conversation_key"].as_str())
                 .collect();
+            let mut all_linked = None;
             for key in due {
-                let why =
-                    (!resumes.contains(key.as_str())).then(|| self.ended_sentence(&unlisted[key]));
+                let gone = !resumes.contains(key.as_str())
+                    && !self.another_workers(key, entries, &mut all_linked);
+                let why = gone.then(|| self.ended_sentence(&unlisted[key]));
                 self.chats.ended.insert(key.clone(), (why, now));
             }
         }
@@ -396,6 +398,50 @@ impl Router {
             .iter()
             .filter_map(|(key, (why, _))| Some((key.clone(), (*why)?)))
             .collect()
+    }
+
+    /// Whether the plain `key`, which history's `entries` do not resume, may
+    /// still be another worker's, seen from the coordinator's app: a chat with
+    /// no worker recorded is not one [`Self::follow_relay`] can move. The
+    /// worker the answer names it under is recorded, so the next tick moves it;
+    /// with none, a worker that is not linked may still hold it. `all_linked`
+    /// keeps that answer for the keys asked together.
+    pub(super) fn another_workers(
+        &mut self,
+        key: &str,
+        entries: &[Value],
+        all_linked: &mut Option<bool>,
+    ) -> bool {
+        if !self.transport.capabilities().away_from_worker {
+            return false;
+        }
+        let holder = entries
+            .iter()
+            .filter_map(|entry| entry["conversation_key"].as_str())
+            .filter_map(vendetta_protocol::worker_identity)
+            .find(|(_, own)| *own == key)
+            .map(|(worker, _)| worker.to_owned());
+        let mut unrecorded = false;
+        for topic in &mut self.state.topics {
+            if bound(topic) && topic.conversation_key == key {
+                match &holder {
+                    Some(worker) => topic.worker = Some(worker.clone()),
+                    None => unrecorded |= topic.worker.is_none(),
+                }
+            }
+        }
+        holder.is_some()
+            || (unrecorded && !*all_linked.get_or_insert_with(|| self.every_worker_linked()))
+    }
+
+    fn every_worker_linked(&mut self) -> bool {
+        self.call("list_workers", json!({}))
+            .ok()
+            .and_then(|listed| {
+                let workers = listed["workers"].as_array()?;
+                Some(workers.iter().all(|worker| worker["state"] == "linked"))
+            })
+            .unwrap_or(false)
     }
 
     /// Why a conversation its history no longer resumes can't continue, said
