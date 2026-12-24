@@ -1171,3 +1171,23 @@ fn a_team_the_listings_name_is_kept_over_a_restart() {
     let member = state.wire_topic(state.topic(&fleet.member).unwrap());
     assert_eq!(member.managers, std::slice::from_ref(&fleet.lead));
 }
+
+/// A worker that left its coordinator has no other host: its own long-exited
+/// chats keep no dismissed team, also when the teams are read before that is.
+#[test]
+fn a_dismissed_team_stays_gone_after_the_worker_left_its_coordinator() {
+    let (directory, hub, mut app) = hub();
+    let mut fleet = Fleet::new(&hub, &mut app, (false, false));
+    fleet.exited = true;
+    {
+        let mut state = hub.lock();
+        fleet.chats(&mut state, true);
+        state.set_teams(fleet.team());
+    }
+    let hub = reopened(&directory);
+    let mut state = hub.lock();
+    state.set_teams(HashMap::new());
+    state.set_worker_id(None);
+    fleet.flat(&mut state);
+    assert!(!state.wire_topic(state.topic(&fleet.lead).unwrap()).manager);
+}

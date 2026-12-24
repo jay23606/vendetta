@@ -180,15 +180,14 @@ impl State {
         let Some(worker) = &topic.worker else {
             return false;
         };
-        // This endpoint's worker: its own, or the one the coordinator's app
-        // is relayed through.
-        let own = self.worker_id.as_deref().or_else(|| {
-            let named = self.own_worker.as_ref().or(self.self_worker.as_ref());
-            named.map(|worker| worker.id.as_str())
-        });
+        // A worker read to have joined no coordinator, or left it, has no
+        // other host. The coordinator's app never reads one.
+        if self.worker_read && self.worker_id.is_none() {
+            return false;
+        }
         !self.topic_workers.contains_key(&topic.id)
             && !self.locals.contains(&topic.id)
-            && own != Some(worker.id.as_str())
+            && self.own_id() != Some(worker.id.as_str())
             && !self
                 .workers
                 .iter()
@@ -471,8 +470,12 @@ impl State {
             .keys()
             .map(|topic| (topic.clone(), self.topic_fleet_key(topic)))
             .collect();
+        self.hold_list();
+        let places = self.placements_shown();
         self.worker_id = id;
         self.worker_read = true;
+        // Left the coordinator, no chat's host is out of reach.
+        self.places_moved(&places);
         self.remember_fleet_keys();
         let mut changed: Vec<String> = self
             .conversation_keys
@@ -490,6 +493,7 @@ impl State {
                 self.emit_topic(&meta);
             }
         }
+        self.release_list();
     }
 
     /// A project group as clients get it: a received shared project is its
