@@ -184,7 +184,8 @@ Events (`type`):
   updates setting: `true` when its replies to team updates alert the owner as any reply
   does, `false` while they are quiet (a muted manager's always are); a `topic` event
   follows each change, live or exited. Clients show a member beneath each of its managers, marked there with
-  the other managers' names. `pins` lists the pages pinned to the chat in the
+  the other managers' names. A chat keeps its place in a team while its
+  host, or its manager's, is unreachable. `pins` lists the pages pinned to the chat in the
   order they were pinned, each `{page,title,blob}`: `page` is the page's file
   name without `.html`, kept as the agent rewrites the page; `title` its
   `<title>` or readable file name; `blob` the ID `fetch` returns its current
@@ -728,8 +729,18 @@ stores nothing, and a call for Telegram or Discord is never made. `detail` is
 `{key, name, status, input, input_truncated?, output?, output_truncated?}`:
 
 - `status`: `running` (no result yet), `ok`, or `failed`.
-- `input`: what the tool was given, pretty-printed: a command as typed, arguments as
-  indented JSON; at most 16 KiB from its start.
+- `input`: what the tool was given, as fields to draw in order, each `{label, text,
+  style, short?, depth}`:
+  - `label` is the argument's name, or an array item's number from 1; empty when the
+    whole input is one string, such as a patch.
+  - `text` is the value with real line breaks and quotes. An array of one-line values is
+    one field, a line each (a `command` given as words is joined by spaces). An object or
+    other array has an empty `text`, and its parts follow one `depth` deeper.
+  - `style` is `code` (commands, paths, patches: monospaced) or `prose` (words; a value
+    that is not `short` is Markdown).
+  - `short` values sit beside their labels, and come first at each depth.
+  - At most 200 fields and 16 KiB of labels and values; `input_truncated` says the rest
+    was left out.
 - `output`: what it returned as text, the last 40 lines and 4 KiB; absent while it
   runs. `output_truncated` says the start was left out.
 - `detail` is absent when the call can no longer be read: its harness keeps no
