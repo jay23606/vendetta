@@ -415,7 +415,8 @@ impl Registry {
         let Some(index) = Self::authentic(&records, &hello.worker_id, &hello.token) else {
             bail!("Unknown worker or revoked token: join again");
         };
-        let record = &mut records[index];
+        // Checked before any of it is kept.
+        let mut record = records[index].clone();
         record.version = hello.version.clone();
         record.revision = hello.revision.clone();
         record.build = hello.build.clone();
@@ -424,6 +425,7 @@ impl Registry {
         record.master_logins = hello.master_logins.clone();
         record.last_seen_ms = now_ms();
         record.short()?;
+        records[index] = record;
         self.save(&records)?;
         drop(records);
         let session = self.next_session.fetch_add(1, Ordering::Relaxed);

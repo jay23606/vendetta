@@ -295,6 +295,14 @@ fn a_contained_workers_run_and_hello_say_little() {
         format!("{long:?}").contains("provisioned_host"),
         "{long:.300?}"
     );
+    // Nor is any of it kept: not in what the workers list, nor saved with the
+    // next link's.
+    let listed = link_maker.call("list_workers", json!({})).unwrap();
+    assert!(listed.to_string().len() < pad.len(), "it is listed");
+    let _again = maker.link(&coordinator, refuse_all());
+    let state = (coordinator.world).run(vendetta_coordinator::coordinator::state_directory);
+    let saved = std::fs::metadata(state.join("workers.json")).unwrap().len();
+    assert!(saved < pad.len() as u64, "workers.json has {saved} bytes");
 }
 
 #[test]
