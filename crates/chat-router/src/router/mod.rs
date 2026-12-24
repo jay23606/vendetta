@@ -244,8 +244,10 @@ pub struct Router {
     /// The owner name each exited chat was last archived under, by
     /// conversation key: one that changed since is archived first.
     archived_names: HashMap<String, String>,
-    /// Conversations a process left that the worker says were saved.
-    saved: HashSet<String>,
+    /// When the worker last gave no proof that a conversation a process left
+    /// was never saved; asked again after [`SAVED_RECHECK`], as it also
+    /// answers so while it can't tell.
+    saved: HashMap<String, Instant>,
     /// Conversations whose transcript history this process already showed.
     history_shown: HashSet<String>,
     /// Conversations whose history could not be read: when to ask again, and
@@ -520,7 +522,7 @@ impl Router {
             handles: HashMap::new(),
             synced_titles: HashMap::new(),
             archived_names: HashMap::new(),
-            saved: HashSet::new(),
+            saved: HashMap::new(),
             history_shown: HashSet::new(),
             history_retry: HashMap::new(),
             harnesses: Default::default(),

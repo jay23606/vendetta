@@ -2,6 +2,9 @@
 
 use super::{running::Drained, *};
 
+/// How soon a conversation a process left is asked about again.
+const SAVED_RECHECK: Duration = Duration::from_secs(60);
+
 impl Router {
     /// Chats whose name changed since they were last synced, as by a rename,
     /// in `order`, leaving out `fresh`: a live chat whose agent's title
@@ -744,7 +747,10 @@ impl Router {
                     && topic.process_key == agent.process_key
                     && *key != agent.conversation_key
                     && !self.names_otherwise(agent, index)
-                    && !self.saved.contains(key)
+                    && self
+                        .saved
+                        .get(key)
+                        .is_none_or(|asked| asked.elapsed() >= SAVED_RECHECK)
                     && !self.held_in_memory(key)
                     && !self.state.holds_input(key)
             })
@@ -754,7 +760,7 @@ impl Router {
             .find(|(_, key)| {
                 let answer = self.control.conversation_unsaved(key);
                 if answer == Some(false) {
-                    self.saved.insert(key.clone());
+                    self.saved.insert(key.clone(), Instant::now());
                 }
                 answer == Some(true)
             })
