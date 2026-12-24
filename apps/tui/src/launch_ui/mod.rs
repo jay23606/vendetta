@@ -90,6 +90,7 @@ fn launched(
                     target: opened.target,
                     server_key: opened.server,
                     launch_token: None,
+                    process: None,
                 }),
                 warning,
             },
@@ -113,6 +114,7 @@ fn launched(
             target: field("target", "Launch receipt has no exact target")?,
             server_key: field("server_key", "Launch receipt has no physical server")?,
             launch_token: value["launch_token"].as_str().map(str::to_owned),
+            process: None,
         }),
         warning,
     })

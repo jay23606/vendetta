@@ -375,23 +375,66 @@ fn run_start(shared: &Shared, topic: &str) -> std::result::Result<(), Failure> {
         ..LaunchRecord::default()
     });
     transcribe(shared, topic)?;
-    // A process an earlier start left running is waited on again.
-    let alive = launch.process_key.as_deref().is_some_and(|key| {
-        worker_call(
-            shared,
-            "process_gone",
-            json!({"process_key": key}),
-            CALL_TIMEOUT,
-        )
-        .is_ok_and(|reply| reply["gone"] == false)
-    });
-    if !alive {
+    // An agent an earlier start left running is waited on again.
+    if !still_runs(shared, topic, &mut launch)? {
         phase(shared, topic, StartPhase::Launching, None);
         launch = self::launch(shared, topic, &record, launch)?;
     }
     deliver(shared, topic, &launch, record.manager)?;
     watch_unbound(shared, topic, &launch);
     Ok(())
+}
+
+/// Whether the agent an earlier start began still runs: its process, or,
+/// where that was never read, the one agent of its harness listed in its
+/// pane, whose keys `launch` takes. Anything short of an answer ends the
+/// start: taken as no, it could start a second agent.
+fn still_runs(
+    shared: &Shared,
+    topic: &str,
+    launch: &mut LaunchRecord,
+) -> std::result::Result<bool, Failure> {
+    let ask = |method: &str, args: Value| {
+        worker_call(shared, method, args, CALL_TIMEOUT).map_err(|error| {
+            failed(format!(
+                "Vendetta could not check whether the agent still runs: {error:#}"
+            ))
+        })
+    };
+    if let Some(key) = &launch.process_key {
+        return Ok(ask("process_gone", json!({"process_key": key}))?["gone"] == false);
+    }
+    let (Some(server), Some(pane)) = (&launch.server_key, &launch.pane) else {
+        return Ok(false);
+    };
+    let listed = ask("list_agents", json!({}))?;
+    let mut here = listed["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|agent| {
+            agent["server_key"] == **server
+                && agent["pane"] == **pane
+                && agent["provider"] == *launch.provider
+        });
+    // Not listed proves nothing: it may still be booting.
+    let (Some(agent), None) = (here.next(), here.next()) else {
+        return Err(failed(
+            "Vendetta cannot tell which agent in its terminal is this chat's, so nothing was \
+             started beside it. Check the terminal; if it is not running, delete this chat and \
+             start again.",
+        ));
+    };
+    let key = |field: &str| {
+        agent[field]
+            .as_str()
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned)
+    };
+    launch.process_key = key("process_key");
+    launch.conversation_key = key("conversation_key");
+    let _ = shared.hub.lock().set_launch(topic, Some(launch.clone()));
+    Ok(true)
 }
 
 /// After the first message, until the router binds the chat: an agent that
@@ -526,6 +569,7 @@ fn launch(
         launch.provider = provider;
     }
     launch.process_key = text("process_key");
+    launch.process_error = text("process_error");
     launch.conversation_key = text("conversation_key");
     // A sandbox's receipt names the host's attach pane, not the agent's.
     if receipt["sandbox"].is_null() {
@@ -560,7 +604,15 @@ fn deliver(
         .clone()
         .or_else(|| launch.conversation_key.clone())
         .ok_or_else(|| {
-            failed("The agent's process is unknown. Check its terminal before you retry.")
+            let why = launch
+                .process_error
+                .as_deref()
+                .map_or_else(String::new, |why| {
+                    format!(": {}", why.trim_end_matches('.'))
+                });
+            failed(format!(
+                "The agent's process is unknown{why}. Check its terminal before you retry."
+            ))
         })?;
     phase(shared, topic, StartPhase::Waiting, None);
     let mut current = StartPhase::Waiting;

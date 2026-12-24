@@ -259,6 +259,160 @@ fn a_failed_start_shows_why_and_retry_starts_it_again_in_the_same_chat() {
 }
 
 #[test]
+fn a_start_whose_process_was_never_read_retries_without_a_second_agent() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let listings = Arc::new(AtomicUsize::new(0));
+    let counted = listings.clone();
+    let calls = fake_control(socket_path.clone(), move |method, params| match method {
+        "create_agent" if params["check_only"] == true => Some(Ok(json!({"checked":true}))),
+        "create_agent" => Some(Ok(json!({"provider":"claude","server_key":"server",
+            "pane":"%3","process_error":"The pane was not found."}))),
+        "list_agents" => Some(match counted.fetch_add(1, Ordering::SeqCst) {
+            // Unanswered, then no agent of its harness in the pane, then its agent.
+            0 => Err("The worker is busy".into()),
+            1 => Ok(json!({"agents":[
+                {"server_key":"server","pane":"%4","provider":"claude"},
+                {"server_key":"server","pane":"%3","provider":"omp","process_key":"other"}]})),
+            _ => Ok(
+                json!({"agents":[{"server_key":"server","pane":"%3","provider":"claude",
+                "process_key":"proc-9","conversation_key":""}]}),
+            ),
+        }),
+        "deliver_first" => Some(Ok(json!({"outcome":"sent","conversation_key":"conv-9"}))),
+        _ => None,
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    let (mut socket, _, _) = pair(&fixture);
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"c","action":"create","args":{"cwd":"/tmp",
+            "project":"p","provider":"claude","prompt":"Go"}}),
+    );
+    let topic = next_of(&mut socket, "agents_result")["value"]["topic"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let failure = |what: &str| {
+        wait_until(what, || {
+            start(&fixture, &topic).is_some_and(|start| start["phase"] == "failed")
+        });
+        start(&fixture, &topic).unwrap()["reason"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let launches = || {
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, p)| m == "create_agent" && p["check_only"] != true)
+            .count()
+    };
+    let mut retry = |request: &str| {
+        write(
+            &mut socket,
+            json!({"type":"agents","request":request,"action":"retry","args":{"topic":topic}}),
+        );
+        next_of(&mut socket, "agents_result");
+    };
+    let unknown = "The agent's process is unknown: The pane was not found. \
+        Check its terminal before you retry.";
+    assert_eq!(failure("the failure"), unknown);
+    // The router binds the agent it finds: the failed start keeps its launch.
+    fixture
+        .hub
+        .lock()
+        .launches_bound(std::slice::from_ref(&topic));
+    assert!(fixture.hub.lock().launch_of(&topic).is_some());
+
+    retry("r1");
+    wait_until("the unanswered check", || {
+        failure("the check").contains("could not check")
+    });
+    assert_eq!(launches(), 1, "nothing started beside one that may run");
+
+    retry("r2");
+    wait_until("the unlisted agent", || {
+        failure("the listing").contains("cannot tell which agent")
+    });
+    assert_eq!(launches(), 1, "not listed is not gone");
+
+    retry("r3");
+    wait_until("the start's end", || start(&fixture, &topic).is_none());
+    assert_eq!(launches(), 1, "the agent in its pane is the one waited on");
+    assert_eq!(
+        first(&fixture, &topic).outcome,
+        Some(wire::Outcome::Accepted)
+    );
+    let calls = calls.lock().unwrap().clone();
+    let delivered = calls.iter().find(|(m, _)| m == "deliver_first").unwrap();
+    assert_eq!(delivered.1["agent"], "proc-9");
+}
+
+#[test]
+fn a_chat_bound_while_starting_keeps_its_launch_until_ready() {
+    let fixture = fixture_with(None);
+    let topic = fixture
+        .hub
+        .lock()
+        .open_chat(
+            "p",
+            None,
+            "Claude",
+            crate::app::StartRecord {
+                phase: crate::app_wire::StartPhase::Waiting,
+                reason: None,
+                since_ms: 0,
+                retry: false,
+                manager: false,
+                choices: json!({}),
+            },
+            crate::app::LaunchRecord {
+                provider: "omp".into(),
+                project: "p".into(),
+                process_key: Some("proc".into()),
+                conversation_key: Some("conv".into()),
+                pane: Some("%9".into()),
+                server_key: Some("server".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let mut state = fixture.hub.lock();
+    state.set_chats(vec![crate::app::BoundChat {
+        topic: topic.clone(),
+        conversation_key: "conv".into(),
+        ..Default::default()
+    }]);
+    state.launches_bound(std::slice::from_ref(&topic));
+    assert!(state.launch_of(&topic).is_some());
+    // It is bound already: another process in its pane is not this chat's.
+    assert_eq!(
+        state.opened_for(&agent("child", "child", "%9")),
+        crate::Opened::None
+    );
+    // A Retry after that agent exited starts another, which is this chat's by
+    // its process, and whose launch the old conversation does not end.
+    let mut launch = state.launch_of(&topic).cloned().unwrap();
+    launch.process_key = Some("proc-2".into());
+    launch.conversation_key = None;
+    state.set_launch(&topic, Some(launch.clone())).unwrap();
+    assert!(matches!(
+        state.opened_for(&agent("proc-2", "conv-2", "%10")),
+        crate::Opened::Bind(_)
+    ));
+    state.end_start(&topic).unwrap();
+    assert!(state.launch_of(&topic).is_some());
+    // Once the bound conversation is the launch's, ready ends it.
+    launch.conversation_key = Some("conv".into());
+    state.set_launch(&topic, Some(launch)).unwrap();
+    state.end_start(&topic).unwrap();
+    assert!(state.launch_of(&topic).is_none());
+}
+
+#[test]
 fn deleting_a_starting_chat_stops_its_start_and_deletes_what_it_began() {
     let directory = tempfile::tempdir().unwrap();
     let socket_path = directory.path().join("control.sock");
