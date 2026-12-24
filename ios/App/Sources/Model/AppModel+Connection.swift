@@ -153,6 +153,9 @@ extension AppModel {
         answered = [:]
         answerErrors = [:]
         uiSlots = []
+        navPages = [:]
+        navKnown = false
+        UserDefaults.standard.removeObject(forKey: NavPage.storageKey)
         uiPages = [:]
         uiOpen = [:]
         uiAsked = [:]

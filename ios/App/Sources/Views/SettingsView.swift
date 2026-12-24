@@ -258,24 +258,37 @@ struct SettingsView: View {
     }
 }
 
-/// Which places stand on the bar at the bottom, and in what order: toggled and dragged.
+/// Which places stand on the bar at the bottom, and in what order: those on it, dragged, then what More lists, to add.
 struct BarSettings: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let listing = model.homeListing
-        let listed = model.bar.order.filter { $0.offered(listing) }
+        let on = model.bar.shown.filter(model.offers)
+        let off = model.allPlaces.filter { !model.bar.shows($0) }
+        let full = on.count >= BarLayout.most
         List {
-            ForEach(listed) { place in
-                row(place).quietSettingsRow()
+            ListLabel("On the bar", count: on.count).padding(.top, Quiet.Metrics.labelAbove).quietSettingsRow(separator: false)
+            ForEach(on) { place in
+                row(place) {
+                    if place == .more {
+                        Text("Always").secondFont().foregroundStyle(Quiet.muted)
+                    } else {
+                        button("Remove", place, "minus.circle", Quiet.muted) { model.bar.remove(place) }
+                    }
+                }
             }
-            .onMove { model.bar.move(listed, from: $0, to: $1) }
-            Text("Drag to reorder. What you turn off is in More, which always stays.")
-                .font(Quiet.Fonts.meta)
-                .foregroundStyle(Quiet.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-                .quietSettingsRow(separator: false)
+            .onMove { model.bar.move(on, from: $0, to: $1) }
+            note(full ? "Drag to reorder. The bar is full: remove one to add another." : "Drag to reorder. The bar holds up to \(BarLayout.most).")
+            if !off.isEmpty {
+                ListLabel("In More", count: off.count).padding(.top, Quiet.Metrics.labelAbove).quietSettingsRow(separator: false)
+                ForEach(off) { place in
+                    row(place) {
+                        button("Add", place, "plus.circle", Quiet.ink) { model.bar.add(place) }
+                            .disabled(full)
+                            .opacity(full ? 0.3 : 1)
+                    }
+                }
+            }
             Button {
                 Haptics.select()
                 withAnimation(.quietMotion) { model.bar = BarLayout() }
@@ -297,20 +310,34 @@ struct BarSettings: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    @ViewBuilder private func row(_ place: HomeTabID) -> some View {
-        if place == .more {
-            LabeledContent {
-                Text("Always").secondFont().foregroundStyle(Quiet.muted)
-            } label: {
-                SettingsLabel(place.title, symbol: place.symbol)
-            }
-            .accessibilityIdentifier("bar-more")
-        } else {
-            Toggle(isOn: Binding(get: { model.bar.shows(place) }, set: { model.bar.show(place, $0) })) {
-                SettingsLabel(place.title, symbol: place.symbol)
-            }
-            .accessibilityIdentifier("bar-\(place.rawValue)")
+    private func row<Trailing: View>(_ place: HomeTabID, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(spacing: 10) {
+            SettingsLabel(model.title(place), symbol: model.symbol(place)).accessibilityIdentifier("bar-\(place.key)")
+            Spacer(minLength: 0)
+            trailing()
         }
+        .quietSettingsRow()
+    }
+
+    private func button(_ verb: String, _ place: HomeTabID, _ symbol: String, _ tint: Color, _ change: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.select()
+            withAnimation(.quietMotion, change)
+        } label: {
+            Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(tint).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("\(verb) \(model.title(place))")
+        .accessibilityIdentifier("bar-\(verb.lowercased())-\(place.key)")
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(Quiet.Fonts.meta)
+            .foregroundStyle(Quiet.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 6)
+            .quietSettingsRow(separator: false)
     }
 }
 

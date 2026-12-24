@@ -486,8 +486,8 @@ extension AppModel {
     func show(_ route: Route) {
         if case .topic(let id?) = route, state.topics[id] == nil { return }
         closeCovers()
-        if wide { selection = route } else if opensInMore(route) {
-            morePath = [route]
+        if wide { selection = route } else if opensOnTab(route) {
+            stacks[tab] = [route]
         } else {
             tab = .inbox
             path = [route]
@@ -499,17 +499,17 @@ extension AppModel {
     func push(_ route: Route) {
         if case .topic(let id?) = route, state.topics[id] == nil { return }
         closeCovers()
-        if wide { selection = route } else if opensInMore(route) {
-            morePath.append(route)
+        if wide { selection = route } else if opensOnTab(route) {
+            stacks[tab, default: []].append(route)
         } else {
             tab = .inbox
             path.append(route)
         }
     }
 
-    /// A screen opened from the More tab stays on its stack; chats open on Inbox's.
-    private func opensInMore(_ route: Route) -> Bool {
+    /// A screen opened from another tab than Inbox stays on its stack; chats open on Inbox's.
+    private func opensOnTab(_ route: Route) -> Bool {
         if case .topic = route { return false }
-        return tab == .more
+        return tab != .inbox
     }
 }

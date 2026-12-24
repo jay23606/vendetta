@@ -24,11 +24,13 @@ final class AppModelTests: XCTestCase {
         MockList.reset()
         MockSocket.said = [:]
         UserDefaults.standard.removeObject(forKey: BarLayout.storageKey)
+        UserDefaults.standard.removeObject(forKey: NavPage.storageKey)
     }
 
     override func tearDown() {
         try? FileManager.default.removeItem(at: directory)
         UserDefaults.standard.removeObject(forKey: BarLayout.storageKey)
+        UserDefaults.standard.removeObject(forKey: NavPage.storageKey)
     }
 
     func model(paired: Bool = true, paths: PathSource? = nil) -> AppModel {
@@ -1105,7 +1107,7 @@ final class AppModelTests: XCTestCase {
             (model.tab, model.path, model.morePath) = (tab, path, more)
             model.start()
             _ = await wait { model.isOnline && model.synced && model.state.topics["t-coach"] != nil && model.pendingPush == nil }
-            XCTAssertEqual(model.place, AppModel.Place(tab: tab, path: path, more: more, selection: nil))
+            XCTAssertEqual(model.place, AppModel.Place(tab: tab, path: path, stacks: more.isEmpty ? [:] : [.more: more], selection: nil))
         }
     }
 
@@ -5011,7 +5013,7 @@ extension AppModelTests {
         XCTAssertTrue(model.path.isEmpty)
         model.tab = .inbox
         model.path = [.history]
-        model.perform(.editPins)
+        model.perform(.pins)
         XCTAssertEqual(model.homeAction, .editPins)
         XCTAssertTrue(model.path.isEmpty)
         XCTAssertEqual(model.tab, .inbox)
@@ -5020,37 +5022,115 @@ extension AppModelTests {
     func testTheBarIsKeptAsTheOwnerArrangedIt() {
         var bar = BarLayout()
         XCTAssertEqual(bar.stored, "inbox,tasks,voice,more")
-        bar.show(.voice, false)
-        bar.show(.more, false)
+        bar.remove(.tasks)
+        bar.remove(.more)
         XCTAssertTrue(bar.shows(.more), "More always stays")
-        // With no Voice on offer the screen lists three; Voice keeps its slot.
-        bar.move([.inbox, .tasks, .more], from: [2], to: 0)
-        XCTAssertEqual(bar.stored, "more,inbox,-voice,tasks")
+        bar.add(.plugin("dashboard/overview"))
+        bar.add(.plugin("odd/a,b%"))
+        XCTAssertEqual(bar.shown, [.inbox, .voice, .plugin("dashboard/overview"), .plugin("odd/a,b%"), .more], "added before More")
+        // With no Voice on offer the screen leaves it out; it keeps its slot.
+        bar.move([.inbox, .plugin("dashboard/overview"), .plugin("odd/a,b%"), .more], from: [3], to: 0)
+        XCTAssertEqual(bar.shown, [.more, .voice, .inbox, .plugin("dashboard/overview"), .plugin("odd/a,b%")])
         XCTAssertEqual(BarLayout(stored: bar.stored), bar)
+        bar.add(.history)
+        XCTAssertEqual(bar.shown.last, .history, "More is not last: added at the end")
         XCTAssertEqual(BarLayout(stored: ""), BarLayout())
-        XCTAssertEqual(BarLayout(stored: "-more,tasks,nowhere,tasks").stored, "more,tasks,inbox,voice")
+        XCTAssertEqual(BarLayout(stored: "nowhere,tasks,tasks").shown, [.tasks, .more])
+        for place in HomeTabID.leading + HomeTabID.trailing + [.more, .plugin("a/b")] { XCTAssertEqual(HomeTabID(name: place.name), place) }
     }
 
     func testTheBarHoldsWhatIsShownOfferedAndOnScreen() {
-        let listing = Listing()
         var bar = BarLayout()
-        XCTAssertEqual(bar.places(listing), [.inbox, .more], "the server offers no tasks or voice")
-        bar.show(.inbox, false)
-        XCTAssertEqual(bar.places(listing), [.more])
-        XCTAssertEqual(bar.places(listing, on: .inbox), [.inbox, .more], "a chat opened by a push marks where it is")
-        XCTAssertEqual(bar.places(listing, on: .tasks), [.tasks, .more], "no longer offered, it stays until left")
-        XCTAssertEqual(bar.start(tasks: true), .tasks)
-        XCTAssertEqual(bar.start(tasks: false), .more)
-        XCTAssertEqual(BarLayout().start(tasks: true), .inbox)
+        let few: (HomeTabID) -> Bool = { ![.tasks, .voice].contains($0) }
+        XCTAssertEqual(bar.places(offered: few), [.inbox, .more], "the server offers no tasks or voice")
+        bar.remove(.inbox)
+        XCTAssertEqual(bar.places(offered: few), [.more])
+        XCTAssertEqual(bar.places(on: .inbox, offered: few), [.inbox, .more], "a chat opened by a push marks where it is")
+        XCTAssertEqual(bar.places(on: .tasks, offered: few), [.tasks, .more], "no longer offered, it stays until left")
+        XCTAssertEqual(bar.places(on: .settings, offered: few), [.settings, .more])
+        XCTAssertEqual(bar.start { _ in true }, .tasks)
+        XCTAssertEqual(bar.start { _ in false }, .more)
+        XCTAssertEqual(BarLayout().start { _ in true }, .inbox)
+    }
+
+    /// An iPhone gives a sixth tab a More of its own: never more than five, whatever is on screen or comes back on offer.
+    func testTheBarNeverHoldsMoreThanFive() {
+        var bar = BarLayout(stored: "schedules,history,tasks,more,settings")
+        XCTAssertEqual(bar.places { _ in true }, [.schedules, .history, .tasks, .more, .settings])
+        XCTAssertEqual(bar.places(on: .inbox) { _ in true }, [.inbox, .schedules, .history, .tasks, .more], "Inbox takes the last one's room")
+        XCTAssertEqual(bar.places(on: .settings) { _ in true }.count, 5)
+        bar.add(.plugin("a/b"))
+        XCTAssertEqual(bar.places { _ in true }, [.schedules, .history, .tasks, .more, .settings])
+        XCTAssertEqual(bar.places(on: .plugin("a/b")) { _ in true }, [.schedules, .history, .tasks, .more, .plugin("a/b")])
+    }
+
+    /// What More lists goes on the bar, a plugin's page too, and what stands there More leaves out.
+    func testWhatMoreListsGoesOnTheBar() async throws {
+        let model = model()
+        model.start()
+        let listed = await wait { model.navKnown && model.synced && model.homeListing.personalHub && model.homeListing.transcription }
+        XCTAssertTrue(listed)
+        let overview = HomeTabID.plugin("dashboard/overview")
+        XCTAssertEqual(
+            model.morePlaces.filter { if case .plugin = $0 { false } else { true } },
+            [.calendar, .schedules, .history, .pins, .command, .settings])
+        XCTAssertEqual(model.morePlaces.filter { if case .plugin = $0 { true } else { false } }, model.uiSlot("nav").map { .plugin($0.id) })
+        XCTAssertTrue(model.morePlaces.contains(overview))
+        XCTAssertEqual([.voice, .pins, .command, .schedules, overview].map(model.acts), [true, true, true, false, false])
+        model.bar.add(overview)
+        XCTAssertEqual(model.barPlaces(), [.inbox, .tasks, .voice, overview, .more])
+        XCTAssertFalse(model.morePlaces.contains(overview))
+        XCTAssertEqual(model.title(overview), "Overview")
+        // Over the five, it stays in More.
+        model.bar.add(.schedules)
+        XCTAssertTrue(model.barPlaces().count == 5 && model.morePlaces.contains(.schedules))
+        model.bar.remove(.schedules)
+
+        // A screen opened from a place on the bar stays there; a chat opens on Inbox.
+        model.tab = overview
+        model.push(.schedules)
+        XCTAssertEqual(model.tab, overview)
+        XCTAssertEqual(model.stacks, [overview: [.schedules]])
+        model.push(.topic("t-coach"))
+        XCTAssertEqual(model.tab, .inbox)
+
+        // The next launch starts there and draws it before the server says anything.
+        model.bar.remove(.inbox)
+        let next = self.model()
+        XCTAssertEqual(next.tab, overview)
+        XCTAssertTrue(next.barPlaces().contains(overview))
+        XCTAssertEqual(next.title(overview), "Overview")
+        XCTAssertEqual(next.route(overview), .plugin(plugin: "dashboard", page: "overview"))
+        // The plugin went: its tab stays until left.
+        next.takeUi(["type": "ui", "contributions": []])
+        XCTAssertFalse(next.barPlaces().contains(overview))
+        XCTAssertTrue(next.barPlaces(on: next.tab).contains(overview))
+        XCTAssertEqual(next.title(overview), "Overview")
+    }
+
+    /// Beside a chat a place on the bar opens in the detail, and Calendar opens Tasks in its calendar.
+    func testAPlaceOpensBesideTheListOnAWideScreen() {
+        let model = model()
+        model.wide = true
+        model.perform(.schedules)
+        XCTAssertEqual(model.selection, .schedules)
+        model.takeUi(["type": "ui", "contributions": [["plugin": "p", "id": "q", "slot": "nav", "label": "Q", "on": ["page": "r"]]]])
+        model.perform(.plugin("p/q"))
+        XCTAssertEqual(model.selection, .plugin(plugin: "p", page: "r"))
+        model.perform(.calendar)
+        XCTAssertEqual(model.selection, .tasks)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: "tasksCalendar"))
+        UserDefaults.standard.removeObject(forKey: "tasksCalendar")
+        XCTAssertFalse(model.morePlaces.contains(.inbox))
     }
 
     func testAPlaceOffTheBarOpensFromMore() {
         let model = model()
-        model.bar.show(.inbox, false)
-        model.bar.show(.tasks, false)
+        model.bar.remove(.inbox)
+        model.bar.remove(.tasks)
         model.tab = .more
         UserDefaults.standard.set(true, forKey: "tasksCalendar")
-        model.perform(.place(.tasks))
+        model.perform(.tasks)
         XCTAssertEqual(model.morePath, [.tasks])
         XCTAssertEqual(model.tab, .more)
         XCTAssertFalse(UserDefaults.standard.bool(forKey: "tasksCalendar"), "Tasks opens in its list")
@@ -5060,7 +5140,7 @@ extension AppModelTests {
         XCTAssertTrue(UserDefaults.standard.bool(forKey: "tasksCalendar"))
         UserDefaults.standard.removeObject(forKey: "tasksCalendar")
         model.path = [.history]
-        model.perform(.place(.inbox))
+        model.perform(.inbox)
         XCTAssertEqual(model.tab, .inbox)
         XCTAssertTrue(model.path.isEmpty, "Inbox opens on its list")
         // A chat open beside the list stays on screen as the window narrows.

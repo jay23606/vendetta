@@ -206,8 +206,16 @@ final class AppModel {
     var bar = BarLayout(stored: UserDefaults.standard.string(forKey: BarLayout.storageKey) ?? "") {
         didSet { UserDefaults.standard.set(bar.stored, forKey: BarLayout.storageKey) }
     }
+    /// What stands open on each tab but Inbox, whose stack is `path`; a tab with nothing open has none.
+    var stacks: [HomeTabID: [Route]] = [:]
     /// The More tab's own stack.
-    var morePath: [Route] = []
+    var morePath: [Route] {
+        get { stacks[.more] ?? [] }
+        set { stacks[.more] = newValue.isEmpty ? nil : newValue }
+    }
+    /// The plugins' pages the bar can hold, by contribution: the last known until a `ui` frame comes (`navKnown`).
+    var navPages = NavPage.kept()
+    var navKnown = false
     /// What the More tab asks of the home list once it shows.
     var homeAction: HomeAction?
     /// A listing that differs from the one shown only in when chats were last active,
@@ -317,11 +325,11 @@ final class AppModel {
     struct Place: Equatable {
         var tab: HomeTabID
         var path: [Route]
-        var more: [Route]
+        var stacks: [HomeTabID: [Route]]
         var selection: Route?
     }
 
-    var place: Place { Place(tab: tab, path: path, more: morePath, selection: selection) }
+    var place: Place { Place(tab: tab, path: path, stacks: stacks, selection: selection) }
 
     /// Where a push was tapped: the screens open then, and what stood over them (`here`).
     final class PushFrom {
@@ -741,7 +749,14 @@ final class AppModel {
         self.persistence = persistence
         self.blobs = blobs
         chat = persistence.load() ?? ChatState()
-        tab = bar.start(tasks: chat.personalHub)
+        tab = bar.start { place in
+            switch place {
+            case .tasks, .calendar: chat.personalHub
+            case .plugin(let id): navPages[id] != nil
+            case .schedules, .history, .settings: true
+            case .inbox, .voice, .pins, .command, .more: false
+            }
+        }
         // A send the app ended before Vendetta answered is no longer on its way:
         // it waits as failed for the owner to send again or discard.
         chat.failUnconfirmed()

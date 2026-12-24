@@ -64,6 +64,7 @@ extension AppModel {
         case "ui":
             let list = UiContribution.parse(frame["contributions"])
             if list != uiSlots { uiSlots = list }
+            takeNav()
             return true
         case "ui_page":
             let plugin = frame["plugin"].string ?? "", page = frame["page"].string ?? ""
