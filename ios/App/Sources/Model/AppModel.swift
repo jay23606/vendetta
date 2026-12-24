@@ -23,6 +23,8 @@ enum Route: Hashable {
     case projectSchedules(String)
     case schedule(String)
     case settings
+    /// Settings' screen for the bottom bar.
+    case bottomBar
     /// Every conversation, live and exited.
     case history
     /// A plugin's page, such as the dashboard plugin's Overview.
@@ -41,6 +43,7 @@ enum Route: Hashable {
         case .projectSchedules(let project): return "schedules/\(project)"
         case .schedule(let id): return "schedule/\(id)"
         case .settings: return "settings"
+        case .bottomBar: return "bottom-bar"
         case .history: return "history"
         case .plugin(let plugin, let page): return "p/\(plugin)/\(page)"
         }
@@ -59,6 +62,7 @@ enum Route: Hashable {
         case "schedules": self = .schedules
         case "schedule" where parts.count == 2 && !parts[1].isEmpty: self = .schedule(parts[1])
         case "settings": self = .settings
+        case "bottom-bar": self = .bottomBar
         case "history": self = .history
         // `p/…` as the app keeps it, `page/…` as chats link it (`vendetta://page/PLUGIN/PAGE`).
         case "p" where parts.count == 2, "page" where parts.count == 2:
@@ -198,6 +202,10 @@ final class AppModel {
     let minute = MinuteClock()
     /// The tab the phone shows.
     var tab: HomeTabID = .inbox
+    /// The bottom bar as the owner set it on this device.
+    var bar = BarLayout(stored: UserDefaults.standard.string(forKey: BarLayout.storageKey) ?? "") {
+        didSet { UserDefaults.standard.set(bar.stored, forKey: BarLayout.storageKey) }
+    }
     /// The More tab's own stack.
     var morePath: [Route] = []
     /// What the More tab asks of the home list once it shows.
@@ -296,6 +304,8 @@ final class AppModel {
                     path = []
                 } else {
                     path = selection.map { [$0] } ?? []
+                    // That stack is Inbox's, which may be off the bar.
+                    if !path.isEmpty { tab = .inbox }
                 }
             }
         }
@@ -731,6 +741,7 @@ final class AppModel {
         self.persistence = persistence
         self.blobs = blobs
         chat = persistence.load() ?? ChatState()
+        tab = bar.start(tasks: chat.personalHub)
         // A send the app ended before Vendetta answered is no longer on its way:
         // it waits as failed for the owner to send again or discard.
         chat.failUnconfirmed()

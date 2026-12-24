@@ -49,6 +49,11 @@ struct SettingsView: View {
             SettingsPicker("Row size", symbol: "list.bullet", selection: $rowSize, options: RowSize.allCases, name: \.title)
             .accessibilityIdentifier("row-size")
             .quietSettingsRow()
+            NavigationLink(value: Route.bottomBar) {
+                SettingsLabel("Bottom bar", symbol: "dock.rectangle")
+            }
+            .accessibilityIdentifier("bottom-bar")
+            .quietSettingsRow()
             AccentPicker().quietSettingsRow()
             Toggle(isOn: Binding(get: { AccentStore.shared.matchProjects }, set: { AccentStore.shared.matchProjects = $0 })) {
                 SettingsLabel("Match project colors", symbol: "paintpalette")
@@ -249,6 +254,62 @@ struct SettingsView: View {
         case .waiting: Label(AppModel.offline, systemImage: "wifi.slash").foregroundStyle(Quiet.askInk)
         case .refused(_, let message): Label(message, systemImage: "lock.slash").foregroundStyle(Quiet.alarmInk)
         case .idle: Label("Idle", systemImage: "pause.circle").foregroundStyle(Quiet.muted)
+        }
+    }
+}
+
+/// Which places stand on the bar at the bottom, and in what order: toggled and dragged.
+struct BarSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let listing = model.homeListing
+        let listed = model.bar.order.filter { $0.offered(listing) }
+        List {
+            ForEach(listed) { place in
+                row(place).quietSettingsRow()
+            }
+            .onMove { model.bar.move(listed, from: $0, to: $1) }
+            Text("Drag to reorder. What you turn off is in More, which always stays.")
+                .font(Quiet.Fonts.meta)
+                .foregroundStyle(Quiet.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+                .quietSettingsRow(separator: false)
+            Button {
+                Haptics.select()
+                withAnimation(.quietMotion) { model.bar = BarLayout() }
+            } label: {
+                SettingsLabel("Reset", symbol: "arrow.counterclockwise")
+            }
+            .buttonStyle(.borderless)
+            .disabled(model.bar == BarLayout())
+            .opacity(model.bar == BarLayout() ? 0.4 : 1)
+            .accessibilityIdentifier("bar-reset")
+            .quietSettingsRow()
+        }
+        .listStyle(.plain)
+        .environment(\.editMode, .constant(.active))
+        .environment(\.defaultMinListRowHeight, 0)
+        .scrollContentBackground(.hidden)
+        .background(Quiet.paper)
+        .navigationTitle("Bottom bar")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func row(_ place: HomeTabID) -> some View {
+        if place == .more {
+            LabeledContent {
+                Text("Always").secondFont().foregroundStyle(Quiet.muted)
+            } label: {
+                SettingsLabel(place.title, symbol: place.symbol)
+            }
+            .accessibilityIdentifier("bar-more")
+        } else {
+            Toggle(isOn: Binding(get: { model.bar.shows(place) }, set: { model.bar.show(place, $0) })) {
+                SettingsLabel(place.title, symbol: place.symbol)
+            }
+            .accessibilityIdentifier("bar-\(place.rawValue)")
         }
     }
 }
