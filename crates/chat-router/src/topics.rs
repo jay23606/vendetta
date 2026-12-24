@@ -561,13 +561,22 @@ impl Router {
             }
             cursor => cursor,
         };
+        // A chat the platform opened may still be held by the conversation an
+        // earlier launch there started. Once that one is over, this topic takes
+        // its place: two topics of one chat would refuse its input, and the
+        // state would not load.
+        let outlived = original_destination
+            .as_ref()
+            .filter(|_| opened && revived.is_none())
+            .and_then(|destination| self.outlived_topic(agent, destination));
         ensure!(
             original_destination.as_ref().is_none_or(|destination| !self
                 .state
                 .topics
                 .iter()
-                .filter(|topic| !(opened && topic.deleted))
-                .any(|topic| topic.destination.as_ref() == Some(destination))),
+                .enumerate()
+                .filter(|(index, topic)| !(opened && topic.deleted) && outlived != Some(*index))
+                .any(|(_, topic)| topic.destination.as_ref() == Some(destination))),
             "Original topic is already bound"
         );
         let group = self.project_group(agent)?;
@@ -639,6 +648,14 @@ impl Router {
                 .retain(|stop| stop.conversation_key() != key);
             self.state.topics[index] = topic;
             index
+        } else if let Some(index) = outlived {
+            let key = self.state.topics[index].conversation_key.clone();
+            if let Some(destination) = &topic.destination {
+                self.state.drop_idle_records(destination, &key);
+            }
+            self.forget_conversation(&key);
+            self.state.topics[index] = topic;
+            index
         } else {
             self.state.topics.push(topic);
             self.state.topics.len() - 1
@@ -682,6 +699,32 @@ impl Router {
             self.save()?;
         }
         Ok(())
+    }
+
+    /// The topic in `destination` whose conversation is over: deleted, or its
+    /// process proven replaced by `agent`'s. Never one with something of its
+    /// own uncertain or waiting.
+    fn outlived_topic(&self, agent: &Agent, destination: &Destination) -> Option<usize> {
+        self.state.topics.iter().position(|topic| {
+            let key = &topic.conversation_key;
+            topic.destination.as_ref() == Some(destination)
+                && topic.pending.is_none()
+                && (topic.deleted
+                    || (!self.held_prompts.contains_key(key)
+                        && !self.state.holds_input(key)
+                        && self
+                            .control
+                            .process_replaced(&topic.process_key, &agent.process_key)))
+        })
+    }
+
+    /// What is held in memory of a conversation that no longer has a topic.
+    fn forget_conversation(&mut self, key: &str) {
+        self.questions.remove(key);
+        self.handles.remove(key);
+        self.synced_titles.remove(key);
+        self.archived_names.remove(key);
+        self.live_text.remove(key);
     }
 
     /// The worker an unwrapped key bound now belongs to: this endpoint's.
@@ -932,11 +975,7 @@ impl Router {
         topic.closed = true;
         topic.progress.clear();
         topic.running = None;
-        self.questions.remove(&key);
-        self.handles.remove(&key);
-        self.synced_titles.remove(&key);
-        self.archived_names.remove(&key);
-        self.live_text.remove(&key);
+        self.forget_conversation(&key);
         Ok(())
     }
 

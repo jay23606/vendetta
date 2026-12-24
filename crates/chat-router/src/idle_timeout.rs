@@ -123,6 +123,13 @@ impl State {
         });
     }
 
+    /// Whether a prompt of conversation `key` is still recorded as held.
+    pub(super) fn holds_input(&self, key: &str) -> bool {
+        self.held_inputs
+            .iter()
+            .any(|receipt| receipt.conversation_key == key)
+    }
+
     /// Inactivity stops and held prompts naming no topic of theirs, as
     /// validation requires; each is logged.
     pub(super) fn drop_orphan_idle_records(&mut self) {

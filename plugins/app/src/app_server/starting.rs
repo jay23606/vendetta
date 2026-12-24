@@ -541,7 +541,11 @@ fn launch(
     }
     arguments["defer_prompt"] = json!(true);
     launch.in_flight = true;
-    let _ = shared.hub.lock().set_launch(topic, Some(launch.clone()));
+    {
+        let mut state = shared.hub.lock();
+        launch.replaces = state.bound_conversation(topic);
+        let _ = state.set_launch(topic, Some(launch.clone()));
+    }
     let created = worker_call(shared, "create_agent", arguments, RUN_TIMEOUT);
     launch.in_flight = false;
     let receipt = match created {

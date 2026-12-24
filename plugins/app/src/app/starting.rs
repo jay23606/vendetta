@@ -51,6 +51,18 @@ pub(crate) struct LaunchRecord {
     /// under that manager's, muted, until bound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_by: Option<String>,
+    /// The conversation the chat showed as this launch began: an earlier
+    /// launch's, which this one takes over from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+}
+
+impl LaunchRecord {
+    /// Whether `bound`, the conversation the router shows in the chat, is this
+    /// launch's: any but the one it takes over from.
+    fn bound(&self, bound: Option<&String>) -> bool {
+        bound.is_some() && bound != self.replaces.as_ref()
+    }
 }
 
 /// A start's first message as the worker takes it, kept in memory only.
@@ -154,18 +166,21 @@ impl State {
         })
     }
 
+    /// The conversation the router shows in a chat.
+    pub(crate) fn bound_conversation(&self, topic: &str) -> Option<String> {
+        self.conversation_keys.get(topic).cloned()
+    }
+
     /// The agent is ready: the chat shows its own state from now on. One the
-    /// router bound to this launch's conversation while it started is done
-    /// with its launch.
+    /// router bound while it started is done with its launch.
     pub(crate) fn end_start(&mut self, topic: &str) -> Result<()> {
-        let bound = self.conversation_keys.get(topic).cloned();
+        let bound = self.bound_conversation(topic);
         self.update_topic(topic, |meta| {
             meta.start = None;
-            if bound.is_some()
-                && meta
-                    .launch
-                    .as_ref()
-                    .is_some_and(|launch| launch.conversation_key == bound)
+            if meta
+                .launch
+                .as_ref()
+                .is_some_and(|launch| launch.bound(bound.as_ref()))
             {
                 meta.launch = None;
             }
@@ -267,10 +282,12 @@ impl State {
                     .conversation_key
                     .as_deref()
                     .is_some_and(|key| key == agent.conversation_key);
-            // A bound chat takes no other agent for sharing its pane: only
-            // the launched process, as after a Retry.
+            // A chat bound to this launch takes no other agent for sharing
+            // its pane.
             let by_pane = match (&launch.server_key, &launch.pane) {
-                (Some(server), Some(pane)) if !self.conversations.contains_key(&meta.id) => {
+                (Some(server), Some(pane))
+                    if !launch.bound(self.conversation_keys.get(&meta.id)) =>
+                {
                     agent.server_key.as_deref() == Some(server.as_str()) && agent.pane == *pane
                 }
                 _ => false,
@@ -298,13 +315,17 @@ impl State {
 
     /// Chats the router bound: their launch has done its work, but one still
     /// starting keeps it, for Retry to find what it began.
-    pub(crate) fn launches_bound(&mut self, topics: &[String]) {
+    pub(crate) fn launches_bound(&mut self, chats: &[BoundChat]) {
         let mut changed = false;
-        for topic in topics {
-            if let Some(meta) = self.persisted.topics.get_mut(topic)
+        for chat in chats {
+            if let Some(meta) = self.persisted.topics.get_mut(&chat.topic)
                 && meta.start.is_none()
-                && meta.launch.take().is_some()
+                && meta
+                    .launch
+                    .as_ref()
+                    .is_some_and(|launch| launch.bound(Some(&chat.conversation_key)))
             {
+                meta.launch = None;
                 changed = true;
             }
         }

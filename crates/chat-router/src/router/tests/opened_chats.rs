@@ -66,15 +66,76 @@ fn an_opened_chat_binds_again_after_its_old_topic_was_deleted() {
             .insert("process-b".into(), crate::Opened::Bind(opened.clone()));
     }
     router.tick().unwrap();
-    let bound: Vec<_> = router
-        .state
-        .topics
-        .iter()
-        .filter(|topic| !topic.deleted)
+    assert_eq!(router.state.topics.len(), 1, "one topic holds the chat");
+    let topic = &router.state.topics[0];
+    assert!(!topic.deleted);
+    assert_eq!(topic.conversation_key, "conversation-b");
+    assert_eq!(topic.destination.as_ref(), Some(&opened));
+    assert_eq!(harness.lock().creates, 0);
+}
+
+/// An agent a Retry starts, listed in place of the first one of its chat.
+fn retried(harness: &Arc<Mutex<Harness>>, opened: &crate::Destination) {
+    let mut retried = agent("idle");
+    retried["process_key"] = json!("process-b");
+    retried["conversation_key"] = json!("conversation-b");
+    retried["session_id"] = json!("session-b");
+    retried["pane"] = json!("%2");
+    let mut harness = harness.lock();
+    harness.agents = vec![retried];
+    harness.opened.clear();
+    harness
+        .opened
+        .insert("process-b".into(), crate::Opened::Bind(opened.clone()));
+}
+
+#[test]
+fn a_retried_agent_takes_over_its_chat_from_one_that_exited() {
+    let (directory, harness, mut router) = fixture("idle");
+    let opened = destination(Some("t7"));
+    harness
+        .lock()
+        .opened
+        .insert("process-a".into(), crate::Opened::Bind(opened.clone()));
+    router.tick().unwrap();
+    retried(&harness, &opened);
+    harness
+        .lock()
+        .replaced
+        .push(("process-a".into(), "process-b".into()));
+    router.tick().unwrap();
+    assert_eq!(router.state.topics.len(), 1);
+    assert_eq!(router.state.topics[0].conversation_key, "conversation-b");
+    assert_eq!(router.state.topics[0].destination.as_ref(), Some(&opened));
+    assert_eq!(harness.lock().creates, 0, "no second chat");
+    // It takes the chat's input, after a restart too.
+    drop(router);
+    let mut router = reopen(&directory, &harness);
+    assert_eq!(router.state.topics.len(), 1);
+    update(&mut router, &harness, 1, "Go on", false);
+    router.tick().unwrap();
+    let sent: Vec<_> = mutations(&harness)
+        .into_iter()
+        .filter(|(name, _)| name == "send_message")
+        .map(|(_, args)| args["text"].clone())
         .collect();
-    assert_eq!(bound.len(), 1);
-    assert_eq!(bound[0].conversation_key, "conversation-b");
-    assert_eq!(bound[0].destination.as_ref(), Some(&opened));
+    assert_eq!(sent, ["Go on"]);
+}
+
+#[test]
+fn a_chat_whose_agent_still_runs_is_not_taken_over() {
+    let (_directory, harness, mut router) = fixture("idle");
+    let opened = destination(Some("t7"));
+    harness
+        .lock()
+        .opened
+        .insert("process-a".into(), crate::Opened::Bind(opened.clone()));
+    router.tick().unwrap();
+    retried(&harness, &opened);
+    // Its bind is refused, which the tick records and goes on from.
+    let _ = router.tick();
+    assert_eq!(router.state.topics.len(), 1);
+    assert_eq!(router.state.topics[0].conversation_key, "conversation-a");
     assert_eq!(harness.lock().creates, 0);
 }
 
