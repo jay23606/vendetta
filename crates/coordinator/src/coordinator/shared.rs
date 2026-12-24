@@ -73,7 +73,10 @@ impl<T: Shared> One<T> {
         }
         let mut replaced = None;
         if value != saved.value {
-            let beyond = contained.and_then(|joining| saved.value.beyond(&value, by, joining));
+            let beyond = contained.and_then(|joining| {
+                (saved.value.beyond(&value, by, joining))
+                    .or_else(|| saved.value.crowded(&value, by))
+            });
             if let Some(refused) = beyond.or_else(|| saved.value.refused(&value, by)) {
                 eprintln!(
                     "Coordinator: refused {name}'s change to the {}: {refused}",
@@ -108,16 +111,18 @@ impl<T: Shared> One<T> {
     }
 
     fn merge(&self, value: T, by: &str, contained: bool) -> Result<Value> {
-        if contained && let Some(refused) = T::default().beyond(&value, by, &[]) {
+        let beyond = contained.then(|| T::default().beyond(&value, by, &[]));
+        let mut saved = self.saved.lock().unwrap();
+        let mut merged = saved.value.clone();
+        merged.merge(value);
+        let refused = beyond.and_then(|beyond| beyond.or_else(|| saved.value.crowded(&merged, by)));
+        if let Some(refused) = refused {
             bail!(
                 "{}: the {} are the fleet's: {refused}",
                 vendetta_protocol::rpc::hosts::PROVISIONED_HOST,
                 self.what()
             );
         }
-        let mut saved = self.saved.lock().unwrap();
-        let mut merged = saved.value.clone();
-        merged.merge(value);
         if merged != saved.value {
             let next = Saved {
                 version: saved.version + 1,
@@ -127,6 +132,22 @@ impl<T: Shared> One<T> {
             *saved = next;
         }
         Ok(json!({"version": saved.version}))
+    }
+
+    /// Worker `id` is gone, and every entry of its agents.
+    fn drop_worker(&self, id: &str) -> Result<()> {
+        let mut saved = self.saved.lock().unwrap();
+        let mut value = saved.value.clone();
+        value.forget(id);
+        if value != saved.value {
+            let next = Saved {
+                version: saved.version + 1,
+                value,
+            };
+            self.save(&next)?;
+            *saved = next;
+        }
+        Ok(())
     }
 }
 
@@ -179,6 +200,14 @@ impl Stores {
             pins: One::open(state.join("pins.json"))?,
             joining: Mutex::default(),
         })
+    }
+
+    /// Contained worker `id` was removed, or left: nothing of its agents stays.
+    pub fn drop_worker(&self, id: &str) -> Result<()> {
+        self.teams.drop_worker(id)?;
+        self.mutes.drop_worker(id)?;
+        self.order.drop_worker(id)?;
+        self.pins.drop_worker(id)
     }
 
     /// Whether an agent of worker `worker`'s is in `manager`'s team.

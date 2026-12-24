@@ -50,6 +50,28 @@ pub trait Shared: Clone + Default + PartialEq + Serialize + DeserializeOwned {
     /// is of its own agents alone (docs/dev/hosts.md). `joining` are the teams
     /// the owner's workers are having it start an agent for now.
     fn beyond(&self, after: &Self, by: &str, joining: &[String]) -> Option<String>;
+    /// The most of one contained worker's agents it holds: a small part of
+    /// what the store takes from them all.
+    const CONTAINED: usize = 256;
+    /// How many entries it holds of worker `by`'s agents, and their bytes.
+    fn held(&self, by: &str) -> (usize, usize);
+    /// Drops every entry of worker `by`'s agents.
+    fn forget(&mut self, by: &str);
+    /// Why contained worker `by` may not grow its part of this to `after`'s.
+    fn crowded(&self, after: &Self, by: &str) -> Option<String> {
+        let ((count, bytes), (more, larger)) = (self.held(by), after.held(by));
+        ((more > Self::CONTAINED && more > count) || (larger > CONTAINED_BYTES && larger > bytes))
+            .then(|| format!("a made host has at most {} agents in it", Self::CONTAINED))
+    }
+}
+
+/// The most bytes of one contained worker's agents a store holds.
+const CONTAINED_BYTES: usize = 128 * 1024;
+
+fn held_keys<'a>(keys: impl IntoIterator<Item = &'a String>, by: &str) -> (usize, usize) {
+    keys.into_iter()
+        .filter(|key| of(by, key))
+        .fold((0, 0), |(count, bytes), key| (count + 1, bytes + key.len()))
 }
 
 /// Whether `key`, in the coordinator's form, is of worker `by`'s agent.
@@ -94,6 +116,14 @@ impl Shared for Order {
 
     fn beyond(&self, after: &Self, by: &str, _joining: &[String]) -> Option<String> {
         beyond_keys(self, after, by)
+    }
+
+    fn held(&self, by: &str) -> (usize, usize) {
+        held_keys(self, by)
+    }
+
+    fn forget(&mut self, by: &str) {
+        self.retain(|key| !of(by, key));
     }
 }
 
@@ -140,6 +170,16 @@ impl Shared for Pins {
         }
         beyond_keys(&self.agents, &after.agents, by)
     }
+
+    const CONTAINED: usize = 16;
+
+    fn held(&self, by: &str) -> (usize, usize) {
+        held_keys(&self.agents, by)
+    }
+
+    fn forget(&mut self, by: &str) {
+        self.agents.retain(|key| !of(by, key));
+    }
 }
 
 impl Shared for Mutes {
@@ -159,6 +199,14 @@ impl Shared for Mutes {
 
     fn beyond(&self, after: &Self, by: &str, _joining: &[String]) -> Option<String> {
         beyond_keys(self, after, by)
+    }
+
+    fn held(&self, by: &str) -> (usize, usize) {
+        held_keys(self, by)
+    }
+
+    fn forget(&mut self, by: &str) {
+        self.retain(|key| !of(by, key));
     }
 }
 
@@ -307,6 +355,30 @@ impl Shared for Teams {
             }
         }
         None
+    }
+
+    /// Its managers' teams whole, and its agents in the others'.
+    fn held(&self, by: &str) -> (usize, usize) {
+        let mut held = (0, 0);
+        for (manager, team) in &self.managers {
+            let (count, bytes) = if of(by, manager) {
+                let team = serde_json::to_vec(team).map_or(usize::MAX, |team| team.len());
+                (1 + self.members(manager).len(), team)
+            } else {
+                let (count, bytes) = held_keys(&team.members, by);
+                (count, bytes + held_keys(team.joined.keys(), by).1)
+            };
+            held = (held.0 + count, bytes.saturating_add(held.1));
+        }
+        held
+    }
+
+    fn forget(&mut self, by: &str) {
+        self.managers.retain(|manager, _| !of(by, manager));
+        for team in self.managers.values_mut() {
+            team.members.retain(|member| !of(by, member));
+            team.joined.retain(|member, _| !of(by, member));
+        }
     }
 }
 

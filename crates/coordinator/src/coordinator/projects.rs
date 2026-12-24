@@ -184,6 +184,7 @@ impl Projects {
                 if contained {
                     sync.records.clear();
                     sync.trust.clear();
+                    sync.places.retain_mut(short);
                 }
                 let view = View {
                     sandboxes: sync
@@ -311,6 +312,18 @@ impl Projects {
         }
         Ok(())
     }
+}
+
+/// Keeps a contained worker's place by a name a place has, with the system
+/// and tags one may have.
+fn short(place: &mut WorkerPlace) -> bool {
+    if place.os.len() > 32 || !place.os.chars().all(|c| c.is_ascii_alphanumeric()) {
+        place.os.clear();
+    }
+    if vendetta_base::settings::sandboxes::validate_tags("tags", &place.tags).is_err() {
+        place.tags.clear();
+    }
+    place.place == HOST || vendetta_protocol::valid_sandbox_name(&place.place)
 }
 
 /// Files a worker's sync: its own checkouts in place of those held, a record

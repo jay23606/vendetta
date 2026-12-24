@@ -91,6 +91,167 @@ fn a_contained_workers_listing_writes_no_line_of_a_managers_prompt() {
 }
 
 #[test]
+fn a_contained_worker_keeps_little_on_the_coordinator_and_nothing_once_gone() {
+    timers(&[("COORDINATOR_POLL", "100")]);
+    let coordinator = Coordinator::start("");
+    let a = StandIn::join(&coordinator, "a");
+    let link_a = a.link(&coordinator, refuse_all());
+    let lab = made(&coordinator, &a, &link_a, "lab");
+    let link = lab.link(&coordinator, refuse_all());
+    let merge = |link: &Linked, store: &str, value: Value| {
+        link.call("shared_merge", json!({"store": store, "value": value}))
+    };
+    let own = |range: std::ops::Range<usize>| -> Vec<String> {
+        range.map(|n| key(&lab.id, &format!("own-{n}"))).collect()
+    };
+    let (lead, member) = (key(&a.id, "lead"), key(&a.id, "member"));
+    merge(&link_a, "mutes", json!([member])).unwrap();
+    merge(&link_a, "order", json!([lead, member])).unwrap();
+    merge(&link_a, "pins", json!({"agents": [lead], "projects": []})).unwrap();
+    put(&coordinator, &link_a, &lead, &member);
+    let before: Vec<Value> = ["teams", "mutes", "order", "pins"]
+        .map(|store| shared(&coordinator, store).1)
+        .into();
+    put(&coordinator, &link_a, &lead, &key(&lab.id, "helper"));
+
+    // A few at a time, in number or in size.
+    let pad = "x".repeat(8 * 1024 * 1024);
+    let long = vendetta_protocol::serialized_key(
+        "worker",
+        &[
+            &lab.id,
+            &vendetta_protocol::serialized_key("conversation", &["claude", &pad]),
+        ],
+    );
+    refused("a key of 8 MB", merge(&link, "mutes", json!([long])));
+    for store in ["mutes", "order"] {
+        merge(&link, store, json!(own(0..200))).unwrap();
+        refused(store, merge(&link, store, json!(own(200..400))));
+        let (base, mut value) = shared(&coordinator, store);
+        value
+            .as_array_mut()
+            .unwrap()
+            .extend(own(200..400).into_iter().map(Value::from));
+        let set = json!({"store": store, "base": base, "value": value});
+        let answer = link.call("shared_set", set).unwrap();
+        assert!(answer["refused"].is_string(), "{store}: {answer:.300}");
+        // It may still take some out.
+        let (base, mut value) = shared(&coordinator, store);
+        value
+            .as_array_mut()
+            .unwrap()
+            .retain(|one| *one != json!(own(0..1)[0]));
+        let set = json!({"store": store, "base": base, "value": value});
+        let answer = link.call("shared_set", set).unwrap();
+        assert!(answer["refused"].is_null(), "{store}: {answer:.300}");
+    }
+    let pins = |range| json!({"agents": own(range), "projects": []});
+    merge(&link, "pins", pins(0..10)).unwrap();
+    refused("pins", merge(&link, "pins", pins(10..40)));
+    let team = |lead: &str, team: Value| json!({"managers": {key(&lab.id, lead): team}});
+    merge(&link, "teams", team("one", json!({"members": own(0..200)}))).unwrap();
+    refused(
+        "teams",
+        merge(
+            &link,
+            "teams",
+            team("two", json!({"members": own(200..400)})),
+        ),
+    );
+    let choice = json!({"members": [], "choices": {"claude": {"model": &pad[..1 << 20]}}});
+    refused(
+        "a choice",
+        merge(&link, "teams", team("three", choice.clone())),
+    );
+    let joins = json!({"members": [], "joined": {&pad[..1 << 20]: 0}});
+    for one in [choice, joins] {
+        let (base, mut value) = shared(&coordinator, "teams");
+        value["managers"][key(&lab.id, "three")] = one;
+        let set = json!({"store": "teams", "base": base, "value": value});
+        let answer = link.call("shared_set", set).unwrap();
+        assert!(answer["refused"].is_string(), "{answer:.300}");
+    }
+
+    // What its sync files: a place's name, system, and tags are short words.
+    let sync = |link: &Linked, places: Value| {
+        link.call(
+            "projects_sync",
+            json!({"records": [], "places": places, "trust": {}}),
+        )
+        .unwrap()["places"]
+            .clone()
+    };
+    let words = "x\nPLANTED";
+    sync(
+        &link,
+        json!([{"place": "host", "os": "linux", "tags": ["gpu"]},
+               {"place": "shop", "os": &pad[..1 << 20], "tags": [words]},
+               {"place": words, "os": "linux"},
+               {"place": &pad[..1 << 20], "os": "linux"}]),
+    );
+    let places = sync(&link_a, json!([]));
+    let lab_places: Vec<&Value> = (places.as_array().unwrap().iter())
+        .filter(|place| place["worker"] == lab.id.as_str())
+        .collect();
+    assert!(lab_places.iter().all(|place| place.to_string().len() < 200));
+    assert_eq!(lab_places.len(), 2, "{places:.500}");
+    assert_eq!(lab_places[0]["tags"], json!(["gpu"]));
+
+    // Its chats deleted, waiting for the app.
+    refused(
+        "deleted chats",
+        link.call(
+            "fleet_chats_deleted",
+            json!({"deleted": [{"conversation": vendetta_protocol::conversation_key(
+                "", "claude", 0, "", "own"), "processes": [&pad[..1 << 20]]}]}),
+        ),
+    );
+    // The others' links are up all the same.
+    link_a.call("list_workers", json!({})).unwrap();
+
+    // Removed, nothing of it stays, and the others' does.
+    let all = || ["teams", "mutes", "order", "pins"].map(|store| shared(&coordinator, store).1);
+    link_a
+        .call("coordinator_remove_provisioned", json!({"id": lab.id}))
+        .unwrap();
+    let gone = |id: &str| {
+        for (store, before) in all().into_iter().zip(&before) {
+            assert!(!store.to_string().contains(id), "{store:.500}");
+            if store.is_array() || store["agents"].is_array() {
+                assert_eq!(store, *before);
+            }
+        }
+    };
+    gone(&lab.id);
+    assert_eq!(
+        shared(&coordinator, "teams").1["managers"][&lead]["members"],
+        json!([member])
+    );
+    // So with one that leaves.
+    let lab = made(&coordinator, &a, &link_a, "other");
+    let link = lab.link(&coordinator, refuse_all());
+    merge(&link, "mutes", json!([key(&lab.id, "own")])).unwrap();
+    merge(
+        &link,
+        "teams",
+        json!({"managers": {key(&lab.id, "own-lead"):
+        {"members": [key(&lab.id, "own")]}}}),
+    )
+    .unwrap();
+    let left = lab.instance.run(|| {
+        client::one_exchange(
+            &coordinator.direct,
+            Own::Leave {
+                worker_id: lab.id.clone(),
+                token: lab.token.clone(),
+            },
+        )
+    });
+    assert_eq!(left.unwrap(), Own::Left);
+    gone(&lab.id);
+}
+
+#[test]
 fn a_contained_workers_run_and_hello_say_little() {
     timers(&[("COORDINATOR_POLL", "100")]);
     let coordinator = Coordinator::start("");

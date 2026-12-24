@@ -818,12 +818,14 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>, slot: Slot) -> Result
             return Ok(None);
         }
         Line::Other(Own::Leave { worker_id, token }) => {
+            let made = coordinator.registry.provisioned(&worker_id);
             let own = match coordinator
                 .registry
                 .leave(&worker_id, &token)
                 .and_then(|()| coordinator.leases.drop_worker(&worker_id))
                 .and_then(|()| drop_places(coordinator, &worker_id))
                 .and_then(|()| coordinator.credentials.drop_worker(&worker_id))
+                .and_then(|()| drop_shared(coordinator, &worker_id, made))
             {
                 Ok(()) => Own::Left,
                 Err(error) => Own::Refused {
@@ -1171,6 +1173,7 @@ fn hosts_call(
 /// Removes an enrolled worker: its token refused, its leases, projects'
 /// places, and sealed keys gone.
 pub(super) fn remove_worker(coordinator: &Coordinator, id: &str) -> Result<()> {
+    let made = coordinator.registry.provisioned(id);
     ensure!(
         coordinator.registry.remove(id)?,
         "No worker {id} is enrolled"
@@ -1179,6 +1182,15 @@ pub(super) fn remove_worker(coordinator: &Coordinator, id: &str) -> Result<()> {
     drop_places(coordinator, id)?;
     coordinator.credentials.drop_worker(id)?;
     coordinator.installs.drop_worker(id);
+    drop_shared(coordinator, id, made)
+}
+
+/// Worker `id`, gone, leaves nothing in the shared stores when it was `made`
+/// by another. An owner's worker that joins again finds its teams there.
+fn drop_shared(coordinator: &Coordinator, id: &str, made: bool) -> Result<()> {
+    if made {
+        coordinator.shared.drop_worker(id)?;
+    }
     Ok(())
 }
 

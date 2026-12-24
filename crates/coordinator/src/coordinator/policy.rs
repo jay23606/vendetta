@@ -64,13 +64,18 @@ pub const CALLS: &[(&str, For)] = &[
 ];
 
 /// Refuses worker `id`'s call of `method` unless [`CALLS`] gives it that; and
-/// whether the worker is contained. One no longer enrolled counts as such.
+/// whether the worker is contained. One no longer enrolled makes none: what it
+/// left behind was dropped.
 pub(super) fn admit(coordinator: &Coordinator, id: &str, method: &str) -> Result<bool> {
     let (_, whose) = CALLS
         .iter()
         .find(|(name, _)| *name == method)
         .with_context(|| format!("Unknown method {method} on the coordinator's link"))?;
     let contained = !coordinator.registry.is_owner_worker(id);
+    ensure!(
+        !contained || coordinator.registry.provisioned(id),
+        "Worker {id} is not enrolled"
+    );
     ensure!(
         !contained || *whose == For::Every,
         "{}: worker {id} runs on a host another worker made, and {method} is only for the owner's own workers",
