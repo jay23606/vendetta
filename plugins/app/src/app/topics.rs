@@ -116,6 +116,8 @@ impl State {
         match &topic.start {
             Some(start) if start.phase == wire::StartPhase::Failed => TopicState::Exited,
             Some(_) => TopicState::Starting,
+            // Its Stop is confirmed, before a listing or the router's name says so.
+            None if self.stopped.contains_key(&topic.id) => TopicState::Exited,
             // Ready, and the router has not bound it yet: working on its
             // first message, or waiting for the owner's.
             // Its agent exited before the router bound it.
@@ -1414,6 +1416,57 @@ impl State {
     pub(crate) fn set_live_states(&mut self, states: &HashMap<String, Live>) {
         self.hold_list();
         self.set_live_states_held(states);
+        self.release_list();
+    }
+
+    /// Shows chat `id` exited at once, as a Stop's confirmed exit of
+    /// `process` reaches the listing and the router's name only later. Not one
+    /// whose conversation another process already runs.
+    pub(crate) fn mark_stopped(&mut self, id: &str, process: &str) {
+        let Some(topic) = self.persisted.topics.get(id).cloned() else {
+            return;
+        };
+        let resumed = self
+            .conversation_keys
+            .get(id)
+            .and_then(|key| self.processes.get(key))
+            .is_some_and(|listed| listed != process);
+        if topic.deleted || resumed {
+            return;
+        }
+        self.hold_list();
+        self.stopped.insert(id.to_owned(), process.to_owned());
+        self.emit_topic(&topic);
+        self.release_list();
+    }
+
+    /// Takes each listed conversation's process: a stopped chat another
+    /// process runs is stopped no more.
+    pub(crate) fn set_processes(&mut self, processes: HashMap<String, String>) {
+        self.processes = processes;
+        let resumed: Vec<String> = self
+            .stopped
+            .iter()
+            .filter(|(topic, process)| {
+                self.conversation_keys
+                    .get(*topic)
+                    .and_then(|key| self.processes.get(key))
+                    .is_some_and(|listed| listed != *process)
+            })
+            .map(|(topic, _)| topic.clone())
+            .collect();
+        if resumed.is_empty() {
+            return;
+        }
+        self.hold_list();
+        for id in resumed {
+            self.stopped.remove(&id);
+            if let Some(topic) = self.persisted.topics.get(&id).cloned()
+                && !topic.deleted
+            {
+                self.emit_topic(&topic);
+            }
+        }
         self.release_list();
     }
 
