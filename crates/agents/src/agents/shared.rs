@@ -46,6 +46,30 @@ pub trait Shared: Clone + Default + PartialEq + Serialize + DeserializeOwned {
     fn refused(&self, _after: &Self, _by: &str) -> Option<String> {
         None
     }
+    /// Why contained worker `by` may not make this `after`: it may change what
+    /// is of its own agents alone (docs/dev/hosts.md). `joining` are the teams
+    /// the owner's workers are having it start an agent for now.
+    fn beyond(&self, after: &Self, by: &str, joining: &[String]) -> Option<String>;
+}
+
+/// Whether `key`, in the coordinator's form, is of worker `by`'s agent.
+fn of(by: &str, key: &str) -> bool {
+    worker_identity(key).is_some_and(|(owner, _)| owner == by)
+}
+
+/// `keys` but worker `by`'s own.
+fn others<'a>(keys: impl IntoIterator<Item = &'a String>, by: &str) -> Vec<&'a String> {
+    keys.into_iter().filter(|key| !of(by, key)).collect()
+}
+
+/// What a contained worker is refused for in a store of keys.
+fn beyond_keys<'a>(
+    before: impl IntoIterator<Item = &'a String>,
+    after: impl IntoIterator<Item = &'a String>,
+    by: &str,
+) -> Option<String> {
+    (others(before, by) != others(after, by))
+        .then(|| "it changes more than its own agents'".to_owned())
 }
 
 impl Shared for Order {
@@ -66,6 +90,10 @@ impl Shared for Order {
             .filter(|key| !after.contains(key))
             .map(|key| format!("unorders {key}"))
             .collect()
+    }
+
+    fn beyond(&self, after: &Self, by: &str, _joining: &[String]) -> Option<String> {
+        beyond_keys(self, after, by)
     }
 }
 
@@ -105,6 +133,13 @@ impl Shared for Pins {
             .map(|name| format!("unpins project {name}"));
         agents.chain(projects).collect()
     }
+
+    fn beyond(&self, after: &Self, by: &str, _joining: &[String]) -> Option<String> {
+        if self.projects != after.projects {
+            return Some("it changes the pinned projects".into());
+        }
+        beyond_keys(&self.agents, &after.agents, by)
+    }
 }
 
 impl Shared for Mutes {
@@ -120,6 +155,10 @@ impl Shared for Mutes {
         self.difference(after)
             .map(|key| format!("unmutes {key}"))
             .collect()
+    }
+
+    fn beyond(&self, after: &Self, by: &str, _joining: &[String]) -> Option<String> {
+        beyond_keys(self, after, by)
     }
 }
 
@@ -206,6 +245,90 @@ impl Shared for Teams {
             }
         }
         None
+    }
+
+    /// A team all its own changes freely. One with another worker's agent
+    /// in it changes only as its own agents there are renamed or end.
+    fn beyond(&self, after: &Self, by: &str, joining: &[String]) -> Option<String> {
+        if self.team_updates != after.team_updates {
+            return Some("it changes the fleet's team updates".into());
+        }
+        // The orders others' joins are counted from: no further than it needs.
+        let orders = self.next..=self.next.saturating_add(crate::agents::teams::LIMIT as u64);
+        let mut joined = after
+            .managers
+            .values()
+            .flat_map(|team| team.joined.values());
+        if !orders.contains(&after.next) || joined.any(|order| *order > after.next) {
+            return Some("it changes the order of every team's members".into());
+        }
+        let own =
+            |manager: &str, team: &Team| of(by, manager) && others(&team.members, by).is_empty();
+        // Its managers that ended, whose teams went or moved to a new key.
+        let mut gone: Vec<&Team> = Vec::new();
+        for (manager, team) in &self.managers {
+            if !after.managers.contains_key(manager) {
+                if !of(by, manager) {
+                    return Some(format!("it drops {manager}'s team"));
+                }
+                gone.push(team);
+            }
+        }
+        for (manager, team) in &after.managers {
+            let joins = usize::from(joining.contains(manager));
+            // The manager's first agent makes its team.
+            let first = Team::default();
+            let before = self.managers.get(manager).or((joins > 0).then_some(&first));
+            if before == Some(team)
+                || (own(manager, team) && before.is_none_or(|before| own(manager, before)))
+            {
+                continue;
+            }
+            let kept = match before {
+                Some(before) => before.kept_by(team, by, of(by, manager), joins),
+                None => {
+                    let moved = gone
+                        .iter()
+                        .position(|before| before.kept_by(team, by, true, 0));
+                    if of(by, manager)
+                        && let Some(at) = moved
+                    {
+                        gone.remove(at);
+                        true
+                    } else {
+                        false
+                    }
+                }
+            };
+            if !kept {
+                return Some(format!(
+                    "it changes {manager}'s team, which has another worker's agent"
+                ));
+            }
+        }
+        None
+    }
+}
+
+impl Team {
+    /// Whether `after` is this team with worker `by`'s own members renamed or
+    /// gone, `joins` of them new at most; `leads` when `by` runs its manager,
+    /// which alone takes its brief.
+    fn kept_by(&self, after: &Self, by: &str, leads: bool, joins: usize) -> bool {
+        let others_joined = |team: &Self| -> Vec<(String, u64)> {
+            team.joined
+                .iter()
+                .filter(|(member, _)| !of(by, member))
+                .map(|(member, order)| (member.clone(), *order))
+                .collect()
+        };
+        let own = |team: &Self| team.members.iter().filter(|member| of(by, member)).count();
+        others(&self.members, by) == others(&after.members, by)
+            && others_joined(self) == others_joined(after)
+            && own(after) <= own(self) + joins
+            && self.choices == after.choices
+            && self.team_updates == after.team_updates
+            && (leads || (self.briefed == after.briefed && self.unnamed == after.unnamed))
     }
 }
 
@@ -487,5 +610,133 @@ mod tests {
         let mut mutes = Mutes::from(["a".to_owned()]);
         mutes.merge(Mutes::from(["b".to_owned()]));
         assert_eq!(mutes.len(), 2);
+    }
+
+    /// Worker `B`, contained, and `A`'s agents: what it may make of the teams.
+    #[test]
+    fn a_contained_worker_changes_teams_of_its_own_agents_alone() {
+        let key = |worker: &str, name: &str| worker_key(worker, &conversation(name)).unwrap();
+        let (lead, theirs) = (key(A, "lead"), key(A, "theirs"));
+        let (own, renamed, boss) = (key(B, "own"), key(B, "renamed"), key(B, "boss"));
+        let mut teams = Teams::default();
+        teams.assign(&lead, &[theirs.clone(), own.clone()]).unwrap();
+        teams.assign(&boss, std::slice::from_ref(&own)).unwrap();
+        let after = |change: &dyn Fn(&mut Teams)| {
+            let mut after = teams.clone();
+            change(&mut after);
+            after
+        };
+        let may = |after: &Teams| teams.beyond(after, B, &[]).is_none();
+        let one = |key: &String| std::slice::from_ref(key).to_vec();
+
+        // Its own team, whole; and its agents renamed, or ended, in any.
+        assert!(may(&after(&|teams| {
+            teams.assign(&boss, &one(&key(B, "more"))).unwrap();
+        })));
+        assert!(may(&after(&|teams| {
+            teams.assign(&key(B, "new boss"), &one(&own)).unwrap();
+        })));
+        assert!(may(&after(&|teams| {
+            teams.managers.remove(&boss);
+        })));
+        assert!(may(&after(&|teams| {
+            teams.rename(&[(own.clone(), renamed.clone())]);
+        })));
+        assert!(may(&after(&|teams| {
+            teams.forget(|key| key == own);
+        })));
+
+        // Nothing of another's: joining or taking, dropping, or how it is run.
+        for (what, change) in [
+            (
+                "joins",
+                after(&|teams| {
+                    teams.assign(&lead, &one(&renamed)).unwrap();
+                }),
+            ),
+            (
+                "takes",
+                after(&|teams| {
+                    teams.assign(&boss, &one(&theirs)).unwrap();
+                }),
+            ),
+            (
+                "makes one for another",
+                after(&|teams| {
+                    teams.assign(&theirs, &one(&own)).unwrap();
+                }),
+            ),
+            (
+                "drops a member",
+                after(&|teams| {
+                    teams.forget(|key| key == theirs);
+                }),
+            ),
+            (
+                "drops a manager",
+                after(&|teams| {
+                    teams.managers.remove(&lead);
+                }),
+            ),
+            (
+                "briefs",
+                after(&|teams| teams.managers.get_mut(&lead).unwrap().briefed = true),
+            ),
+            (
+                "dates a member past the others",
+                after(&|teams| {
+                    teams.managers.get_mut(&boss).unwrap().joined =
+                        BTreeMap::from([(own.clone(), u64::MAX)])
+                }),
+            ),
+            ("runs out the orders", after(&|teams| teams.next = u64::MAX)),
+            ("turns back the orders", after(&|teams| teams.next = 0)),
+            (
+                "sets the default",
+                after(&|teams| teams.team_updates = true),
+            ),
+        ] {
+            assert!(!may(&change), "it {what}");
+        }
+
+        // While an owner's worker has it start an agent for `lead`: one, there.
+        let started = after(&|teams| {
+            teams.assign(&lead, &one(&renamed)).unwrap();
+        });
+        let joining = one(&lead);
+        assert_eq!(teams.beyond(&started, B, &joining), None);
+        assert_eq!(
+            Teams::default().beyond(
+                &{
+                    let mut first = Teams::default();
+                    first.assign(&lead, &one(&own)).unwrap();
+                    first
+                },
+                B,
+                &joining,
+            ),
+            None
+        );
+        let two = after(&|teams| {
+            teams
+                .assign(&lead, &[renamed.clone(), key(B, "two")])
+                .unwrap();
+        });
+        assert!(teams.beyond(&two, B, &joining).is_some());
+
+        // A team its agent leads with `A`'s in it: renamed whole, never copied.
+        let mut mixed = Teams::default();
+        mixed.assign(&boss, &one(&theirs)).unwrap();
+        let moved = |to: &[&str]| {
+            let mut after = mixed.clone();
+            let team = after.managers.remove(&boss).unwrap();
+            for name in to {
+                after.managers.insert(key(B, name), team.clone());
+            }
+            after
+        };
+        assert_eq!(mixed.beyond(&moved(&["b2"]), B, &[]), None);
+        assert_eq!(mixed.beyond(&moved(&[]), B, &[]), None);
+        assert!(mixed.beyond(&moved(&["b2", "b3"]), B, &[]).is_some());
     }
 }

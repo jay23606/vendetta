@@ -18,7 +18,6 @@ use std::{
     time::Duration,
 };
 use vendetta_people::people::remote::{Bounds, Wrapping};
-use vendetta_protocol::reach::{Asker, Reach, reach};
 use vendetta_protocol::rpc::coordinator::WORKER_UNCERTAIN;
 use vendetta_protocol::{Event, worker_identity, worker_key};
 
@@ -166,7 +165,8 @@ impl Router {
         }
     }
 
-    /// A call from worker `caller` on a channel it opened.
+    /// A call from worker `caller` on a channel it opened, which
+    /// `policy.rs` admitted.
     pub fn handle(
         &self,
         caller: &str,
@@ -179,7 +179,7 @@ impl Router {
             "fleet_call" => self.call(owner_caller, params),
             "fleet_create" => self.create(caller, params),
             "fleet_schedule" => self.schedule(caller, params),
-            "fleet_host" => self.host(params),
+            "fleet_host" => self.host(owner_caller, params),
             "fleet_final" => self.final_text(params),
             _ => bail!("Unknown method {method} on the coordinator's link"),
         }
@@ -252,7 +252,6 @@ impl Router {
             method != "hello" && !method.starts_with("fleet_") && method != "proxy_call",
             "Not a call for an agent: {method}"
         );
-        enforce_call_policy(owner_caller, method)?;
         let history = params["history"] == true;
         let mut args = params.get("params").cloned().unwrap_or_else(|| json!({}));
         unwrap_keys(id, &mut args)?;
@@ -363,7 +362,7 @@ impl Router {
     /// `{method, params}`, `method` one of [`HOST_CALLS`]. The asking worker
     /// checked that its caller is the owner; the named worker runs it as
     /// the owner's.
-    fn host(&self, params: Value) -> Result<Value> {
+    fn host(&self, owner_caller: bool, params: Value) -> Result<Value> {
         let name = params["worker"]
             .as_str()
             .context("fleet_host names a worker")?;
@@ -381,7 +380,8 @@ impl Router {
             .map(|session| session.link.clone())
             .with_context(|| format!("worker_unreachable: no worker {name} is linked"))?;
         let args = params.get("params").cloned().unwrap_or_else(|| json!({}));
-        link.lease()?.call(method, args, BOUNDS.long)
+        link.lease_for_caller(owner_caller)?
+            .call(method, args, BOUNDS.long)
     }
 }
 
@@ -400,31 +400,6 @@ pub(crate) const HOST_CALLS: &[&str] = &[
 
 /// What one worker asks of another's schedule.
 pub(crate) const SCHEDULE_CALLS: &[&str] = &["run_schedule", "trigger_schedule"];
-
-/// Caller policy for methods routed by [`Router::call`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CallerPolicy {
-    /// Any enrolled worker may call this method.
-    AnyWorker,
-    /// Only the owner's own enrolled workers (never provisioned hosts).
-    OwnerWorkerOnly,
-}
-
-fn call_policy(method: &str) -> CallerPolicy {
-    match reach(method) {
-        Some(Reach::Agent(_, Asker::Owner | Asker::OwnerOrWorker)) => CallerPolicy::OwnerWorkerOnly,
-        _ if matches!(method, "quiet_schedule" | "service_call") => CallerPolicy::OwnerWorkerOnly,
-        _ => CallerPolicy::AnyWorker,
-    }
-}
-
-fn enforce_call_policy(owner_caller: bool, method: &str) -> Result<()> {
-    anyhow::ensure!(
-        owner_caller || call_policy(method) != CallerPolicy::OwnerWorkerOnly,
-        "owner_only: {method} is only for the owner's workers"
-    );
-    Ok(())
-}
 
 /// The keys `args` names, each worker `id`'s own again; another's is refused.
 fn unwrap_keys(id: &str, args: &mut Value) -> Result<()> {
@@ -486,70 +461,5 @@ mod tests {
         );
         assert!(entry.get("image_refs").is_none());
         assert_eq!(entry["cwd"], json!("/w"));
-    }
-
-    #[test]
-    fn fleet_call_enforces_owner_only_policy() {
-        let router = Router::default();
-        let inner = vendetta_protocol::conversation_key("boot", "claude", 7, "11", "session");
-        let key = worker_key("00112233aabbccdd", &inner).unwrap();
-        let error = router
-            .handle(
-                "provisioned-vm",
-                false,
-                "fleet_call",
-                json!({"key": key, "method": "read_agent_file", "params": {"id": "a", "anchor": "x", "path": "/etc/passwd"}}),
-            )
-            .unwrap_err();
-        assert!(format!("{error:#}").starts_with("owner_only:"), "{error:#}");
-        let service_error = router
-            .handle(
-                "provisioned-vm",
-                false,
-                "fleet_call",
-                json!({"key": key, "method": "service_call", "params": {"service": "telegram-group", "method": "post", "args": {}}}),
-            )
-            .unwrap_err();
-        assert!(
-            format!("{service_error:#}").starts_with("owner_only:"),
-            "{service_error:#}"
-        );
-        // A call's output is the owner's to read, as a file is.
-        let tool = router
-            .handle(
-                "provisioned-vm",
-                false,
-                "fleet_call",
-                json!({"key": key, "method": "read_agent_tool",
-                    "params": {"conversation_key": inner, "key": "kaaaaaaaaaaaa"}}),
-            )
-            .unwrap_err();
-        assert!(format!("{tool:#}").starts_with("owner_only"), "{tool:#}");
-        let choice = router
-            .handle(
-                "provisioned-vm",
-                false,
-                "fleet_call",
-                json!({"key": key, "method": "set_agent_choice",
-                    "params": {"conversation_key": inner, "model": "opus"}}),
-            )
-            .unwrap_err();
-        assert!(
-            format!("{choice:#}").starts_with("owner_only:"),
-            "{choice:#}"
-        );
-        // Non-owner worker still fails at lookup rather than policy for AnyWorker methods.
-        let unlinked = router
-            .handle(
-                "provisioned-vm",
-                false,
-                "fleet_call",
-                json!({"key": key, "method": "agent_info", "params": {"id": "a"}}),
-            )
-            .unwrap_err();
-        assert!(
-            format!("{unlinked:#}").starts_with("worker_unreachable:"),
-            "{unlinked:#}"
-        );
     }
 }

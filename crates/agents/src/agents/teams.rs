@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, sync::Arc, time::SystemTime};
 use vendetta_protocol::prompt_lines::TEAM_CHANGE;
 
 /// The most agents, managers and members together, the store keeps.
-const LIMIT: usize = 4096;
+pub(super) const LIMIT: usize = 4096;
 
 /// Every manager by its key, with its members in the order they joined.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

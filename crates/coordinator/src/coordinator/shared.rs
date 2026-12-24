@@ -54,14 +54,23 @@ impl<T: Shared> One<T> {
         vendetta_protocol_rt::write_private(&self.path, &serde_json::to_vec(saved)?)
     }
 
-    /// `value` from worker `by` (`name` in the log), made from version `base`.
-    fn set(&self, base: u64, value: T, by: &str, name: &str) -> Result<Value> {
+    /// `value` from worker `by` (`name` in the log), made from version `base`:
+    /// of its own agents alone with `contained`, the teams it is joining now.
+    fn set(
+        &self,
+        base: u64,
+        value: T,
+        by: &str,
+        name: &str,
+        contained: Option<&[String]>,
+    ) -> Result<Value> {
         let mut saved = self.saved.lock().unwrap();
         if base != saved.version {
             return Ok(json!({"conflict": true, "version": saved.version, "value": saved.value}));
         }
         if value != saved.value {
-            if let Some(refused) = saved.value.refused(&value, by) {
+            let beyond = contained.and_then(|joining| saved.value.beyond(&value, by, joining));
+            if let Some(refused) = beyond.or_else(|| saved.value.refused(&value, by)) {
                 eprintln!(
                     "Coordinator: refused {name}'s change to the {}: {refused}",
                     self.what()
@@ -94,7 +103,14 @@ impl<T: Shared> One<T> {
             .unwrap_or_default()
     }
 
-    fn merge(&self, value: T) -> Result<Value> {
+    fn merge(&self, value: T, by: &str, contained: bool) -> Result<Value> {
+        if contained && let Some(refused) = T::default().beyond(&value, by, &[]) {
+            bail!(
+                "{}: the {} are the fleet's: {refused}",
+                vendetta_protocol::rpc::hosts::PROVISIONED_HOST,
+                self.what()
+            );
+        }
         let mut saved = self.saved.lock().unwrap();
         let mut merged = saved.value.clone();
         merged.merge(value);
@@ -115,6 +131,23 @@ pub struct Stores {
     mutes: One<Mutes>,
     order: One<Order>,
     pins: One<Pins>,
+    /// Contained workers starting an agent for a team now: `(worker, manager)`.
+    joining: Mutex<Vec<(String, String)>>,
+}
+
+/// While held, its contained worker may add an agent to its manager's team.
+pub struct Joining<'a> {
+    stores: &'a Stores,
+    started: (String, String),
+}
+
+impl Drop for Joining<'_> {
+    fn drop(&mut self) {
+        let mut joining = self.stores.joining.lock().unwrap();
+        if let Some(at) = joining.iter().position(|one| *one == self.started) {
+            joining.swap_remove(at);
+        }
+    }
 }
 
 fn parse<T: DeserializeOwned>(params: &Value) -> Result<T> {
@@ -128,7 +161,18 @@ impl Stores {
             mutes: One::open(state.join("mutes.json"))?,
             order: One::open(state.join("order.json"))?,
             pins: One::open(state.join("pins.json"))?,
+            joining: Mutex::default(),
         })
+    }
+
+    /// An owner's worker has worker `worker` start an agent for `manager`'s team.
+    pub fn joining(&self, worker: &str, manager: &str) -> Joining<'_> {
+        let started = (worker.to_owned(), manager.to_owned());
+        self.joining.lock().unwrap().push(started.clone());
+        Joining {
+            stores: self,
+            started,
+        }
     }
 
     /// Each store's version, for a link to tell when it changed.
@@ -152,26 +196,40 @@ impl Stores {
         (name, version, value)
     }
 
-    /// `shared_set` and `shared_merge` from worker `by`'s link, `name` in the log.
-    pub fn serve(&self, by: &str, name: &str, method: &str, params: &Value) -> Result<Value> {
+    /// `shared_set` and `shared_merge` from worker `by`'s link, `name` in the
+    /// log: a `contained` one's reach its own agents alone.
+    pub fn serve(
+        &self,
+        by: &str,
+        name: &str,
+        contained: bool,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value> {
         let store = params["store"].as_str().unwrap_or_default();
         match (method, store) {
             ("shared_set", _) => {
                 let base = params["base"]
                     .as_u64()
                     .context("shared_set names its base")?;
+                let joining: Option<Vec<String>> = contained.then(|| {
+                    let joining = self.joining.lock().unwrap();
+                    let its = joining.iter().filter(|(worker, _)| worker == by);
+                    its.map(|(_, manager)| manager.clone()).collect()
+                });
+                let joining = joining.as_deref();
                 match store {
-                    TEAMS => self.teams.set(base, parse(params)?, by, name),
-                    MUTES => self.mutes.set(base, parse(params)?, by, name),
-                    ORDER => self.order.set(base, parse(params)?, by, name),
-                    PINS => self.pins.set(base, parse(params)?, by, name),
+                    TEAMS => self.teams.set(base, parse(params)?, by, name, joining),
+                    MUTES => self.mutes.set(base, parse(params)?, by, name, joining),
+                    ORDER => self.order.set(base, parse(params)?, by, name, joining),
+                    PINS => self.pins.set(base, parse(params)?, by, name, joining),
                     _ => bail!("No store {store}"),
                 }
             }
-            ("shared_merge", TEAMS) => self.teams.merge(parse(params)?),
-            ("shared_merge", MUTES) => self.mutes.merge(parse(params)?),
-            ("shared_merge", ORDER) => self.order.merge(parse(params)?),
-            ("shared_merge", PINS) => self.pins.merge(parse(params)?),
+            ("shared_merge", TEAMS) => self.teams.merge(parse(params)?, by, contained),
+            ("shared_merge", MUTES) => self.mutes.merge(parse(params)?, by, contained),
+            ("shared_merge", ORDER) => self.order.merge(parse(params)?, by, contained),
+            ("shared_merge", PINS) => self.pins.merge(parse(params)?, by, contained),
             _ => bail!("No store {store}"),
         }
     }
@@ -201,6 +259,7 @@ mod tests {
                 .serve(
                     by,
                     by,
+                    false,
                     "shared_set",
                     &json!({"store": "teams", "base": base, "value": teams}),
                 )
@@ -247,6 +306,7 @@ mod tests {
             .serve(
                 A,
                 "a",
+                false,
                 "shared_set",
                 &json!({"store": "pins", "base": 0, "value": pins}),
             )
@@ -256,6 +316,7 @@ mod tests {
             .serve(
                 B,
                 "b",
+                false,
                 "shared_merge",
                 &json!({"store": "pins", "value": {"agents": [key(B, "theirs")], "projects": ["web", "ios"]}}),
             )
@@ -277,6 +338,7 @@ mod tests {
                 .serve(
                     A,
                     "a",
+                    false,
                     "shared_set",
                     &json!({"store": "mutes", "base": base, "value": keys}),
                 )
@@ -292,6 +354,7 @@ mod tests {
             .serve(
                 A,
                 "a",
+                false,
                 "shared_merge",
                 &json!({"store": "mutes", "value": ["c"]}),
             )
@@ -306,6 +369,7 @@ mod tests {
                 .serve(
                     A,
                     "a",
+                    false,
                     "shared_set",
                     &json!({"store": "x", "base": 0, "value": []})
                 )

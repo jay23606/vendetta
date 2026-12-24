@@ -343,9 +343,11 @@ impl At {
     /// A line of the link's own from the worker.
     fn own(&self, link: &Arc<Link>, own: Own) -> Result<()> {
         let (coordinator, id, name) = (&self.coordinator, self.id.as_str(), &self.name);
+        let contained = !coordinator.registry.is_owner_worker(id);
         match own {
-            // The owner's devices pair with the owner's own workers.
-            Own::Paired { .. } if !coordinator.registry.is_owner_worker(id) => {}
+            // The owner's devices pair with the owner's own workers, whose
+            // read markers alone move the owner's.
+            Own::Paired { .. } | Own::Reads { .. } if contained => {}
             Own::Paired { devices, web_push } => {
                 if let Err(error) =
                     super::plugins::adopt(coordinator, id, &devices, web_push.as_ref())
@@ -366,6 +368,9 @@ impl At {
                 socket,
                 id: pipe_id,
             } => match target.strip_prefix("tools:") {
+                Some(_) if contained => {
+                    link.refuse_pipe(s, "The library is only for the owner's own workers");
+                }
                 // Another gateway's, this worker's tools plugin asking.
                 Some(provider) => super::tools::pipe(coordinator, id, link, s, provider, &socket),
                 None => link.join_pipe_resumable(
@@ -425,7 +430,8 @@ impl Told {
             link.send(&Line::Other(own))?;
         }
         let credentials = coordinator.credentials.version();
-        if credentials != self.credentials {
+        // A contained worker is sealed none, so it hears of none to fetch.
+        if credentials != self.credentials && coordinator.registry.is_owner_worker(id) {
             self.credentials = credentials;
             link.send(&Line::Other(Own::Credentials {
                 versions: coordinator.credentials.versions(),

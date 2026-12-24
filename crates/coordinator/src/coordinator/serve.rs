@@ -935,6 +935,7 @@ pub(super) fn worker_call(
     method: &str,
     params: Value,
 ) -> Result<Value> {
+    let contained = super::policy::admit(coordinator, id, method)?;
     if method == "fleet_master" {
         let master = coordinator
             .master
@@ -960,14 +961,23 @@ pub(super) fn worker_call(
     {
         return Ok(json!({"entries": []}));
     }
+    if method == "fleet_list" && contained {
+        return Ok(json!({"workers": []}));
+    }
     if method.starts_with("fleet_") {
-        let owner_caller = coordinator.registry.is_owner_worker(id);
-        return coordinator.router.handle(id, owner_caller, method, params);
+        let _joining = (method == "fleet_create")
+            .then(|| joining(coordinator, &params))
+            .flatten();
+        return coordinator.router.handle(id, !contained, method, params);
     }
     if method.starts_with("shared_") {
-        return coordinator
-            .shared
-            .serve(id, &hello_name(coordinator, id), method, &params);
+        return coordinator.shared.serve(
+            id,
+            &hello_name(coordinator, id),
+            contained,
+            method,
+            &params,
+        );
     }
     if method.starts_with("projects_") {
         // The projects a schedule runs in, which keep their records.
@@ -982,6 +992,7 @@ pub(super) fn worker_call(
             &coordinator.registry.list(),
             &scheduled,
             id,
+            contained,
             method,
             params,
         )?;
@@ -1001,9 +1012,9 @@ pub(super) fn worker_call(
         "coordinator_app" => return Ok(json!({ "app_url": coordinator.app_url })),
         // What its app shows of the fleet, kept for while the link is down.
         "list_workers" => {
-            return Ok(serde_json::to_value(ListWorkersReply {
-                workers: coordinator.registry.list(),
-            })?);
+            let mut workers = coordinator.registry.list();
+            workers.retain(|worker| !contained || worker.id == id);
+            return Ok(serde_json::to_value(ListWorkersReply { workers })?);
         }
         // The owner's, whom the asking worker checked; a host another worker made runs agents
         // the owner did not vouch for, and sets none.
@@ -1073,6 +1084,19 @@ pub(super) fn worker_call(
         coordinator.registry.changed();
     }
     result
+}
+
+/// While an owner's worker has an agent started on a contained one for a
+/// manager's team (`fleet_create` with `managed_by`), that worker may add it.
+fn joining<'a>(coordinator: &'a Coordinator, params: &Value) -> Option<super::shared::Joining<'a>> {
+    let manager = params["params"]["managed_by"].as_str()?;
+    let name = params["worker"].as_str()?;
+    let (id, _, _) = coordinator
+        .router
+        .all()
+        .into_iter()
+        .find(|(_, known, _)| known == name)?;
+    Some(coordinator.shared.joining(&id, manager))
 }
 
 /// A worker's calls about the hosts it makes: an invite for one, the

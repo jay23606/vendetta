@@ -17,6 +17,7 @@ use vendetta_base::link;
 pub mod master;
 pub mod plugin_secrets;
 pub mod plugins;
+pub mod policy;
 pub mod projects;
 pub mod proxies;
 pub mod registry;
