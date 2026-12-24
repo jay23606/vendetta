@@ -63,6 +63,12 @@ fn a_contained_workers_link_reaches_no_other_worker_and_changes_nothing_shared()
                 .then_some(())
         },
     );
+    // Told of by its version, to the owner's workers alone.
+    let versions = |own: &Own| match own {
+        Own::Credentials { versions } => Some(versions.clone()),
+        _ => None,
+    };
+    link_a.heard(|own| versions(own).filter(|versions| !versions.is_empty()));
     let project = "git:git.example.dev/team/shop";
     link_a
         .call(
@@ -76,6 +82,14 @@ fn a_contained_workers_link_reaches_no_other_worker_and_changes_nothing_shared()
     link_a
         .call("shared_merge", json!({"store": "teams", "value": teams}))
         .unwrap();
+    // Told after the credentials, of the same tick or a later one.
+    link.heard(|own| match own {
+        Own::Shared { value, .. } => value.to_string().contains("member").then_some(()),
+        _ => None,
+    });
+    let heard = link.heard.0.lock().unwrap();
+    assert_eq!(heard.iter().find_map(versions), None);
+    drop(heard);
     let at = (chrono::Utc::now() + chrono::Duration::days(1))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     // Placed on `a`, which would start its agent.
