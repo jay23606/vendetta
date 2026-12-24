@@ -280,8 +280,7 @@ impl App {
                 })
             })
             .collect::<Vec<BoundChat>>();
-        let bound: Vec<String> = chats.iter().map(|chat| chat.topic.clone()).collect();
-        state.launches_bound(&bound);
+        state.launches_bound(&chats);
         state.set_chats(chats);
         drop(state);
         self.hub.changed.notify_all();

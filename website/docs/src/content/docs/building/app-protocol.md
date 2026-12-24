@@ -1744,7 +1744,8 @@ agent's input.
 runs: a process of the start that still runs is waited on again, else the agent is
 started again with the same choices. A start that never read its process waits on the
 agent listed in its pane, and starts nothing unless exactly one is listed. A check the server
-cannot make fails the start again. The first message goes with it. Failures that offer
+cannot make fails the start again. The first message goes with it. An agent Retry starts
+takes the chat over from the one before it, which exited. Failures that offer
 Retry: the launch was refused, the process exited before it took input, it took no input
 within 90 s (`waiting`) or 30 min (`needs_you`), the plugin restarted during the start,
 and a launch whose outcome is unknown, whose `reason` says to check the terminal first.

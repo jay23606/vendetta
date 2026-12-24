@@ -48,6 +48,15 @@ fn first(fixture: &Fixture, topic: &str) -> wire::Message {
         .unwrap()
 }
 
+/// The router's report of `topic` bound to `conversation`.
+fn bound(topic: &str, conversation: &str) -> crate::app::BoundChat {
+    crate::app::BoundChat {
+        topic: topic.into(),
+        conversation_key: conversation.into(),
+        ..Default::default()
+    }
+}
+
 fn methods(calls: &Arc<Mutex<Vec<(String, Value)>>>) -> Vec<String> {
     calls
         .lock()
@@ -178,7 +187,7 @@ fn create_opens_the_chat_at_once_and_the_start_ends_with_the_message_taken() {
     fixture
         .hub
         .lock()
-        .launches_bound(std::slice::from_ref(&topic));
+        .launches_bound(&[bound(&topic, "conv-1")]);
     assert!(fixture.hub.lock().launch_of(&topic).is_none());
 }
 
@@ -324,7 +333,7 @@ fn a_start_whose_process_was_never_read_retries_without_a_second_agent() {
     fixture
         .hub
         .lock()
-        .launches_bound(std::slice::from_ref(&topic));
+        .launches_bound(&[bound(&topic, "conv-9")]);
     assert!(fixture.hub.lock().launch_of(&topic).is_some());
 
     retry("r1");
@@ -381,34 +390,39 @@ fn a_chat_bound_while_starting_keeps_its_launch_until_ready() {
         )
         .unwrap();
     let mut state = fixture.hub.lock();
-    state.set_chats(vec![crate::app::BoundChat {
-        topic: topic.clone(),
-        conversation_key: "conv".into(),
-        ..Default::default()
-    }]);
-    state.launches_bound(std::slice::from_ref(&topic));
+    let report = |state: &mut crate::app::State, conversation: &str| {
+        let chats = vec![bound(&topic, conversation)];
+        state.launches_bound(&chats);
+        state.set_chats(chats);
+    };
+    report(&mut state, "conv");
     assert!(state.launch_of(&topic).is_some());
     // It is bound already: another process in its pane is not this chat's.
     assert_eq!(
         state.opened_for(&agent("child", "child", "%9")),
         crate::Opened::None
     );
-    // A Retry after that agent exited starts another, which is this chat's by
-    // its process, and whose launch the old conversation does not end.
+    // A Retry after that agent exited starts another, which takes over from
+    // it: the old conversation, still reported, ends nothing of this launch.
     let mut launch = state.launch_of(&topic).cloned().unwrap();
     launch.process_key = Some("proc-2".into());
     launch.conversation_key = None;
-    state.set_launch(&topic, Some(launch.clone())).unwrap();
+    launch.replaces = Some("conv".into());
+    state.set_launch(&topic, Some(launch)).unwrap();
     assert!(matches!(
         state.opened_for(&agent("proc-2", "conv-2", "%10")),
         crate::Opened::Bind(_)
     ));
+    // A second process in its pane takes no chat from the launched one.
+    assert_eq!(
+        state.opened_for(&agent("child", "child", "%9")),
+        crate::Opened::None
+    );
     state.end_start(&topic).unwrap();
+    report(&mut state, "conv");
     assert!(state.launch_of(&topic).is_some());
-    // Once the bound conversation is the launch's, ready ends it.
-    launch.conversation_key = Some("conv".into());
-    state.set_launch(&topic, Some(launch)).unwrap();
-    state.end_start(&topic).unwrap();
+    // Bound to the new agent: the launch has done its work.
+    report(&mut state, "conv-2");
     assert!(state.launch_of(&topic).is_none());
 }
 
@@ -1381,8 +1395,7 @@ fn a_new_agent_in_a_team_shows_under_its_manager_from_its_first_frame() {
     let seq = fixture.hub.lock().seq;
     {
         let mut state = fixture.hub.lock();
-        state.launches_bound(std::slice::from_ref(&topic));
-        state.set_chats(vec![
+        let chats = vec![
             lead_chat(),
             crate::app::BoundChat {
                 topic: topic.clone(),
@@ -1391,7 +1404,9 @@ fn a_new_agent_in_a_team_shows_under_its_manager_from_its_first_frame() {
                 managers: vec!["conv-lead".into()],
                 ..Default::default()
             },
-        ]);
+        ];
+        state.launches_bound(&chats);
+        state.set_chats(chats);
     }
     let state = fixture.hub.lock();
     let shown = state.wire_topic(state.topic(&topic).unwrap());

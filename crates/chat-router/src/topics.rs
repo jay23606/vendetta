@@ -527,8 +527,8 @@ impl Router {
                 }
             },
         };
-        // A deleted topic's destination is free again only for a chat the
-        // platform opened for this agent, which outlived that topic.
+        // A chat the platform opened for this agent's launch, not one already
+        // its conversation's or adopted from the owner.
         let opened =
             !adopted && original_destination.is_some() && self.session_destination(agent).is_none();
         // A chat the platform opened for this agent's launch holds its whole
@@ -561,13 +561,23 @@ impl Router {
             }
             cursor => cursor,
         };
+        // A chat the platform opened may still be held by the conversation an
+        // earlier launch there started. Once that one is over, it gives the
+        // chat up: two topics of one chat would refuse its input, and the state
+        // would not load.
+        let outlived = original_destination
+            .as_ref()
+            .filter(|_| opened)
+            .map(|destination| self.outlived_topics(agent, destination))
+            .unwrap_or_default();
         ensure!(
             original_destination.as_ref().is_none_or(|destination| !self
                 .state
                 .topics
                 .iter()
-                .filter(|topic| !(opened && topic.deleted))
-                .any(|topic| topic.destination.as_ref() == Some(destination))),
+                .enumerate()
+                .filter(|(index, _)| revived != Some(*index) && !outlived.contains(index))
+                .any(|(_, topic)| topic.destination.as_ref() == Some(destination))),
             "Original topic is already bound"
         );
         let group = self.project_group(agent)?;
@@ -626,6 +636,9 @@ impl Router {
             title: String::new(),
             replies: Vec::new(),
         };
+        for index in outlived {
+            self.release_chat(index);
+        }
         let index = if let Some(index) = revived {
             // The deleted topic's no-replay watermarks stay with the conversation.
             topic.retired_operations =
@@ -637,6 +650,7 @@ impl Router {
             self.state
                 .idle_stops
                 .retain(|stop| stop.conversation_key() != key);
+            recovery::follow_chat(&mut topic);
             self.state.topics[index] = topic;
             index
         } else {
@@ -671,6 +685,7 @@ impl Router {
             );
             let cursor = self.transport.created_cursor(&destination);
             self.state.topics[index].destination = Some(destination);
+            recovery::follow_chat(&mut self.state.topics[index]);
             if let Some(cursor) = cursor {
                 ensure!(
                     Some(&cursor.destination) == self.state.topics[index].destination.as_ref(),
@@ -682,6 +697,60 @@ impl Router {
             self.save()?;
         }
         Ok(())
+    }
+
+    /// The topics in `destination` whose conversation is over: deleted, or its
+    /// process proven replaced by `agent`'s. Never one with something of its
+    /// own uncertain or waiting.
+    fn outlived_topics(&self, agent: &Agent, destination: &Destination) -> Vec<usize> {
+        let over = |topic: &Topic| {
+            let key = &topic.conversation_key;
+            topic.destination.as_ref() == Some(destination)
+                && topic.pending.is_none()
+                && (topic.deleted
+                    || (!self.held_in_memory(key)
+                        && !self.state.holds_input(key)
+                        && self
+                            .control
+                            .process_replaced(&topic.process_key, &agent.process_key)))
+        };
+        (0..self.state.topics.len())
+            .filter(|&index| over(&self.state.topics[index]))
+            .collect()
+    }
+
+    /// Topic `index` gives up its chat and stays as the deleted record of its
+    /// conversation, with its receipts.
+    fn release_chat(&mut self, index: usize) {
+        let topic = &mut self.state.topics[index];
+        let key = topic.conversation_key.clone();
+        let destination = topic.destination.take();
+        topic.deleted = true;
+        topic.closed = true;
+        topic.closing = false;
+        topic.forget_delivery();
+        topic.progress.clear();
+        topic.running = None;
+        topic.rename = None;
+        topic.rename_after_ms = None;
+        topic.card = None;
+        topic.control = None;
+        topic.question_id = None;
+        topic.question_pending = false;
+        topic.question_menus.clear();
+        if let Some(destination) = destination {
+            self.state.drop_idle_records(&destination, &key);
+        }
+        self.forget_conversation(&key);
+    }
+
+    /// What is held in memory of a conversation that no longer has a topic.
+    fn forget_conversation(&mut self, key: &str) {
+        self.questions.remove(key);
+        self.handles.remove(key);
+        self.synced_titles.remove(key);
+        self.archived_names.remove(key);
+        self.live_text.remove(key);
     }
 
     /// The worker an unwrapped key bound now belongs to: this endpoint's.
@@ -932,11 +1001,7 @@ impl Router {
         topic.closed = true;
         topic.progress.clear();
         topic.running = None;
-        self.questions.remove(&key);
-        self.handles.remove(&key);
-        self.synced_titles.remove(&key);
-        self.archived_names.remove(&key);
-        self.live_text.remove(&key);
+        self.forget_conversation(&key);
         Ok(())
     }
 

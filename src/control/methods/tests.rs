@@ -1296,6 +1296,28 @@ fn deliver_first_checks_its_bounds_and_says_when_the_agent_is_gone() {
 }
 
 #[test]
+fn a_first_message_goes_to_the_launched_agent_of_a_pane_with_several() {
+    let key = vendetta_protocol::process_key("boot", "claude", 2, "1");
+    let agent = |provider: &str, process: &str| {
+        json!({"provider": provider, "process_key": process,
+            "conversation_key": "", "server_key": "s", "pane": "%1"})
+    };
+    let found = |agents: &[Value]| {
+        super::handoff::launched(agents, &[&key], Some(("s", "%1")))
+            .map(|agent| agent["process_key"].clone())
+    };
+    let (omp, other) = (agent("omp", "omp"), agent("claude", "other"));
+    // By its key, wherever it is listed among the pane's agents.
+    let own = agent("claude", &key);
+    assert_eq!(found(&[omp.clone(), other.clone(), own]), Some(json!(key)));
+    // Listed as another process: the only agent of its harness there.
+    assert_eq!(found(&[omp.clone(), other.clone()]), Some(json!("other")));
+    // Never another harness's, nor a guess between two.
+    assert_eq!(found(std::slice::from_ref(&omp)), None);
+    assert_eq!(found(&[other.clone(), agent("claude", "third")]), None);
+}
+
+#[test]
 fn an_agent_whose_status_reads_unknown_is_still_known_by_its_conversation() {
     let live = json!({"agents": [{"conversation_key": "restarted", "state": "unknown"}]});
     let history = json!({"entries": [{"conversation_key": "past", "exited": true}]});
