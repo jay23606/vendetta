@@ -1077,8 +1077,10 @@ final class VendettaUITests: XCTestCase {
         }
         func press(_ id: String) {
             let button = app.buttons[id]
-            XCTAssertTrue(button.waitForExistence(timeout: 5), id)
-            for _ in 0..<4 where !button.isHittable { app.swipeUp(velocity: .slow) }
+            // The list draws only the rows near the screen: looked for from its top.
+            if !button.waitForExistence(timeout: 2) || !button.isHittable { app.swipeDown() }
+            for _ in 0..<4 where !button.exists || !button.isHittable { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(button.isHittable, id)
             button.tap()
         }
         openBar()
@@ -1132,7 +1134,7 @@ final class VendettaUITests: XCTestCase {
         app.buttons["more-inbox"].tap()
         XCTAssertTrue(app.buttons["home-grouping"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["Inbox"].isSelected, "marked while it shows")
-        XCTAssertEqual(app.tabBars.buttons.count, 5, "in the last one's room, with no More of the system's")
+        XCTAssertEqual(app.tabBars.buttons.count, 5, "in the last one's place, with no More of the system's")
         XCTAssertFalse(history.exists)
         screenshot(app, "bar-inbox-from-more")
         app.tabBars.buttons["More"].tap()
@@ -1143,6 +1145,24 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Tasks"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["Inbox"].exists)
         XCTAssertFalse(app.tabBars.buttons["Overview"].exists)
+        XCTAssertTrue(app.navigationBars["Bottom bar"].exists, "the screen stays")
+        // A chat opens over Inbox, off a full bar, and going back leaves every screen in place.
+        press("bar-remove-inbox")
+        press("bar-add-overview")
+        press("bar-add-schedules")
+        app.tabBars.buttons["Overview"].tap()
+        let open = app.buttons["Open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+        let back = app.buttons["BackButton"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(app.buttons["home-grouping"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Inbox"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Overview"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["plugin-page-dashboard-overview"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Schedules"].waitForExistence(timeout: 5))
+        screenshot(app, "bar-after-a-chat")
     }
 
     /// Calendar and Settings as tabs of their own, and Pins as an action that opens over Inbox.
@@ -1151,6 +1171,7 @@ final class VendettaUITests: XCTestCase {
         let calendar = app.tabBars.buttons["Calendar"]
         XCTAssertTrue(calendar.waitForExistence(timeout: 10))
         XCTAssertEqual(app.tabBars.buttons.count, 5)
+        calendar.tap()
         XCTAssertTrue(app.staticTexts["Calendar"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["tasks-view"].exists, "always the calendar")
         screenshot(app, "bar-calendar")

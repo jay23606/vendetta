@@ -258,6 +258,11 @@ struct SettingsView: View {
     }
 }
 
+private extension HomeTabID {
+    /// Its row's identity while off the bar.
+    var offName: String { "off " + name }
+}
+
 /// Which places stand on the bar at the bottom, and in what order: those on it, dragged, then what More lists, to add.
 struct BarSettings: View {
     @Environment(AppModel.self) private var model
@@ -268,7 +273,7 @@ struct BarSettings: View {
         let full = on.count >= BarLayout.most
         List {
             ListLabel("On the bar", count: on.count).padding(.top, Quiet.Metrics.labelAbove).quietSettingsRow(separator: false)
-            ForEach(on) { place in
+            ForEach(on, id: \.name) { place in
                 row(place) {
                     if place == .more {
                         Text("Always").secondFont().foregroundStyle(Quiet.muted)
@@ -281,7 +286,7 @@ struct BarSettings: View {
             note(full ? "Drag to reorder. The bar is full: remove one to add another." : "Drag to reorder. The bar holds up to \(BarLayout.most).")
             if !off.isEmpty {
                 ListLabel("In More", count: off.count).padding(.top, Quiet.Metrics.labelAbove).quietSettingsRow(separator: false)
-                ForEach(off) { place in
+                ForEach(off, id: \.offName) { place in
                     row(place) {
                         button("Add", place, "plus.circle", Quiet.ink) { model.bar.add(place) }
                             .disabled(full)

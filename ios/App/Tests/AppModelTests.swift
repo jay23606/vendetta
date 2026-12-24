@@ -5057,11 +5057,12 @@ extension AppModelTests {
     func testTheBarNeverHoldsMoreThanFive() {
         var bar = BarLayout(stored: "schedules,history,tasks,more,settings")
         XCTAssertEqual(bar.places { _ in true }, [.schedules, .history, .tasks, .more, .settings])
-        XCTAssertEqual(bar.places(on: .inbox) { _ in true }, [.inbox, .schedules, .history, .tasks, .more], "Inbox takes the last one's room")
+        XCTAssertEqual(bar.places(on: .inbox) { _ in true }, [.schedules, .history, .tasks, .more, .inbox], "Inbox stands in the last one's place")
         XCTAssertEqual(bar.places(on: .settings) { _ in true }.count, 5)
         bar.add(.plugin("a/b"))
         XCTAssertEqual(bar.places { _ in true }, [.schedules, .history, .tasks, .more, .settings])
         XCTAssertEqual(bar.places(on: .plugin("a/b")) { _ in true }, [.schedules, .history, .tasks, .more, .plugin("a/b")])
+        XCTAssertEqual(bar.places(on: .schedules) { $0 != .schedules }, [.history, .tasks, .more, .settings, .schedules], "one the server stopped offering")
     }
 
     /// What More lists goes on the bar, a plugin's page too, and what stands there More leaves out.

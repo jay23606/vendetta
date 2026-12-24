@@ -327,13 +327,20 @@ struct BarLayout: Equatable {
     }
 
     /// What stands on the bar, `most` at most: the places offered, and the one the screen is on, so one opened from
-    /// elsewhere is marked, and one no longer offered stays until left. That one takes the last other's room on a full bar.
+    /// elsewhere is marked, and one no longer offered stays until left. On a full bar it takes the last other's place.
     func places(on current: HomeTabID? = nil, offered: (HomeTabID) -> Bool) -> [HomeTabID] {
-        var places = shown.filter { $0 == current || offered($0) }
-        if let current, !places.contains(current) {
-            if current == .inbox { places.insert(current, at: 0) } else { Self.append(current, to: &places) }
+        var places = shown.filter(offered)
+        while places.count > Self.most, let last = places.lastIndex(where: { $0 != .more }) { places.remove(at: last) }
+        guard let current, !places.contains(current) else { return places }
+        if places.count == Self.most, let last = places.lastIndex(where: { $0 != .more }) {
+            places[last] = current
+        } else if shows(current) {
+            places = shown.filter { $0 == current || places.contains($0) }
+        } else if current == .inbox {
+            places.insert(current, at: 0)
+        } else {
+            Self.append(current, to: &places)
         }
-        while places.count > Self.most, let last = places.lastIndex(where: { $0 != .more && $0 != current }) { places.remove(at: last) }
         return places
     }
 
@@ -685,8 +692,12 @@ struct CompactTabs: View {
 
     var body: some View {
         let places = model.barPlaces(on: under ?? model.tab)
+        // One standing in another's place keeps that tab's identity: a tab added as another goes left the next screen blank.
+        let kept = model.barPlaces()
+        let tabs = zip(kept.count == places.count ? kept : places, places).map { (id: $0, place: $1) }
         TabView(selection: Binding(get: { model.tab }, set: { choose($0) })) {
-            ForEach(places) { place in
+            ForEach(tabs, id: \.id) { tab in
+                let place = tab.place
                 screen(place)
                     .tabItem { Label(place == .command ? "Command" : model.title(place), systemImage: model.symbol(place)) }
                     // With Inbox off the bar, More says who needs the owner.

@@ -1,7 +1,7 @@
 ---
 title: "iOS and web apps"
 description: "The iPhone app and the web client show the Master and each project's agents as chats: live state, replies as they stream, questions and approvals as cards, voice notes, photos, videos, audio…"
-lastUpdated: 2026-12-24
+lastUpdated: 2026-12-25
 lead: false
 ---
 
@@ -77,9 +77,10 @@ Alt+Up go through the chats in the order the list shows them.
 On the iPhone and iPad, a tab bar holds Inbox (with how many agents need you), Tasks, Voice, and
 More: every plugin screen (Overview, Changes, Issues, Resources, Apps, Usage, …) with its figure or
 what it has new, then Calendar, Schedules, History, Pins, Command mode and Settings. **Settings →
-Bottom bar** chooses what the bar holds and, dragged, in what order, on this device; what you turn
-off is in More, which always stays, and **Reset** brings the four back. The iPad's list is its Inbox, so
-there that button only comes and goes. Tap
+Bottom bar** adds any of these to the bar, takes others off and, dragged, sets their order, on this
+device. The bar holds up to five; More always stays and lists the rest. Voice, Pins and Command mode
+act at once, the others are tabs with their own screen. **Reset** brings the first four back. The
+iPad's list is its Inbox, so there that button only comes and goes. Tap
 **Tasks** for the list or the calendar. A project's screen has a line saying how its agents stand
 ("2 need you · 3 working"), its tasks and schedules as rows, its `vendetta.toml` (the row says when
 it waits for you, and opens its details with Trust or Untrust), then its agents; **Pin project**, its
