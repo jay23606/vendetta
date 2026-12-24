@@ -207,6 +207,7 @@ impl State {
             launch: Some(launch),
             fleet_key: None,
             worker: None,
+            place: None,
             picture: None,
             unread: Vec::new(),
             master: false,
