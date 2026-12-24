@@ -150,6 +150,47 @@ fn a_renamed_exited_conversation_s_chat_is_retitled_at_the_next_tick() {
     );
 }
 
+#[test]
+fn an_exited_agent_s_chat_reads_exited_at_the_next_tick_however_many_chats_there_are() {
+    let (_directory, harness, mut router, inbox, far) = many_chats();
+    let key = router.state.topics[far].conversation_key.clone();
+    {
+        let mut harness = harness.lock();
+        let gone = harness
+            .agents
+            .iter()
+            .position(|agent| agent["conversation_key"] == key.as_str())
+            .unwrap();
+        let mut entry = harness.agents.remove(gone);
+        entry["exited"] = json!(true);
+        harness.history = vec![entry];
+        // As the app's chats: an exited one is renamed so.
+        harness.silent_renames = true;
+    }
+    inbox.push(vendetta_protocol::Event::Agents);
+    router.tick().unwrap();
+    assert!(
+        router.state.topics[far].name.starts_with("■ "),
+        "{}",
+        router.state.topics[far].name
+    );
+    assert!(router.state.topics[far].closed);
+}
+
+#[test]
+fn a_chat_whose_agent_is_only_unlisted_waits_for_its_turn() {
+    // As while its worker is out of reach: no history says it exited.
+    let (_directory, harness, mut router, inbox, far) = many_chats();
+    let key = router.state.topics[far].conversation_key.clone();
+    harness
+        .lock()
+        .agents
+        .retain(|agent| agent["conversation_key"] != key.as_str());
+    inbox.push(vendetta_protocol::Event::Agents);
+    router.tick().unwrap();
+    assert!(!router.state.topics[far].closed);
+}
+
 /// An exited chat renamed to `name` is put first once, then never again
 /// until the next rename, whatever its platform makes of the name.
 fn exited_rename_settles(name: &str, discord: bool) {

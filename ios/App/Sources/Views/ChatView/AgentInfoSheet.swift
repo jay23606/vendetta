@@ -543,7 +543,10 @@ struct AgentInfoSheet: View {
             }
             .accessibilityIdentifier("agent-info-restart")
             let control = stopControl(info, now: stopNow)
-            SheetButton(title: control.phase == "stop" ? StopDialogs.button(info) : control.label, destructive: control.phase != "stop") {
+            SheetButton(
+                title: control.phase == "stop" ? StopDialogs.button(info) : control.label,
+                busy: model.stopping.contains(topic) || model.forceStopping.contains(topic), destructive: control.phase != "stop"
+            ) {
                 if control.phase == "stop" { confirmStop = true } else { confirmForceStop = true }
             }
             .disabled(control.phase != "stop" && control.action == nil)

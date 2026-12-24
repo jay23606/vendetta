@@ -238,6 +238,10 @@ pub struct Router {
     #[cfg(not(feature = "testing"))]
     pub(crate) stop: Arc<AtomicBool>,
     handles: HashMap<String, Agent>,
+    /// The conversations the last reconcile found listed.
+    listed: HashSet<String>,
+    /// Those gone from the listing since, until their chats are visited.
+    left: HashSet<String>,
     /// The title each chat's agent had when its chat was last synced, by
     /// conversation key: one that changed since is synced first.
     synced_titles: HashMap<String, String>,
@@ -516,6 +520,8 @@ impl Router {
             master_start_timeout: Duration::from_secs(30),
             stop,
             handles: HashMap::new(),
+            listed: HashSet::new(),
+            left: HashSet::new(),
             synced_titles: HashMap::new(),
             archived_names: HashMap::new(),
             history_shown: HashSet::new(),

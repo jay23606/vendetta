@@ -571,6 +571,41 @@ fn the_workers_state_shows_at_once_and_only_changes_reemit() {
 }
 
 #[test]
+fn a_stopped_chat_reads_exited_until_its_conversation_runs_again() {
+    let (_directory, hub, mut app) = hub();
+    let chat = topic(&mut app).thread.unwrap();
+    let mut state = hub.lock();
+    let key = "vendetta:conversation:v1/k";
+    state.conversation_keys.insert(chat.clone(), key.into());
+    let idle: std::collections::HashMap<_, _> = [(
+        key.to_owned(),
+        crate::app::Live {
+            state: TopicState::Idle,
+            turn_started_ms: None,
+            permission_mode: None,
+        },
+    )]
+    .into_iter()
+    .collect();
+    let shown = |state: &State| state.topic_state(&state.persisted.topics[&chat]);
+    state.set_live_states(&idle);
+    // The Stop is confirmed while the router's name still says idle.
+    let (epoch, seq) = (state.epoch.clone(), state.seq);
+    state.mark_stopped(&chat);
+    let events = state.events_after(&epoch, seq).unwrap();
+    let event: Value = serde_json::from_str(&events[0]).unwrap();
+    assert_eq!(event["topic"]["state"], "exited");
+    // A listing read before the exit, then one after it, change nothing.
+    state.set_live_states(&idle);
+    assert_eq!(shown(&state), TopicState::Exited);
+    state.set_live_states(&Default::default());
+    assert_eq!(shown(&state), TopicState::Exited);
+    // Resumed.
+    state.set_live_states(&idle);
+    assert_eq!(shown(&state), TopicState::Idle);
+}
+
+#[test]
 fn a_chat_the_worker_lists_running_says_since_when_at_once() {
     let (_directory, hub, mut app) = hub();
     let chat = topic(&mut app).thread.unwrap();

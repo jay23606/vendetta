@@ -116,6 +116,8 @@ impl State {
         match &topic.start {
             Some(start) if start.phase == wire::StartPhase::Failed => TopicState::Exited,
             Some(_) => TopicState::Starting,
+            // Its Stop is confirmed, before a listing or the router's name says so.
+            None if self.stopped.contains_key(&topic.id) => TopicState::Exited,
             // Ready, and the router has not bound it yet: working on its
             // first message, or waiting for the owner's.
             // Its agent exited before the router bound it.
@@ -1417,6 +1419,21 @@ impl State {
         self.release_list();
     }
 
+    /// Shows chat `id` exited at once: a Stop's confirmed exit reaches the
+    /// listing and the router's name only later.
+    pub(crate) fn mark_stopped(&mut self, id: &str) {
+        let Some(topic) = self.persisted.topics.get(id).cloned() else {
+            return;
+        };
+        if topic.deleted || self.stopped.contains_key(id) {
+            return;
+        }
+        self.hold_list();
+        self.stopped.insert(id.to_owned(), false);
+        self.emit_topic(&topic);
+        self.release_list();
+    }
+
     fn set_live_states_held(&mut self, states: &HashMap<String, Live>) {
         let live: HashMap<String, Live> = self
             .conversation_keys
@@ -1427,6 +1444,18 @@ impl State {
         for topic in self.live_states.keys().chain(live.keys()) {
             if self.live_states.get(topic) != live.get(topic) && !changed.contains(topic) {
                 changed.push(topic.clone());
+            }
+        }
+        // A stopped chat whose conversation is listed again runs anew.
+        let mut resumed: Vec<String> = Vec::new();
+        for (topic, unlisted) in &mut self.stopped {
+            if !live.contains_key(topic) {
+                *unlisted = true;
+            } else if *unlisted {
+                resumed.push(topic.clone());
+                if !changed.contains(topic) {
+                    changed.push(topic.clone());
+                }
             }
         }
         changed.sort();
@@ -1444,6 +1473,9 @@ impl State {
             })
             .collect();
         self.live_states = live;
+        for id in &resumed {
+            self.stopped.remove(id);
+        }
         for (id, before) in changed.iter().zip(before) {
             if let Some(topic) = self.persisted.topics.get(id).cloned()
                 && !topic.deleted

@@ -3,6 +3,51 @@
 use super::{running::Drained, *};
 
 impl Router {
+    /// Notes which conversations are gone from the listing since the last one.
+    pub(super) fn note_left(&mut self, agents: &[Agent]) {
+        let listed: HashSet<String> = agents
+            .iter()
+            .map(|agent| agent.conversation_key.clone())
+            .collect();
+        self.left.extend(self.listed.difference(&listed).cloned());
+        self.left.retain(|key| !listed.contains(key));
+        self.listed = listed;
+    }
+
+    /// Chats in `order`, leaving out `fresh`, whose agent left the listing and
+    /// whose exit the history records: each shows at once, once. One the history
+    /// does not have as exited, as while its worker is out of reach, waits for
+    /// its turn in the rotation.
+    pub(super) fn exited_topics(&mut self, order: &[usize], fresh: &[usize]) -> Vec<usize> {
+        let mut exited = Vec::new();
+        let mut asked = 0;
+        for &index in order {
+            if asked == TOPICS_PER_TICK {
+                break;
+            }
+            let topic = &self.state.topics[index];
+            if fresh.contains(&index)
+                || topic.closed
+                || topic.pending.is_some()
+                || !self.left.contains(&topic.conversation_key)
+                || topic
+                    .destination
+                    .as_ref()
+                    .is_some_and(|destination| self.notice_pending(destination))
+            {
+                continue;
+            }
+            let key = topic.conversation_key.clone();
+            self.left.remove(&key);
+            asked += 1;
+            // A history it cannot read leaves the chat to the rotation.
+            if matches!(self.exit_entry(&key), Ok(Some(_))) {
+                exited.push(index);
+            }
+        }
+        exited
+    }
+
     /// Chats whose name changed since they were last synced, as by a rename,
     /// in `order`, leaving out `fresh`: a live chat whose agent's title
     /// changed, or an exited one whose owner name did. Each comes once per
@@ -1577,18 +1622,22 @@ impl Router {
             return Ok(None);
         }
         let key = topic.conversation_key.clone();
-        let mut listed = self.call("list_history", json!({"conversation_key": key}))?;
-        let entry = listed["entries"]
-            .as_array_mut()
-            .and_then(|entries| {
-                entries.iter_mut().find(|entry| {
-                    entry["conversation_key"] == key.as_str() && entry["exited"] == true
-                })
-            })
-            .map(Value::take);
-        entry
+        self.exit_entry(&key)?
             .map(|entry| serde_json::from_value(entry).context("Invalid history entry"))
             .transpose()
+    }
+
+    /// The history entry that records conversation `key`'s agent as exited.
+    fn exit_entry(&mut self, key: &str) -> Result<Option<Value>> {
+        let mut listed = self.call("list_history", json!({"conversation_key": key}))?;
+        Ok(listed["entries"]
+            .as_array_mut()
+            .and_then(|entries| {
+                entries
+                    .iter_mut()
+                    .find(|entry| entry["conversation_key"] == key && entry["exited"] == true)
+            })
+            .map(Value::take))
     }
 
     /// Closes the topic of an agent no longer listed, once every reply it wrote
