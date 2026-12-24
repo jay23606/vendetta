@@ -34,7 +34,10 @@ there, so prefer a coordinator URL it reaches over the network. With a coordinat
 VM sandbox, reaches nothing on this machine's loopback.
 
 A made host takes Claude and git from the coordinator's [proxies](coordinator.md#claude-and-git-from-the-coordinator)
-over its link: nothing of your logins is copied into it. The coordinator never syncs a
+over its link: nothing of your logins is copied into it. What runs there still uses your git
+login through that proxy, so it can push wherever that login can. `push = false` under the git
+host in `coordinator.toml` (`[plugins.git-proxy.hosts."git.example.dev"]`) stops that, for
+every worker that uses the proxy. The coordinator never syncs a
 [credential](coordinator.md#synced-credentials) to it, never runs the Master or relays the
 coordinator's plugins on it, never gives it a job that runs once, and refuses it making hosts
 of its own or publishing [releases](coordinator.md#update-every-host). It takes none of your
@@ -58,8 +61,12 @@ Another worker's manager can start agents on a made host for its team. It hears 
 team updates as from any member: the update names the host, and quotes all the host sent.
 A host gets six updates a minute to one manager; what is over alerts you instead.
 
-`vendetta` on the host itself has the same limits, for you too: refused calls start
-`provisioned_host`. Manage the fleet from one of your own workers.
+Its teams, mutes, and order hold at most 256 of its agents each, and its pins 16. All of it
+goes when the host is destroyed.
+
+`vendetta` on the host itself has the same limits, for you too. Refused calls start
+`provisioned_host`; a refused change to teams, mutes, order, or pins starts `shared_refused`.
+Manage the fleet from one of your own workers.
 
 ## Manage them
 

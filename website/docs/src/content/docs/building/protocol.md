@@ -2405,7 +2405,7 @@ and its own methods below, and refuses the rest.
 | `plugin_install_retry {id}` | as `plugin_installs` | The entry, its `retry` set to the store's new version: each worker that failed it fetches and reads it again once it hears a `retry` above the one it last read under. Refused `install_refused:` when no worker failed it. `vendetta plugin fleet retry ID`. |
 | `coordinator_invite {name?}` | the owner, on the coordinator | `{code, expires_ms}`: valid 10 minutes, 5 tries. |
 | `coordinator_invite_for {name, provisioned_by}` | a worker, on its link | As `coordinator_invite`, for a [host](#hosts) the asking worker makes (`provisioned_by` its own id): the worker that joins with it is `provisioned_by` it. Such a worker is never sealed a synced credential (an approval re-wrapping one to it is refused `provisioned_host`), never granted a lease, and makes no hosts. The worker asks it only for its owner's `host_create`. |
-| `coordinator_local_secret {method, args}` | a worker, on its link, for the owner at its terminal | `method` is `status`, `search` or `save` of the coordinator's `local-secrets` ([secrets](#secrets)), `args` as the provider takes them: what `vendetta secret save --vault local://VAULT` sends from a worker that runs no `local-secrets`. Saved as the owner's: no plugin owns the item. Refused `admin_only:` for a worker on a host another worker made. |
+| `coordinator_local_secret {method, args}` | a worker, on its link, for the owner at its terminal | `method` is `status`, `search` or `save` of the coordinator's `local-secrets` ([secrets](#secrets)), `args` as the provider takes them: what `vendetta secret save --vault local://VAULT` sends from a worker that runs no `local-secrets`. Saved as the owner's: no plugin owns the item. Refused `provisioned_host:` for a worker on a host another worker made. |
 | `coordinator_provisioned {}` | a worker, on its link | `{workers: [{id, name, linked}]}`: the workers it made. |
 | `coordinator_remove_provisioned {id}` | a worker, on its link | As `coordinator_remove`, for a worker it made only. `{}`. |
 | `coordinator_remove {id}` | the owner, on the coordinator | Unenrolls it: its token is refused, its leases dropped, later credential syncs leave it out. `{}`. |
@@ -2424,7 +2424,8 @@ vendetta:worker:v1/<len>:<ID>/<len>:<inner key>
 `vendetta-protocol` has `worker_key(id, inner)` and `worker_identity(key) -> (id, inner)`,
 and `key_provider` reads through it. `reference::place_hash(key, own_id)` hashes a
 conversation's key so wrapped, with an empty id on a worker that has joined no
-coordinator: a chat's `fleet_key`, and what an alert opens.
+coordinator: a chat's `fleet_key`, and what an alert opens. An `inner` over 1024
+bytes, or with a control character or line break, is no key.
 
 ### Enrollment and the link
 
@@ -2516,8 +2517,13 @@ and reaches no other worker, but for what is its own: `coordinator_app`, `lease_
 [`team_update`](#teams-and-mutes), `schedules_claim` of a run that targets it,
 `fleet_list` (`{workers: []}`), `list_workers` (itself), `projects_sync` (files its `places`
 only; `trust` and `bindings` answered empty), and `shared_set` and `shared_merge` of its own
-agents' entries (else `refused`, or `provisioned_host:` for a merge). Its `reads` line is
-ignored, and its pipe to `tools:coordinator` shut. A worker serves no `secret_*` over the
+agents' entries (else `refused`, or `provisioned_host:` for a merge). Its own entries are at
+most 256 in `teams`, `mutes`, and `order` each, and 16 in `pins`, of 128 KiB a store; a change
+may shrink what is over. They are dropped when it leaves or is removed. A `team_update` for a
+manager of its own, a hello, join, or claim that makes its record or its run larger than 8 KiB,
+and more than 256 KiB of deleted chats waiting are refused too; of its `places`, those not
+named `host` or as a sandbox are left out, as are an `os` or `tags` no place has. Its `reads`,
+`paired`, and `plugins_state` are ignored, and its pipe to `tools:coordinator` shut. A worker serves no `secret_*` over the
 coordinator's link, and `host_*` there to the owner's workers only (`owner_only:`).
 
 The coordinator holds the [projects](#projects) and their project-file trust by id:
