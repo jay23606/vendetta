@@ -2499,7 +2499,7 @@ linked worker whose call failed as `{id, name, error}`),
 `fleet_call {key, history, method, params}`, `fleet_create {worker, params}`,
 `fleet_host {worker, method, params}` (a [host](#hosts) method or `jobs` on the worker
 named `worker`, for the owner, whom the asking worker checked),
-`list_workers {}` (the coordinator's `list_workers`, asked at link and on each `workers` event the coordinator sends every linked worker on channel 0 as its registry changes), `worker_set_icon {id, icon?}` (for the owner, whom the asking worker checked; refused `admin_only:` from a worker on a host another worker made), `plugin_installs {}`, `plugin_install_confirm {id}`, and `plugin_install_retry {id}` (the owner's, whom the asking worker checked at their terminal; the last two refused `admin_only:` from a worker on a host another worker made), `coordinator_app {}` (`{app_url?}`, the coordinator's own app, its `[plugins.app] public_url` as `wss://…/v1`, asked once per link; a coordinator that does not know it answers an error, read as none), `fleet_master {method, params}` (`start_master {}` or `master_feed {text, name}`, for
+`list_workers {}` (the coordinator's `list_workers`, asked at link and on each `workers` event the coordinator sends every linked worker on channel 0 as its registry changes), `worker_set_icon {id, icon?}` (for the owner, whom the asking worker checked), `plugin_installs {}`, `plugin_install_confirm {id}`, and `plugin_install_retry {id}` (the owner's, whom the asking worker checked at their terminal), `coordinator_app {}` (`{app_url?}`, the coordinator's own app, its `[plugins.app] public_url` as `wss://…/v1`, asked once per link; a coordinator that does not know it answers an error, read as none), `fleet_master {method, params}` (`start_master {}` or `master_feed {text, name}`, for
 the worker that runs the Master, below), `fleet_schedule {worker, method, params}`
 (`run_schedule` on the worker a [schedule](#schedules) runs on), `fleet_chats_deleted {deleted}`
 (conversations of its own it deleted, `[{conversation, processes}]`, which the coordinator keeps
@@ -2509,6 +2509,15 @@ link makes: refused with `app` while the coordinator's app is not connected ther
 `{topics, left}`, `left` the keys to ask again, as of a worker that does not answer; one that runs
 again in another process keeps its chats), the project calls below,
 and its [lease](#leases) and schedule calls.
+
+A worker on a [host](#hosts) another worker made is refused each of these `provisioned_host:`,
+and reaches no other worker, but for what is its own: `coordinator_app`, `lease_acquire`
+(answered the holder), `fleet_chats_deleted`, `schedules_claim` of a run that targets it,
+`fleet_list` (`{workers: []}`), `list_workers` (itself), `projects_sync` (files its `places`
+only; `trust` and `bindings` answered empty), and `shared_set` and `shared_merge` of its own
+agents' entries (else `refused`, or `provisioned_host:` for a merge). Its `reads` line is
+ignored, and its pipe to `tools:coordinator` shut. A worker serves no `secret_*` over the
+coordinator's link, and `host_*` there to the owner's workers only (`owner_only:`).
 
 The coordinator holds the [projects](#projects) and their project-file trust by id:
 `projects_sync {records, places, trust}` files the worker's own checkouts (`worker` absent;

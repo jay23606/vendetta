@@ -1,7 +1,7 @@
 ---
 title: "Hosts"
 description: "A worker joined to a coordinator can make more hosts as VMs on its own machine."
-lastUpdated: 2026-12-23
+lastUpdated: 2026-12-24
 lead: false
 ---
 
@@ -47,6 +47,25 @@ coordinator's plugins on it, never gives it a job that runs once, and refuses it
 of its own or publishing [releases](/running/coordinator/#update-every-host). It takes none of your
 devices from the coordinator, nor gives it any: pair a phone with the coordinator, since one
 paired only with the host's own app gets no pushes while the host is linked.
+
+## What its agents can do
+
+A made host is yours to use from every other worker, and its agents reach no other worker's.
+
+| Its agents can | They cannot |
+|---|---|
+| Be listed, read, prompted, managed, and stopped from any of your workers | List, read, prompt, start, or stop an agent of another worker, the Master included |
+| Run teams of the host's own agents | Put an agent in a team led elsewhere, or take one from elsewhere into theirs |
+| Mute, order, and pin the host's own agents | Change another worker's agents', or the pinned projects |
+| Work in checkouts there, and be launched there for any project | Rename or trust a project, change where it runs, or run the agents a project file declares |
+| Run the schedules you place on the host | Make, change, or run another schedule |
+| Use the skills and MCP servers installed there | Use or change the coordinator's [shared ones](/using/skills-and-tools/) |
+
+Another worker's manager can start agents on a made host for its team. It gets no team
+updates from them: it reads them there, and what they would have told it alerts you instead.
+
+`vendetta` on the host itself has the same limits, for you too: refused calls start
+`provisioned_host`. Manage the fleet from one of your own workers.
 
 ## Manage them
 
