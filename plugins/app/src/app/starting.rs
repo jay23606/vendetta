@@ -155,12 +155,18 @@ impl State {
     }
 
     /// The agent is ready: the chat shows its own state from now on. One the
-    /// router bound while it started is done with its launch.
+    /// router bound to this launch's conversation while it started is done
+    /// with its launch.
     pub(crate) fn end_start(&mut self, topic: &str) -> Result<()> {
-        let bound = self.conversations.contains_key(topic);
+        let bound = self.conversation_keys.get(topic).cloned();
         self.update_topic(topic, |meta| {
             meta.start = None;
-            if bound {
+            if bound.is_some()
+                && meta
+                    .launch
+                    .as_ref()
+                    .is_some_and(|launch| launch.conversation_key == bound)
+            {
                 meta.launch = None;
             }
         })
@@ -244,10 +250,6 @@ impl State {
             let Some(launch) = &meta.launch else {
                 continue;
             };
-            // Bound while still starting: its chat takes no other agent.
-            if self.conversations.contains_key(&meta.id) {
-                continue;
-            }
             // A launch whose provider is not known yet is the worker default's: any.
             if !launch.provider.is_empty() && launch.provider != agent.provider.as_str() {
                 continue;
@@ -265,8 +267,10 @@ impl State {
                     .conversation_key
                     .as_deref()
                     .is_some_and(|key| key == agent.conversation_key);
+            // A bound chat takes no other agent for sharing its pane: only
+            // the launched process, as after a Retry.
             let by_pane = match (&launch.server_key, &launch.pane) {
-                (Some(server), Some(pane)) => {
+                (Some(server), Some(pane)) if !self.conversations.contains_key(&meta.id) => {
                     agent.server_key.as_deref() == Some(server.as_str()) && agent.pane == *pane
                 }
                 _ => false,

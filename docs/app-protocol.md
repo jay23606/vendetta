@@ -1734,9 +1734,10 @@ agent's input.
 
 `retry {topic}` runs a failed start again in the same chat and replies `RetriedStart`
 `{topic}`; it is refused unless `start` is `failed` with `retry`. The server picks what
-runs: a process of the start that still runs, or an agent in its pane, is waited on
-again, else the agent is started again with the same choices. When the server cannot tell
-which, the start fails again and starts nothing. The first message goes with it. Failures that offer
+runs: a process of the start that still runs is waited on again, else the agent is
+started again with the same choices. A start that never read its process waits on the
+agent listed in its pane, and starts nothing unless exactly one is listed. A check the server
+cannot make fails the start again. The first message goes with it. Failures that offer
 Retry: the launch was refused, the process exited before it took input, it took no input
 within 90 s (`waiting`) or 30 min (`needs_you`), the plugin restarted during the start,
 and a launch whose outcome is unknown, whose `reason` says to check the terminal first.

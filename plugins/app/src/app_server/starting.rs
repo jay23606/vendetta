@@ -386,9 +386,9 @@ fn run_start(shared: &Shared, topic: &str) -> std::result::Result<(), Failure> {
 }
 
 /// Whether the agent an earlier start began still runs: its process, or,
-/// where that was never read, one listed in its pane, whose keys `launch`
-/// takes. A check that fails ends the start: taken as no, it could start a
-/// second agent.
+/// where that was never read, the one agent of its harness listed in its
+/// pane, whose keys `launch` takes. Anything short of an answer ends the
+/// start: taken as no, it could start a second agent.
 fn still_runs(
     shared: &Shared,
     topic: &str,
@@ -408,13 +408,22 @@ fn still_runs(
         return Ok(false);
     };
     let listed = ask("list_agents", json!({}))?;
-    let Some(agent) = listed["agents"]
+    let mut here = listed["agents"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(|agent| agent["server_key"] == **server && agent["pane"] == **pane)
-    else {
-        return Ok(false);
+        .filter(|agent| {
+            agent["server_key"] == **server
+                && agent["pane"] == **pane
+                && agent["provider"] == *launch.provider
+        });
+    // Not listed proves nothing: it may still be booting.
+    let (Some(agent), None) = (here.next(), here.next()) else {
+        return Err(failed(
+            "Vendetta cannot tell which agent in its terminal is this chat's, so nothing was \
+             started beside it. Check the terminal; if it is not running, delete this chat and \
+             start again.",
+        ));
     };
     let key = |field: &str| {
         agent[field]

@@ -877,9 +877,10 @@ mod tests {
             .ok()
             .map(|receipt| tmux.root(&receipt.location()));
         let _ = tmux.command().arg("kill-server").status();
+        let launched = launched.unwrap();
         let root = root.unwrap().unwrap();
         assert_eq!(
-            launched.unwrap().process,
+            launched.process,
             Some(PaneProcess {
                 pid: root.pane_pid,
                 start: root.pane_start

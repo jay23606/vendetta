@@ -269,11 +269,15 @@ fn a_start_whose_process_was_never_read_retries_without_a_second_agent() {
         "create_agent" => Some(Ok(json!({"provider":"claude","server_key":"server",
             "pane":"%3","process_error":"The pane was not found."}))),
         "list_agents" => Some(match counted.fetch_add(1, Ordering::SeqCst) {
-            // Unanswered, then nothing in the pane, then its agent.
+            // Unanswered, then no agent of its harness in the pane, then its agent.
             0 => Err("The worker is busy".into()),
-            1 => Ok(json!({"agents":[{"server_key":"server","pane":"%4"}]})),
-            _ => Ok(json!({"agents":[{"server_key":"server","pane":"%3",
-                "process_key":"proc-9","conversation_key":""}]})),
+            1 => Ok(json!({"agents":[
+                {"server_key":"server","pane":"%4","provider":"claude"},
+                {"server_key":"server","pane":"%3","provider":"omp","process_key":"other"}]})),
+            _ => Ok(
+                json!({"agents":[{"server_key":"server","pane":"%3","provider":"claude",
+                "process_key":"proc-9","conversation_key":""}]}),
+            ),
         }),
         "deliver_first" => Some(Ok(json!({"outcome":"sent","conversation_key":"conv-9"}))),
         _ => None,
@@ -330,12 +334,14 @@ fn a_start_whose_process_was_never_read_retries_without_a_second_agent() {
     assert_eq!(launches(), 1, "nothing started beside one that may run");
 
     retry("r2");
-    wait_until("the second launch", || launches() == 2);
-    assert_eq!(failure("the second failure"), unknown);
+    wait_until("the unlisted agent", || {
+        failure("the listing").contains("cannot tell which agent")
+    });
+    assert_eq!(launches(), 1, "not listed is not gone");
 
     retry("r3");
     wait_until("the start's end", || start(&fixture, &topic).is_none());
-    assert_eq!(launches(), 2, "the agent in its pane is the one waited on");
+    assert_eq!(launches(), 1, "the agent in its pane is the one waited on");
     assert_eq!(
         first(&fixture, &topic).outcome,
         Some(wire::Outcome::Accepted)
@@ -346,7 +352,7 @@ fn a_start_whose_process_was_never_read_retries_without_a_second_agent() {
 }
 
 #[test]
-fn a_chat_bound_while_starting_is_done_with_its_launch_once_ready() {
+fn a_chat_bound_while_starting_keeps_its_launch_until_ready() {
     let fixture = fixture_with(None);
     let topic = fixture
         .hub
@@ -366,6 +372,8 @@ fn a_chat_bound_while_starting_is_done_with_its_launch_once_ready() {
             crate::app::LaunchRecord {
                 provider: "omp".into(),
                 project: "p".into(),
+                process_key: Some("proc".into()),
+                conversation_key: Some("conv".into()),
                 pane: Some("%9".into()),
                 server_key: Some("server".into()),
                 ..Default::default()
@@ -385,6 +393,21 @@ fn a_chat_bound_while_starting_is_done_with_its_launch_once_ready() {
         state.opened_for(&agent("child", "child", "%9")),
         crate::Opened::None
     );
+    // A Retry after that agent exited starts another, which is this chat's by
+    // its process, and whose launch the old conversation does not end.
+    let mut launch = state.launch_of(&topic).cloned().unwrap();
+    launch.process_key = Some("proc-2".into());
+    launch.conversation_key = None;
+    state.set_launch(&topic, Some(launch.clone())).unwrap();
+    assert!(matches!(
+        state.opened_for(&agent("proc-2", "conv-2", "%10")),
+        crate::Opened::Bind(_)
+    ));
+    state.end_start(&topic).unwrap();
+    assert!(state.launch_of(&topic).is_some());
+    // Once the bound conversation is the launch's, ready ends it.
+    launch.conversation_key = Some("conv".into());
+    state.set_launch(&topic, Some(launch)).unwrap();
     state.end_start(&topic).unwrap();
     assert!(state.launch_of(&topic).is_none());
 }
