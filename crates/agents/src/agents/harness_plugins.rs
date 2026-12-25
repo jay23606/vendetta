@@ -140,8 +140,8 @@ struct Kept {
 /// Keeps the harnesses of `plugins`, the enabled harness plugins, first
 /// listed winning a conflict, and forgets every other: their files go.
 /// Reads the kept files the first time. Those of `on_demand` run while asked
-/// for; one that never declared its harness runs until it does, so its agents
-/// are known and it can be launched.
+/// for; one with no declaration runs, and starts again, until it declares, so its
+/// agents are known and it can be launched.
 pub fn configure(directory: &Path, plugins: &[String], on_demand: &[String]) {
     let mut registry = REGISTRY.lock().unwrap();
     registry.stopping = false;
@@ -172,7 +172,7 @@ pub fn configure(directory: &Path, plugins: &[String], on_demand: &[String]) {
     let undeclared = |plugin: &&String| !registry.declares(plugin);
     vendetta_plugins::hold(
         registry
-            .on_demand
+            .plugins
             .iter()
             .filter(undeclared)
             .cloned()

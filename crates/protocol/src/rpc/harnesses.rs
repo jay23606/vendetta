@@ -18,6 +18,10 @@ pub struct HarnessList {
     /// The enabled harnesses, declared or not, whose program the worker does not find.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unfound: Vec<UnfoundProgram>,
+    /// The enabled harnesses whose program the worker finds and whose plugin has not
+    /// declared them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undeclared: Vec<ProviderId>,
 }
 
 /// A harness whose program the worker does not find.

@@ -556,6 +556,35 @@ fn a_held_plugin_starts_again_until_released() {
 }
 
 #[test]
+fn a_held_plugin_that_hangs_before_declaring_starts_again() {
+    // SAFETY: nextest runs each test in its own process.
+    unsafe { std::env::set_var("VENDETTA_TEST_DECLARES_MS", "100") };
+    unsafe { std::env::set_var("VENDETTA_TEST_PLUGIN_IDLE_MS", "200") };
+    let directory = tempfile::tempdir().unwrap();
+    let runs = directory.path().join("runs");
+    let config = load(&format!(
+        "[plugins.terminal-tmux]\nsocket = '{}'\n[plugins.harness-agy]\n\
+             command = ['/bin/sh', '-c', 'echo run >> {}; exec sleep 600']\n",
+        directory.path().join("tmux.sock").display(),
+        runs.display()
+    ))
+    .unwrap();
+    hold(["harness-agy".to_owned()].into());
+    let _supervisor = Supervisor::start(
+        &config,
+        &toml::Table::new(),
+        &directory.path().join("control.sock"),
+        None,
+        &Supervision::default(),
+        Vec::new(),
+    )
+    .unwrap();
+    wait_for("it was left hanging", || {
+        fs::read_to_string(&runs).is_ok_and(|text| text.lines().count() >= 3)
+    });
+}
+
+#[test]
 fn a_harness_whose_program_the_config_names_runs_without_a_table() {
     let mut plugins = load("[plugins.harness-agy]\nenabled = false\n").unwrap();
     with_harnesses(&mut plugins, ["codex", "agy", "nobody"].into_iter());

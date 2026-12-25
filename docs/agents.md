@@ -86,7 +86,9 @@ your other hosts never take them.
 
 **A harness missing from New agent.** The worker looks for its program on its own `PATH`,
 which launchd and systemd may keep shorter than your shell's. `vendetta status` names each
-program the worker does not find; give its full path:
+program the worker does not find, and exits 1. That includes a harness you never installed
+but turned on with a `[plugins.harness-ID]` table: turn it off with
+`vendetta plugin disable harness-ID`. For one you have, give its full path:
 
 ```toml
 [harnesses.codex]

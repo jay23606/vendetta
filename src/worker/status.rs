@@ -9,7 +9,7 @@ use std::time::Duration;
 use vendetta_base::config::Config;
 use vendetta_base::worker_state::{Paths, WorkerState};
 use vendetta_protocol::rpc::coordinator::{CoordinatorStatusReply, LinkState};
-use vendetta_protocol::rpc::harnesses::{ListHarnesses, UnfoundProgram};
+use vendetta_protocol::rpc::harnesses::{HarnessList, ListHarnesses, UnfoundProgram};
 use vendetta_protocol_rt::programs::RESTART_WORKER;
 
 /// How long the worker may take to answer.
@@ -142,12 +142,8 @@ fn worker(running: &Running, answers: bool) -> Line {
             );
         }
     };
-    let restart = match switch::service("is-active") {
-        true => RESTART_WORKER,
-        false => "vendetta notify stop && vendetta notify start",
-    };
     if !answers {
-        return Line::wrong("Worker", "running, but it does not answer", restart);
+        return Line::wrong("Worker", "running, but it does not answer", restart());
     }
     // A person's worker is the admin's to restart.
     let replaced = !vendetta_base::settings::person::is_person()
@@ -156,11 +152,19 @@ fn worker(running: &Running, answers: bool) -> Line {
         return Line::wrong(
             "Worker",
             "running an older Vendetta than the one installed",
-            restart,
+            restart(),
         );
     }
     let since = vendetta_protocol::now_ms_i64() - state.started_ms;
     Line::good("Worker", format!("running for {}", span(since)))
+}
+
+/// What restarts the worker running here.
+fn restart() -> &'static str {
+    match switch::service("is-active") {
+        true => RESTART_WORKER,
+        false => "vendetta notify stop && vendetta notify start",
+    }
 }
 
 /// `error` with its causes, on one line.
@@ -235,36 +239,47 @@ fn plugins(path: &Path, config: &Config, worker: bool) -> Vec<Line> {
         .iter()
         .filter_map(|row| row.name.strip_prefix("harness-"))
         .collect();
-    let unfound = if worker { unfound() } else { None };
-    lines.extend(agents(&on, config, unfound.as_deref()));
+    let known = if worker { harnesses() } else { None };
+    lines.extend(agents(&on, config, known.as_ref()));
     lines
 }
 
-/// The agents among the harnesses `on`, and each whose program the worker does not
-/// find, by its word `unfound`; none when it did not say, and this shell's `PATH` stands
-/// in for the worker's.
-fn agents(on: &[&str], config: &Config, unfound: Option<&[UnfoundProgram]>) -> Vec<Line> {
+/// The agents among the harnesses `on`, and each the worker cannot start, by its word
+/// `known`; none when it did not say, and this shell's `PATH` stands in for the worker's.
+fn agents(on: &[&str], config: &Config, known: Option<&HarnessList>) -> Vec<Line> {
     let here = |program: &str| vendetta_protocol_rt::programs::on_path(program).ok();
-    let lacks = |agent: &str| unfound?.iter().find(|lacks| lacks.id == *agent);
-    let mut lines: Vec<Line> = on
-        .iter()
-        .filter_map(|agent| lacks(agent))
-        .map(|UnfoundProgram { id, program }| {
+    let wrong = |agent: &str| {
+        let known = known?;
+        if let Some(UnfoundProgram { id, program }) =
+            known.unfound.iter().find(|lacks| lacks.id == *agent)
+        {
             let key = format!("[harnesses.{id}] command");
             let fix = match here(program) {
                 Some(path) => format!("set {key} to its full path, {}", path.display()),
                 None => format!("install it, or set {key} to its full path"),
             };
             let says = vendetta_agents::agents::harnesses::lacks(id.as_str(), program);
-            Line::wrong("Agents", says, fix)
+            return Some(Line::wrong("Agents", says, fix));
+        }
+        known.undeclared.iter().any(|id| *id == *agent).then(|| {
+            Line::wrong(
+                "Agents",
+                format!("{agent}'s plugin harness-{agent} has not declared it yet"),
+                format!(
+                    "wait a minute; if it stays so, see {}, or restart the worker: {}",
+                    switch::log(),
+                    restart()
+                ),
+            )
         })
-        .collect();
+    };
+    let mut lines: Vec<Line> = on.iter().filter_map(|agent| wrong(agent)).collect();
     // One with a table of its own is on whether or not its program is here.
     let agents: Vec<&str> = on
         .iter()
         .copied()
-        .filter(|agent| match unfound {
-            Some(_) => lacks(agent).is_none(),
+        .filter(|agent| match known {
+            Some(_) => wrong(agent).is_none(),
             None => {
                 let program = config.harnesses.configured_program(agent).unwrap_or(agent);
                 here(program).is_some()
@@ -301,12 +316,11 @@ fn agents(on: &[&str], config: &Config, unfound: Option<&[UnfoundProgram]>) -> V
     lines
 }
 
-/// The harnesses whose program the worker does not find; none when it does not answer.
-fn unfound() -> Option<Vec<UnfoundProgram>> {
+/// The harnesses as the worker knows them; none when it does not answer.
+fn harnesses() -> Option<HarnessList> {
     let socket = vendetta_protocol_rt::socket_path().ok()?;
     let worker = vendetta_protocol_rt::Client::connect(&socket, "status").ok()?;
-    let said = worker.request_timeout(&ListHarnesses {}, ANSWERS);
-    Some(said.ok()?.unfound)
+    worker.request_timeout(&ListHarnesses {}, ANSWERS).ok()
 }
 
 /// The worker's word on its coordinator; none when it does not answer.
@@ -411,13 +425,18 @@ mod tests {
         };
         let config = Config::default();
         // `sh` is on this shell's PATH, not on the worker's; agy is off here.
-        let unfound = [
-            lacks("codex", "sh"),
-            lacks("omp", "/no/omp"),
-            lacks("agy", "agy"),
-        ];
-        let lines = agents(&["claude", "codex", "omp"], &config, Some(&unfound));
-        let [codex, omp, found] = &lines[..] else {
+        let known = HarnessList {
+            unfound: vec![
+                lacks("codex", "sh"),
+                lacks("omp", "/no/omp"),
+                lacks("agy", "agy"),
+            ],
+            undeclared: vec![vendetta_protocol::ProviderId::new("opencode").unwrap()],
+            ..HarnessList::default()
+        };
+        let on = ["claude", "codex", "omp", "opencode"];
+        let lines = agents(&on, &config, Some(&known));
+        let [codex, omp, opencode, found] = &lines[..] else {
             panic!("{} lines", lines.len());
         };
         assert_eq!(codex.says, "codex's program sh is not on the worker's PATH");
@@ -433,6 +452,12 @@ mod tests {
                 .unwrap()
                 .contains("[harnesses.omp] command")
         );
+        assert!(
+            opencode
+                .says
+                .ends_with("harness-opencode has not declared it yet")
+        );
+        assert!(opencode.fix.is_some());
         assert!(found.says == "claude" && found.fix.is_none());
     }
 

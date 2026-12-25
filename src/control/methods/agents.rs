@@ -163,17 +163,22 @@ fn harnesses(_control: &mut Control, _name: &str, arguments: Value) -> Result<Va
     let enabled = vendetta_base::config::load_current()
         .map(|config| vendetta_plugins::harness_plugin_names(&config.plugins))
         .unwrap_or_default();
-    let unfound = enabled
+    let harnesses = Harnesses::new(vendetta_agents::agents::declared::list());
+    let (mut unfound, mut undeclared) = (Vec::new(), Vec::new());
+    for id in enabled
         .iter()
         .filter_map(|plugin| ProviderId::new(plugin.strip_prefix("harness-")?).ok())
-        .filter_map(|id| {
-            let program = vendetta_agents::agents::harnesses::unfound(id.as_str())?;
-            Some(UnfoundProgram { id, program })
-        })
-        .collect();
+    {
+        if let Some(program) = vendetta_agents::agents::harnesses::unfound(id.as_str()) {
+            unfound.push(UnfoundProgram { id, program });
+        } else if harnesses.get(id.as_str()).is_none() {
+            undeclared.push(id);
+        }
+    }
     Ok(serde_json::to_value(HarnessList {
-        harnesses: Harnesses::new(vendetta_agents::agents::declared::list()),
+        harnesses,
         unfound,
+        undeclared,
     })?)
 }
 

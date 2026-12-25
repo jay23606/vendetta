@@ -335,6 +335,10 @@ impl Supervisor {
                 Err(error) => errors.push(format!("plugins.{name}: {error:#}")),
             }
         }
+        // One held anew may have to start again.
+        for entry in &self.plugins {
+            entry.bell.ring();
+        }
         for names in [
             &mut changes.started,
             &mut changes.stopped,
@@ -475,6 +479,9 @@ fn supervise(run: &Run) {
             allow_scope = true;
             continue;
         }
+        // After the ask that starts it, so that ask never reads as a later one.
+        let spawning = Instant::now();
+        let overdue = || demand::overdue(&launch.name, spawning);
         match spawn(&launch, supervision, allow_scope) {
             Ok((child, stdin, pid, start, ack, used_scope)) => {
                 {
@@ -497,7 +504,12 @@ fn supervise(run: &Run) {
                     ack,
                     &run.bell,
                     check,
-                    || run.stopping() || run.restart.load(Ordering::Acquire) || !runs(),
+                    || {
+                        run.stopping()
+                            || run.restart.load(Ordering::Acquire)
+                            || !runs()
+                            || overdue()
+                    },
                     || {
                         !run.stop[0].load(Ordering::Acquire)
                             && !run.restart.load(Ordering::Acquire)
@@ -547,6 +559,15 @@ fn supervise(run: &Run) {
         // A restart the config asked for starts it again at once, with its backoff over.
         if run.restart.load(Ordering::Acquire) {
             eprintln!("Plugin {}: config changed; restarted", launch.name);
+            delay = FIRST_RESTART;
+            allow_scope = true;
+            continue;
+        }
+        if overdue() {
+            eprintln!(
+                "Plugin {}: has not declared its harness; restarted",
+                launch.name
+            );
             delay = FIRST_RESTART;
             allow_scope = true;
             continue;
