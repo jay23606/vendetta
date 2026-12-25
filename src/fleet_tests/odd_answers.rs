@@ -239,7 +239,19 @@ fn no_answer_of_another_workers_ends_this_one_or_hides_the_rest() {
 
     let odd: Arc<HashMap<String, Vec<(bool, Value)>>> = Arc::new(
         (vendetta_protocol::schema::methods().into_iter())
-            .map(|method| (method.to_owned(), answers(&good(method))))
+            .map(|method| {
+                let mut answers = answers(&good(method));
+                // Projects of its own, each another: one listed already only adds its places.
+                for (_, answer) in answers.iter_mut().filter(|_| method == "list_projects") {
+                    let projects = answer.get_mut("projects").and_then(Value::as_array_mut);
+                    for (at, project) in projects.into_iter().flatten().enumerate() {
+                        if project["id"] == "x" {
+                            project["id"] = json!(format!("p{at}"));
+                        }
+                    }
+                }
+                (method.to_owned(), answers)
+            })
             .collect(),
     );
     let rounds = odd["list_agents"].len();

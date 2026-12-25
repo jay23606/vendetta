@@ -697,6 +697,10 @@ fn theirs(entry: &mut Value, id: &str, name: &str) {
         sandbox.insert("host_pane".into(), Value::Null);
     }
     map.remove("picture");
+    // The coordinator says which worker runs the Master, never its own listing.
+    if vendetta_base::enrollment::told_master().is_none_or(|master| master.id != id) {
+        map.remove("master");
+    }
     map.insert("worker".into(), worker);
 }
 

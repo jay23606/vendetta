@@ -1087,16 +1087,22 @@ fn a_contained_worker_asks_none_of_the_tables_methods_of_another() {
     };
     let methods = vendetta_protocol::schema::methods();
     assert!(methods.iter().all(|method| reach(method).is_some()));
-    let mut through = Vec::new();
-    for method in methods
-        .into_iter()
+    let refused = |method: &&str| match ask(method) {
+        Err(error) if format!("{error:#}").starts_with("provisioned_host: ") => None,
+        other => Some(format!("{method}: {other:?}")),
+    };
+    let others: Vec<&str> = (methods.into_iter())
         .filter(|method| *method != "team_update")
-    {
-        match ask(method) {
-            Err(error) if format!("{error:#}").starts_with("provisioned_host: ") => {}
-            other => through.push(format!("{method}: {other:?}")),
-        }
-    }
+        .collect();
+    // Many at once: each waits on the link's next beat.
+    let through: Vec<String> = thread::scope(|scope| {
+        let asked: Vec<_> = (others.chunks(others.len().div_ceil(16)))
+            .map(|part| scope.spawn(|| part.iter().filter_map(refused).collect::<Vec<_>>()))
+            .collect();
+        (asked.into_iter())
+            .flat_map(|asked| asked.join().unwrap())
+            .collect()
+    });
     assert!(through.is_empty(), "not refused:\n{}", through.join("\n"));
     assert_eq!(heard.lock().unwrap().len(), 0);
     ask("team_update").unwrap();
@@ -1155,4 +1161,52 @@ fn a_contained_worker_is_asked_of_its_own_agents_and_answers_for_no_others() {
         );
     }
     assert!(heard.lock().unwrap().is_empty(), "it was asked");
+}
+
+/// The coordinator says which worker runs the Master: an agent another one
+/// marks as the Master is listed as any agent is.
+#[test]
+fn only_the_masters_worker_lists_the_master() {
+    timers(&[("COORDINATOR_POLL", "100")]);
+    let coordinator = Coordinator::start("");
+    let says: Answer = Arc::new(|method, _| {
+        let agent = json!({"id": "h1", "provider": "claude", "session_id": "own",
+            "process_key": vendetta_protocol::process_key("boot", "claude", 7, "11"),
+            "conversation_key": vendetta_protocol::conversation_key("boot", "claude", 7, "11", "own"),
+            "project": "Chats", "title": "t", "state": "idle", "pid": 7, "cwd": "/x",
+            "master": true, "updated_ms": 1});
+        Ok(match method {
+            "list_agents" => json!({"agents": [agent]}),
+            "list_history" => json!({"entries": [agent]}),
+            "overview" => json!({"attention": [], "running": [], "ready": [agent], "ended": []}),
+            _ => json!({}),
+        })
+    });
+    // First enrolled, so the Master's.
+    let maker = StandIn::join(&coordinator, "maker");
+    let link = maker.link(&coordinator, says.clone());
+    let lab = made(&coordinator, &maker, &link, "lab");
+    let _link = lab.link(&coordinator, says);
+    let a = Worker::start("a", "");
+    a.join(&coordinator, "a");
+    for (method, list) in [
+        ("list_agents", "agents"),
+        ("list_history", "entries"),
+        ("overview", "ready"),
+    ] {
+        let marked = |listed: &Value, worker: &str| {
+            let entries = listed[list].as_array()?.iter();
+            let mut its = entries.filter(|entry| entry["worker"]["id"] == worker);
+            its.next().map(|entry| entry["master"] == true)
+        };
+        wait(
+            || format!("{method} marks the Master of its worker alone"),
+            || {
+                let listed = a.call(method, json!({}));
+                let made = marked(&listed, &lab.id)?;
+                assert!(!made, "{method}: {listed}");
+                marked(&listed, &maker.id)?.then_some(())
+            },
+        );
+    }
 }
