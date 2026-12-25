@@ -2029,7 +2029,10 @@ the command it runs, cut to 200 characters, in memory only. `scopes`, the first 
 `session` (the requesting conversation, across resumes, until deleted, 7 days at most), `once` (one call),
 `project` (every agent of its project, for `minutes`), `always` (an allow entry for the
 item and project, reads only). A request expires
-after 10 minutes.
+after 10 minutes. A call that would open a card showing the same as one its requester has open
+(for a save, with the same values) waits on that one. At most 16 are open for one requester, a
+sandbox's agents together, and 64 in all: past that a call that needs a new card is
+`secrets_failed`, saying to wait for the owner's answer.
 
 A grant: `{id, subject, access, scope, items, created_ms, expires_ms?, request}`,
 `subject` `{kind: conversation, key}` or `{kind: project, name, person?}`; each item `{scheme, vault_id, vault, item_id?, title?, field?}` (a save grant

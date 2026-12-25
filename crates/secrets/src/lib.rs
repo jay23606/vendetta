@@ -29,7 +29,7 @@ mod reveal;
 mod save;
 mod save_target;
 use anyhow::{Result, bail, ensure};
-use requests::{Decision, Held, Open, Requests, Resolved};
+use requests::{Added, Decision, Held, Open, Requests, Resolved};
 use std::{
     sync::{Arc, Mutex, atomic::AtomicBool},
     time::{Duration, Instant},
@@ -585,6 +585,29 @@ impl Secrets {
 
     // ---- Methods ----
 
+    /// Puts `open` before the owner and `entry` in the audit; else the open request it
+    /// repeats, which is neither audited nor alerted again.
+    pub(crate) fn add_request(&self, open: &Open, entry: AuditEntry) -> Result<Option<Open>> {
+        let added = self.with_store(|store| {
+            let added = self.requests.add(open);
+            if matches!(added, Added::New) {
+                self.audit(store, entry);
+            }
+            Ok(added)
+        })?;
+        match added {
+            Added::New => {
+                self.changed(&[Changed::Requests, Changed::Audit]);
+                Ok(None)
+            }
+            Added::Again(same) => Ok(Some(*same)),
+            Added::Full => Err(error(
+                ErrorCode::Failed,
+                "too many requests wait for the owner already; wait for the owner's answer to them before asking for more",
+            )),
+        }
+    }
+
     pub(crate) fn open_request(
         &self,
         requester: Actor,
@@ -646,16 +669,12 @@ impl Secrets {
             command,
             scopes,
         };
-        self.with_store(|store| {
-            let mut entry = Self::entry(AuditAction::Request, request.requester.clone(), "pending");
-            entry.items = audit_items(&items);
-            if let Some(save) = &request.save {
-                entry.items.push(save_item(save));
-            }
-            entry.reason = reason;
-            self.audit(store, entry);
-            Ok(())
-        })?;
+        let mut entry = Self::entry(AuditAction::Request, request.requester.clone(), "pending");
+        entry.items = audit_items(&items);
+        if let Some(save) = &request.save {
+            entry.items.push(save_item(save));
+        }
+        entry.reason = reason;
         let open = Open {
             request,
             items,
@@ -666,10 +685,11 @@ impl Secrets {
             answer: None,
             waiting: 0,
             used: false,
-            from: None,
+            from: Vec::new(),
         };
-        self.requests.add(open.clone());
-        self.changed(&[Changed::Requests, Changed::Audit]);
+        if let Some(same) = self.add_request(&open, entry)? {
+            return Ok(same);
+        }
         let what = match &open.request.save {
             Some(save) => format!("asks to save {} to {}", save.title, save.vault.name),
             None => {
@@ -794,6 +814,8 @@ pub(crate) fn audit_items(items: &[Resolved]) -> Vec<AuditItem> {
         .collect()
 }
 
+#[cfg(test)]
+mod open_tests;
 #[cfg(test)]
 mod plugin_tests;
 #[cfg(test)]

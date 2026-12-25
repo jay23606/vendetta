@@ -39,7 +39,7 @@ impl Resolved {
 /// A save's values, held while the owner decides: memory only, dropped
 /// when the request ends. No fields: the owner decides ahead of the command
 /// that mints them. `SecretValue`'s `Debug` shows only lengths.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Held {
     pub fields: Fields<String, SecretValue>,
     pub username: Option<String>,
@@ -72,8 +72,36 @@ pub(crate) struct Open {
     pub waiting: usize,
     /// A once decision was used.
     pub used: bool,
-    /// The request whose failed save's values this card took.
-    pub from: Option<String>,
+    /// The requests whose failed saves' values this card took.
+    pub from: Vec<String>,
+}
+
+impl Open {
+    /// Whether `other` would show the owner this very card, for the same requester
+    /// and, of a save, with the same values.
+    fn repeats(&self, other: &Self) -> bool {
+        let shown = |open: &Self| SecretRequest {
+            id: String::new(),
+            at_ms: 0,
+            expires_ms: 0,
+            requester: Actor::Owner,
+            ..open.request.clone()
+        };
+        let same = match (&self.request.requester, &other.request.requester) {
+            (Actor::Agent(a), Actor::Agent(b)) => a.conversation_key == b.conversation_key,
+            (a, b) => a == b,
+        };
+        same && self.held == other.held && shown(self) == shown(other)
+    }
+}
+
+/// What became of a request to be opened.
+pub(crate) enum Added {
+    New,
+    /// It repeats this one, still undecided.
+    Again(Box<Open>),
+    /// Too many wait for the owner already.
+    Full,
 }
 
 /// How many failed saves' values are kept for one requester, a sandbox's agents
@@ -81,6 +109,12 @@ pub(crate) struct Open {
 pub(crate) const KEPT_MOST: usize = 16;
 /// How many are kept in all, each within a save's bounds: some 9 MiB.
 pub(crate) const KEPT_TOTAL: usize = 64;
+
+/// How many cards wait for the owner for one requester, a sandbox's agents together
+/// as in [`KEPT_MOST`].
+pub(crate) const OPEN_MOST: usize = 16;
+/// How many wait in all; a save's hold its values, as [`KEPT_TOTAL`] bounds.
+pub(crate) const OPEN_TOTAL: usize = 64;
 
 /// A failed save's values, for whoever asked to save them.
 struct Unsaved {
@@ -90,7 +124,7 @@ struct Unsaved {
     expires_ms: u64,
 }
 
-/// Whether `a` and `b` share one limit of kept values.
+/// Whether `a` and `b` share one limit of open cards and of kept values.
 fn together(a: &Actor, b: &Actor) -> bool {
     match (a, b) {
         (Actor::Agent(a), Actor::Agent(b)) if a.sandbox.is_some() => a.sandbox == b.sandbox,
@@ -154,7 +188,7 @@ impl Requests {
     /// The values kept as `from` are on the card `to` now.
     pub(crate) fn moved(&self, from: String, to: &str) {
         if let Some(open) = self.open.lock().unwrap().get_mut(to) {
-            open.from = Some(from);
+            open.from.push(from);
         }
     }
 
@@ -162,7 +196,7 @@ impl Requests {
     pub(crate) fn moved_to(&self, id: &str) -> Option<SecretRequest> {
         let open = self.open.lock().unwrap();
         let mut cards = open.values();
-        let card = cards.find(|open| open.from.as_deref() == Some(id))?;
+        let card = cards.find(|open| open.from.iter().any(|from| from == id))?;
         Some(card.request.clone())
     }
 
@@ -195,11 +229,32 @@ impl Requests {
         any
     }
 
-    pub(crate) fn add(&self, open: Open) {
-        self.open
-            .lock()
-            .unwrap()
-            .insert(open.request.id.clone(), open);
+    /// Opens a request, unless it repeats one still open or its requester, or all
+    /// together, have too many open.
+    pub(crate) fn add(&self, new: &Open) -> Added {
+        let mut open = self.open.lock().unwrap();
+        let waiting = || {
+            open.values().filter(|open| {
+                open.decision.is_none() && open.request.expires_ms > new.request.at_ms
+            })
+        };
+        if let Some(same) = waiting().find(|open| open.repeats(new)) {
+            return Added::Again(Box::new(same.clone()));
+        }
+        let theirs =
+            waiting().filter(|open| together(&new.request.requester, &open.request.requester));
+        if theirs.count() >= OPEN_MOST || waiting().count() >= OPEN_TOTAL {
+            return Added::Full;
+        }
+        open.insert(new.request.id.clone(), new.clone());
+        Added::New
+    }
+
+    /// Ends an open request's time.
+    #[cfg(test)]
+    pub(crate) fn run_out(&self, id: &str) {
+        let mut open = self.open.lock().unwrap();
+        open.get_mut(id).unwrap().request.expires_ms = 1;
     }
 
     /// A request as it stands, without an ask's answer, which only
@@ -392,7 +447,8 @@ mod tests {
                 save: None,
                 ask: None,
                 confirm: None,
-                reason: None,
+                // Each its own card.
+                reason: Some(id.into()),
                 command: None,
                 scopes: vec![Scope::Session],
             },
@@ -404,15 +460,15 @@ mod tests {
             answer: None,
             waiting: 0,
             used: false,
-            from: None,
+            from: Vec::new(),
         }
     }
 
     #[test]
     fn a_decision_wakes_its_waiter_and_expiry_ends_the_rest() {
         let requests = std::sync::Arc::new(Requests::default());
-        requests.add(open("a", 10));
-        requests.add(open("b", 5));
+        requests.add(&open("a", 10));
+        requests.add(&open("b", 5));
         assert_eq!(
             requests
                 .undecided()
@@ -447,7 +503,7 @@ mod tests {
         assert!(requests.get("a").is_none());
         assert!(requests.get("b").is_some());
         // Undecided and out of time: no decision yet.
-        requests.add(open("c", 1000));
+        requests.add(&open("c", 1000));
         assert_eq!(
             requests.wait("c", Instant::now(), &AtomicBool::new(false)),
             None

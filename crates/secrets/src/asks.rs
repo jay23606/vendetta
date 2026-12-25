@@ -56,7 +56,8 @@ impl Secrets {
         Instant::now() + Duration::from_millis(wait_ms.unwrap_or(DEFAULT_WAIT_MS).min(MAX_WAIT_MS))
     }
 
-    /// Opens an ask or a confirmation for `agent`, audited and alerted.
+    /// Opens an ask or a confirmation for `agent`, audited and alerted, or answers
+    /// the open one it repeats.
     fn open_typed(
         &self,
         agent: &AgentRef,
@@ -87,14 +88,10 @@ impl Secrets {
             command,
             scopes: vec![Scope::Once],
         };
-        self.with_store(|store| {
-            let mut entry = Self::entry(AuditAction::Request, request.requester.clone(), "pending");
-            entry.access = Some(access);
-            entry.label = label.clone();
-            entry.reason = reason;
-            self.audit(store, entry);
-            Ok(())
-        })?;
+        let mut entry = Self::entry(AuditAction::Request, request.requester.clone(), "pending");
+        entry.access = Some(access);
+        entry.label = label.clone();
+        entry.reason = reason;
         let open = Open {
             request,
             items: Vec::new(),
@@ -105,10 +102,11 @@ impl Secrets {
             answer: None,
             waiting: 0,
             used: false,
-            from: None,
+            from: Vec::new(),
         };
-        self.requests.add(open.clone());
-        self.changed(&[Changed::Requests, Changed::Audit]);
+        if let Some(same) = self.add_request(&open, entry)? {
+            return Ok(same);
+        }
         let what = match (&label, &confirming) {
             (Some(label), _) => format!("asks you for “{}”: answer in its chat", cut(label, 80)),
             (None, Some(title)) => format!("asks you to confirm {title}: answer in its chat"),
