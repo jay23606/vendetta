@@ -65,6 +65,8 @@ pub(super) fn by_id(
         let link = link(links, name)?;
         let mut result = link.call(method, args, Duration::from_secs(60))?;
         wrap(name, &mut result);
+        // The sandbox's own handle names nothing here.
+        crate::people::remote::restore_id(&mut result, Value::Null);
         return Ok(Some(result));
     }
     let Some(target) = id_target(control, args)? else {

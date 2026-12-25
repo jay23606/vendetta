@@ -35,6 +35,8 @@ fn another_workers_agent_changes_model_by_its_conversation() {
     let changed = a.owner("set_agent_choice", choose("opus"));
     assert_eq!(changed["changed"], true, "{changed}");
     assert_eq!(changed["model"], "opus", "{changed}");
+    // The other worker's handle names nothing here.
+    assert!(changed["id"].is_null(), "{changed}");
     // The other worker is asked by its own key, never the wrapped one.
     assert_eq!(
         heard.lock().unwrap()[..],
@@ -78,4 +80,43 @@ fn another_workers_agent_changes_model_by_its_conversation() {
                 .then_some(())
         },
     );
+}
+
+#[test]
+fn an_idle_agent_of_another_worker_takes_the_model() {
+    let coordinator = Coordinator::start("");
+    let a = Worker::start("a", "");
+    let b = Worker::with_tmux("b", None, |_| String::new());
+    a.join(&coordinator, "a");
+    let b_id = b.join(&coordinator, "b");
+    let project = b.0.dir.join("b-project");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    let agent =
+        b.0.start_agent_in_tmux(b.tmux_socket(), "Work", &project, "fleet-model");
+    b.0.status(&agent, json!({"state": "idle"}));
+    let seen = wait(
+        || "A sees B's idle agent".into(),
+        || {
+            a.call("list_agents", json!({}))["agents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|listed| {
+                    listed["worker"]["id"] == b_id.as_str()
+                        && listed["worker"]["pid"] == agent.pid
+                        && listed["state"] == "idle"
+                })
+                .cloned()
+        },
+    );
+    for (field, value) in [
+        ("conversation_key", &seen["conversation_key"]),
+        ("id", &seen["id"]),
+    ] {
+        let mut choice = json!({"model": "opus"});
+        choice[field] = value.clone();
+        let changed = a.owner("set_agent_choice", choice);
+        assert_eq!(changed["changed"], true, "{field}: {changed}");
+        assert_eq!(changed["model"], "opus", "{field}: {changed}");
+    }
 }

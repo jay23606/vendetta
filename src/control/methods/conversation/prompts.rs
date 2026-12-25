@@ -593,7 +593,7 @@ pub(super) fn set_agent_choice(
     let commands = vendetta_agents::agents::harnesses::live_commands(&agent.provider, &choice)?;
     let reject = |reason: InputBlockReason| {
         Ok(serde_json::to_value(ChoiceSet {
-            id: id.clone(),
+            id: Some(id.clone()),
             changed: false,
             switching: false,
             refused: Some(Refused {
@@ -777,7 +777,7 @@ pub(super) fn set_agent_choice(
         }
         control.prompted(&id, None);
         return Ok(serde_json::to_value(ChoiceSet {
-            id,
+            id: Some(id),
             changed: false,
             switching: true,
             refused: None,
@@ -859,7 +859,7 @@ fn chosen(
     // the agent's new model all the same, and says so.
     let saved = save_choice(control, &id, &choice)?;
     Ok(serde_json::to_value(ChoiceSet {
-        id,
+        id: Some(id),
         changed: true,
         switching: false,
         refused: None,
