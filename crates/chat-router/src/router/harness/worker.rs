@@ -351,7 +351,20 @@ pub fn open_with(
                 {
                     entries.retain(|entry| entry["conversation_key"] == key);
                 }
-                Ok(json!({"entries":entries}))
+                let mut listing = json!({"entries":entries});
+                // A relay asked by a list says when a worker did not answer.
+                if args["conversation_keys"].is_array()
+                    && harness
+                        .workers
+                        .as_ref()
+                        .and_then(|listed| listed["workers"].as_array())
+                        .is_some_and(|workers| {
+                            workers.iter().any(|worker| worker["state"] != "linked")
+                        })
+                {
+                    listing["incomplete"] = json!(true);
+                }
+                Ok(listing)
             }
             "list_workers" => harness
                 .workers

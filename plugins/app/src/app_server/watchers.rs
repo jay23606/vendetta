@@ -268,7 +268,11 @@ pub(super) fn watch_states(shared: Arc<Shared>) -> Result<()> {
                         continue;
                     };
                     let states = live_states(&listed);
-                    shared.hub.lock().set_live_states(&states);
+                    let processes = listed_processes(&listed);
+                    let mut hub = shared.hub.lock();
+                    hub.set_live_states(&states);
+                    hub.set_processes(processes);
+                    drop(hub);
                     shared.hub.changed.notify_all();
                 }
                 if read_order
@@ -295,6 +299,21 @@ pub(super) fn watch_states(shared: Arc<Shared>) -> Result<()> {
             }
         })?;
     Ok(())
+}
+
+/// Each listed agent's process key by conversation key.
+fn listed_processes(listed: &Value) -> std::collections::HashMap<String, String> {
+    listed["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|agent| {
+            Some((
+                agent["conversation_key"].as_str()?.to_owned(),
+                agent["process_key"].as_str()?.to_owned(),
+            ))
+        })
+        .collect()
 }
 
 /// Each listed agent's state by conversation key, as its chat's name shows

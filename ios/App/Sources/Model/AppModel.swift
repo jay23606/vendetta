@@ -201,13 +201,27 @@ final class AppModel {
     /// One tick each minute for the rows' times, while a screen listing chats shows (`minuteTimes`).
     let minute = MinuteClock()
     /// The tab the phone shows.
-    var tab: HomeTabID = .inbox
+    var tab: HomeTabID = .inbox {
+        didSet { standTab() }
+    }
+    /// That tab as the bar holds it: `tab` but while an action has the selection.
+    var shownTab = ShownTab(place: .inbox, id: .inbox)
     /// The bottom bar as the owner set it on this device.
     var bar = BarLayout(stored: UserDefaults.standard.string(forKey: BarLayout.storageKey) ?? "") {
         didSet { UserDefaults.standard.set(bar.stored, forKey: BarLayout.storageKey) }
     }
+    /// What stands open on each tab but Inbox, whose stack is `path`; a tab with nothing open has none.
+    var stacks: [HomeTabID: [Route]] = [:]
     /// The More tab's own stack.
-    var morePath: [Route] = []
+    var morePath: [Route] {
+        get { stacks[.more] ?? [] }
+        set { stacks[.more] = newValue.isEmpty ? nil : newValue }
+    }
+    /// The plugins' pages the bar can hold, in their order: the last known until the server lists its plugins (`navKnown`).
+    var navPages = NavPage.kept()
+    var navKnown = false
+    /// The page of a plugin that went while the owner was on its tab.
+    var leftPage: NavPage?
     /// What the More tab asks of the home list once it shows.
     var homeAction: HomeAction?
     /// A listing that differs from the one shown only in when chats were last active,
@@ -300,8 +314,11 @@ final class AppModel {
             // Carry the open screen across the layout change.
             movingScreens {
                 if wide {
-                    selection = path.last
+                    widened = onTab
+                    selection = widened
                     path = []
+                } else if tab != .inbox, selection == widened {
+                    // Back to its tab, where it still stands.
                 } else {
                     path = selection.map { [$0] } ?? []
                     // That stack is Inbox's, which may be off the bar.
@@ -312,16 +329,22 @@ final class AppModel {
     }
     /// What the owner is looking at, in the active layout.
     var current: Route? { wide ? selection : path.last }
+    /// The screen open on the phone's tab, over its first.
+    private var onTab: Route? { shownTab.place == .inbox ? path.last : stacks[shownTab.place]?.last }
+    /// The screen shown, whichever tab it stands on; nil on a tab's first.
+    var onScreen: Route? { wide ? selection : onTab }
+    /// What stood open on the tab as the window widened.
+    @ObservationIgnored var widened: Route?
 
     /// Where the owner is: the tab, and what stands open on each.
     struct Place: Equatable {
         var tab: HomeTabID
         var path: [Route]
-        var more: [Route]
+        var stacks: [HomeTabID: [Route]]
         var selection: Route?
     }
 
-    var place: Place { Place(tab: tab, path: path, more: morePath, selection: selection) }
+    var place: Place { Place(tab: tab, path: path, stacks: stacks, selection: selection) }
 
     /// Where a push was tapped: the screens open then, and what stood over them (`here`).
     final class PushFrom {
@@ -741,7 +764,8 @@ final class AppModel {
         self.persistence = persistence
         self.blobs = blobs
         chat = persistence.load() ?? ChatState()
-        tab = bar.start(tasks: chat.personalHub)
+        tab = startTab()
+        shownTab = ShownTab(place: tab, id: tab)
         // A send the app ended before Vendetta answered is no longer on its way:
         // it waits as failed for the owner to send again or discard.
         chat.failUnconfirmed()
