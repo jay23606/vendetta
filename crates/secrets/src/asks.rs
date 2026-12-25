@@ -57,7 +57,7 @@ impl Secrets {
     }
 
     /// Opens an ask or a confirmation for `agent`, audited and alerted, or answers
-    /// the open one it repeats.
+    /// the open one it can wait on.
     fn open_typed(
         &self,
         agent: &AgentRef,
@@ -71,6 +71,7 @@ impl Secrets {
         let reason = reason
             .map(|reason| cut(reason, MAX_REASON))
             .filter(|reason| !reason.is_empty());
+        let whole = command_hash(command);
         let command = (!command.is_empty()).then(|| cut(&command.join(" "), MAX_COMMAND));
         let label = ask.as_ref().map(|ask| ask.label.clone());
         let confirming = confirm.as_ref().map(|confirm| confirm.title.clone());
@@ -100,12 +101,15 @@ impl Secrets {
             held: None,
             vault: None,
             answer: None,
+            command: whole,
             waiting: 0,
+            counted: false,
             used: false,
             from: Vec::new(),
         };
-        if let Some(same) = self.add_request(&open, entry)? {
-            return Ok(same);
+        let (open, new) = self.add_request(open, entry)?;
+        if !new {
+            return Ok(open);
         }
         let what = match (&label, &confirming) {
             (Some(label), _) => format!("asks you for “{}”: answer in its chat", cut(label, 80)),
@@ -253,29 +257,19 @@ impl Secrets {
                         granted: None,
                     });
                 };
-                // One card per waiting config and agent: asking again waits on it.
-                let mine = self.requests.undecided().into_iter().find(|open| {
-                    requester_is(&open.request.requester, agent)
-                        && open.request.confirm.as_ref().is_some_and(|confirm| {
-                            confirm.subject == subject && confirm.hash == hash
-                        })
-                });
-                match mine {
-                    Some(open) => open,
-                    None => self.open_typed(
-                        agent,
-                        Access::Confirm,
-                        None,
-                        Some(ConfirmTarget {
-                            subject,
-                            title: subject.title().to_owned(),
-                            hash,
-                            changes,
-                        }),
-                        None,
-                        &[],
-                    )?,
-                }
+                self.open_typed(
+                    agent,
+                    Access::Confirm,
+                    None,
+                    Some(ConfirmTarget {
+                        subject,
+                        title: subject.title().to_owned(),
+                        hash,
+                        changes,
+                    }),
+                    None,
+                    &[],
+                )?
             }
         };
         let asked = self.await_decision(open, until, stop);
@@ -314,37 +308,26 @@ impl Secrets {
                 }
                 open
             }
-            None => {
-                // One card per agent and command: asking again waits on it.
-                let mine = self
-                    .requests
-                    .undecided()
-                    .into_iter()
-                    .find(|open| requester_is(&open.request.requester, agent) && shows(open));
-                match mine {
-                    Some(open) => open,
-                    None => self.open_typed(
-                        agent,
-                        Access::Confirm,
-                        None,
-                        Some(ConfirmTarget {
-                            subject: ConfirmSubject::Command,
-                            title: command.title.clone(),
-                            hash: command.hash.clone(),
-                            changes: command
-                                .changes
-                                .iter()
-                                .map(|(title, detail)| ConfigChange {
-                                    title: title.clone(),
-                                    detail: detail.clone(),
-                                })
-                                .collect(),
-                        }),
-                        None,
-                        &[],
-                    )?,
-                }
-            }
+            None => self.open_typed(
+                agent,
+                Access::Confirm,
+                None,
+                Some(ConfirmTarget {
+                    subject: ConfirmSubject::Command,
+                    title: command.title.clone(),
+                    hash: command.hash.clone(),
+                    changes: command
+                        .changes
+                        .iter()
+                        .map(|(title, detail)| ConfigChange {
+                            title: title.clone(),
+                            detail: detail.clone(),
+                        })
+                        .collect(),
+                }),
+                None,
+                &[],
+            )?,
         };
         let asked = self.await_decision(open, until, stop);
         Ok(SecretRequestAnswer {

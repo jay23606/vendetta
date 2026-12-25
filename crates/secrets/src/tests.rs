@@ -1467,7 +1467,7 @@ fn deciding_an_expired_request_writes_nothing() {
         .unwrap()
         .request
         .unwrap();
-    setup.secrets.requests.run_out(&id);
+    setup.secrets.requests.ends(&id, 1);
     assert!(
         setup
             .secrets

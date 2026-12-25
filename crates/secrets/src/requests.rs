@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::secrets::{
-    Actor, Described, GrantedBy, SecretRef, SecretRequest, SecretValue, VaultName,
+    Actor, ConfirmSubject, Described, GrantedBy, SecretRef, SecretRequest, SecretValue, VaultName,
 };
 
 use vendetta_protocol::secrets::ANSWER_KEPT_MS;
@@ -68,17 +68,38 @@ pub(crate) struct Open {
     /// An ask's answer until its agent takes it, it is denied, or
     /// [`ANSWER_KEPT_MS`] after the owner gave it.
     pub answer: Option<SecretValue>,
+    /// The whole command its values go to, hashed: the card shows only its start.
+    pub command: Option<[u8; 32]>,
     /// Calls waiting on it now: a decision with none gets the agent a notice.
     pub waiting: usize,
+    /// Whether the call [`Requests::add`] gave this copy is in `waiting` already.
+    pub counted: bool,
     /// A once decision was used.
     pub used: bool,
     /// The requests whose failed saves' values this card took.
     pub from: Vec<String>,
 }
 
+/// The least time a card has left for a repeat to wait on it, not on one of its own.
+const JOIN_LEFT_MS: u64 = 2 * 60 * 1000;
+
 impl Open {
+    /// Whether the call opening `new` can wait on this card: nothing else would get
+    /// what the owner gives it, and the owner has time to answer.
+    fn takes(&self, new: &Self) -> bool {
+        // A config's confirmation gives a call nothing: any number can wait on it.
+        let gives = self
+            .request
+            .confirm
+            .as_ref()
+            .is_none_or(|confirm| confirm.subject == ConfirmSubject::Command);
+        self.repeats(new)
+            && (self.waiting == 0 || !gives)
+            && self.request.expires_ms >= new.request.at_ms + JOIN_LEFT_MS
+    }
+
     /// Whether `other` would show the owner this very card, for the same requester
-    /// and, of a save, with the same values.
+    /// and whole command and, of a save, with the same values.
     fn repeats(&self, other: &Self) -> bool {
         let shown = |open: &Self| SecretRequest {
             id: String::new(),
@@ -88,16 +109,21 @@ impl Open {
             ..open.request.clone()
         };
         let same = match (&self.request.requester, &other.request.requester) {
-            (Actor::Agent(a), Actor::Agent(b)) => a.conversation_key == b.conversation_key,
+            // Its title may change meanwhile; a grant for its project may not.
+            (Actor::Agent(a), Actor::Agent(b)) => {
+                a.conversation_key == b.conversation_key && a.project == b.project
+            }
             (a, b) => a == b,
         };
-        same && self.held == other.held && shown(self) == shown(other)
+        same && self.command == other.command
+            && self.held == other.held
+            && shown(self) == shown(other)
     }
 }
 
-/// What became of a request to be opened.
+/// What became of a request to be opened: the card its call waits on, counted there.
 pub(crate) enum Added {
-    New,
+    New(Box<Open>),
     /// It repeats this one, still undecided.
     Again(Box<Open>),
     /// Too many wait for the owner already.
@@ -113,7 +139,8 @@ pub(crate) const KEPT_TOTAL: usize = 64;
 /// How many cards wait for the owner for one requester, a sandbox's agents together
 /// as in [`KEPT_MOST`].
 pub(crate) const OPEN_MOST: usize = 16;
-/// How many wait in all; a save's hold its values, as [`KEPT_TOTAL`] bounds.
+/// How many of agents' wait in all; a save's hold its values, as [`KEPT_TOTAL`] bounds.
+/// The owner's own terminal is outside it: agents never keep the owner from asking.
 pub(crate) const OPEN_TOTAL: usize = 64;
 
 /// A failed save's values, for whoever asked to save them.
@@ -229,32 +256,45 @@ impl Requests {
         any
     }
 
-    /// Opens a request, unless it repeats one still open or its requester, or all
-    /// together, have too many open.
-    pub(crate) fn add(&self, new: &Open) -> Added {
+    /// Opens a request, unless its call can wait on one still open, or its requester,
+    /// or all agents together, have too many open. The call counts as waiting from here
+    /// on, so no other joins it before [`Self::wait`].
+    pub(crate) fn add(&self, new: Open) -> Added {
         let mut open = self.open.lock().unwrap();
+        let joined = |open: &mut Open| {
+            open.waiting += 1;
+            Box::new(Open {
+                counted: true,
+                ..open.clone()
+            })
+        };
+        if let Some(same) = open
+            .values_mut()
+            .find(|open| open.decision.is_none() && open.takes(&new))
+        {
+            return Added::Again(joined(same));
+        }
         let waiting = || {
             open.values().filter(|open| {
                 open.decision.is_none() && open.request.expires_ms > new.request.at_ms
             })
         };
-        if let Some(same) = waiting().find(|open| open.repeats(new)) {
-            return Added::Again(Box::new(same.clone()));
-        }
-        let theirs =
-            waiting().filter(|open| together(&new.request.requester, &open.request.requester));
-        if theirs.count() >= OPEN_MOST || waiting().count() >= OPEN_TOTAL {
+        let requester = &new.request.requester;
+        let theirs = waiting().filter(|open| together(requester, &open.request.requester));
+        let agents = waiting().filter(|open| open.request.requester != Actor::Owner);
+        if theirs.count() >= OPEN_MOST
+            || (*requester != Actor::Owner && agents.count() >= OPEN_TOTAL)
+        {
             return Added::Full;
         }
-        open.insert(new.request.id.clone(), new.clone());
-        Added::New
+        Added::New(joined(open.entry(new.request.id.clone()).or_insert(new)))
     }
 
-    /// Ends an open request's time.
+    /// Moves the end of an open request.
     #[cfg(test)]
-    pub(crate) fn run_out(&self, id: &str) {
+    pub(crate) fn ends(&self, id: &str, at_ms: u64) {
         let mut open = self.open.lock().unwrap();
-        open.get_mut(id).unwrap().request.expires_ms = 1;
+        open.get_mut(id).unwrap().request.expires_ms = at_ms;
     }
 
     /// A request as it stands, without an ask's answer, which only
@@ -388,7 +428,6 @@ impl Requests {
         expired
     }
 
-    /// Waits until `id` is settled, `until`, or `stop`: its decision, if any.
     /// Marks an allowed request used: true the first time only.
     pub(crate) fn use_once(&self, id: &str) -> bool {
         let mut open = self.open.lock().unwrap();
@@ -406,9 +445,17 @@ impl Requests {
         self.open.lock().unwrap().get_mut(id)?.held.take()
     }
 
-    pub(crate) fn wait(&self, id: &str, until: Instant, stop: &AtomicBool) -> Option<Decision> {
+    /// Waits until `id` is settled, `until`, or `stop`: its decision, if any.
+    /// `counted`: [`Self::add`] counted this call as waiting.
+    pub(crate) fn wait(
+        &self,
+        id: &str,
+        counted: bool,
+        until: Instant,
+        stop: &AtomicBool,
+    ) -> Option<Decision> {
         let mut open = self.open.lock().unwrap();
-        if let Some(found) = open.get_mut(id) {
+        if let Some(found) = open.get_mut(id).filter(|_| !counted) {
             found.waiting += 1;
         }
         let decision = loop {
@@ -458,17 +505,37 @@ mod tests {
             held: None,
             vault: None,
             answer: None,
+            command: None,
             waiting: 0,
+            counted: false,
             used: false,
             from: Vec::new(),
         }
     }
 
+    /// Between having its card and waiting on it, a call is no less there.
+    #[test]
+    fn a_call_waits_on_its_card_from_the_moment_it_has_it() {
+        let requests = Requests::default();
+        let add = |id: &str| {
+            let mut same = open("same", 10);
+            same.request.id = id.into();
+            same.request.expires_ms = 10 + KEPT_MS;
+            requests.add(same)
+        };
+        assert!(matches!(add("a"), Added::New(_)));
+        assert!(matches!(add("b"), Added::New(_)));
+        // Its wait over, the next call has its card, and is there at once too.
+        requests.wait("a", true, Instant::now(), &AtomicBool::new(false));
+        assert!(matches!(add("c"), Added::Again(same) if same.request.id == "a"));
+        assert!(matches!(add("d"), Added::New(_)));
+    }
+
     #[test]
     fn a_decision_wakes_its_waiter_and_expiry_ends_the_rest() {
         let requests = std::sync::Arc::new(Requests::default());
-        requests.add(&open("a", 10));
-        requests.add(&open("b", 5));
+        requests.add(open("a", 10));
+        requests.add(open("b", 5));
         assert_eq!(
             requests
                 .undecided()
@@ -482,6 +549,7 @@ mod tests {
             vendetta_instance::spawn(move || {
                 requests.wait(
                     "a",
+                    false,
                     Instant::now() + Duration::from_secs(5),
                     &AtomicBool::new(false),
                 )
@@ -496,16 +564,16 @@ mod tests {
         let expired = requests.expire(105);
         assert_eq!(expired.len(), 1);
         assert_eq!(
-            requests.wait("b", Instant::now(), &AtomicBool::new(false)),
+            requests.wait("b", false, Instant::now(), &AtomicBool::new(false)),
             Some(Decision::Expired)
         );
         requests.expire(20 + KEPT_MS);
         assert!(requests.get("a").is_none());
         assert!(requests.get("b").is_some());
         // Undecided and out of time: no decision yet.
-        requests.add(&open("c", 1000));
+        requests.add(open("c", 1000));
         assert_eq!(
-            requests.wait("c", Instant::now(), &AtomicBool::new(false)),
+            requests.wait("c", false, Instant::now(), &AtomicBool::new(false)),
             None
         );
     }

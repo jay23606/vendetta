@@ -67,6 +67,19 @@ fn ahead(title: &str, note: Option<&str>) -> SecretSaveCheckArgs {
     }
 }
 
+/// The cards' ids, once there are `count`.
+fn shown(setup: &Setup, count: usize) -> Vec<String> {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let cards = setup.secrets.requests(&Who::Owner);
+        if cards.len() == count {
+            return cards.into_iter().map(|card| card.id).collect();
+        }
+        assert!(Instant::now() < until, "{} cards", cards.len());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn cards(setup: &Setup) -> usize {
     setup.secrets.requests(&Who::Owner).len()
 }
@@ -147,6 +160,26 @@ fn only_what_shows_the_same_card_is_a_repeat() {
         ..me.clone()
     };
     assert_eq!(reads(&setup, &renamed, "gh").unwrap(), first);
+    // In another project it is another's: the card shows it, and a grant may be for it.
+    let moved = AgentRef {
+        project: Some("other".into()),
+        ..me.clone()
+    };
+    assert_ne!(reads(&setup, &moved, "gh").unwrap(), first);
+    // A command differs past what the card shows, and by its words.
+    let long = |end: &str| format!("{} {end}", "x".repeat(300));
+    let staging = reads(&setup, &me, &long("staging")).unwrap();
+    assert_ne!(reads(&setup, &me, &long("production")).unwrap(), staging);
+    assert_eq!(reads(&setup, &me, &long("staging")).unwrap(), staging);
+    let words = |command: &[&str]| {
+        let ask = Ask {
+            command: command.iter().map(|word| (*word).to_owned()).collect(),
+            ..read("")
+        };
+        let asked = setup.secrets.ask(&me, &ask, &stop()).unwrap();
+        asked.request.unwrap()
+    };
+    assert_ne!(words(&["a b"]), words(&["a", "b"]));
     // The owner decides by the command, the reason, and who asks.
     assert_ne!(reads(&setup, &me, "curl").unwrap(), first);
     assert_ne!(reads(&setup, &agent("c2"), "gh").unwrap(), first);
@@ -169,6 +202,126 @@ fn only_what_shows_the_same_card_is_a_repeat() {
     let asked = check("Deploy", None);
     assert_eq!(check("Deploy", None), asked);
     assert_ne!(check("Deploy", Some("repo:read")), asked);
+}
+
+/// A card's value goes to one call: a second never waits on the card a live one does.
+#[test]
+fn a_call_waits_on_no_card_another_waits_on() {
+    let setup = setup();
+    let me = agent("c1");
+    let typed = |wait_ms| asks::AskValue {
+        label: "2FA code".into(),
+        wait_ms: Some(wait_ms),
+        ..asks::AskValue::default()
+    };
+    let went = stop();
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| setup.secrets.ask_value(&me, &typed(60_000), &went));
+        let one = shown(&setup, 1)[0].clone();
+        let second = scope.spawn(|| setup.secrets.ask_value(&me, &typed(60_000), &stop()));
+        let two = shown(&setup, 2).into_iter().find(|id| *id != one).unwrap();
+        // The owner answers the newer card: its own call gets the value.
+        let answer = DecideArgs {
+            request: two,
+            allow: true,
+            scope: None,
+            minutes: None,
+            vault: None,
+            value: Some(SecretValue::new(VALUE.into())),
+        };
+        setup.secrets.decide(&Who::Owner, &answer).unwrap();
+        assert_eq!(second.join().unwrap().unwrap().expose(), VALUE);
+        // The first goes: the next call waits on the card it left.
+        went.store(true, std::sync::atomic::Ordering::Release);
+        assert!(first.join().unwrap().is_err());
+        assert!(types(&setup, &me, "2FA code").ends_with(&one));
+        assert_eq!(cards(&setup), 1);
+    });
+}
+
+/// A call counts from the moment it has its card, before it starts waiting.
+#[test]
+fn calls_at_once_share_no_card_and_never_pass_the_limit() {
+    let setup = setup();
+    let me = agent("c1");
+    let at_once = |count: usize, command: &(dyn Fn(usize) -> String + Sync)| {
+        let start = std::sync::Barrier::new(count);
+        std::thread::scope(|scope| {
+            let calls: Vec<_> = (0..count)
+                .map(|n| {
+                    let (setup, me, start) = (&setup, &me, &start);
+                    scope.spawn(move || {
+                        let ask = Ask {
+                            wait_ms: Some(300),
+                            ..read(&command(n))
+                        };
+                        start.wait();
+                        setup.secrets.ask(me, &ask, &stop())
+                    })
+                })
+                .collect();
+            let answers = calls.into_iter().map(|call| call.join().unwrap());
+            answers
+                .filter_map(Result::ok)
+                .filter_map(|asked| asked.request)
+                .collect::<Vec<_>>()
+        })
+    };
+    let same = at_once(4, &|_| "gh".into());
+    let distinct: std::collections::BTreeSet<_> = same.iter().collect();
+    assert_eq!((same.len(), distinct.len()), (4, 4));
+    let others = at_once(3 * OPEN_MOST, &|n| n.to_string());
+    assert_eq!(others.len(), OPEN_MOST - 4);
+    assert_eq!(cards(&setup), OPEN_MOST);
+}
+
+#[test]
+fn the_owners_terminal_is_outside_the_total() {
+    let setup = setup();
+    let hidden = Ask {
+        references: vec![SecretRef::parse("test://Private/i-bank").unwrap()],
+        ..read("gh")
+    };
+    let owner = || {
+        let read = setup.secrets.reveal(&Who::Owner, &hidden, &stop());
+        let text = read.unwrap_err().to_string();
+        assert!(text.starts_with("secrets_pending: "), "{text}");
+    };
+    // Neither does its card take an agent's place.
+    owner();
+    for key in 0..OPEN_TOTAL {
+        reads(&setup, &agent(&key.to_string()), "gh").unwrap();
+    }
+    refused(&reads(&setup, &agent("last"), "gh").unwrap_err().to_string());
+    let cards_now = setup.secrets.requests(&Who::Owner);
+    let mut owners = cards_now
+        .iter()
+        .filter(|card| card.requester == Actor::Owner);
+    let first = owners.next().unwrap();
+    decide(&setup, &first.id, false, None);
+    owner();
+    assert_eq!(cards(&setup), OPEN_TOTAL + 1);
+}
+
+#[test]
+fn a_card_about_to_end_takes_no_repeat_and_an_ended_one_no_place() {
+    let setup = setup();
+    let me = agent("c1");
+    let first = reads(&setup, &me, "0").unwrap();
+    let left = |id: &str, ms: u64| setup.secrets.requests.ends(id, now_ms() + ms);
+    left(&first, 3 * 60_000);
+    assert_eq!(reads(&setup, &me, "0").unwrap(), first);
+    left(&first, 60_000);
+    let next = reads(&setup, &me, "0").unwrap();
+    assert_ne!(next, first);
+    assert_eq!(reads(&setup, &me, "0").unwrap(), next);
+    // Both count until they end, though nothing has cleared them away yet.
+    for n in 2..OPEN_MOST {
+        reads(&setup, &me, &n.to_string()).unwrap();
+    }
+    refused(&reads(&setup, &me, "more").unwrap_err().to_string());
+    setup.secrets.requests.ends(&first, 1);
+    reads(&setup, &me, "more").unwrap();
 }
 
 #[test]

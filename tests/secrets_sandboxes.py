@@ -187,6 +187,24 @@ listen = "{relay_socket}"
             assert digest == [want] and card() is None, 'the session grant was not used'
             print('PASS the session grant is under the wrapped key; a second exec needs no card')
 
+            # A command killed inside ends its call on the host: the next one takes over its card, and
+            # what the owner types goes to that one.
+            typed = 'a typed code'
+            code_file = f'{clone}/.code-digest'
+            code = (f'vendetta secret ask --label "Sandbox code" --env CODE --wait %s -- '
+                    f'sh -c \'printf %%s "$CODE" | sha256sum > {code_file}\'')
+            read(ran(f'timeout 5 {code % 600}', f'{clone}/.killed.out'), 'the ask to be killed')
+            left = wait(card, 'the killed ask\'s card')
+            again = read(ran(code % 1, f'{clone}/.again-code.out'), 'the ask again')
+            assert left['id'] in again, f'the killed call still waits on {left["id"]}: {again}'
+            assert [r['id'] for r in client.call('secret_requests')['requests']] == [left['id']]
+            client.call('secret_decide', {'request': left['id'], 'allow': True, 'value': typed})
+            read(ran(f'{code % 60}'.replace(' -- ', f' --request {left["id"]} -- ', 1), f'{clone}/.code.out'),
+                 'the ask picked up')
+            digest = run([*inside, 'cat', code_file], check=False).stdout.split()[:1]
+            assert digest == [hashlib.sha256(typed.encode()).hexdigest()], 'the typed code went elsewhere'
+            print('PASS a killed command inside a sandbox leaves its card to the next one')
+
             denied = read(ran('vendetta secret exec --env T=test://Personal/Bank -- true', f'{clone}/.denied.out'),
                           'exec of a vault agents do not see')
             assert 'not_found' in denied or 'not found' in denied.lower(), denied
