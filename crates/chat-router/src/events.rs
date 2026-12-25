@@ -56,6 +56,9 @@ pub(super) struct Idle {
 /// stop is guarded by the worker's own fresh inspection either way.
 const IDLE_RECHECK: Duration = Duration::from_secs(60);
 
+/// The early keys of each conversation that has some.
+pub(super) type EarlyKeys = HashMap<String, Vec<String>>;
+
 /// What the router reads from `list_history`.
 pub(super) struct History {
     /// Names the owner gave conversations, by conversation key.
@@ -86,7 +89,7 @@ pub(super) struct History {
     /// Every conversation it lists.
     listed: HashSet<String>,
     /// The early keys of each conversation that has some.
-    early: Arc<HashMap<String, Vec<String>>>,
+    early: Arc<EarlyKeys>,
     /// The process keys that name no conversation, or not their entry's.
     spent: Arc<HashSet<String>>,
 }
@@ -296,9 +299,7 @@ impl Router {
 
     /// The early keys the history gives, by conversation, and the process
     /// keys it says are spent; none while it cannot be read.
-    pub(super) fn history_early(
-        &mut self,
-    ) -> (Arc<HashMap<String, Vec<String>>>, Arc<HashSet<String>>) {
+    pub(super) fn history_early(&mut self) -> (Arc<EarlyKeys>, Arc<HashSet<String>>) {
         self.history()
             .map(|history| (history.early.clone(), history.spent.clone()))
             .unwrap_or_default()
