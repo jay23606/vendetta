@@ -1117,7 +1117,6 @@ fn unrecorded_chat_of_a_worker_away() -> (tempfile::TempDir, Arc<Mutex<Harness>>
     }
     router.state.topics[0].worker = None;
     relay_moves_to_a(&harness);
-    router.learn_fleet();
     {
         let mut h = harness.lock();
         h.history.clear();
