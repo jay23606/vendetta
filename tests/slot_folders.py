@@ -359,7 +359,7 @@ def abandoned(directory, how):
     (folder / 'runner.py').write_text(RUNNER)
     (folder / 'cargo').write_text(f'#!/bin/sh\nexec {shlex.join([PYTHON, str(folder / "runner.py")])}\n')
     (folder / 'cargo').chmod(0o755)
-    env = slot_env(locks, RUSTC_WRAPPER='true', VENDETTA_TEST_GRACE_MS='500')
+    env = slot_env(locks, RUSTC_WRAPPER='true', VENDETTA_TEST_GRACE_MS='2000')
     env['PATH'] = f'{folder}:{env["PATH"]}'
     if how == 'scope':
         env['VENDETTA_SLICE'] = '1'
@@ -716,7 +716,8 @@ def checks():
                 cases += [pool.submit(nested, temp), pool.submit(stuck, temp), pool.submit(waits, temp)]
         for case in cases:
             case.result()
-        print(f'{"PASS" if scopes() else "SKIP (no systemd user manager)"} a killed build in its systemd scope keeps no slot')
+        skipped = f'SKIP ({"this pass is without systemd" if EXTRA else "no systemd user manager"})'
+        print(f'{"PASS" if scopes() else skipped} a killed build in its systemd scope keeps no slot')
         print('PASS a slot is held until its command and what a check left ended, also when cut off, and free after')
         desktop.close()
 

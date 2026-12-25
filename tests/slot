@@ -32,8 +32,8 @@
 # E2E_WEB_PORT and E2E_WEBKIT_PORT unless they are set.
 #
 # This becomes the command, so it ends as that does. The slot is held a moment longer, until what a
-# check or a build left running is ended and named, but daemons other checkouts share and
-# containers: those are for who started them to remove.
+# check or a build left running is ended, but daemons other checkouts share and containers: those
+# are for who started them to remove. What was ended is named once the slot is free.
 # Any other command, such as a script that starts a server, may leave what it likes; nothing left
 # keeps the slot. In a check, `env -u VENDETTA_TEST_RUN` starts what is to stay.
 set -u
