@@ -494,7 +494,7 @@ fn import_servers(names: Vec<String>, yes: bool) -> Result<()> {
         println!(
             "{}  {}  (in {})",
             server.name,
-            server.url,
+            crate::mcp::shown_url(&server.url),
             server.who.join(", ")
         );
         for (header, value) in &server.headers {
@@ -774,20 +774,40 @@ fn state_text(server: &McpRow) -> String {
     match server.state {
         McpState::Ok => "ok".to_owned(),
         McpState::NeedsSignIn => format!("needs sign-in: `vendetta mcp login {name}`"),
-        // A header of the owner's goes before the sign-in.
-        McpState::Refused
-            if server.oauth
-                && !server
-                    .headers
-                    .keys()
-                    .any(|header| header.eq_ignore_ascii_case("authorization")) =>
-        {
-            format!("token refused: `vendetta mcp login {name}`")
-        }
-        McpState::Refused => "token refused: check the secret its header names".to_owned(),
+        McpState::Refused => refused_text(server),
         McpState::NeedsConfirm => "waits for you: `vendetta secret confirm`".to_owned(),
         McpState::Failed => "couldn't start: the tools plugin's log says why".to_owned(),
         McpState::Unknown => "state unknown".to_owned(),
+    }
+}
+
+/// What to do about each secret the server was sent, any of which it may have refused.
+fn refused_text(server: &McpRow) -> String {
+    let mut sent = Vec::new();
+    if server
+        .headers
+        .values()
+        .any(|value| !crate::mcp::references_in(value).is_empty())
+    {
+        sent.push("the secret its header names");
+    }
+    if crate::mcp::url_keyed(&server.url) {
+        sent.push("the key in its URL");
+    }
+    let login = format!("`vendetta mcp login {}`", server.name);
+    if sent.is_empty() {
+        return format!("token refused: {login}");
+    }
+    let check = format!("token refused: check {}", sent.join(" and "));
+    // A header of the owner's own `Authorization` is sent instead of the sign-in.
+    let own = server
+        .headers
+        .keys()
+        .any(|header| header.eq_ignore_ascii_case("authorization"));
+    if own {
+        check
+    } else {
+        format!("{check}, or {login}")
     }
 }
 
@@ -1163,7 +1183,18 @@ mod state_tests {
         keyed
             .headers
             .insert("authorization".into(), "local://MCP/shop/key".into());
-        assert!(state_text(&keyed).contains("check the secret"));
+        assert_eq!(
+            state_text(&keyed),
+            "token refused: check the secret its header names"
+        );
+        // One that never signed in and has a key in its URL, as a listing shows it.
+        let mut url = row(McpState::Refused);
+        url.oauth = false;
+        url.url = "https://mcp.example.com/mcp?api_key=…".into();
+        assert_eq!(
+            state_text(&url),
+            "token refused: check the key in its URL, or `vendetta mcp login shop`"
+        );
     }
 
     #[test]

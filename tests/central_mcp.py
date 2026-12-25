@@ -132,19 +132,22 @@ def main():
         stands.append(asks)
         wait_for(asks_port.exists, 'the token-checking stand-in started')
         guarded = f'http://127.0.0.1:{asks_port.read_text()}/mcp'
-        vendetta('mcp', 'add', 'asks', guarded + '?api_key=hunter2')
+        vendetta('mcp', 'add', 'asks', guarded)
+        vendetta('mcp', 'add', 'url-keyed', guarded + '?api_key=hunter2')
         vendetta('mcp', 'add', 'keyed', guarded, '--header', 'Authorization=Bearer {test://Agents/npm/token}')
         vendetta('mcp', 'add', 'gone', f'http://127.0.0.1:{dead_port}/mcp')
         states = lambda: {name: row['state'] for name, row in listed().items()}
-        wanted = {'stand': 'ok', 'asks': 'needs_sign_in', 'keyed': 'needs_confirm', 'gone': 'failed'}
+        wanted = {'stand': 'ok', 'asks': 'needs_sign_in', 'keyed': 'needs_confirm', 'gone': 'failed',
+                  'url-keyed': 'refused'}
         wait_for(lambda: states() == wanted, 'each server has its state', 60)
         text = vendetta('mcp', 'list').stdout
         assert 'needs sign-in: `vendetta mcp login asks`' in text and "couldn't start" in text, text
+        assert 'token refused: check the key in its URL' in text, text
         assert 'hunter2' not in text + json.dumps(listed()) and 'api_key=…' in text, text
         pending = json.loads(vendetta('secret', 'confirm', '--json').stdout)
         vendetta('secret', 'confirm', '--hash', pending['hash'])
         wait_for(lambda: states()['keyed'] == 'refused', 'a header the server turns down is a refused token', 60)
-        for extra in ('asks', 'keyed', 'gone'):
+        for extra in ('asks', 'keyed', 'gone', 'url-keyed'):
             vendetta('mcp', 'remove', extra)
 
         # Who gets it, and a skip: the owner's own agents lose the server, then get it again.

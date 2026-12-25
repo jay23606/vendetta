@@ -183,6 +183,11 @@ pub fn shown_url(url: &str) -> String {
     shown
 }
 
+/// Whether `url` carries what may be a secret: a part [`shown_url`] hides.
+pub fn url_keyed(url: &str) -> bool {
+    shown_url(url).contains('…')
+}
+
 /// Whether a URL's part is long, and mixed as names are not. One that is a
 /// name after all is only hidden from a listing.
 fn key_shaped(part: &str) -> bool {
@@ -366,6 +371,7 @@ mod tests {
             ),
         ] {
             assert_eq!(shown_url(url), shown);
+            assert_eq!(url_keyed(url), shown.contains('…'), "{url}");
         }
     }
 

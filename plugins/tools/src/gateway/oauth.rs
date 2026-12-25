@@ -10,7 +10,8 @@ use super::vault::{Vault, VaultError};
 use anyhow::{Context, Result, ensure};
 use oauth2::{
     AuthType, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge,
-    PkceCodeVerifier, RedirectUrl, RefreshToken, TokenResponse, TokenUrl, basic::BasicClient,
+    PkceCodeVerifier, RedirectUrl, RefreshToken, TokenResponse, TokenUrl,
+    basic::{BasicClient, BasicErrorResponseType},
 };
 use serde_json::{Value, json};
 use std::{
@@ -43,13 +44,13 @@ pub enum SignIn {
     Failed,
 }
 
-/// The token endpoint answered a renewal with an error.
+/// The token endpoint said the refresh token or the client is not valid.
 #[derive(Debug)]
 struct TurnedDown;
 
 impl std::fmt::Display for TurnedDown {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.write_str("it answered with an error")
+        out.write_str("it refused the refresh token or the client")
     }
 }
 
@@ -454,11 +455,14 @@ impl Tokens {
     /// A token good for a while: the kept one, or one renewed now. `refused`
     /// is the token a server just turned down, which is not returned again.
     pub fn token(&self, name: &str, url: &str, refused: Option<&str>) -> Result<String, SignIn> {
-        let missing = |error| match error {
-            VaultError::NotFound(_) => SignIn::Missing,
-            _ => SignIn::Failed,
+        let unread = |error: VaultError| {
+            eprintln!("vendetta-tools: {name}'s sign-in could not be read: {error}");
+            SignIn::Failed
         };
-        let access = self.read(name, ACCESS).map_err(missing)?;
+        let access = self.read(name, ACCESS).map_err(|error| match error {
+            VaultError::NotFound(_) => SignIn::Missing,
+            error => unread(error),
+        })?;
         let expiry = self
             .read(name, EXPIRES)
             .ok()
@@ -490,7 +494,7 @@ impl Tokens {
         let refresh = match self.read(name, REFRESH) {
             Ok(refresh) if !refresh.is_empty() => refresh,
             Ok(_) | Err(VaultError::NotFound(_)) => return Err(ended),
-            Err(_) => return Err(SignIn::Failed),
+            Err(error) => return Err(unread(error)),
         };
         if let Some((tried, until, why)) = failed.as_ref()
             && *tried == refresh
@@ -531,7 +535,17 @@ impl Tokens {
             .add_extra_param("resource", resource)
             .request(&|request| send(&reach, request))
             .map_err(|error| match error {
-                oauth2::RequestTokenError::ServerResponse(_) => TurnedDown.into(),
+                // Any other, such as `temporarily_unavailable`, is its own trouble.
+                oauth2::RequestTokenError::ServerResponse(answer)
+                    if matches!(
+                        answer.error(),
+                        BasicErrorResponseType::InvalidGrant
+                            | BasicErrorResponseType::InvalidClient
+                            | BasicErrorResponseType::UnauthorizedClient
+                    ) =>
+                {
+                    TurnedDown.into()
+                }
                 error => anyhow::anyhow!("{}", brief(&error)),
             })?;
         let token = response.access_token().secret().clone();
@@ -907,7 +921,7 @@ mod tests {
     /// Why a sign-in can't be used: none or run out, turned down, or no answer.
     #[test]
     fn a_sign_in_that_cannot_be_used_says_why() {
-        let turning_down = {
+        let answering = |status: u16, error: &'static str| {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
             std::thread::spawn(move || {
@@ -924,11 +938,11 @@ mod tests {
                     }
                     let mut body = vec![0u8; length];
                     reader.read_exact(&mut body).unwrap();
-                    let text = json!({"error": "invalid_grant"}).to_string();
+                    let text = json!({"error": error}).to_string();
                     let mut out = stream;
                     let _ = write!(
                         out,
-                        "HTTP/1.1 400 X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+                        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
                         text.len()
                     );
                 }
@@ -962,7 +976,22 @@ mod tests {
             ran_out.token("shop", url, Some("old")),
             Err(SignIn::Refused)
         );
-        for (endpoint, why) in [(&turning_down, SignIn::Refused), (&silent, SignIn::Failed)] {
+        // A vault that does not answer is not a missing sign-in.
+        let vault = Arc::new(Fake::default());
+        vault
+            .pending
+            .lock()
+            .unwrap()
+            .push("local://MCP/shop/access_token".into());
+        let unread = Tokens::new(vault, "local://MCP");
+        assert_eq!(unread.token("shop", url, None), Err(SignIn::Failed));
+        for (endpoint, why) in [
+            (&answering(400, "invalid_grant"), SignIn::Refused),
+            (&answering(401, "invalid_client"), SignIn::Refused),
+            (&answering(503, "temporarily_unavailable"), SignIn::Failed),
+            (&answering(429, "slow_down"), SignIn::Failed),
+            (&silent, SignIn::Failed),
+        ] {
             let tokens = kept(endpoint, "refresh-0");
             // The second time it is not tried again, and says the same.
             for _ in 0..2 {

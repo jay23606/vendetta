@@ -38,7 +38,7 @@ pub enum Outcome {
     /// It asks for a sign-in the owner hasn't made, or that ran out:
     /// `vendetta mcp login NAME`.
     SignIn,
-    /// It refused the token it was given: the sign-in's, or a header's.
+    /// It refused the secret it was given: the sign-in's, a header's or the URL's.
     Refused,
     /// A header's reference waits for the owner: `vendetta secret confirm`.
     Confirm,
@@ -95,7 +95,7 @@ struct Session {
     /// The owner signed in to the server (`mcp login`) and its headers carry
     /// no `Authorization` of their own.
     oauth: bool,
-    /// Its headers carry a secret of the owner's.
+    /// Its headers or its URL carry a secret of the owner's.
     keyed: bool,
     /// The admin's access token sent now: never logged or sent back.
     bearer: Mutex<Option<String>>,
@@ -392,10 +392,11 @@ pub fn serve(
         && !headers
             .iter()
             .any(|(name, _)| name.eq_ignore_ascii_case("authorization"));
-    let keyed = server
-        .headers
-        .iter()
-        .any(|(_, value)| !vendetta_library::mcp::references_in(value).is_empty());
+    let keyed = vendetta_library::mcp::url_keyed(&server.url)
+        || server
+            .headers
+            .iter()
+            .any(|(_, value)| !vendetta_library::mcp::references_in(value).is_empty());
     let session = Arc::new(Session {
         name: server.name.clone(),
         url: server.url.clone(),
@@ -742,9 +743,9 @@ mod failure_tests {
     }
 
     /// A 401 from a server sent no secret asks for a sign-in; one sent a
-    /// header's secret refused it.
+    /// secret, in a header or its URL, refused it.
     #[test]
-    fn a_401_asks_for_a_sign_in_or_refuses_the_headers_secret() {
+    fn a_401_asks_for_a_sign_in_or_refuses_the_secret_sent() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
@@ -768,10 +769,14 @@ mod failure_tests {
         });
         let plain = ("Accept", "text/event-stream");
         let secret = ("Authorization", "Bearer {local://MCP/fixed/key}");
-        for (header, outcome) in [(plain, Outcome::SignIn), (secret, Outcome::Refused)] {
+        for (header, query, outcome) in [
+            (plain, "", Outcome::SignIn),
+            (secret, "", Outcome::Refused),
+            (plain, "?api_key=hunter2", Outcome::Refused),
+        ] {
             let server = Server {
                 name: "fixed".into(),
-                url: format!("http://127.0.0.1:{port}/mcp"),
+                url: format!("http://127.0.0.1:{port}/mcp{query}"),
                 headers: vec![(header.0.into(), header.1.into())],
                 oauth: false,
                 caller: false,
@@ -798,7 +803,11 @@ mod failure_tests {
             // The serving end closed it: macOS then refuses a shutdown here.
             let _ = ours.shutdown(std::net::Shutdown::Both);
             let _ = serving.join();
-            assert_eq!(*outcomes.lock().unwrap(), vec![outcome], "{header:?}");
+            assert_eq!(
+                *outcomes.lock().unwrap(),
+                vec![outcome],
+                "{header:?} {query}"
+            );
         }
     }
 }

@@ -57,9 +57,31 @@ fn retry() -> Duration {
     crate::timer("GATEWAY_RETRY", RETRY)
 }
 
-/// Servers that would not start, each with the definition's hash then and
-/// why: a changed definition, or a start, clears it.
-pub type Failed = Arc<Mutex<BTreeMap<String, (String, Outcome)>>>;
+/// What is wrong with each server, with the definition's hash then: a
+/// changed definition clears it.
+#[derive(Default)]
+struct Failures {
+    /// It did not start or list its tools: a start or a listing clears it.
+    starts: BTreeMap<String, (String, Outcome)>,
+    /// It started and then turned a call down: only a call it answers clears
+    /// it, for some list their tools to anyone.
+    calls: BTreeMap<String, (String, Outcome)>,
+    /// Raised by [`Gateway::forget`]: what began before it says nothing now.
+    epochs: BTreeMap<String, u64>,
+}
+
+impl Failures {
+    fn epoch(&self, name: &str) -> u64 {
+        self.epochs.get(name).copied().unwrap_or_default()
+    }
+}
+
+/// Takes the failure of `name` at `hash` out of `kept`.
+fn clear(kept: &mut BTreeMap<String, (String, Outcome)>, name: &str, hash: &str) {
+    if kept.get(name).is_some_and(|(at, _)| at == hash) {
+        kept.remove(name);
+    }
+}
 
 /// One upstream's tools as last listed.
 #[derive(Default)]
@@ -252,7 +274,7 @@ pub struct Gateway {
     pub vault: Arc<dyn Vault>,
     pub tokens: Arc<Tokens>,
     servers: RwLock<BTreeMap<String, Server>>,
-    pub failed: Failed,
+    failures: Arc<Mutex<Failures>>,
     cache: PathBuf,
     names_dir: PathBuf,
     catalogs: Mutex<BTreeMap<String, Catalog>>,
@@ -275,7 +297,7 @@ impl Gateway {
             vault,
             tokens,
             servers: RwLock::default(),
-            failed: Arc::default(),
+            failures: Arc::default(),
             cache: root.join("catalog"),
             names_dir: root.join("names"),
             catalogs: Mutex::default(),
@@ -295,10 +317,14 @@ impl Gateway {
             .iter()
             .map(|entry| (entry.name.clone(), Server::of(entry)))
             .collect();
-        self.failed
-            .lock()
-            .unwrap()
-            .retain(|name, (hash, _)| servers.get(name).is_some_and(|server| &server.hash == hash));
+        let current = |name: &String, (hash, _): &mut (String, Outcome)| {
+            servers.get(name).is_some_and(|server| &server.hash == hash)
+        };
+        {
+            let mut failures = self.failures.lock().unwrap();
+            failures.starts.retain(current);
+            failures.calls.retain(current);
+        }
         *self.servers.write().unwrap() = servers;
     }
 
@@ -344,28 +370,61 @@ impl Gateway {
         }
     }
 
-    /// The `started` a session to `server` reports through, for `mcp list`.
+    /// The `started` a listing's session to `server` reports through, for
+    /// `mcp list`.
     pub fn started_for(&self, server: &Server) -> upstream::Started {
-        let failed = self.failed.clone();
+        self.report_for(server, false)
+    }
+
+    /// The same for a session that calls: what fails once it started is a call.
+    pub fn called_for(&self, server: &Server) -> upstream::Started {
+        self.report_for(server, true)
+    }
+
+    fn report_for(&self, server: &Server, calls: bool) -> upstream::Started {
+        let failures = self.failures.clone();
         let (name, hash) = (server.name.clone(), server.hash.clone());
+        let epoch = failures.lock().unwrap().epoch(&name);
+        let began = AtomicBool::new(false);
         Arc::new(move |outcome| {
-            let mut failed = failed.lock().unwrap();
+            let mut failures = failures.lock().unwrap();
+            if failures.epoch(&name) != epoch {
+                return;
+            }
             if outcome == Outcome::Started {
-                if failed.get(&name).is_some_and(|(at, _)| *at == hash) {
-                    failed.remove(&name);
-                }
+                began.store(true, Ordering::Release);
+                clear(&mut failures.starts, &name, &hash);
+            } else if calls && began.load(Ordering::Acquire) {
+                failures.calls.insert(name.clone(), (hash.clone(), outcome));
             } else {
-                failed.insert(name.clone(), (hash.clone(), outcome));
+                failures
+                    .starts
+                    .insert(name.clone(), (hash.clone(), outcome));
             }
         })
+    }
+
+    /// `name`, defined as `hash`, answered a call.
+    pub fn answered(&self, name: &str, hash: &str) {
+        clear(&mut self.failures.lock().unwrap().calls, name, hash);
+    }
+
+    /// What is wrong with `name`, and the definition's hash then.
+    fn failure(&self, name: &str) -> Option<(String, Outcome)> {
+        let failures = self.failures.lock().unwrap();
+        let failure = failures.starts.get(name);
+        failure.or_else(|| failures.calls.get(name)).cloned()
+    }
+
+    /// What is wrong with `name`, `None` while nothing is known to be.
+    pub fn trouble(&self, name: &str) -> Option<Outcome> {
+        self.failure(name).map(|(_, outcome)| outcome)
     }
 
     /// How `entry` was when a session last reached for it, as it is defined now.
     pub fn state(&self, entry: &McpEntry) -> McpState {
         let hash = Server::of(entry).hash;
-        if let Some((at, outcome)) = self.failed.lock().unwrap().get(&entry.name)
-            && *at == hash
-        {
+        if let Some((_, outcome)) = self.failure(&entry.name).filter(|(at, _)| *at == hash) {
             return match outcome {
                 Outcome::Started => McpState::Ok,
                 Outcome::SignIn => McpState::NeedsSignIn,
@@ -386,10 +445,16 @@ impl Gateway {
         }
     }
 
-    /// The owner signed in to `name` again: what was known of it no longer
-    /// stands, and [`Self::upkeep`] reaches for it with no wait.
-    pub fn signed_in(&self, name: &str) {
-        self.failed.lock().unwrap().remove(name);
+    /// The owner signed in to `name`, or removed it: what was known of it no
+    /// longer stands, nor what a session begun before finds, and
+    /// [`Self::upkeep`] reaches for it with no wait.
+    pub fn forget(&self, name: &str) {
+        {
+            let mut failures = self.failures.lock().unwrap();
+            failures.starts.remove(name);
+            failures.calls.remove(name);
+            *failures.epochs.entry(name.to_owned()).or_default() += 1;
+        }
         if let Some(catalog) = self.catalogs.lock().unwrap().get_mut(name) {
             catalog.error = None;
             catalog.retry_at = None;
@@ -544,6 +609,8 @@ impl Gateway {
         dirty: Arc<AtomicBool>,
         keep: bool,
     ) {
+        let epoch = self.failures.lock().unwrap().epoch(&server.name);
+        let started = self.started_for(&server);
         let connected = match live {
             Some(live) => Ok(live),
             None => {
@@ -555,23 +622,21 @@ impl Gateway {
                         }
                     })
                 };
-                Upstream::connect(
-                    &server,
-                    &self.vault,
-                    &self.tokens,
-                    self.started_for(&server),
-                    notify,
-                )
+                Upstream::connect(&server, &self.vault, &self.tokens, started.clone(), notify)
             }
         };
         let listed = connected.and_then(|live| live.tools().map(|tools| (live, tools)));
         let mut catalogs = self.catalogs.lock().unwrap();
         let catalog = catalogs.entry(server.name.clone()).or_default();
         catalog.busy = false;
+        // Forgotten meanwhile: listed again, with what the owner gives it now.
+        if self.failures.lock().unwrap().epoch(&server.name) != epoch {
+            return;
+        }
         match listed {
             Ok((live, tools)) => {
                 // An answer now outdates a start that failed before it.
-                self.started_for(&server)(Outcome::Started);
+                started(Outcome::Started);
                 let changed = catalog.tools != tools || catalog.hash != server.hash;
                 catalog.tools = tools;
                 catalog.hash = server.hash.clone();

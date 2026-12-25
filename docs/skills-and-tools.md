@@ -127,21 +127,24 @@ vendetta mcp remove NAME
   |---|---|
   | `ok` | Nothing. |
   | `needs sign-in` | `vendetta mcp login NAME`. |
-  | `token refused` | Sign in again, or check the secret its header names. |
+  | `token refused` | Sign in again, or check the secret its header names or the key in its URL. |
   | `waits for you` | `vendetta secret confirm`. |
   | `couldn't start` | The tools plugin's log says why. |
   | `state unknown` | No agent has used it since the tools plugin started, or that plugin isn't running. |
 
   A failed server is tried again every half minute while an agent's session is open. The URL shows `…` for
-  each part that may hold a secret: the query's values, and a path segment shaped like a key.
+  the query's values and for long path segments shaped like a key. A short key in the path, or one in the host
+  name, is shown: give a key as a header's secret reference where the server takes one.
 - The coordinator is the one gateway. Every agent sees one MCP server, `vendetta`, listing the
   tools of your servers under their own names (a clash is prefixed `SERVER__TOOL`) and
   calling each on its server. A worker relays its agents' sessions to the gateway, so a
   server's URL, headers and token stay on the coordinator.
 - `mcp login` opens the server's own sign-in page in your browser and keeps the token in the
   vault named by `[plugins.tools] tokens` (default `local://MCP`, which the coordinator keeps;
-  only `local://` can hold it for now). It is renewed when due; if it cannot be, `mcp list`
-  says `vendetta mcp login NAME` is needed. A server that takes no client registration needs
+  only `local://` can hold it for now). It is renewed when due. If the server
+  refuses that, or there is nothing to renew it with, `mcp list` says `vendetta mcp login NAME` is needed; if the
+  vault or the sign-in server doesn't answer, it says `couldn't start`, and the renewal is tried again within ten
+  minutes. A server that takes no client registration needs
   `--oauth --client-id ID` at `mcp add`, with `--client-secret REFERENCE` if the client has a secret
   (a reference, confirmed like a header's). The sign-in record stores `reach`, the ceiling class of
   address its endpoints may resolve to. It refuses a sign-in endpoint it discovered that is

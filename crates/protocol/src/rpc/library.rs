@@ -233,7 +233,8 @@ pub struct McpListing {
     pub skip: Vec<String>,
     pub servers: Vec<McpRow>,
     /// Why every state is unknown: the tools plugin, which knows them, did
-    /// not answer, and the servers are those it last kept.
+    /// not answer, and the servers are those it last kept, or it is older
+    /// than the states.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<String>,
 }
@@ -248,7 +249,8 @@ pub enum McpState {
     Ok,
     /// It asks for a sign-in the owner has not made, or that ran out.
     NeedsSignIn,
-    /// It refused the token it was given: the sign-in's, or a header's.
+    /// It refused the secret it was given: the sign-in's token, a header's
+    /// or a key in the URL.
     Refused,
     /// A header's secret reference waits for the owner's confirmation.
     NeedsConfirm,
@@ -263,8 +265,8 @@ pub enum McpState {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct McpRow {
     pub name: String,
-    /// Its address with `…` for each part that may hold a secret: the
-    /// query's values, and a path segment shaped like a key.
+    /// Its address with `…` for the query's values and each path segment
+    /// that is long and shaped like a key; a key elsewhere is shown.
     pub url: String,
     #[serde(default)]
     pub headers: std::collections::BTreeMap<String, String>,

@@ -384,8 +384,20 @@ fn servers() -> Result<(Library, BTreeMap<String, McpState>, Option<String>)> {
         Ok((reply, _)) => {
             let library = serde_json::from_value(reply["library"].clone())
                 .context("The library's listing")?;
-            let states = serde_json::from_value(reply["states"].clone()).unwrap_or_default();
-            return Ok((library, states, None));
+            // A state this worker does not know is that server's alone.
+            let states = reply["states"].as_object().map(|states| {
+                states
+                    .iter()
+                    .filter_map(|(name, state)| {
+                        Some((name.clone(), serde_json::from_value(state.clone()).ok()?))
+                    })
+                    .collect()
+            });
+            let older = states.is_none().then(|| {
+                "The tools plugin is an older version that does not say: update Vendetta where it runs"
+                    .to_owned()
+            });
+            return Ok((library, states.unwrap_or_default(), older));
         }
         Err(error) => error,
     };
@@ -810,6 +822,7 @@ mod tests {
     fn kept() -> Value {
         json!({"revision": 3, "mcp": [
             {"name": "shop", "url": "https://mcp.example.com/mcp?api_key=hunter2"},
+            {"name": "wiki", "url": "https://wiki.example.com/mcp"},
         ]})
     }
 
@@ -821,7 +834,8 @@ mod tests {
         std::fs::create_dir_all(&tools).unwrap();
         let listener = std::os::unix::net::UnixListener::bind(tools.join("library.sock")).unwrap();
         std::thread::spawn(move || {
-            for states in [json!({"shop": "refused"}), json!({}), Value::Null] {
+            let newer = json!({"shop": "refused", "wiki": "a_state_of_a_newer_plugin"});
+            for states in [newer, json!({}), Value::Null] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
                 wire::read_frame(&mut reader).unwrap();
@@ -830,10 +844,12 @@ mod tests {
                 wire::write_frame(&mut stream, &reply, &[]).unwrap();
             }
         });
-        for state in ["refused", "unknown", "unknown"] {
+        for (state, older) in [("refused", false), ("unknown", false), ("unknown", true)] {
             let listing = listed(dir.path());
             assert_eq!(listing["servers"][0]["state"], state, "{listing}");
-            assert!(listing.get("unavailable").is_none(), "{listing}");
+            assert_eq!(listing["servers"][1]["state"], "unknown", "{listing}");
+            let why = listing["unavailable"].as_str();
+            assert_eq!(why.is_some_and(|why| why.contains("older")), older);
             assert!(!listing.to_string().contains("hunter2"), "{listing}");
         }
     }

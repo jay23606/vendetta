@@ -296,6 +296,7 @@ fn owned(
                     .as_str()
                     .context("remove_mcp names the server")?;
                 service.remove_mcp(name)?;
+                gateway.forget(name);
                 if let Err(error) = gateway.vault.declare(&super::references(&service.view())) {
                     eprintln!("vendetta-tools: declaring the servers' references: {error}");
                 }
@@ -356,7 +357,7 @@ fn owned(
                     request["state"].as_str().unwrap_or_default(),
                     &gateway.tokens,
                 )?;
-                gateway.signed_in(&name);
+                gateway.forget(&name);
                 Ok((
                     json!({"entry": service.set_oauth(&name, true)?}),
                     Vec::new(),
