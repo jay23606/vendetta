@@ -18,6 +18,7 @@ use std::{
     time::Duration,
 };
 use vendetta_people::people::remote::{Bounds, Wrapping};
+use vendetta_protocol::reach::{Asker, Reach, reach};
 use vendetta_protocol::{Event, worker_identity, worker_key};
 
 /// The listings a worker may ask the fleet's of.
@@ -75,6 +76,8 @@ const KEY_ARGS: &[&str] = &[
     "manager",
     "managers",
     "members",
+    "previous",
+    "current",
 ];
 
 struct Session {
@@ -400,18 +403,9 @@ enum CallerPolicy {
 }
 
 fn call_policy(method: &str) -> CallerPolicy {
-    match method {
-        "read_agent_file"
-        | "read_agent_file_image"
-        | "read_agent_tool"
-        | "stage_agent_file"
-        | "answer_agent_approval"
-        | "answer_agent_dialog"
-        | "set_agent_choice"
-        | "screen"
-        | "resume_agent"
-        | "quiet_schedule"
-        | "service_call" => CallerPolicy::OwnerWorkerOnly,
+    match reach(method) {
+        Some(Reach::Agent(_, Asker::Owner | Asker::OwnerOrWorker)) => CallerPolicy::OwnerWorkerOnly,
+        _ if matches!(method, "quiet_schedule" | "service_call") => CallerPolicy::OwnerWorkerOnly,
         _ => CallerPolicy::AnyWorker,
     }
 }
