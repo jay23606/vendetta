@@ -70,6 +70,9 @@ over 120 times at once waits for the rest, two a second.
 `provisioned_host`; a refused change to teams, mutes, order, or pins starts `shared_refused`.
 Manage the fleet from one of your own workers.
 
+A made host is told every project's name, git address, checkout paths, default place, and workflow
+names, and your other workers' names, ids, systems, and tags.
+
 ## Manage them
 
 | Command | Does |

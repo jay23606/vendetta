@@ -1,7 +1,7 @@
 ---
 title: "Hosts"
 description: "A worker joined to a coordinator can make more hosts as VMs on its own machine."
-lastUpdated: 2026-12-24
+lastUpdated: 2026-12-25
 lead: false
 ---
 
@@ -76,6 +76,9 @@ over 120 times at once waits for the rest, two a second.
 `vendetta` on the host itself has the same limits, for you too. Refused calls start
 `provisioned_host`; a refused change to teams, mutes, order, or pins starts `shared_refused`.
 Manage the fleet from one of your own workers.
+
+A made host is told every project's name, git address, checkout paths, default place, and workflow
+names, and your other workers' names, ids, systems, and tags.
 
 ## Manage them
 
