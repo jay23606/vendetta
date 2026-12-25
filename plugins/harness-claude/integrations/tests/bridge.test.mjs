@@ -2169,6 +2169,132 @@ test('a prompt that must find Claude idle is refused while another enters', asyn
   assert.deepEqual((await $.held.get()).value, []);
 });
 
+test('a prompt held while another enters joins the turn that one starts, ahead of any sent later', { timeout: 4000 }, async () => {
+  const harness = await nativeHookHarness();
+  try {
+    const submitted = [];
+    harness.$.prompt.submit = async ({ text }) => { submitted.push(text); return { text }; };
+    const other = await entering(harness);
+    harness.poll({ id: commandId, session_id: 'session', op: 'submit', text: 'Done' });
+    await harness.settled.promise;
+    // Claude tells of the turn just before the prompt that starts it is in.
+    const started = harness.invoke('turn.start', { turnId: 'turn', text: 'a task ended' }, async () => ({ turnId: 'turn' }));
+    await other.enter({ text: 'a task ended' });
+    await started;
+    await settle();
+    assert.deepEqual(submitted, []);
+    assert.deepEqual(harness.store.get('held').value.map(({ text }) => text), ['Done']);
+    await harness.invoke('turn.complete', { turnId: 'turn', reason: 'end_turn', isAborted: false }, async () => ({ text: '' }));
+    await settle();
+    assert.deepEqual(submitted, ['Done']);
+  } finally { await harness.close(); }
+});
+
+test('a turn that ends while another prompt enters leaves Claude working: what needs it idle is refused', { timeout: 4000 }, async () => {
+  const harness = await nativeHookHarness();
+  try {
+    await harness.invoke('turn.start', { turnId: 'turn', text: 'first' }, async () => ({ turnId: 'turn' }));
+    const other = await entering(harness);
+    await harness.invoke('turn.complete', { turnId: 'turn', reason: 'end_turn', isAborted: false }, async () => ({ text: '' }));
+    assert.equal(harness.states.at(-1).state, 'running');
+    harness.poll({ id: commandId, session_id: 'session', op: 'submit', text: 'scheduled', require_idle: true });
+    assert.equal((await harness.settled.promise).status, 'rejected');
+    // Refused with no turn to come, that prompt leaves Claude idle.
+    await other.enter({ drop: 'refused' });
+    await settle();
+    assert.equal(harness.states.at(-1).state, 'idle');
+  } finally { await harness.close(); }
+});
+
+test('a command that must find Claude idle is refused once a prompt enters while it is looked up', async () => {
+  const { bridge, $, calls } = fixture();
+  $.held = heldStore();
+  bridge.covered = async () => false;
+  const listed = deferred();
+  const ran = [];
+  $.command = { list: () => listed.promise, run: async ({ command }) => { ran.push(command); return {}; } };
+  const sent = bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: '/compact', require_idle: true }, bridge.socket);
+  await settle();
+  bridge.activePrompts++; bridge.state = 'running';
+  listed.resolve([{ name: 'compact' }]);
+  await sent;
+  assert.equal(calls.find(call => call.url.endsWith('/settle')).body.status, 'rejected');
+  assert.deepEqual(ran, []);
+  assert.deepEqual((await $.held.get()).value, []);
+});
+
+test('a command never overtakes the prompt held ahead of it as that one is taken', { timeout: 4000 }, async () => {
+  const harness = await nativeHookHarness();
+  const events = [];
+  try {
+    harness.$.prompt.submit = async ({ text }) => { events.push(text); return { text }; };
+    const listed = deferred();
+    harness.$.command = { list: () => listed.promise, run: async ({ command }) => { events.push(`/${command}`); return { text: '' }; } };
+    const other = await entering(harness);
+    harness.poll({ id: '1'.repeat(32), session_id: 'session', op: 'submit', text: 'first' });
+    await harness.settled.promise; await settle();
+    harness.poll({ id: '2'.repeat(32), session_id: 'session', op: 'submit', text: '/compact' });
+    await settle(); await settle();
+    void other.enter({ drop: 'refused' });
+    listed.resolve([{ name: 'compact' }]);
+    for (let i = 0; i < 6; i++) await settle();
+    assert.deepEqual(events, ['first', '/compact']);
+  } finally { await harness.close(); }
+});
+
+test('a prompt held as the ones before it are taken is held all the same, and goes after them', { timeout: 4000 }, async () => {
+  const harness = await nativeHookHarness();
+  const submitted = [];
+  try {
+    harness.$.prompt.submit = async ({ text }) => { submitted.push(text); return { text }; };
+    const other = await entering(harness);
+    harness.poll({ id: '1'.repeat(32), session_id: 'session', op: 'submit', text: 'first' });
+    await harness.settled.promise; await settle();
+    const get = harness.$.state.get;
+    const gate = deferred();
+    let reads = 0;
+    harness.$.state.get = async ref => { const read = await get(ref); if (ref.key === 'held' && ++reads === 1) await gate.promise; return read; };
+    harness.poll({ id: '2'.repeat(32), session_id: 'session', op: 'submit', text: 'second' });
+    await settle(); await settle();
+    void other.enter({ drop: 'refused' });
+    for (let i = 0; i < 4; i++) await settle();
+    gate.resolve();
+    for (let i = 0; i < 4; i++) await settle();
+    assert.deepEqual(harness.settles.map(({ status }) => status), ['accepted', 'accepted']);
+    assert.deepEqual(submitted, ['first', 'second']);
+  } finally { await harness.close(); }
+});
+
+test('a prompt that ends entering as the session gets its name strands nothing', { timeout: 4000 }, async () => {
+  // At every step after the naming looked whether it may send.
+  for (let gap = 0; gap < 12; gap++) {
+    const { bridge, $ } = fixture();
+    const submitted = [];
+    $.held = heldStore();
+    $.prompt.submit = async ({ text }) => { submitted.push(text); return { text }; };
+    $.session.turns = async () => 0;
+    $.model = { complete: async () => ({ isAnswered: true, text: 'Title' }) };
+    $.command = { run: async () => { bridge.activePrompts++; bridge.state = 'running'; return {}; } };
+    const flush = bridge.flushHeld.bind(bridge);
+    let first = true;
+    bridge.flushHeld = api => {
+      const flushed = flush(api);
+      if (first) {
+        first = false;
+        void (async () => {
+          for (let i = 0; i < gap; i++) await null;
+          bridge.activePrompts--;
+          if (!bridge.naming) void bridge.flushHeld(api);
+        })();
+      }
+      return flushed;
+    };
+    await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: 'Done' }, bridge.socket);
+    for (let i = 0; i < 4; i++) await settle();
+    assert.deepEqual(submitted, ['Done'], `gap ${gap}`);
+  }
+});
+
 test('held prompts Claude refuses as the turn ends, as after Escape, are dropped, never sent again', { timeout: 2000 }, async () => {
   const harness = await nativeHookHarness();
   try {

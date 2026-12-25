@@ -516,6 +516,8 @@ export class NativeBridge {
     this.epoch = 0;
     this.activity = 0;
     this.activePrompts = 0;
+    /** Held prompts being taken from the session's, to go to Claude. */
+    this.taking = null;
     this.state = 'unknown';
     this.tools = new Map();
     this.asks = new Map();
@@ -977,8 +979,10 @@ export class NativeBridge {
     if (this.dialog) return 'input';
     // The main loop's own state: the worker reads a turn that ended while
     // background work it waits on runs as working (`background`). One of them
-    // waking it later starts an ordinary new turn.
-    return this.state;
+    // waking it later starts an ordinary new turn. A prompt still entering as
+    // the turn before it ends may start one: not idle. The Mod's own (`pending`)
+    // takes nothing until it settles.
+    return this.state === 'idle' && this.activePrompts > 0 && !this.pending ? 'running' : this.state;
   }
   loopEnded(agentId) {
     if (agentId !== undefined) this.agentApproved.delete(agentId);
@@ -1330,6 +1334,13 @@ export class NativeBridge {
     const local = named && localCommand(named.name, named.args);
     if (local === 'refuse') return this.settle(api, command, 'rejected', socket, undefined, refusal(named.name));
     if (local === 'answer') return this.answerLocally(api, command, socket, named.name);
+    // Held prompts on their way to Claude go first; every guard again after them.
+    if (this.taking) {
+      this.pending = command;
+      await this.taking;
+      if (this.pending === command) this.pending = null;
+      return this.dispatch(api, command, socket);
+    }
     if (this.command || this.flushing) return this.hold(api, command, socket);
     // A panel or dialog someone opened in Claude's terminal holds its keys,
     // and Claude would keep the prompt queued behind it: told as a dialog,
@@ -1530,9 +1541,11 @@ export class NativeBridge {
       // Claude leaves /reload-plugins out of the list mods read, yet runs it:
       // Vendetta reloads the plugin of what the admin shares.
       const known = name === 'reload-plugins' || (await api.command.list()).some(entry => entry.name === name);
+      if (this.taking) await this.taking;
       if (known && this.pending === command && command.session_id === this.session && !this.suspended) {
         if (this.command || this.holds()) {
           this.pending = null;
+          if (command.require_idle) return this.settle(api, command, 'rejected', socket);
           await this.hold(api, command, socket);
           return;
         }
@@ -1728,8 +1741,10 @@ export class NativeBridge {
     this.pending = command;
     let status = 'rejected';
     try {
-      const { value = [], version } = await api.held.get();
-      if (value.length < MAX_HELD) {
+      // Again when others were taken meanwhile: a write not set changed nothing.
+      for (let attempt = 0; attempt < 4 && status === 'rejected'; attempt++) {
+        const { value = [], version } = await api.held.get();
+        if (value.length >= MAX_HELD) break;
         status = 'uncertain';
         status = (await api.held.set([...value, { id: command.id, text: command.text }], version)).isSet ? 'accepted' : 'rejected';
       }
@@ -1804,7 +1819,10 @@ export class NativeBridge {
       behind = at > 0;
       return at < 0 || (at === 0 ? i === 0 : i < at);
     };
-    const prompts = await this.takeHeld(api, first).catch(() => []);
+    const taking = this.takeHeld(api, first).catch(() => []);
+    this.taking = taking;
+    const prompts = await taking;
+    if (this.taking === taking) this.taking = null;
     if (!prompts.length) return;
     const slash = slashCommand(prompts[0].text);
     if (!slash) return this.flushPrompts(api, prompts, behind);
@@ -1852,7 +1870,9 @@ export class NativeBridge {
         if (title && epoch === this.epoch && this.renamed !== this.session && await api.session.turns() === turns)
           await api.command.run({ command: 'rename', args: title });
       } catch { /* Integration failures never break native input. */ }
-      // A turn typed meanwhile takes the held prompts, as it does any.
+      // A turn typed meanwhile takes the held prompts, as it does any; a prompt
+      // entering sends them, now that the name is given.
+      this.naming = false;
       if (this.currentTurn === null) await this.flushHeld(api);
     } finally { this.naming = false; }
   }

@@ -180,7 +180,8 @@ export const register = on => {
       return result;
     } catch (error) { bridge.activity++; bridge.state = 'unknown'; void bridge.publish(api); throw error; }
     // What was sent meanwhile is held: it goes now, unless a turn took it over or
-    // the session is still being named from it.
+    // the session is still being named from it. Never awaited: Claude takes no
+    // prompt of the Mod's until this hook is over.
     finally {
       bridge.activePrompts--;
       if (!bridge.naming) void bridge.flushHeld(api);
@@ -203,6 +204,9 @@ export const register = on => {
     bridge.limit = null;
     bridge.authFailed = false;
     bridge.state = 'running';
+    // Before any wait: the prompt that starts it may be in meanwhile, and what
+    // was held behind that one is this turn's.
+    bridge.currentTurn = e.turnId;
     await bind(api);
     await bridge.readMode(api);
     turn = e.turnId;
