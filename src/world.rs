@@ -35,6 +35,7 @@ pub(crate) mod sandbox;
 mod sandbox_agents;
 mod sandbox_declared_recreate;
 mod sandbox_host_agents;
+mod sandbox_host_calls;
 mod sandbox_link;
 mod sandbox_project_file;
 mod sandbox_reach;
