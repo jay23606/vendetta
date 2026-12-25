@@ -1098,9 +1098,11 @@ Inside a sandbox, `plugin_call` for a plugin its worker does not run, such as `v
 diff`'s, waits for the host (100 s): the sandbox's worker publishes `host_call {call}`
 (topic `host_calls`), with the caller's work tree `top` and `branch` as its own git reads
 them, and the host's link reads it with `host_take {call}` and answers with `host_reply
-{call, result?, error?}`; with `host_calls {}`, `{calls}` the ones no host took, which a link
-asks once subscribed and after a `resync`, so a call announced while no link heard it is still
-answered. All three are only for the host's link. The host asks its own plugin
+{call, result?, error?}`, refused when nobody waits for it; with `host_calls {}`, `{calls, taken}`
+the ones no host took and the ones taken and not answered, which a link asks once subscribed and
+after a `resync`: a call announced while no link heard it is still answered, and the host stops
+its work for one in neither, but a save. A call's number is random, so one from before the
+sandbox's worker restarted is unknown to it. All three are only for the host's link. The host asks its own plugin
 with the caller's key wrapped as this sandbox's, `sandbox` its name, and `cwd` and `top`
 only inside its clone; a call from no agent is refused. Shipped plugins with commands for
 sandboxes register them inside one though no such plugin runs there. The sandbox's worker asks the same way
