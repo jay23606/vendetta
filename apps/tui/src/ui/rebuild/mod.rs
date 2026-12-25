@@ -1,9 +1,11 @@
 //! Rebuilding the tree's rows and the history from what the worker lists.
 
+mod ended;
 mod history;
 mod sessions;
 mod teams;
 
+pub(super) use ended::ENDED_ROW;
 pub(super) use teams::{Anchor, BENEATH, TeamFold, load_folded_teams};
 
 use super::*;
@@ -57,6 +59,7 @@ impl App {
             masters,
             hostless_projects,
             archives,
+            ended,
             crons,
             hostless,
             sessions,
@@ -365,6 +368,10 @@ impl App {
                         }
                     }
                 }
+            }
+            // After its tabs: the chats only the apps still list.
+            for chat in ended.get(&session).into_iter().flatten() {
+                rows.push(self.ended_row(&session, chat));
             }
             let label = rows[first - 1].label.clone();
             for file in self.teams.files.iter().filter(|file| file.project == label) {

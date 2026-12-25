@@ -139,6 +139,7 @@ pub fn run(
                     app.open_plugin_page(&plugin, &page, &terminals);
                 }
             }
+            app.forget_deleted_chats();
             if let Some(ranges) = icons_checked.as_ref().and_then(|r| r.try_recv().ok())
                 && ranges != app.icons.ranges()
             {

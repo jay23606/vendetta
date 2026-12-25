@@ -269,6 +269,8 @@ struct App {
     server: String,
     history: Vec<vendetta_protocol::history::Entry>,
     deleted_history: HashSet<(String, String, u32, String)>,
+    /// Their conversations, which the apps may still list as ended.
+    deleted_chats: HashSet<String>,
     history_rows: Vec<usize>,
     /// The agent of each row in `history_rows`, by which a rebuild finds the
     /// selected one again.
@@ -407,6 +409,7 @@ impl App {
             server: String::new(),
             history: vec![],
             deleted_history: HashSet::new(),
+            deleted_chats: HashSet::new(),
             history_rows: vec![],
             history_listed: false,
             history_keys: Vec::new(),
@@ -1037,7 +1040,7 @@ impl App {
         }
         counts[STATES.len()] = self
             .beneath(project)
-            .filter(|i| self.rows[*i].archive.is_some())
+            .filter(|i| self.rows[*i].archive.is_some() || self.rows[*i].key.starts_with(ENDED_ROW))
             .count();
         counts
     }
@@ -1225,6 +1228,7 @@ pub(in crate::ui) use lifecycle::{
     project_key, restore, resume_shared, sandbox_deletion, sandbox_entries_exited, target_name,
     topic_kind,
 };
+pub(in crate::ui) use rebuild::ENDED_ROW;
 pub(in crate::ui) use teams::{
     Mark, MarkOutcome, TeamAgent, TeamOutcome, Teams, chooser_choices, file_actions,
 };

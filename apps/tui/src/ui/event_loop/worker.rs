@@ -188,6 +188,7 @@ impl Background {
                                 shares: read.raw.shares.clone(),
                                 pins: read.raw.pins.clone(),
                                 list: read.raw.list.clone(),
+                                chats: read.raw.chats.clone(),
                             });
                             let unplaced = place_agents(&mut panes, &read.listed);
                             Ok((
@@ -373,6 +374,8 @@ struct Replies {
     shares: Option<serde_json::Value>,
     pins: Option<serde_json::Value>,
     list: Option<serde_json::Value>,
+    /// The app plugin's `ended_chats`.
+    chats: Option<serde_json::Value>,
 }
 
 impl WorkerRead {
@@ -387,6 +390,7 @@ impl WorkerRead {
             shares,
             pins,
             list,
+            chats,
         } = raw.clone();
         let (mut listed, mut recorded) = (agents, entries);
         let mut sandboxes = crate::sandboxes_ui::assign(&mut listed);
@@ -407,6 +411,9 @@ impl WorkerRead {
             Some(Ok(listed)) => teams.files = listed,
             Some(Err(error)) => teams.files_error = Some(error),
             None => {}
+        }
+        if let Some(mut reply) = chats {
+            teams.ended = serde_json::from_value(reply["chats"].take()).unwrap_or_default();
         }
         if let Some(reply) = &pins {
             teams.order.read_pins(reply);
@@ -464,6 +471,9 @@ pub(super) struct Snapshot {
     pins: Option<serde_json::Value>,
     #[serde(default)]
     list: Option<serde_json::Value>,
+    /// `ended_chats`, so the first draw lists them.
+    #[serde(default)]
+    chats: Option<serde_json::Value>,
 }
 
 impl Snapshot {
@@ -507,6 +517,7 @@ impl Snapshot {
             shares: self.shares.clone(),
             pins: self.pins.clone(),
             list: self.list.clone(),
+            chats: self.chats.clone(),
         })
     }
 }
@@ -530,6 +541,7 @@ fn read_worker(
     let mut raw = Replies::default();
     let mut files_error: Option<String> = None;
     let mut read_at: Option<Instant> = None;
+    let mut chats_at: Option<Instant> = None;
     // Until the worker lists them, the history and the rest the tree drew from
     // its snapshot stay: the agents go out first, and with nothing else they
     // emptied the history, keys pressed meanwhile finding no rows.
@@ -543,6 +555,7 @@ fn read_worker(
         raw.sandboxes = snapshot.sandboxes;
         raw.pins = snapshot.pins;
         raw.list = snapshot.list;
+        raw.chats = snapshot.chats;
     }
     // Tests hold the first read back to see what draws before it.
     if let Some(delay) = std::env::var("VENDETTA_TEST_CHOOSER_READ_MS")
@@ -680,6 +693,25 @@ fn read_worker(
                     }
                 }
                 publish(&raw, &files_error);
+                // The exited chats the apps list, past what the history holds.
+                // They change seldom, so at most every 10 s. No app plugin lists
+                // none; one that cannot say yet keeps the last.
+                if chats_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(10)) {
+                    let listing = connection.call(
+                        "service_call",
+                        serde_json::json!({"service": "app", "method": vendetta_protocol::services::ENDED_CHATS}),
+                    );
+                    let chats = match listing {
+                        Ok(listing) => Some(listing),
+                        Err(error) if format!("{error:#}").contains("service_unknown") => None,
+                        Err(_) => raw.chats.clone(),
+                    };
+                    if raw.chats != chats {
+                        raw.chats = chats;
+                        publish(&raw, &files_error);
+                    }
+                    chats_at = Some(Instant::now());
+                }
                 read_at = Some(Instant::now());
             }
             Ok(())
@@ -757,5 +789,138 @@ fn announce(
                 Err(_) => break,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::flow_tests::Flow;
+    use crate::ui::tests::{archived, rendered, tree};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    /// The chooser lists the exited chats the apps do: one the history no
+    /// longer holds, and one recorded under another tmux server, as after a
+    /// reboot of another worker.
+    #[test]
+    fn exited_chats_the_apps_list_show_under_their_project_and_open() {
+        let flow = Flow::new();
+        let mut elsewhere = archived(&crate::terminal::tests::panes()[0]);
+        elsewhere.server = "/private/tmp/other-server,1,1".into();
+        elsewhere.project = vendetta_protocol::CHATS.into();
+        elsewhere.title = "On another machine".into();
+        let mut listed = serde_json::to_value(&elsewhere).unwrap();
+        listed["exited"] = json!(true);
+        flow.worker
+            .reply("list_history", json!({"entries": [listed]}));
+        let aged = "vendetta:conversation:v1/6:claude/4:aged";
+        let lone = "vendetta:conversation:v1/6:claude/4:lone";
+        flow.worker.reply(
+            "service_call",
+            json!({"chats": [
+                {"conversation_key": elsewhere.conversation(), "title": "On another machine",
+                 "project": "Chats", "provider": "codex", "worker": "mac"},
+                {"conversation_key": aged, "title": "From last month",
+                 "project": "Chats", "provider": "claude"},
+                {"conversation_key": lone, "title": "Only the apps hold it",
+                 "project": "lab", "provider": "claude"},
+            ]}),
+        );
+        let state = Arc::new(std::sync::Mutex::new(None::<WorkerRead>));
+        let (read, reads) = mpsc::sync_channel(1);
+        let (terminals, published) = (flow.terminals.clone(), state.clone());
+        std::thread::spawn(move || {
+            read_worker(
+                &terminals,
+                &crate::config::History::default(),
+                &published,
+                &read,
+                &std::sync::atomic::AtomicBool::new(false),
+                Duration::from_millis(20),
+            )
+        });
+        let worker = loop {
+            reads
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the worker is read");
+            if let Some(worker) = state.lock().unwrap().clone()
+                && worker.history_listed
+                && !worker.teams.ended.is_empty()
+            {
+                break worker;
+            }
+        };
+        assert_eq!(
+            flow.worker.calls_of("service_call")[0],
+            json!({"service": "app", "method": "ended_chats"})
+        );
+
+        let mut app = App::new(crate::config::Config {
+            view: crate::config::View::All,
+            icons: crate::config::Icons::Text,
+            ..tree()
+        });
+        app.server = "/tmp/vendetta-test,100,1000".into();
+        app.teams = worker.teams;
+        app.refresh_history(worker.history, false);
+        let labels = |app: &App| {
+            app.rows
+                .iter()
+                .map(|row| row.label.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            labels(&app),
+            [
+                "Chats",
+                "On another machine",
+                "From last month",
+                "lab",
+                "Only the apps hold it"
+            ]
+        );
+        let screen = rendered(&mut app, 120, 30);
+        assert!(screen.contains("From last month (exited)"), "{screen}");
+
+        // Enter on one only the apps still hold opens its chat.
+        app.chats = Some(crate::chat::ChatView::detached(&[]));
+        app.selected = 2;
+        assert!(
+            app.open_selected(&flow.terminals).is_none(),
+            "{}",
+            app.error
+        );
+        assert!(app.chats_shown);
+        let wanted = app.chats.as_ref().unwrap().model.wanted.as_ref();
+        assert_eq!(
+            wanted.map(|(names, _)| names),
+            Some(&app.chats.as_ref().unwrap().names(aged))
+        );
+
+        // Its header has no folder to open a shell in, and says so.
+        app.chats_shown = false;
+        app.selected = 3;
+        assert!(app.open_selected(&flow.terminals).is_none());
+        assert!(app.error.starts_with("lab has no session"), "{}", app.error);
+
+        // Deleted in Chats or on another device, its row goes at once.
+        let mut frames = crate::chat::tests::fixture("sync.json")[..1].to_vec();
+        frames[0]["topics"][1]["fleet_key"] =
+            json!(vendetta_protocol::reference::place_hash(aged, None));
+        let id = frames[0]["topics"][1]["id"].clone();
+        let seq = frames[0]["seq"].as_u64().unwrap() + 1;
+        frames.push(json!({"type": "topic_deleted", "seq": seq, "topic": id}));
+        app.chats = Some(crate::chat::ChatView::detached(&frames));
+        app.forget_deleted_chats();
+        assert!(
+            !labels(&app).contains(&"From last month".to_owned()),
+            "{:?}",
+            labels(&app)
+        );
+
+        app.hide_exited = true;
+        app.rebuild();
+        assert!(labels(&app).is_empty(), "{:?}", labels(&app));
     }
 }

@@ -415,6 +415,11 @@ impl ChatView {
         }
     }
 
+    /// The chats deleted since last asked.
+    pub(crate) fn take_deleted(&mut self) -> Vec<ChatName> {
+        std::mem::take(&mut self.model.deleted)
+    }
+
     /// Takes what the link reported and writes what the model asked to send;
     /// true when something changed to draw.
     pub(crate) fn poll(&mut self) -> bool {
@@ -448,7 +453,10 @@ impl ChatView {
                 settings.live_diffs = self.show_live_diffs;
                 let own_worker = settings.own_worker.clone().or(self.model.own_worker.take());
                 let session = Session::start(settings, self.wake.clone());
+                // A chat asked for while the link was being planned.
+                let wanted = self.model.wanted.take();
                 self.model = Model::new(Some(session.resume.clone()));
+                self.model.wanted = wanted;
                 self.model.own_worker = own_worker;
                 self.start = Start::Live(session);
                 changed.link = true;
