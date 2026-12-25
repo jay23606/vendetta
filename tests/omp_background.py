@@ -6,16 +6,18 @@ After cargo build --profile itest --locked:
 An owned worker with an owned tmux host runs real omp with an isolated configuration, the
 Vendetta extension, and an owned loopback model. The model has omp start a web server of its
 own in the background and ends the turn: once the server has listened a while, the agent is
-ready, with nothing counted as background work. It stays so across a worker restart, as after
-a deploy. Then the model has omp start a job whose process four levels below omp listens on
+ready, with nothing counted as background work. The worker restarts right then, as in a deploy,
+before the finished alert goes out: the next one tells it, once. The server then stops listening
+for a while, as in a rebuild: the agent works meanwhile, and its turn's end is not told again. Then the model has omp start a job whose process four levels below omp listens on
 TCP, as a test run's worker does: that is work, and the agent reads running, one job, past the
 time a server takes to be judged one. The job's end leaves it ready with its server still
-running, and Delete takes it as it does any ready agent.
+running and one more alert, and Delete takes it as it does any ready agent.
 """
 import argparse
 import contextlib
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -46,6 +48,47 @@ if depth > 1:
 s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen()
 open(listens, 'w').close()
 any(os.path.exists(gate) or time.sleep(0.1) for _ in range(900))
+"""
+
+# Listens on one port, but while `pause` exists.
+SERVE = """
+import os, socket, sys, time
+port, pause, number = sys.argv[1], sys.argv[2], 0
+while True:
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(('127.0.0.1', number)); s.listen(8)
+    number = s.getsockname()[1]
+    with open(port + '.new', 'w') as file: file.write(str(number))
+    os.rename(port + '.new', port)
+    while not os.path.exists(pause): time.sleep(.1)
+    s.close()
+    while os.path.exists(pause): time.sleep(.1)
+"""
+# A plugin that writes each event of the activity feed, and where it went, to a file.
+FEED = """
+import json, os, socket, sys, threading
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
+log = open(sys.argv[1], 'a', buffering=1)
+control = socket.socket(socket.AF_UNIX); control.connect(os.environ['VENDETTA_CONTROL_SOCKET'])
+stream, calls, events = control.makefile(), 0, []
+def call(method, params):
+    global calls
+    calls += 1
+    control.sendall((json.dumps({'type': 'request', 'id': calls, 'method': method, 'params': params}) + '\\n').encode())
+    while True:
+        frame = json.loads(stream.readline())
+        if frame.get('type') == 'event': events.append(frame['event'])
+        elif frame.get('id') == calls: return frame['result']
+call('hello', {'plugin': 'feed', 'protocol': 1})
+call('report_health', {'state': 'running'})
+call('subscribe', {'topics': ['activity']})
+after = 0
+while True:
+    answer = call('activity', {'after': after})
+    after = answer['seq']
+    for entry in answer['events']: log.write(json.dumps(entry) + '\\n')
+    while not events: events.append(json.loads(stream.readline())['event'])
+    events.clear()
 """
 
 
@@ -97,8 +140,9 @@ def main():
         script, listens, gate = root / 'job.py', root / 'job.listens', root / 'job.gate'
         script.write_text(JOB)
         port = root / 'server.port'
-        serve = (f'python3 -c "import http.server as h; s = h.HTTPServer((\'127.0.0.1\', 0), h.SimpleHTTPRequestHandler); '
-                 f'open(\'{port}\', \'w\').write(str(s.server_port)); s.serve_forever()"')
+        served, pause = root / 'serve.py', root / 'server.pause'
+        served.write_text(SERVE)
+        serve = f'python3 {served} {port} {pause}'
         job = f'python3 {script} 4 {listens} {gate}'
 
         def reply(request):
@@ -155,8 +199,12 @@ def main():
                    PATH=f'{root / "bin"}:{env["PATH"]}')
         tmux_socket = str(root / 'tmux.sock')
         config = root / 'config.toml'
-        config.write_text(f'[plugins.terminal-tmux]\nsocket = {json.dumps(tmux_socket)}\n')
-        env['VENDETTA_CONFIG'] = str(config)
+        feed, fed = root / 'feed.py', root / 'feed.log'
+        feed.write_text(FEED)
+        config.write_text(f'[plugins.terminal-tmux]\nsocket = {json.dumps(tmux_socket)}\n'
+                          f'[plugins.feed]\ncommand = {json.dumps([sys.executable, str(feed), str(fed)])}\n')
+        # The alert repeat window out of the way: an end told again is told, however soon.
+        env.update(VENDETTA_CONFIG=str(config), VENDETTA_TEST_ALERT_REPEAT_MS='100')
 
         def tmux(*arguments):
             return subprocess.run(['tmux', '-f', '/dev/null', '-S', tmux_socket, *arguments],
@@ -183,7 +231,7 @@ def main():
             def stays(read, what):
                 until = time.monotonic() + SETTLE_S
                 while time.monotonic() < until:
-                    assert read(), f'{what}, it read {agent()}\n{screen()}'
+                    assert read(), f'{what() if callable(what) else what}, it read {agent()}\n{screen()}'
                     time.sleep(.2)  # sleep-ok: the state holds throughout a window
 
             def ask(prompt):
@@ -194,24 +242,52 @@ def main():
                 with unix.socket() as probe:
                     return probe.connect_ex(('127.0.0.1', int(port.read_text()))) == 0
 
+            def finished():
+                """The finished alerts the owner got: when each turn ended."""
+                entries = [json.loads(line) for line in fed.read_text().splitlines()] if fed.exists() else []
+                return [e['at_ms'] for e in entries if e['kind'] == 'finished' and e['route']['owner']]
+
+            def told(count, state=ready):
+                return state() and len(finished()) == count
+
             wait(ready, lambda: f'omp never became ready for Vendetta: {agent()}\n{screen()}', timeout=60)
             ask(SERVE_PROMPT)
             wait(lambda: SERVED in screen() and port.exists() and port.read_text(),
                  lambda: f'omp did not leave its server running:\n{screen()}', timeout=60)
             wait(ready, lambda: f'Only its server left, the agent stayed working: {agent()}\n{screen()}', timeout=SETTLE_S + 6)
-            stays(ready, 'With only its server running')
             assert listening(), 'The server ended'
             assert not agent().get('background'), agent()
+            state = root / 'state/vendetta'
+            wait((state / 'background-servers.json').exists, 'The server was not kept')
 
-            # A deploy: the next worker knows the server for one.
+            # A deploy before the alert went out: the next worker knows the server for one, and tells it.
+            assert not finished(), f'Told already, too soon for this test: {finished()}'
             control.close()
             control = None
             subprocess.run([str(binary), '--socket', tmux_socket, '--config', str(config), 'notify', 'stop'],
                            env=env, capture_output=True, timeout=45)
             process.wait(timeout=30)
+            assert not finished(), 'The last worker told it: the restart came too late to test'
             process, control = start()
             wait(agent, 'The next worker never listed omp', timeout=30)
-            stays(ready, 'After a worker restart, with only its server running')
+            wait(finished, lambda: f'The restart lost the finished alert: {agent()}', timeout=20)
+            stays(lambda: told(1), lambda: f'After a worker restart, with finished alerts {finished()}')
+
+            # A command's words, which omp names its jobs by, are in no file.
+            kept = [state / f'omp-{agent()["pid"]}.json', *(state / 'history').glob('hook-omp-*.json')]
+            ids = [work['id'] for path in kept for entry in json.loads(f'[{path.read_text()}]')
+                   for record in (entry if isinstance(entry, list) else [entry]) for work in record.get('background') or []]
+            ids += [shell[-1] for shell in json.loads((state / 'background-servers.json').read_text())]
+            assert len(ids) >= 3 and all(re.fullmatch('[0-9a-f]{32,64}', name) for name in ids), ids
+
+            # A rebuild: work while it does not listen, and no turn's end once it does.
+            pause.touch()
+            wait(lambda: told(1, lambda: agent()['state'] == 'running'),
+                 lambda: f'Its server not listening, the agent read {agent()}', timeout=SETTLE_S + 6)
+            pause.unlink()
+            wait(ready, lambda: f'Its server back, the agent stayed working: {agent()}', timeout=SETTLE_S + 6)
+            stays(lambda: told(1), lambda: f'Its server back, with finished alerts {finished()}')
+            assert listening(), 'The server ended'
 
             # A job is work, though a process deep inside it listens.
             ask(JOB_PROMPT)
@@ -226,14 +302,17 @@ def main():
             since = agent()['background']['since_ms']
             stays(working, 'With its job running')
             assert agent()['background']['since_ms'] == since, agent()
+            assert len(finished()) == 1, f'Told of a turn whose job runs: {finished()}'
             gate.touch()
             wait(lambda: ENDED in screen(), lambda: f'omp did not report the job\'s end:\n{screen()}', timeout=60)
             wait(ready, lambda: f'Its job over, the agent stayed working: {agent()}\n{screen()}', timeout=30)
+            wait(lambda: told(2), lambda: f'Its job over, the finished alerts were {finished()}', timeout=20)
+            stays(lambda: told(2), lambda: f'Its job over, with finished alerts {finished()}')
             assert listening(), 'The server ended'
 
             deleted = control.call('delete_agent', {'agent': agent()['conversation_key']})
             wait(lambda: agent() is None, lambda: f'Delete did not end it: {deleted} {agent()}', timeout=60)
-            print('PASS real omp with only a server in the background is ready, across a worker restart too; a job keeps it working')
+            print('PASS real omp with only a server in the background is ready, told once across a restart and a rebuild; a job keeps it working')
         finally:
             gate.touch()
             if control is not None:

@@ -626,9 +626,12 @@ impl Router<'_> {
             // With background work running, the turn woken when it ends is
             // another that alerts.
             if quiet && happened.background == 0 {
-                awaiting
-                    .quiet_ended
-                    .push((held_by(&happened.key), happened.updated_ms));
+                let ended = (
+                    happened.process,
+                    held_by(&happened.key),
+                    happened.updated_ms,
+                );
+                awaiting.quiet_ended.push(ended);
             }
             return !quiet;
         }

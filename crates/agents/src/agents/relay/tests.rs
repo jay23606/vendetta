@@ -678,3 +678,25 @@ fn every_line_of_a_members_text_is_quoted_whatever_ends_it() {
         }
     }
 }
+
+#[test]
+fn a_turn_said_again_replaces_no_earlier_one() {
+    let turn = |at_ms: i64, text: &str| Event {
+        at_ms,
+        ..event(Kind::Finished, "Web", text)
+    };
+    assert!(same_turn(&turn(1, "Done."), &turn(1, "")));
+    assert!(!same_turn(&turn(1, "Done."), &turn(9, "Merged.")));
+    let asked = event(Kind::Question, "Web", "Done.");
+    assert!(!same_turn(&event(Kind::Finished, "Web", "Done."), &asked));
+}
+
+#[test]
+fn the_next_worker_knows_what_managers_were_told() {
+    assert!(first_telling("resumed-a", "", "Done."));
+    let kept = [("resumed-b".to_owned(), last_told("resumed-a").unwrap())];
+    assert_eq!(last_told("resumed-b"), None);
+    resume_told(&kept.into());
+    assert!(!first_telling("resumed-b", "", "Done."));
+    assert!(first_telling("resumed-b", "", "Merged."));
+}
