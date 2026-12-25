@@ -22,6 +22,10 @@ use vendetta_protocol::SOCKET_ENV;
 const CONFIG_ENV: &str = "VENDETTA_CONFIG";
 const FIRST_RESTART: Duration = Duration::from_secs(1);
 const LAST_RESTART: Duration = Duration::from_secs(60);
+/// How long one of Vendetta's own harness plugins may run without declaring its harness
+/// before it starts again: twice as long after each time, [`DECLARES_DOUBLED`] times at most.
+const DECLARES: Duration = Duration::from_secs(60);
+const DECLARES_DOUBLED: u32 = 4;
 /// A plugin that stayed up this long starts its backoff over.
 const STABLE: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(100);
@@ -452,6 +456,8 @@ impl Run {
 fn supervise(run: &Run) {
     let mut delay = FIRST_RESTART;
     let mut allow_scope = true;
+    // Its starts in a row that ran out of time to declare.
+    let mut late = 0;
     while !run.stopping() {
         // This run reads the launch as it is now, so any restart asked so far is in it.
         run.restart.store(false, Ordering::Release);
@@ -481,7 +487,15 @@ fn supervise(run: &Run) {
         }
         // After the ask that starts it, so that ask never reads as a later one.
         let spawning = Instant::now();
-        let overdue = || demand::overdue(&launch.name, spawning);
+        // Its declaration was dropped as it ran: a process declares once, as it starts.
+        let dropped = || demand::held(&launch.name).is_some_and(|since| since > spawning);
+        // Another's plugin may declare when it likes, or go on without.
+        let limit = crate::manifest::shipped_manifest(&launch.name)
+            .map(|_| vendetta_protocol::deadline("DECLARES", DECLARES) * 2u32.pow(late));
+        let overdue = || {
+            limit.is_some_and(|limit| spawning.elapsed() >= limit)
+                && demand::held(&launch.name).is_some()
+        };
         match spawn(&launch, supervision, allow_scope) {
             Ok((child, stdin, pid, start, ack, used_scope)) => {
                 {
@@ -508,6 +522,7 @@ fn supervise(run: &Run) {
                         run.stopping()
                             || run.restart.load(Ordering::Acquire)
                             || !runs()
+                            || dropped()
                             || overdue()
                     },
                     || {
@@ -563,7 +578,13 @@ fn supervise(run: &Run) {
             allow_scope = true;
             continue;
         }
-        if overdue() {
+        let dropped = dropped();
+        if dropped || overdue() {
+            late = if dropped {
+                0
+            } else {
+                (late + 1).min(DECLARES_DOUBLED)
+            };
             eprintln!(
                 "Plugin {}: has not declared its harness; restarted",
                 launch.name

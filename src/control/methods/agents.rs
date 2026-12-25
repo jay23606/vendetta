@@ -160,18 +160,23 @@ pub(super) fn placed(
 fn harnesses(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     empty(&arguments)?;
     // A config that does not load now takes nothing from the list.
-    let enabled = vendetta_base::config::load_current()
-        .map(|config| vendetta_plugins::harness_plugin_names(&config.plugins))
+    let (enabled, runs) = vendetta_base::config::load_current()
+        .map(|config| {
+            (
+                vendetta_plugins::harness_plugin_names(&config.plugins),
+                vendetta_plugins::harness_plugins(&config.plugins),
+            )
+        })
         .unwrap_or_default();
     let harnesses = Harnesses::new(vendetta_agents::agents::declared::list());
     let (mut unfound, mut undeclared) = (Vec::new(), Vec::new());
-    for id in enabled
-        .iter()
-        .filter_map(|plugin| ProviderId::new(plugin.strip_prefix("harness-")?).ok())
-    {
+    for plugin in &enabled {
+        let Some(Ok(id)) = plugin.strip_prefix("harness-").map(ProviderId::new) else {
+            continue;
+        };
         if let Some(program) = vendetta_agents::agents::harnesses::unfound(id.as_str()) {
             unfound.push(UnfoundProgram { id, program });
-        } else if harnesses.get(id.as_str()).is_none() {
+        } else if runs.contains(plugin) && harnesses.get(id.as_str()).is_none() {
             undeclared.push(id);
         }
     }

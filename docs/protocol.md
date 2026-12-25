@@ -474,7 +474,7 @@ id no harness has as the id itself with their generic agent icon.
 
 `harnesses {}` answers `{harnesses: [harness], unfound?: [{id, program}],
 undeclared?: [id]}`, in the worker's order (`unfound`: the enabled harnesses, declared or not, whose
-program the worker does not find; `undeclared`: those it finds whose plugin has not declared them):
+program the worker does not find; `undeclared`: those it finds whose plugin is installed and has not declared them):
 
 ```json
 {"id": "claude", "name": "Claude",

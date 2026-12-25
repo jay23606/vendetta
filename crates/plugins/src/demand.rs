@@ -11,9 +11,6 @@ use std::{
 /// How long an on-demand plugin keeps running with nothing asking for it.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
-/// How long a held plugin may run before it is [`release`]d: one that hangs starts again.
-const DECLARES: Duration = Duration::from_secs(60);
-
 /// The password managers whose plugin runs on demand, by the scheme of the
 /// `secrets-SCHEME` service it serves.
 const SECRETS: [(&str, &str); 1] = [("pass", "proton-pass")];
@@ -114,8 +111,7 @@ pub fn demand(name: &str) {
 }
 
 /// The harness plugins `names`, and no other, are wanted until [`release`]d by
-/// declaring themselves: each starts, and starts again whenever it exits or is
-/// [`overdue`].
+/// declaring themselves: each starts, and starts again whenever it exits.
 pub fn hold(names: BTreeSet<String>) {
     let mut held = HELD.lock().unwrap();
     held.retain(|name, _| names.contains(name));
@@ -124,14 +120,9 @@ pub fn hold(names: BTreeSet<String>) {
     }
 }
 
-/// Whether held plugin `name`'s process, started at `started`, will not declare its
-/// harness: it ran before the hold, and a process declares once, as it starts; or it
-/// has run for [`DECLARES`].
-pub(crate) fn overdue(name: &str, started: Instant) -> bool {
-    let held = HELD.lock().unwrap();
-    held.get(name).is_some_and(|since| {
-        *since > started || started.elapsed() >= vendetta_protocol::deadline("DECLARES", DECLARES)
-    })
+/// Since when plugin `name` is held.
+pub(crate) fn held(name: &str) -> Option<Instant> {
+    HELD.lock().unwrap().get(name).copied()
 }
 
 /// Plugin `name` is held no more: it runs [`IDLE`] from now, as after any ask.
@@ -142,7 +133,7 @@ pub fn release(name: &str) {
 
 /// Whether plugin `name` is held, or was asked for within [`IDLE`].
 pub(crate) fn wanted(name: &str) -> bool {
-    if HELD.lock().unwrap().contains_key(name) {
+    if held(name).is_some() {
         return true;
     }
     ASKED

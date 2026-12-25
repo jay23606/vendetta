@@ -556,32 +556,38 @@ fn a_held_plugin_starts_again_until_released() {
 }
 
 #[test]
-fn a_held_plugin_that_hangs_before_declaring_starts_again() {
+fn vendettas_own_held_plugin_gets_longer_to_declare_each_time_and_anothers_is_left_be() {
     // SAFETY: nextest runs each test in its own process.
     unsafe { std::env::set_var("VENDETTA_TEST_DECLARES_MS", "100") };
     unsafe { std::env::set_var("VENDETTA_TEST_PLUGIN_IDLE_MS", "200") };
     let directory = tempfile::tempdir().unwrap();
-    let runs = directory.path().join("runs");
+    let at = |name: &str| directory.path().join(name);
+    // agy's takes longer to declare than the first limits, as on a slow machine.
     let config = load(&format!(
         "[plugins.terminal-tmux]\nsocket = '{}'\n[plugins.harness-agy]\n\
+             command = ['/bin/sh', '-c', 'echo run >> {}; sleep 0.3; echo > {}; exec sleep 600']\n\
+             [plugins.harness-mine]\nharness = true\n\
              command = ['/bin/sh', '-c', 'echo run >> {}; exec sleep 600']\n",
-        directory.path().join("tmux.sock").display(),
-        runs.display()
+        at("tmux.sock").display(),
+        at("agy").display(),
+        at("declared").display(),
+        at("mine").display()
     ))
     .unwrap();
-    hold(["harness-agy".to_owned()].into());
+    hold(["harness-agy".to_owned(), "harness-mine".to_owned()].into());
     let _supervisor = Supervisor::start(
         &config,
         &toml::Table::new(),
-        &directory.path().join("control.sock"),
+        &at("control.sock"),
         None,
         &Supervision::default(),
         Vec::new(),
     )
     .unwrap();
-    wait_for("it was left hanging", || {
-        fs::read_to_string(&runs).is_ok_and(|text| text.lines().count() >= 3)
-    });
+    let count = |name: &str| fs::read_to_string(at(name)).map_or(0, |text| text.lines().count());
+    wait_for("it never got long enough", || at("declared").exists());
+    assert!(count("agy") > 1, "it was not started again");
+    assert_eq!(count("mine"), 1);
 }
 
 #[test]

@@ -556,8 +556,9 @@ vendetta notify status
 starts when the worker first calls its harness (a launch, a transcript, a session list) or
 finds one of its agents running, and stops after 10 minutes with neither. The first call
 waits while it starts; once the worker is stopping, a call fails at once instead. One that
-has no declaration runs until it declares its harness, and starts again when it exits or has
-not declared it within a minute.
+has no declaration runs until it declares its harness, and starts again when it exits. One
+of Vendetta's own also starts again when it has not declared within a minute, and gets twice as
+long each time, up to 16 minutes.
 
 A plugin's stderr goes to the worker's log,
 `~/.local/state/vendetta/notifications/worker.log`, which each `notify start` empties,
