@@ -1,5 +1,5 @@
 //! Team hierarchies, project records/checkouts, project files, and mark (mute/keep) state.
-use super::{App, Focus, Row, Shown, clean, order, row_agents};
+use super::{App, ENDED_ROW, Focus, Row, Shown, clean, order, row_agents};
 use crate::dialog::{MUTED, RED, YELLOW};
 use crate::keys::Action;
 use crate::project_file_ui::FileShown as _;
@@ -57,6 +57,9 @@ pub(in crate::ui) struct Teams {
     pub(super) received: Vec<vendetta_protocol::rpc::people::ReceivedShare>,
     /// The worker said which they are.
     pub(super) shares_read: bool,
+    /// The exited chats the apps list, as the app plugin's `ended_chats`
+    /// gives them.
+    pub(super) ended: Vec<vendetta_protocol::services::EndedChat>,
     /// Conversations a project file declares, by conversation.
     pub(super) declared: HashMap<String, crate::project_file_ui::Mark>,
     /// Every project file and its declared agents, as `project_files` lists them.
@@ -788,6 +791,9 @@ impl App {
     pub(super) fn row_conversation(&self, row: &Row) -> Option<String> {
         if let Some(entry) = row.archive.and_then(|index| self.history.get(index)) {
             return Some(self.conversation(entry));
+        }
+        if let Some(key) = row.key.strip_prefix(ENDED_ROW) {
+            return Some(key.to_owned());
         }
         if row.kind == Kind::Session {
             return None;

@@ -2075,6 +2075,28 @@ fn chats_off_reads_where_to_connect_again_and_says_so_plainly() {
 }
 
 #[test]
+fn a_chat_asked_for_while_the_link_is_planned_still_opens() {
+    let mut view = view(&[]);
+    let (sender, receiver) = mpsc::channel();
+    view.start = Start::Planning(receiver);
+    assert!(!view.open_conversation("conversation-key"));
+    sender
+        .send(Plan::Ready(Settings {
+            url: "ws://127.0.0.1:9/v1".into(),
+            local: None,
+            own_worker: None,
+            credentials: Credentials::Token("secret".into()),
+            keep: false,
+            timers: Default::default(),
+            live_diffs: true,
+        }))
+        .unwrap();
+    assert!(view.poll());
+    let wanted = view.model.wanted.as_ref().map(|(names, _)| names);
+    assert_eq!(wanted, Some(&view.names("conversation-key")));
+}
+
+#[test]
 fn rows_say_a_chats_last_words_beneath_it_and_beside_it_when_crowded() {
     let mut view = view(&fixture("sync.json")[..1]);
     let tall = drawn(&mut view, 100, 30);
