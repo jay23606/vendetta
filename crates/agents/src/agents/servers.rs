@@ -3,8 +3,10 @@
 //! ([`vendetta_harness::serving`]), on the scans the worker makes anyway, so
 //! nothing is read while nothing runs in the background. The verdicts are kept
 //! in `background-servers.json`: to the next worker a server is one at once,
-//! never work that ends a second time.
+//! never work that ends a second time. A shell's id may be made of its
+//! command (omp's are), so the file holds only its hash.
 
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeSet, HashMap},
     path::Path,
@@ -22,8 +24,17 @@ const MAX_BYTES: u64 = 1024 * 1024;
 /// How often one shell is read, however many listings ask.
 const EVERY: Duration = Duration::from_secs(1);
 
-/// A background shell: its agent's pid, start, and conversation, and its id.
+/// A background shell: its agent's pid, start, and conversation, and its id's hash.
 type Shell = (u32, String, String, String);
+
+/// `id` as kept: salted with its conversation, and never the id itself.
+fn hashed(session: &str, id: &str) -> String {
+    let digest = Sha256::new()
+        .chain_update(session)
+        .chain_update([0])
+        .chain_update(id);
+    format!("{:x}", digest.finalize())
+}
 
 #[derive(Default)]
 struct Judged {
@@ -47,12 +58,16 @@ impl Judged {
 
     fn judge(&mut self, record: &mut HookRecord, now: Instant) {
         let (pid, start, session) = (record.pid, &record.process_start, &record.session_id);
-        let key = |id: &str| (pid, start.clone(), session.clone(), id.to_owned());
+        let key = |id: &str| (pid, start.clone(), session.clone(), hashed(session, id));
         // A shell no longer running is forgotten.
-        let background = &record.background;
+        let background: Vec<String> = record
+            .background
+            .iter()
+            .map(|work| hashed(session, &work.id))
+            .collect();
         self.shells.retain(|(of, began, shown, id), _| {
             (*of, began.as_str(), shown.as_str()) != (pid, start, session)
-                || background.iter().any(|work| work.id == *id)
+                || background.contains(id)
         });
         for work in record.background.iter_mut().filter(|work| judged(work)) {
             let (judge, read) = self.shells.entry(key(&work.id)).or_default();
@@ -64,13 +79,17 @@ impl Judged {
         }
     }
 
-    /// Writes the servers when they changed, those of agents that exited gone.
+    /// Forgets the shells of agents that exited.
+    fn prune(&mut self) {
+        self.shells
+            .retain(|(pid, start, ..), _| !super::history::process_exited(*pid, start));
+    }
+
+    /// Writes the servers when they changed.
     fn save(&mut self, dir: &Path) {
         if self.servers() == self.saved {
             return;
         }
-        self.shells
-            .retain(|(pid, start, ..), _| !super::history::process_exited(*pid, start));
         self.saved = self.servers();
         let written = serde_json::to_vec(&self.saved)
             .map_err(anyhow::Error::from)
@@ -111,6 +130,19 @@ pub(super) fn judge(record: &mut HookRecord) {
     }
 }
 
+/// After a listing of the agents' records: an exited agent left none, so its
+/// shells are forgotten here. Nothing is asked while none was judged.
+pub(super) fn listed() {
+    if !vendetta_base::in_worker() {
+        return;
+    }
+    let mut known = JUDGED.lock().unwrap_or_else(|poison| poison.into_inner());
+    if let Some(known) = known.as_mut() {
+        known.prune();
+        known.save(&vendetta_protocol_rt::state_directory());
+    }
+}
+
 /// How much of what the turn `entry` ended left in the background keeps its
 /// agent working: all but the servers, as last judged.
 pub fn work_left(entry: &Entry) -> usize {
@@ -118,7 +150,7 @@ pub fn work_left(entry: &Entry) -> usize {
     let serves = |id: &str| {
         known.as_ref().is_some_and(|known| {
             let (start, session) = (entry.process_start.clone(), entry.session_id.clone());
-            let shell = (entry.pid, start, session, id.to_owned());
+            let shell = (entry.pid, start, session, hashed(&entry.session_id, id));
             let judge = known.shells.get(&shell);
             judge.is_some_and(|(judge, _)| judge.serving())
         })

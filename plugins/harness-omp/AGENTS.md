@@ -28,6 +28,7 @@ The owner's rules: change them only when asked; add new ones here.
   as `background`, but a server (`vendetta_harness::serving`). A shell job names the processes
   of the commands it runs (`commands`, from omp's own `AsyncJobManager`, imported by a literal
   specifier: omp resolves no other); the worker judges them. One that names none counts.
+  omp makes a job's id of its command: write only its hash.
 - omp awaiting its jobs (`awaitingAsyncWork`) has ended its turn, `willContinue` or not.
 - A selector or view in omp's terminal never holds a message (it goes natively); a slash
   command (typed) is refused while one covers the editor (`/tree`'s Enter switches session).

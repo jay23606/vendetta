@@ -88,9 +88,15 @@ fn the_next_worker_knows_a_server_at_once_and_one_that_stopped_listening_is_work
     let mut read = server.clone();
     next.judge(&mut read, start);
     assert_eq!(serving(&read), [true]);
-    // One whose agent exited is not kept for the worker after.
+    // Its id, made of its command, is in no file.
+    let saved = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
+    assert!(!saved.contains("dev"), "{saved}");
+    // One whose agent exited goes, though no other server's verdict changed.
     let gone = (u32::MAX, "1".to_owned(), "s".to_owned(), "dev".to_owned());
     next.shells.insert(gone, (Judge::server(), None));
+    next.save(dir.path());
+    assert_eq!(Judged::load(dir.path()).shells.len(), 2);
+    next.prune();
     next.save(dir.path());
     assert_eq!(Judged::load(dir.path()).shells.len(), 1);
 
@@ -121,7 +127,12 @@ fn what_an_ended_turn_left_counts_no_server() {
     }))
     .unwrap();
     assert_eq!(work_left(&entry), 2);
-    let key = (record.pid, record.process_start, "s".into(), "dev".into());
+    let key = (
+        record.pid,
+        record.process_start,
+        "s".into(),
+        hashed("s", "dev"),
+    );
     let mut known = Judged::default();
     known.shells.insert(key, (Judge::server(), None));
     *JUDGED.lock().unwrap() = Some(known);

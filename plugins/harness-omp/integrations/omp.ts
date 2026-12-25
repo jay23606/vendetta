@@ -1389,13 +1389,14 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   // turn working until it ends (vendetta_harness::status::Background): a task
   // is a subagent, a bash or eval job a shell, any other job a task. A shell names the commands it
   // runs, by which the worker judges whether it is a server, left out (vendetta_harness::serving).
+  // omp makes a job's id of its command, arguments and all: only its hash is written.
   type Work = { id: string; kind: "subagent" | "shell" | "task"; commands?: number[] };
   function background(): Work[] {
     let snapshot;
     try { snapshot = context?.getAsyncJobSnapshot?.(); } catch { return []; }
     return (snapshot?.running ?? []).filter(job => job.status === "running" && typeof job.id === "string" && job.id)
       .slice(0, 64).map(job => {
-        const id = job.id.slice(0, 128);
+        const id = createHash("sha256").update(`${session}\0${job.id}`).digest("hex").slice(0, 32);
         if (job.type !== "bash" && job.type !== "eval") return { id, kind: job.type === "task" ? "subagent" as const : "task" as const };
         const running = commands(job.id);
         return { id, kind: "shell" as const, ...(running.length ? { commands: running } : {}) };
@@ -1412,16 +1413,15 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   }
 
   // While jobs run, their ends are published: one may end without waking the session. So are the
-  // commands of one that go and come, which is no news of the agent: the record keeps its time.
+  // commands of one that go and come. Neither is news of the agent: the record keeps its time, by
+  // which the worker tells one turn's end from another's.
   let backgroundKey = "[]";
   let published = 0;
-  const jobIds = (work: Work[]) => JSON.stringify(work.map(({ id }) => id));
   let backgroundTimer: ReturnType<typeof setInterval> | undefined;
   function watchBackground() {
     if (backgroundTimer || backgroundKey === "[]") return;
     backgroundTimer = setInterval(() => {
-      const work = background();
-      if (JSON.stringify(work) !== backgroundKey) publish(jobIds(work) === jobIds(JSON.parse(backgroundKey)) ? published : undefined);
+      if (JSON.stringify(background()) !== backgroundKey) publish(published);
       if (backgroundKey === "[]") { clearInterval(backgroundTimer); backgroundTimer = undefined; }
     }, 2000);
     backgroundTimer.unref?.();

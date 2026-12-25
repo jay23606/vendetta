@@ -1312,7 +1312,10 @@ test("omp names its running async jobs as background work while they run", async
     await emit("agent_end", { messages: [] });
     // The turn ended; the worker reads both jobs as keeping it working.
     expect(state().state).toBe("input");
-    expect(state().background).toEqual([{ id: "task-1", kind: "subagent" }, { id: "bash-1", kind: "shell" }]);
+    // omp makes a job's id of its command: neither the record nor the history holds it.
+    const [task, bash] = state().background.map((job: { id: string }) => job.id);
+    expect([task, bash].every(id => /^[0-9a-f]{32}$/.test(id)) && task !== bash).toBe(true);
+    expect(state().background).toEqual([{ id: task, kind: "subagent" }, { id: bash, kind: "shell" }]);
     // A shell names the commands it runs, once omp's own list of jobs is found. That is no news of
     // the agent, so the record keeps its time, and the history names none.
     const ended = state().updated_ms;
@@ -1321,10 +1324,12 @@ test("omp names its running async jobs as background work while they run", async
       while (!met() && Date.now() < deadline) await delay(50);
     };
     await until(() => state().background[1].commands);
-    expect(state().background).toEqual([{ id: "task-1", kind: "subagent" }, { id: "bash-1", kind: "shell", commands: [4242] }]);
+    expect(state().background).toEqual([{ id: task, kind: "subagent" }, { id: bash, kind: "shell", commands: [4242] }]);
     expect(state().updated_ms).toBe(ended);
     const history = join(dir, "vendetta", "history");
-    expect(readdirSync(history).map(name => readFileSync(join(history, name), "utf8")).join()).not.toContain("commands");
+    const kept = readdirSync(history).map(name => readFileSync(join(history, name), "utf8")).join();
+    expect(kept).toContain(bash);
+    expect(kept).not.toMatch(/commands|bash-1|task-1/);
     // Waiting for its jobs is an ended turn too, and with none left it goes on.
     await emit("agent_start");
     await emit("agent_end", { messages: [], willContinue: true, awaitingAsyncWork: true });
@@ -1333,10 +1338,12 @@ test("omp names its running async jobs as background work while they run", async
     await emit("agent_end", { messages: [], willContinue: true });
     expect(state()).toMatchObject({ state: "running", activity: "working" });
     await emit("agent_end", { messages: [] });
-    // A job that ends without waking the session is published all the same.
+    // A job that ends without waking the session is published all the same, at its turn's end.
+    const turnEnded = state().updated_ms;
     running = [];
     await until(() => !state().background);
     expect(state().background).toBeUndefined();
+    expect(state().updated_ms).toBe(turnEnded);
     await emit("agent_start");
     await emit("agent_end", { messages: [], willContinue: true, awaitingAsyncWork: true });
     expect(state()).toMatchObject({ state: "running", activity: "working" });

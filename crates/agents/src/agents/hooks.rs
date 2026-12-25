@@ -123,6 +123,7 @@ fn load_paths(
         }
         hooks.entry(hook.pid).or_default().push(hook);
     }
+    super::servers::listed();
     for ((pid, _), (mut hook, fresh)) in native {
         let records = hooks.entry(pid).or_default();
         if !fresh {
