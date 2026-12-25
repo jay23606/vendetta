@@ -1206,7 +1206,7 @@ impl Router {
                         .collect::<HashSet<_>>(),
                 )
             });
-        let found = enrolled.as_ref().map(&moves).unwrap_or_default();
+        let found = enrolled.as_ref().map(moves).unwrap_or_default();
         self.enrolled = Some((Instant::now(), enrolled));
         found
     }
