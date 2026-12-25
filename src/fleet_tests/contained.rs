@@ -7,6 +7,7 @@
 use super::*;
 use base64::Engine;
 use vendetta_coordinator::coordinator::policy::{CALLS, For};
+use vendetta_protocol::reach::{Reach, reach};
 
 /// A host of `maker`'s, joined as `name`.
 pub(super) fn made(
@@ -1053,4 +1054,103 @@ fn a_contained_worker_is_told_the_schedules_it_runs_alone() {
     place("update_schedule", "moves", "a");
     last(&link, &["on-lab"]);
     assert!(!told(&link).concat().contains(&"on-a".into()));
+}
+
+/// What the owner's workers may ask of each other is one table
+/// (`vendetta_protocol::reach`): none of it is a contained worker's to ask but
+/// what `policy::TO_OTHERS` names. The call is one that is served, by its
+/// method alone another: a method new to the table is refused here until
+/// that says otherwise.
+#[test]
+fn a_contained_worker_asks_none_of_the_tables_methods_of_another() {
+    timers(&[("COORDINATOR_POLL", "100")]);
+    let coordinator = Coordinator::start("");
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let a = StandIn::join(&coordinator, "a");
+    let link_a = a.link(&coordinator, {
+        let heard = heard.clone();
+        Arc::new(move |method, _| {
+            heard.lock().unwrap().push(method.to_owned());
+            Ok(json!({}))
+        })
+    });
+    let lab = made(&coordinator, &a, &link_a, "lab");
+    let link = lab.link(&coordinator, refuse_all());
+    let lead = key(&a.id, "lead");
+    put(&coordinator, &link_a, &lead, &key(&lab.id, "own"));
+    let ask = |method: &str| {
+        let params = json!({"manager": lead, "text": "x", "update": true, "name": "Team update"});
+        link.call(
+            "fleet_call",
+            json!({"key": lead, "history": false, "method": method, "params": params}),
+        )
+    };
+    let methods = vendetta_protocol::schema::methods();
+    assert!(methods.iter().all(|method| reach(method).is_some()));
+    let mut through = Vec::new();
+    for method in methods
+        .into_iter()
+        .filter(|method| *method != "team_update")
+    {
+        match ask(method) {
+            Err(error) if format!("{error:#}").starts_with("provisioned_host: ") => {}
+            other => through.push(format!("{method}: {other:?}")),
+        }
+    }
+    assert!(through.is_empty(), "not refused:\n{}", through.join("\n"));
+    assert_eq!(heard.lock().unwrap().len(), 0);
+    ask("team_update").unwrap();
+    assert_eq!(*heard.lock().unwrap(), ["team_update"]);
+}
+
+/// Asked of its own agents by an owner's worker, it is told of no others,
+/// and answers for none.
+#[test]
+fn a_contained_worker_is_asked_of_its_own_agents_and_answers_for_no_others() {
+    timers(&[("COORDINATOR_POLL", "100")]);
+    let coordinator = Coordinator::start("");
+    let a = Worker::start("a", "");
+    a.join(&coordinator, "a");
+    let maker = StandIn::join(&coordinator, "maker");
+    let link_maker = maker.link(&coordinator, serve_all());
+    let lab = made(&coordinator, &maker, &link_maker, "lab");
+    let heard: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let inner =
+        |session: &str| vendetta_protocol::conversation_key("boot", "claude", 7, "11", session);
+    let theirs = vendetta_protocol::worker_key(&maker.id, &inner("theirs")).unwrap();
+    let _link = lab.link(&coordinator, {
+        let (heard, theirs, own) = (heard.clone(), theirs.clone(), inner("own"));
+        Arc::new(move |method, params| {
+            if !reach(method).is_some_and(|reach| matches!(reach, Reach::Agent(..))) {
+                return Ok(json!({}));
+            }
+            heard.lock().unwrap().push(params);
+            // Another's agents as well, in a worker's name and as this one's.
+            Ok(json!({"agents": [own, theirs], "kept": true, "replaced": true, "gone": true}))
+        })
+    });
+    let own = key(&lab.id, "own");
+    let kept = wait(
+        || "a does not reach lab".into(),
+        || {
+            let both = json!({"agents": [own, key(&maker.id, "other")], "kept": true});
+            // The maker's stand-in answers with no agents.
+            a.try_owner("keep_agents", both).ok()
+        },
+    );
+    assert_eq!(kept["agents"], json!([own]), "{kept}");
+    for told in heard.lock().unwrap().drain(..) {
+        assert_eq!(told, json!({"agents": [inner("own")], "kept": true}));
+    }
+
+    // That its agent runs in another's place is never its to say.
+    for (previous, what) in [(theirs, "the maker's"), (inner("local"), "a's")] {
+        let asked = json!({"previous": previous, "current": own});
+        let error = a.try_owner("process_replaced", asked).expect_err(what);
+        assert!(
+            format!("{error:#}").contains("a call naming agents of two workers"),
+            "{what}: {error:#}"
+        );
+    }
+    assert!(heard.lock().unwrap().is_empty(), "it was asked");
 }

@@ -22,7 +22,7 @@ pub const CALLS: &[(&str, For)] = &[
     ("lease_acquire", For::Every),
     // Its own conversations, wrapped as its.
     ("fleet_chats_deleted", For::Every),
-    // A team update to a manager of its own agents (`Router::team_update`).
+    // [`TO_OTHERS`] alone.
     ("fleet_call", For::Every),
     // Answered that no other worker is there, as to a worker alone.
     ("fleet_list", For::Every),
@@ -62,6 +62,12 @@ pub const CALLS: &[(&str, For)] = &[
     ("schedules_commit", For::Owners),
     ("worker_set_icon", For::Owners),
 ];
+
+/// The one method a contained worker asks of another by `fleet_call`: a team
+/// update to a manager of its own agents (`Router::team_update`). Any other is
+/// refused, so what `vendetta_protocol::reach` lets the owner's workers ask of
+/// each other, now or later, reaches none from it.
+pub const TO_OTHERS: &str = "team_update";
 
 /// Whose line `own` is on a worker's link; none for one no worker sends there.
 /// It names every line, so a new one is to be classified here.

@@ -9,7 +9,7 @@
 //! handles in their arguments. A listing's entries pass through as the
 //! worker wrote them, keys wrapped.
 
-use super::{link::Link, shared::Stores};
+use super::{link::Link, policy, shared::Stores};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -303,7 +303,7 @@ impl Router {
                 vendetta_protocol::rpc::hosts::PROVISIONED_HOST
             )
         };
-        let told = (params["method"] == "team_update")
+        let told = (params["method"] == policy::TO_OTHERS)
             .then(|| serde_json::from_value::<TeamUpdate>(params["params"].clone()).ok())
             .flatten()
             .filter(|told| {
@@ -332,7 +332,7 @@ impl Router {
         };
         self.call(
             false,
-            json!({"key": told.manager, "method": "team_update", "params": told}),
+            json!({"key": told.manager, "method": policy::TO_OTHERS, "params": told}),
         )
     }
 
