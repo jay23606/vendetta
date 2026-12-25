@@ -726,7 +726,8 @@ pub struct HistoryList {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recorded: Vec<RecordedConversation>,
     /// Of conversations named by key: one left out may still be there, as a
-    /// record could not be read or its sandbox does not run.
+    /// record could not be read, its sandbox does not run, or a worker did not
+    /// answer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
 }

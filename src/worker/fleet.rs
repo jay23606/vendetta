@@ -145,6 +145,11 @@ pub fn route(control: &mut Control, name: &str, args: &Value) -> Result<Option<V
         "list_history" if !named_elsewhere(args).is_empty() => {
             named_history(control, &link, args).map(Some)
         }
+        // This worker's own keys by list: the coordinator's app asks so for
+        // chats another worker may hold under the same key.
+        "list_history" if args["conversation_keys"].is_array() => {
+            plain_history(control, &link, args).map(Some)
+        }
         "list_history" => listing(control, &link, name, args, "entries", true).map(Some),
         "list_sandboxes" => sandboxes(control, &link, args).map(Some),
         "overview" => overview(control, &link, args).map(Some),
@@ -880,13 +885,45 @@ fn adopted(
     list: &str,
     history: bool,
 ) -> Vec<Value> {
+    let answered = fleet(link, method, args);
+    adopt_all(control, answered, list, history)
+}
+
+fn adopt_all(
+    control: &mut Control,
+    answered: Vec<(String, String, Value)>,
+    list: &str,
+    history: bool,
+) -> Vec<Value> {
     let mut added = Vec::new();
-    for (id, name, result) in fleet(link, method, args) {
+    for (id, name, result) in answered {
         for entry in result[list].as_array().cloned().unwrap_or_default() {
             added.push(adopt(control, &id, &name, entry, history));
         }
     }
     added
+}
+
+/// `list_history` of this worker's own keys, asked of every worker: one left
+/// out may still be there, so `incomplete`, when an enrolled worker did not
+/// answer or could not read all it has.
+fn plain_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Result<Value> {
+    let mut listing = control.call_inner("list_history", args.clone())?;
+    let Asked {
+        answered,
+        unanswered,
+    } = asked(link, "list_history", args);
+    if !unanswered.is_empty()
+        || answered
+            .iter()
+            .any(|(.., result)| result["incomplete"] == true)
+    {
+        listing["incomplete"] = json!(true);
+    }
+    let added = adopt_all(control, answered, "entries", true);
+    extend(&mut listing, "entries", added);
+    sort_history(&mut listing);
+    Ok(listing)
 }
 
 /// The other workers' entries of a listing alone, as [`listing`] adds them

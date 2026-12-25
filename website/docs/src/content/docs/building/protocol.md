@@ -278,8 +278,9 @@ asked of that sandbox or worker; one that cannot be asked fails the call
 (`sandbox_unreachable`, `worker_unreachable`), never reads as gone; one whose worker, or this
 host, left the fleet does. The answer to named keys has `recorded: [{conversation_key}]`, those it
 leaves out that a journal still records (one its process left with `/clear`), and
-`incomplete: true` when one it leaves out may still be there: a journal could not be read, or its
-sandbox does not run. An exited process of
+`incomplete: true` when one it leaves out may still be there: a journal could not be read, its
+sandbox does not run, or, for this worker's own keys named by `conversation_keys`, a worker of the
+fleet did not answer. An exited process of
 a harness declaring `idle_until_recorded` that never named a conversation is none.
 
 `rename_agent {id | conversation_key, name}` keeps an owner's name for a live or
