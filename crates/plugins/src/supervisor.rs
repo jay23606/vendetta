@@ -345,6 +345,14 @@ impl Supervisor {
         (changes, errors)
     }
 
+    /// Starts those of `names` it runs again now, whatever their backoff.
+    pub fn restart(&self, names: &[String]) {
+        for entry in self.plugins.iter().filter(|e| names.contains(&e.name)) {
+            entry.restart.store(true, Ordering::Release);
+            entry.bell.ring();
+        }
+    }
+
     /// Forgets plugins that finished ending.
     fn reap(&mut self) {
         let (ended, running) = std::mem::take(&mut self.retiring)

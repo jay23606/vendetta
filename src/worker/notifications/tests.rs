@@ -1211,6 +1211,62 @@ fn a_reload_applies_a_valid_file_keeps_the_last_good_one_and_asks_a_restart_for_
     assert_eq!((count("one"), count("two")), (4, 1));
 }
 
+/// Its `[harnesses.ID]` alone changed: a harness plugin that has not declared
+/// itself starts again at once, and any other is left be.
+#[test]
+fn a_changed_harness_table_asks_its_undeclared_plugin_again() {
+    let directory = vendetta_layers_testing::tempdir().unwrap();
+    let path = directory.path().join("config.toml");
+    let runs = directory.path().join("runs");
+    let save = |arguments: &str| {
+        let mut text = format!(
+            "[harnesses.codex]\nargs = [{arguments}]\n[plugins.terminal-tmux]\nenabled = false\nsocket = \"{}\"\n",
+            directory.path().join("tmux.sock").display()
+        );
+        for name in ["harness-codex", "harness-omp"] {
+            text += &format!(
+                "[plugins.{name}]\ncommand = ['/bin/sh', '-c', 'echo $0 >> {}; cat >/dev/null', '{name}']\n",
+                runs.display()
+            );
+        }
+        fs::write(&path, text).unwrap();
+    };
+    let count = |plugin: &str| {
+        let runs = fs::read_to_string(&runs).unwrap_or_default();
+        runs.lines().filter(|line| *line == plugin).count()
+    };
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    save("");
+    let mut current = crate::worker::config_reload::Loaded::read(&path).unwrap();
+    let mut supervisor = Supervisor::start(
+        &current.config.plugins,
+        &current.raw,
+        &directory.path().join("control.sock"),
+        Some(&path),
+        &vendetta_plugins::Supervision::default(),
+        Vec::new(),
+    )
+    .unwrap();
+    // Their programs were just installed: the pass that finds them asks for both.
+    rescan(&current, &mut supervisor);
+    wait("the undeclared harnesses were not asked for", &|| {
+        count("harness-codex") == 1 && count("harness-omp") == 1
+    });
+    save("'-x'");
+    let changed = reload(&path, &mut current, Some(&mut supervisor)).unwrap();
+    assert_eq!(changed.plugins.restarted, ["harness-codex"]);
+    wait("codex was not asked for again", &|| {
+        count("harness-codex") == 2
+    });
+    assert_eq!(count("harness-omp"), 1);
+}
+
 /// `vendetta config reload` reaches the loop that watches the file, and its
 /// answer comes back.
 #[test]

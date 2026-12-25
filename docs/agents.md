@@ -84,6 +84,15 @@ chooser, the apps, or `vendetta agent create`, by a schedule or a project file, 
 Master, whose own `[master.start] arguments` come after them. Sandboxes, people's agents, and
 your other hosts never take them.
 
+**A harness missing from New agent.** The worker looks for its program on its own `PATH`,
+which launchd and systemd may keep shorter than your shell's. `vendetta status` names each
+program the worker does not find; give its full path:
+
+```toml
+[harnesses.codex]
+command = ["/Users/ana/.npm-global/bin/codex"]
+```
+
 To have a provider's agents run without asking (YOLO), give it these. Tools are then
 approved automatically, and Codex runs without its sandbox: use it only in projects you
 trust.

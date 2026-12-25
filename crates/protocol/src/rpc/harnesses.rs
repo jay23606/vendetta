@@ -15,6 +15,17 @@ request!(ListHarnesses = "harnesses" => HarnessList);
 pub struct HarnessList {
     #[serde(default)]
     pub harnesses: Harnesses,
+    /// The enabled harnesses, declared or not, whose program the worker does not find.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unfound: Vec<UnfoundProgram>,
+}
+
+/// A harness whose program the worker does not find.
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct UnfoundProgram {
+    pub id: ProviderId,
+    /// The program its `[harnesses.ID] command` names, else its id.
+    pub program: String,
 }
 
 /// One variant of a harness's logo, by the hash `harnesses` gave it.

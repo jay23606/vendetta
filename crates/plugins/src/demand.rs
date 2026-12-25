@@ -20,6 +20,10 @@ vendetta_instance::instance_local! {
     static ASKED: Mutex<HashMap<String, Instant>> = Mutex::new(HashMap::new());
 }
 vendetta_instance::instance_local! {
+    /// Those wanted until released, however long that takes.
+    static HELD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+}
+vendetta_instance::instance_local! {
     /// What each supervisor in this process last set. The coordinator runs two.
     static SETS: Mutex<HashMap<u64, Set>> = Mutex::new(HashMap::new());
 }
@@ -106,8 +110,23 @@ pub fn demand(name: &str) {
         .insert(name.to_owned(), Instant::now());
 }
 
-/// Whether plugin `name` was asked for within [`IDLE`].
+/// The on-demand plugins `names`, and no other, are wanted until [`release`]d:
+/// each starts, and starts again whenever it exits.
+pub fn hold(names: BTreeSet<String>) {
+    *HELD.lock().unwrap() = names;
+}
+
+/// Plugin `name` is held no more: it runs [`IDLE`] from now, as after any ask.
+pub fn release(name: &str) {
+    demand(name);
+    HELD.lock().unwrap().remove(name);
+}
+
+/// Whether plugin `name` is held, or was asked for within [`IDLE`].
 pub(crate) fn wanted(name: &str) -> bool {
+    if HELD.lock().unwrap().contains(name) {
+        return true;
+    }
     ASKED
         .lock()
         .unwrap()

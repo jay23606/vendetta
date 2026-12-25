@@ -9,6 +9,7 @@ use std::time::Duration;
 use vendetta_base::config::Config;
 use vendetta_base::worker_state::{Paths, WorkerState};
 use vendetta_protocol::rpc::coordinator::{CoordinatorStatusReply, LinkState};
+use vendetta_protocol::rpc::harnesses::{ListHarnesses, UnfoundProgram};
 use vendetta_protocol_rt::programs::RESTART_WORKER;
 
 /// How long the worker may take to answer.
@@ -230,15 +231,49 @@ fn plugins(path: &Path, config: &Config, worker: bool) -> Vec<Line> {
             ));
         }
     }
+    let on: Vec<&str> = on
+        .iter()
+        .filter_map(|row| row.name.strip_prefix("harness-"))
+        .collect();
+    let unfound = if worker { unfound() } else { None };
+    lines.extend(agents(&on, config, unfound.as_deref()));
+    lines
+}
+
+/// The agents among the harnesses `on`, and each whose program the worker does not
+/// find, by its word `unfound`; none when it did not say, and this shell's `PATH` stands
+/// in for the worker's.
+fn agents(on: &[&str], config: &Config, unfound: Option<&[UnfoundProgram]>) -> Vec<Line> {
+    let here = |program: &str| vendetta_protocol_rt::programs::on_path(program).ok();
+    let lacks = |agent: &str| unfound?.iter().find(|lacks| lacks.id == *agent);
+    let mut lines: Vec<Line> = on
+        .iter()
+        .filter_map(|agent| lacks(agent))
+        .map(|UnfoundProgram { id, program }| {
+            let key = format!("[harnesses.{id}] command");
+            let fix = match here(program) {
+                Some(path) => format!("set {key} to its full path, {}", path.display()),
+                None => format!("install it, or set {key} to its full path"),
+            };
+            let says = vendetta_agents::agents::harnesses::lacks(id.as_str(), program);
+            Line::wrong("Agents", says, fix)
+        })
+        .collect();
     // One with a table of its own is on whether or not its program is here.
     let agents: Vec<&str> = on
         .iter()
-        .filter_map(|row| row.name.strip_prefix("harness-"))
-        .filter(|agent| {
-            let program = config.harnesses.configured_program(agent).unwrap_or(agent);
-            vendetta_protocol_rt::programs::on_path(program).is_ok()
+        .copied()
+        .filter(|agent| match unfound {
+            Some(_) => lacks(agent).is_none(),
+            None => {
+                let program = config.harnesses.configured_program(agent).unwrap_or(agent);
+                here(program).is_some()
+            }
         })
         .collect();
+    if agents.is_empty() && !lines.is_empty() {
+        return lines;
+    }
     // Off for want of its own program on `PATH`, though the config names another.
     let pointed = config
         .harnesses
@@ -246,7 +281,7 @@ fn plugins(path: &Path, config: &Config, worker: bool) -> Vec<Line> {
         .into_iter()
         .find(|(_, command)| {
             let program = command.first();
-            program.is_some_and(|program| vendetta_protocol_rt::programs::on_path(program).is_ok())
+            program.is_some_and(|program| here(program).is_some())
         });
     lines.push(if !agents.is_empty() {
         Line::good("Agents", agents.join(", "))
@@ -264,6 +299,14 @@ fn plugins(path: &Path, config: &Config, worker: bool) -> Vec<Line> {
         )
     });
     lines
+}
+
+/// The harnesses whose program the worker does not find; none when it does not answer.
+fn unfound() -> Option<Vec<UnfoundProgram>> {
+    let socket = vendetta_protocol_rt::socket_path().ok()?;
+    let worker = vendetta_protocol_rt::Client::connect(&socket, "status").ok()?;
+    let said = worker.request_timeout(&ListHarnesses {}, ANSWERS);
+    Some(said.ok()?.unfound)
 }
 
 /// The worker's word on its coordinator; none when it does not answer.
@@ -358,6 +401,39 @@ mod tests {
         // There, but not a file this user can read as text.
         let (line, loads) = config(temp.path());
         assert!(loads.is_none() && line.says.starts_with("not read"));
+    }
+
+    #[test]
+    fn a_harness_whose_program_the_worker_lacks_is_said_with_its_key() {
+        let lacks = |id: &str, program: &str| UnfoundProgram {
+            id: vendetta_protocol::ProviderId::new(id).unwrap(),
+            program: program.into(),
+        };
+        let config = Config::default();
+        // `sh` is on this shell's PATH, not on the worker's; agy is off here.
+        let unfound = [
+            lacks("codex", "sh"),
+            lacks("omp", "/no/omp"),
+            lacks("agy", "agy"),
+        ];
+        let lines = agents(&["claude", "codex", "omp"], &config, Some(&unfound));
+        let [codex, omp, found] = &lines[..] else {
+            panic!("{} lines", lines.len());
+        };
+        assert_eq!(codex.says, "codex's program sh is not on the worker's PATH");
+        let fix = codex.fix.as_deref().unwrap();
+        assert!(
+            fix.starts_with("set [harnesses.codex] command to its full path, /"),
+            "{fix}"
+        );
+        assert_eq!(omp.says, "omp's program /no/omp is not an executable file");
+        assert!(
+            omp.fix
+                .as_deref()
+                .unwrap()
+                .contains("[harnesses.omp] command")
+        );
+        assert!(found.says == "claude" && found.fix.is_none());
     }
 
     #[test]
