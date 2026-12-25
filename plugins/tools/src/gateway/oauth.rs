@@ -10,8 +10,7 @@ use super::vault::{Vault, VaultError};
 use anyhow::{Context, Result, ensure};
 use oauth2::{
     AuthType, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge,
-    PkceCodeVerifier, RedirectUrl, RefreshToken, TokenResponse, TokenUrl,
-    basic::{BasicClient, BasicErrorResponseType},
+    PkceCodeVerifier, RedirectUrl, RefreshToken, TokenResponse, TokenUrl, basic::BasicClient,
 };
 use serde_json::{Value, json};
 use std::{
@@ -44,17 +43,40 @@ pub enum SignIn {
     Failed,
 }
 
-/// The token endpoint said the refresh token or the client is not valid.
+/// The token endpoint turned a renewal down.
 #[derive(Debug)]
 struct TurnedDown;
 
 impl std::fmt::Display for TurnedDown {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.write_str("it refused the refresh token or the client")
+        out.write_str("it refused the renewal")
     }
 }
 
 impl std::error::Error for TurnedDown {}
+
+/// Whether a token endpoint's answer that gave no token turns the renewal
+/// down, rather than telling of trouble of its own (5xx, too many requests,
+/// `temporarily_unavailable`) or saying nothing that can be read.
+fn turns_down(status: u16, body: &[u8]) -> bool {
+    if status >= 500 || status == 429 {
+        return false;
+    }
+    let error_status = (400..500).contains(&status);
+    if body.trim_ascii().is_empty() {
+        return error_status;
+    }
+    let Ok(answer) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    let error = &answer["error"];
+    let its_own = matches!(
+        error.as_str(),
+        Some("temporarily_unavailable" | "server_error" | "slow_down")
+    );
+    // Some answer 200 with an `error`.
+    !its_own && (error_status || !error.is_null())
+}
 
 /// The item fields a sign-in is kept in.
 const ACCESS: &str = "access_token";
@@ -530,23 +552,21 @@ impl Tokens {
         let resource = self.read(name, RESOURCE).unwrap_or_else(|_| url.to_owned());
         let endpoint = checked("token endpoint", &endpoint)?;
         let reach = Reach::kept(Class::named(&self.read(name, REACH).unwrap_or_default()));
+        // The answer's status, and whether it turns the renewal down.
+        let answered = std::cell::Cell::new(None);
         let response = client(&id, secret.as_deref(), &endpoint)?
             .exchange_refresh_token(&RefreshToken::new(refresh.to_owned()))
             .add_extra_param("resource", resource)
-            .request(&|request| send(&reach, request))
-            .map_err(|error| match error {
-                // Any other, such as `temporarily_unavailable`, is its own trouble.
-                oauth2::RequestTokenError::ServerResponse(answer)
-                    if matches!(
-                        answer.error(),
-                        BasicErrorResponseType::InvalidGrant
-                            | BasicErrorResponseType::InvalidClient
-                            | BasicErrorResponseType::UnauthorizedClient
-                    ) =>
-                {
-                    TurnedDown.into()
-                }
-                error => anyhow::anyhow!("{}", brief(&error)),
+            .request(&|request| {
+                let response = send(&reach, request)?;
+                let status = response.status().as_u16();
+                answered.set(Some((status, turns_down(status, response.body()))));
+                Ok::<_, SendError>(response)
+            })
+            .map_err(|error| match answered.get() {
+                Some((_, true)) => TurnedDown.into(),
+                Some((status, false)) => anyhow::anyhow!("{} ({status})", brief(&error)),
+                None => anyhow::anyhow!("{}", brief(&error)),
             })?;
         let token = response.access_token().secret().clone();
         let mut fields = BTreeMap::new();
@@ -921,7 +941,7 @@ mod tests {
     /// Why a sign-in can't be used: none or run out, turned down, or no answer.
     #[test]
     fn a_sign_in_that_cannot_be_used_says_why() {
-        let answering = |status: u16, error: &'static str| {
+        let answering = |status: u16, text: &'static str| {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
             std::thread::spawn(move || {
@@ -938,7 +958,6 @@ mod tests {
                     }
                     let mut body = vec![0u8; length];
                     reader.read_exact(&mut body).unwrap();
-                    let text = json!({"error": error}).to_string();
                     let mut out = stream;
                     let _ = write!(
                         out,
@@ -986,16 +1005,66 @@ mod tests {
         let unread = Tokens::new(vault, "local://MCP");
         assert_eq!(unread.token("shop", url, None), Err(SignIn::Failed));
         for (endpoint, why) in [
-            (&answering(400, "invalid_grant"), SignIn::Refused),
-            (&answering(401, "invalid_client"), SignIn::Refused),
-            (&answering(503, "temporarily_unavailable"), SignIn::Failed),
-            (&answering(429, "slow_down"), SignIn::Failed),
+            (
+                &answering(400, r#"{"error":"invalid_grant"}"#),
+                SignIn::Refused,
+            ),
+            (
+                &answering(401, r#"{"error":"invalid_client"}"#),
+                SignIn::Refused,
+            ),
+            (
+                &answering(400, r#"{"error":"invalid_request"}"#),
+                SignIn::Refused,
+            ),
+            (
+                &answering(400, r#"{"error":"invalid_refresh_token"}"#),
+                SignIn::Refused,
+            ),
+            (
+                &answering(401, r#"{"error":"invalid_token"}"#),
+                SignIn::Refused,
+            ),
+            (
+                &answering(403, r#"{"error":"access_denied"}"#),
+                SignIn::Refused,
+            ),
+            (
+                &answering(200, r#"{"error":"bad_refresh_token"}"#),
+                SignIn::Refused,
+            ),
+            (&answering(401, r#""#), SignIn::Refused),
+            (&answering(400, r#"{"message":"no"}"#), SignIn::Refused),
+            (
+                &answering(503, r#"{"error":"invalid_grant"}"#),
+                SignIn::Failed,
+            ),
+            (&answering(500, r#""#), SignIn::Failed),
+            (
+                &answering(429, r#"{"error":"rate_limited"}"#),
+                SignIn::Failed,
+            ),
+            (
+                &answering(400, r#"{"error":"temporarily_unavailable"}"#),
+                SignIn::Failed,
+            ),
+            (
+                &answering(400, r#"{"error":"server_error"}"#),
+                SignIn::Failed,
+            ),
+            (&answering(400, r#"{"error":"slow_down"}"#), SignIn::Failed),
+            (&answering(403, r#"<html>blocked</html>"#), SignIn::Failed),
+            (&answering(200, r#"{}"#), SignIn::Failed),
             (&silent, SignIn::Failed),
         ] {
             let tokens = kept(endpoint, "refresh-0");
             // The second time it is not tried again, and says the same.
             for _ in 0..2 {
-                assert_eq!(tokens.token("shop", url, None), Err(why));
+                assert_eq!(
+                    tokens.token("shop", url, None),
+                    Err(why),
+                    "{endpoint} {why:?}"
+                );
             }
         }
     }

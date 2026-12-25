@@ -143,8 +143,8 @@ vendetta mcp remove NAME
   vault named by `[plugins.tools] tokens` (default `local://MCP`, which the coordinator keeps;
   only `local://` can hold it for now). It is renewed when due. If the server
   refuses that, or there is nothing to renew it with, `mcp list` says `vendetta mcp login NAME` is needed; if the
-  vault or the sign-in server doesn't answer, it says `couldn't start`, and the renewal is tried again within ten
-  minutes. A server that takes no client registration needs
+  vault or the sign-in server doesn't answer, or the sign-in server has trouble of its own (a 5xx, too many
+  requests), it says `couldn't start`, and the renewal is tried again within ten minutes. A server that takes no client registration needs
   `--oauth --client-id ID` at `mcp add`, with `--client-secret REFERENCE` if the client has a secret
   (a reference, confirmed like a header's). The sign-in record stores `reach`, the ceiling class of
   address its endpoints may resolve to. It refuses a sign-in endpoint it discovered that is

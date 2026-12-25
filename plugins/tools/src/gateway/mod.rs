@@ -63,8 +63,9 @@ fn retry() -> Duration {
 struct Failures {
     /// It did not start or list its tools: a start or a listing clears it.
     starts: BTreeMap<String, (String, Outcome)>,
-    /// It started and then turned a call down: only a call it answers clears
-    /// it, for some list their tools to anyone.
+    /// It started and then turned a call down, while its listings pass: only
+    /// a call it answers clears it, for some list their tools to anyone. One
+    /// that turns a listing down too does not, so its next listing counts.
     calls: BTreeMap<String, (String, Outcome)>,
     /// Raised by [`Gateway::forget`]: what began before it says nothing now.
     epochs: BTreeMap<String, u64>,
@@ -394,9 +395,19 @@ impl Gateway {
             if outcome == Outcome::Started {
                 began.store(true, Ordering::Release);
                 clear(&mut failures.starts, &name, &hash);
-            } else if calls && began.load(Ordering::Acquire) {
+                return;
+            }
+            let refusal = |outcome| matches!(outcome, Outcome::SignIn | Outcome::Refused);
+            let lists_to_anyone = !failures
+                .starts
+                .get(&name)
+                .is_some_and(|(at, outcome)| *at == hash && refusal(*outcome));
+            if refusal(outcome) && calls && began.load(Ordering::Acquire) && lists_to_anyone {
                 failures.calls.insert(name.clone(), (hash.clone(), outcome));
             } else {
+                if refusal(outcome) {
+                    failures.calls.remove(&name);
+                }
                 failures
                     .starts
                     .insert(name.clone(), (hash.clone(), outcome));
@@ -625,12 +636,22 @@ impl Gateway {
                 Upstream::connect(&server, &self.vault, &self.tokens, started.clone(), notify)
             }
         };
-        let listed = connected.and_then(|live| live.tools().map(|tools| (live, tools)));
+        // Closed by hand: its reader's thread holds it, so a drop ends nothing.
+        let listed = connected.and_then(|live| match live.tools() {
+            Ok(tools) => Ok((live, tools)),
+            Err(error) => {
+                live.close();
+                Err(error)
+            }
+        });
         let mut catalogs = self.catalogs.lock().unwrap();
         let catalog = catalogs.entry(server.name.clone()).or_default();
         catalog.busy = false;
         // Forgotten meanwhile: listed again, with what the owner gives it now.
         if self.failures.lock().unwrap().epoch(&server.name) != epoch {
+            if let Ok((live, _)) = listed {
+                live.close();
+            }
             return;
         }
         match listed {
