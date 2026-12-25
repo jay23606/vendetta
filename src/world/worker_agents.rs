@@ -239,6 +239,11 @@ impl Worker {
         self.seen_kept(agent, "untold", false, "its turn's end is told");
     }
 
+    /// Waits until what its notifications keep says managers wait for `agent`'s event.
+    pub(crate) fn seen_owed(&self, agent: &Agent) {
+        self.seen_kept(agent, "owed", true, "its managers are owed its event");
+    }
+
     /// Waits until `list` of what its notifications keep names `agent`, or not.
     fn seen_kept(&self, agent: &Agent, list: &str, running: bool, what: &str) {
         let (dir, process) = self.run(|| {
@@ -257,10 +262,10 @@ impl Worker {
             std::fs::read(&path)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-                .and_then(|kept| {
-                    kept[list]
-                        .as_array()
-                        .map(|kept| kept.iter().any(|key| *key == process.as_str()))
+                .and_then(|kept| match &kept[list] {
+                    Value::Array(keys) => Some(keys.iter().any(|key| *key == process.as_str())),
+                    Value::Object(kept) => Some(kept.contains_key(&process)),
+                    _ => None,
                 })
                 .is_some_and(|listed| listed == running)
         });

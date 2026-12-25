@@ -26,7 +26,7 @@ pub use reminders::{acted, configure, hold_ms, names};
 use notice::{notice as build_notice, reach, reminder};
 use reminders::{arm, take_due, waiting};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -98,6 +98,53 @@ pub struct Relay<T> {
 struct Open {
     sent: Vec<String>,
     held: HashSet<String>,
+    /// What `held` owes, and what the last worker's relay still owed.
+    owed: BTreeMap<String, Owed>,
+    left: BTreeMap<String, Owed>,
+}
+
+/// What a restart leaves untold of a member, kept for the next worker: never
+/// its text.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Owed {
+    /// Its finished turns no manager was told of, and when the last one ended.
+    pub turns: usize,
+    pub ended_ms: i64,
+    /// When an approval asked that its managers were not told of yet: the
+    /// owner was.
+    pub approval_ms: i64,
+}
+
+/// How far apart a hook and a listing may date one event.
+const SAME_EVENT_MS: u64 = 2_000;
+
+impl Owed {
+    /// What `events` owe, by process: one held for several managers once.
+    fn of<'a>(events: impl Iterator<Item = &'a Event<()>>) -> BTreeMap<String, Self> {
+        let mut owed: BTreeMap<String, Self> = BTreeMap::new();
+        let mut seen = HashSet::new();
+        for event in events {
+            match event.kind {
+                Kind::Finished if seen.insert((&event.process, event.at_ms)) => {
+                    let owed = owed.entry(event.process.clone()).or_default();
+                    owed.turns += event.superseded + 1;
+                    owed.ended_ms = owed.ended_ms.max(event.at_ms);
+                }
+                Kind::Approval => {
+                    owed.entry(event.process.clone()).or_default().approval_ms = event.at_ms;
+                }
+                _ => {}
+            }
+        }
+        owed
+    }
+
+    /// The turns before the one that ended at `at_ms`, which may be the last of these.
+    fn before(&self, at_ms: i64) -> usize {
+        let same = self.ended_ms.abs_diff(at_ms) < SAME_EVENT_MS;
+        self.turns.saturating_sub(usize::from(same))
+    }
 }
 
 impl<T: Send + 'static> Relay<T> {
@@ -134,6 +181,36 @@ impl<T: Send + 'static> Relay<T> {
     pub fn waiting(&self) -> HashSet<String> {
         let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         open.held.iter().chain(&open.sent).cloned().collect()
+    }
+
+    /// What the next worker's relay takes up ([`Self::resume`]).
+    pub fn owed(&self) -> BTreeMap<String, Owed> {
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let mut owed = open.left.clone();
+        owed.extend(open.owed.clone());
+        owed
+    }
+
+    /// Takes up what the last worker's relay owed of agents still running: a
+    /// member's next finished turn says how many before it went untold.
+    pub fn resume(&self, owed: BTreeMap<String, Owed>) {
+        let runs = |process: &String| {
+            vendetta_protocol::process_identity(process).is_some_and(|(_, _, pid, start)| {
+                !crate::agents::history::process_exited(pid, start)
+            })
+        };
+        let left = owed.into_iter().filter(|(process, _)| runs(process));
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        open.left = left.collect();
+    }
+
+    /// Whether the last worker told the owner of the approval `process` asked
+    /// for at `at_ms`, its managers not yet.
+    pub fn owner_heard(&self, process: &str, at_ms: i64) -> bool {
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        open.left
+            .get(process)
+            .is_some_and(|owed| owed.approval_ms.abs_diff(at_ms) < SAME_EVENT_MS)
     }
 
     /// The owner's alerts for events no manager took, since the last call.
@@ -189,9 +266,10 @@ fn run<T>(
         {
             let batched = batches.iter().flat_map(|batch| &batch.events);
             let told = held.iter().map(|(_, told, _)| told).chain(batched);
-            let holds = told.map(|told| told.event.process.clone()).collect();
+            let events: Vec<&Event<()>> = told.map(|told| &told.event).collect();
             let mut open = open.lock().unwrap_or_else(|e| e.into_inner());
-            open.held = holds;
+            open.held = events.iter().map(|event| event.process.clone()).collect();
+            open.owed = Owed::of(events.into_iter());
             // Events come in the order they were sent.
             open.sent.drain(..std::mem::take(&mut received));
         }
@@ -221,6 +299,14 @@ fn run<T>(
                     !replaced
                 });
                 event.superseded += superseded;
+                if matches!(event.kind, Kind::Finished | Kind::Exited) {
+                    let mut open = open.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(left) = open.left.remove(&event.process) {
+                        event.superseded += left.before(event.at_ms);
+                        // Owed until this round's end counts the event itself.
+                        open.owed.insert(event.process.clone(), left);
+                    }
+                }
                 if event.hold && !managers.is_empty() {
                     // From the turn's end, so that a restart holds it no longer.
                     let hold = hold_ms().max(0);
@@ -588,7 +674,7 @@ pub fn last_told(member: &str) -> Option<u64> {
 }
 
 /// Takes the turns the last worker's managers heard of as told.
-pub fn resume_told(kept: &std::collections::BTreeMap<String, u64>) {
+pub fn resume_told(kept: &BTreeMap<String, u64>) {
     let mut told = TOLD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let told = told.get_or_insert_with(HashMap::new);
     told.extend(kept.iter().map(|(member, turn)| (member.clone(), *turn)));

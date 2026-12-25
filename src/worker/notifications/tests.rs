@@ -1878,3 +1878,53 @@ fn a_restart_before_a_turns_end_is_told_loses_none_and_repeats_none() {
     assert_eq!(after(&last, &none, &[None, Some(1), None]), (0, 0));
     assert_eq!(after(&last, &relaying, &[None, Some(1), None]), (1, 0));
 }
+
+#[test]
+fn a_turn_that_ends_after_the_clock_was_set_back_is_told() {
+    vendetta_layers_testing::serve();
+    let start = Instant::now();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let hour = 60 * 60 * 1000;
+    // Told an hour from now, as the clock then said.
+    let mut transitions = Transitions::default();
+    transitions.observe(&listing(&[("a", "running", false, "")]), start);
+    transitions.observe(&left_running(None, now_ms + hour), start);
+    assert_eq!(owner_hears(&transitions.due(start + HOLD)), 1);
+    let kept = transitions.kept(&HashSet::new(), now_ms);
+    let next = Transitions::resumed(Some(kept), now_ms);
+    for mut transitions in [transitions, next] {
+        let mut now = start;
+        // That end is still told; the next one, dated before it, is news, once.
+        for (ended, heard) in [(now_ms + hour, 0), (now_ms, 1), (now_ms, 0)] {
+            now += REPEAT * 2;
+            transitions.observe(&left_running(Some(1), ended), now);
+            transitions.observe(&left_running(None, ended), now);
+            assert_eq!(owner_hears(&transitions.due(now + HOLD)), heard, "{ended}");
+        }
+    }
+}
+
+#[test]
+fn a_restart_repeats_no_event_its_hook_told_though_the_listing_dates_it_later() {
+    vendetta_layers_testing::serve();
+    let start = Instant::now();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let next = |state: &str, relaying: &[&str], listed_ms: i64| {
+        let mut last = Transitions::default();
+        last.observe(&listing(&[("a", "running", false, "")]), start);
+        // Its hook's event alerts at once; the listing's waits for the hold.
+        last.alerted(Some(held_by("conversation-a")), start, 10_000);
+        let mut shown = listing(&[("a", state, false, "")]);
+        shown[0]["updated_ms"] = listed_ms.into();
+        last.observe(&shown, start);
+        let relaying = relaying.iter().map(|process| process.to_string()).collect();
+        let mut next = Transitions::resumed(Some(last.kept(&relaying, now_ms)), now_ms);
+        next.observe(&shown, start);
+        next.due(start + HOLD).len()
+    };
+    for state in ["idle", "approval"] {
+        assert_eq!(next(state, &[], 10_040), 0, "{state}");
+        assert_eq!(next(state, &[], 15_000), 1, "another {state}");
+        assert_eq!(next(state, &["a"], 10_040), 1, "its managers wait: {state}");
+    }
+}

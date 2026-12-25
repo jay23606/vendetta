@@ -944,6 +944,72 @@ fn a_held_turn_outlives_a_worker_restart_and_is_told_once() {
 }
 
 #[test]
+fn a_held_turn_whose_next_runs_at_a_restart_is_counted_in_the_nexts_update() {
+    let team = Team::start("", &["manager", "finisher"]);
+    team.assign("manager", &["finisher"]);
+    team.run("finisher");
+    team.worker
+        .reply(team.agent("finisher"), "RELAY_HELD_FIRST");
+    let before = team.typed("manager").len();
+    let work = json!([{"id": "b1", "kind": "shell"}]);
+    team.set(
+        "finisher",
+        json!({"state": "idle", "detail": "Done", "background": work}),
+    );
+    team.worker.seen_owed(team.agent("finisher"));
+    // Twice, the next turn running on.
+    team.run("finisher");
+    let team = team.restarted().restarted();
+    wait("the finisher runs on", || {
+        team.state("finisher") == "running"
+    });
+    team.worker.seen_running(team.agent("finisher"));
+    // More than how far apart one end may be dated.
+    // sleep-ok: two ends' times are apart, which no event says.
+    std::thread::sleep(std::time::Duration::from_millis(2_100));
+    team.worker.reply(team.agent("finisher"), "RELAY_NEXT");
+    team.set(
+        "finisher",
+        json!({"state": "idle", "detail": "Done", "background": []}),
+    );
+    let told = team.typed_after("manager", before, "the next turn's update", |text| {
+        text.contains("RELAY_NEXT")
+    });
+    assert!(
+        told.contains("(after 1 earlier turn ended with work running, untold)"),
+        "{told}"
+    );
+}
+
+#[test]
+fn a_restart_before_the_managers_hear_of_an_approval_alerts_the_owner_no_second_time() {
+    let team = Team::placed_with(
+        "",
+        &["manager", "approver"],
+        |worker, _| (worker.dir.join("work"), None),
+        &[("VENDETTA_TEST_RELAY_WINDOW_MS", "3000")],
+    );
+    team.assign("manager", &["approver"]);
+    team.run("approver");
+    let before = team.typed("manager").len();
+    team.set(
+        "approver",
+        json!({"state": "approval", "detail": "Run the build?"}),
+    );
+    wait("the owner hears", || team.alerted("approver").len() == 1);
+    team.worker.seen_owed(team.agent("approver"));
+    assert_eq!(team.typed("manager").len(), before, "its managers wait");
+    let told = team.alerted("approver");
+    let team = team.restarted();
+    team.typed_after("manager", before, "the approval's update", |text| {
+        text.contains("waits on a permission dialog")
+    });
+    let again: Vec<Value> = team.alerted("approver");
+    let again = again.iter().filter(|alert| !told.contains(alert)).count();
+    assert_eq!(again, 0);
+}
+
+#[test]
 fn a_turn_ending_with_background_work_is_told_after_the_hold_once_unless_the_next_replaces_it() {
     let team = Team::start("", &["manager", "finisher", "approver"]);
     team.assign("manager", &["finisher", "approver"]);

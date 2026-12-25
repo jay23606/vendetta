@@ -681,7 +681,8 @@ impl Router<'_> {
             (Some(()), Some(relay)) => {
                 // Only the owner answers an approval: it alerts them as well as the managers.
                 let (alert, owner) = if kind == relay::Kind::Approval {
-                    (None, alert)
+                    let heard = relay.owner_heard(&happened.process, happened.updated_ms);
+                    (None, alert.filter(|_| !heard))
                 } else if early {
                     // No manager took it: the owner hears once the work ends.
                     (None, None)

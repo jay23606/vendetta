@@ -106,7 +106,8 @@ fn keep<T: Send + 'static>(
     dir: &Path,
 ) {
     let relaying = relay.map(Relay::waiting).unwrap_or_default();
-    let next = transitions.kept(&relaying, chrono::Utc::now().timestamp_millis());
+    let mut next = transitions.kept(&relaying, chrono::Utc::now().timestamp_millis());
+    next.owed = relay.map(Relay::owed).unwrap_or_default();
     let current = kept.as_ref().is_some_and(|(last, at)| {
         let saved_ms = last.saved_ms;
         at.elapsed() < RUNNING_REFRESH
@@ -254,13 +255,18 @@ pub(crate) fn run(
     if let Some(kept) = &kept {
         vendetta_agents::agents::relay::resume_told(&kept.relayed);
     }
+    let owed = kept.as_ref().map(|kept| kept.owed.clone());
     let mut transitions = Transitions::resumed(kept, chrono::Utc::now().timestamp_millis());
     let mut kept: Option<(Kept, Instant)> = None;
     let mut awaiting = Awaiting::default();
     let listings = control.as_ref().map(Server::watch_agents);
     // A muted member's alerts go to its manager, through the control socket.
     let relay = match &control {
-        Some(_) => Some(Relay::start(config.tmux_socket())?),
+        Some(_) => {
+            let relay = Relay::start(config.tmux_socket())?;
+            relay.resume(owed.unwrap_or_default());
+            Some(relay)
+        }
         None => None,
     };
     // While a device is in command mode, the Master hears of the owner's agents.

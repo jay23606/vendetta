@@ -700,3 +700,29 @@ fn the_next_worker_knows_what_managers_were_told() {
     assert!(!first_telling("resumed-b", "", "Done."));
     assert!(first_telling("resumed-b", "", "Merged."));
 }
+
+#[test]
+fn what_a_restart_leaves_untold_is_counted_once_and_holds_no_text() {
+    let of = |kind: Kind, process: &str, at_ms: i64, superseded: usize| Event {
+        process: process.into(),
+        at_ms,
+        superseded,
+        ..event(kind, "Web", "PRIVATE REPLY")
+    };
+    // A turn held for two managers, one after it, and an approval.
+    let events = [
+        of(Kind::Finished, "a", 10_000, 1),
+        of(Kind::Finished, "a", 10_000, 1),
+        of(Kind::Finished, "a", 20_000, 0),
+        of(Kind::Approval, "b", 30_000, 0),
+        of(Kind::Question, "c", 40_000, 0),
+    ];
+    let owed = Owed::of(events.iter());
+    assert_eq!((owed["a"].turns, owed["a"].ended_ms), (3, 20_000));
+    assert_eq!((owed["b"].turns, owed["b"].approval_ms), (0, 30_000));
+    assert_eq!(owed.len(), 2);
+    assert!(!serde_json::to_string(&owed).unwrap().contains("PRIVATE"));
+    // Said again after the restart, the last is not before itself.
+    assert_eq!(owed["a"].before(20_040), 2);
+    assert_eq!(owed["a"].before(60_000), 3);
+}
