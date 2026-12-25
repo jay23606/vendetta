@@ -50,7 +50,8 @@ pub(super) fn by_id(
     method: &str,
     args: &Value,
 ) -> Result<Option<Value>> {
-    // agent_info, agent_commands, and rename_agent may name a conversation instead.
+    // agent_info, agent_commands, rename_agent, and set_agent_choice may name a
+    // conversation instead.
     if args.get("id").is_none()
         && let Some(key) = args["conversation_key"].as_str()
         && let Some((name, inner)) = sandbox_identity(key)

@@ -407,6 +407,7 @@ fn call_policy(method: &str) -> CallerPolicy {
         | "stage_agent_file"
         | "answer_agent_approval"
         | "answer_agent_dialog"
+        | "set_agent_choice"
         | "screen"
         | "resume_agent"
         | "quiet_schedule"

@@ -205,6 +205,20 @@ fn a_sandbox_agent_is_listed_filed_and_scheduled_as_the_hosts_view_of_it() {
         "{answered}"
     );
     assert_eq!(answered["answered"], false, "{answered}");
+    // Another model reaches it by its conversation, as the app names it: its
+    // own harness inside says it takes none.
+    let refused = host
+        .worker
+        .as_agent(
+            &owner,
+            "set_agent_choice",
+            json!({"conversation_key": agent["conversation_key"], "model": "opus"}),
+        )
+        .unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("cannot change a running agent's model"),
+        "{refused:#}"
+    );
     inside.status(&reporting, json!({"state": "idle"}));
 
     // A schedule in the sandbox project runs a new agent inside.
