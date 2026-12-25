@@ -85,6 +85,10 @@ pub(super) struct History {
     masters: HashSet<String>,
     /// Every conversation it lists.
     listed: HashSet<String>,
+    /// The early keys of each conversation that has some.
+    early: HashMap<String, Vec<String>>,
+    /// The process keys that name no conversation, or not their entry's.
+    spent: HashSet<String>,
 }
 
 impl Observed {
@@ -290,6 +294,14 @@ impl Router {
         )
     }
 
+    /// The early keys the history gives, by conversation, and the process
+    /// keys it says are spent; none while it cannot be read.
+    pub(super) fn history_early(&mut self) -> (HashMap<String, Vec<String>>, HashSet<String>) {
+        self.history()
+            .map(|history| (history.early.clone(), history.spent.clone()))
+            .unwrap_or_default()
+    }
+
     /// History read once per history change (on every call without events).
     fn history(&mut self) -> Option<&History> {
         self.apply_events();
@@ -371,6 +383,18 @@ impl Router {
                     .filter_map(key)
                     .collect(),
                 listed: entries.iter().filter_map(key).collect(),
+                early: entries
+                    .iter()
+                    .filter_map(|entry| {
+                        let early = serde_json::from_value(entry.get("early_keys")?.clone());
+                        Some((key(entry)?, early.ok()?))
+                    })
+                    .collect(),
+                spent: entries
+                    .iter()
+                    .filter(|entry| entry["process_key_spent"] == true)
+                    .filter_map(|entry| Some(entry["process_key"].as_str()?.to_owned()))
+                    .collect(),
             });
         }
         self.observed.history.as_ref()

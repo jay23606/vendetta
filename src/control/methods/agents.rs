@@ -417,6 +417,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
     );
     vendetta_agents::agents::auto_delete::mark(&mut agents, control.master_project());
     vendetta_agents::agents::bindings::mark(&mut agents);
+    vendetta_agents::agents::early_keys::mark(&mut agents);
     let now_ms = chrono::Utc::now().timestamp_millis();
     vendetta_agents::agents::relay::observe_quiet(&mut agents, now_ms);
     vendetta_agents::agents::idle_members::observe(&mut agents, now_ms);
@@ -841,6 +842,16 @@ fn place_in_teams(agents: &mut [Value]) {
         })
         .collect();
     vendetta_agents::agents::joining::rename(&named);
+    let keys: Vec<(&str, &str)> = agents
+        .iter()
+        .filter_map(|agent| {
+            Some((
+                agent["process_key"].as_str()?,
+                agent["conversation_key"].as_str()?,
+            ))
+        })
+        .collect();
+    vendetta_agents::agents::early_keys::follow(&keys);
     let teams = vendetta_agents::agents::teams::current();
     let stored = || {
         teams
@@ -1212,6 +1223,8 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
                     entry.pid,
                     &entry.process_start,
                 ),
+                early_keys: Vec::new(),
+                process_key_spent: false,
                 master: is_master,
                 manager: false,
                 managers: Vec::new(),
@@ -1264,6 +1277,7 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
         );
         vendetta_agents::agents::auto_delete::mark(&mut entries, master);
         vendetta_agents::agents::bindings::mark(&mut entries);
+        vendetta_agents::agents::early_keys::mark(&mut entries);
         vendetta_agents::agents::annotations::mark(&mut entries);
         let mut listing = json!({ "entries": entries });
         vendetta_people::people::remote::sort_history(&mut listing);
@@ -1349,6 +1363,8 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
                 entry.pid,
                 &entry.process_start,
             ),
+            early_keys: Vec::new(),
+            process_key_spent: false,
             master: is_master,
             manager: false,
             managers: Vec::new(),
@@ -1398,6 +1414,7 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
     );
     vendetta_agents::agents::auto_delete::mark(&mut entries, master);
     vendetta_agents::agents::bindings::mark(&mut entries);
+    vendetta_agents::agents::early_keys::mark(&mut entries);
     vendetta_agents::agents::annotations::mark(&mut entries);
     let mut listing = json!({ "entries": entries });
     // This worker's own, not among the entries.

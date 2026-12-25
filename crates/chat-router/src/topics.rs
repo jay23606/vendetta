@@ -702,6 +702,8 @@ impl Router {
             deleted: false,
             superseded: false,
             worker: self.own_worker(&agent.conversation_key),
+            early_keys: agent.early_keys.clone(),
+            process_key_spent: agent.process_key_spent,
             closing: false,
             state: None,
             observed_ms: None,
@@ -1231,6 +1233,9 @@ impl Router {
         topic.worker = worker;
         let process = same_form(&topic.process_key, key);
         let before = std::mem::replace(&mut topic.process_key, process.clone());
+        for early in &mut topic.early_keys {
+            *early = same_form(early, key);
+        }
         if let Some(since) = self.restarts.remove(&before) {
             self.restarts.insert(process, since);
         }
