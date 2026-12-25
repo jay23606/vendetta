@@ -2469,8 +2469,10 @@ owner's only. Every call about one agent is routed so: `send_message`, `send_ima
 `agent_info`, `agent_commands`, `rename_agent`, `set_agent_choice`, `agent_place`,
 `prepare_agent_messages`, `stage_agent_file`, `screen`, `deliver_first`, `process_gone`,
 `process_replaced`, `conversation_unsaved`, and `keep_agents` and `ephemeral_agents`, which
-run on each worker whose agents they name. While this worker's link or that worker's is down
-they are refused `worker_unreachable`. A call that is only for a worker's own agents, such as
+run on each worker whose agents they name, their error saying what each did: unknown, refused,
+or changed. While this worker's link or that worker's is down
+they are refused `worker_unreachable`; one that reached the other worker, whose answer did not
+come, fails `worker_uncertain`: it may have run. A call that is only for a worker's own agents, such as
 `focus_agent`, is refused `worker_unsupported` with why.
 
 On the link, channels either end opens carry control frames. The coordinator opens
