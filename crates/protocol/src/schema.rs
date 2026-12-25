@@ -133,6 +133,7 @@ pub fn typed_methods() -> Vec<Typed> {
         typed::<rpc::desktop::PreviousAgent>(),
         typed::<rpc::agents::ProcessGone>(),
         typed::<rpc::agents::ProcessReplaced>(),
+        typed::<rpc::agents::ConversationUnsaved>(),
         typed::<rpc::overview::ProjectColors>(),
         typed::<rpc::projects::ProjectSet>(),
         typed::<rpc::agents::ReadAgent>(),

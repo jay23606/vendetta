@@ -307,6 +307,13 @@ impl Topic {
         self.cursor = None;
         self.final_reference = None;
     }
+
+    /// Its chat goes on as another conversation's, read from the start.
+    pub(crate) fn start_over(&mut self) {
+        self.forget_delivery();
+        self.supported = None;
+        self.progress.clear();
+    }
 }
 
 impl State {

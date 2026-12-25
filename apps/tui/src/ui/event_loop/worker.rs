@@ -904,6 +904,24 @@ mod tests {
         assert!(app.open_selected(&flow.terminals).is_none());
         assert!(app.error.starts_with("lab has no session"), "{}", app.error);
 
+        // One of two chats of it deleted, as the app makes them one, its row
+        // stays.
+        let mut frames = crate::chat::tests::fixture("sync.json")[..1].to_vec();
+        let hash = json!(vendetta_protocol::reference::place_hash(aged, None));
+        frames[0]["topics"][1]["fleet_key"] = hash;
+        let mut second = frames[0]["topics"][1].clone();
+        second["id"] = json!("second");
+        frames[0]["topics"].as_array_mut().unwrap().push(second);
+        let seq = frames[0]["seq"].as_u64().unwrap() + 1;
+        frames.push(json!({"type": "topic_deleted", "seq": seq, "topic": "second"}));
+        app.chats = Some(crate::chat::ChatView::detached(&frames));
+        app.forget_deleted_chats();
+        assert!(
+            labels(&app).contains(&"From last month".to_owned()),
+            "{:?}",
+            labels(&app)
+        );
+
         // Deleted in Chats or on another device, its row goes at once.
         let mut frames = crate::chat::tests::fixture("sync.json")[..1].to_vec();
         frames[0]["topics"][1]["fleet_key"] =

@@ -736,6 +736,12 @@ fn deletion_transitions_validate_before_touching_the_journal() {
 }
 
 #[test]
+#[ignore = "a child that lives until its stdin closes"]
+fn waits_for_stdin() {
+    let _ = std::io::stdin().read_line(&mut String::new());
+}
+
+#[test]
 fn final_reads_and_replacement_checks_validate_their_arguments() {
     vendetta_layers_testing::serve();
     let (dir, mut control) = plugin_control(false);
@@ -774,6 +780,59 @@ fn final_reads_and_replacement_checks_validate_their_arguments() {
     assert!(
         control
             .call("process_replaced", json!({"previous":"only"}))
+            .is_err()
+    );
+    // Never saved: no file named for it where the harness, or the live process
+    // that left it, keeps sessions.
+    let own = vendetta_protocol_rt::dirs::of_test_process("home").join(".fixture/sessions");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::create_dir_all(dir.path().join("agent/sessions")).unwrap();
+    let mut agent = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "control::methods::tests::waits_for_stdin",
+            "--ignored",
+        ])
+        .env("FIXTURE_AGENT_DIR", dir.path().join("agent"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = agent.id();
+    // Just after spawn returns, its environment can still read as empty.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while vendetta_protocol_rt::process::environment(pid).is_none_or(|read| read.is_empty()) {
+        assert!(std::time::Instant::now() < deadline, "the child never ran");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let strict = vendetta_layers_testing::STRICT;
+    let id = "0f6c2a9e-5b1d-4c7e-9a43-2d8e6b1f7c05";
+    let conversation = vendetta_protocol::conversation_key("", strict, 0, "", id);
+    let start = vendetta_agents::agents::discovery::process_start(pid);
+    let boot = vendetta_ui_common::process::boot_id();
+    let running = vendetta_protocol::process_key(boot, strict, pid, &start);
+    let replaced = vendetta_protocol::process_key(boot, strict, pid, "1");
+    for (key, process, unsaved) in [
+        (conversation.as_str(), running.as_str(), true),
+        (conversation.as_str(), replaced.as_str(), false),
+        (conversation.as_str(), "not a key", false),
+        ("not a key", running.as_str(), false),
+    ] {
+        let arguments = json!({"conversation_key": key, "process_key": process});
+        assert_eq!(
+            control.call("conversation_unsaved", arguments).unwrap(),
+            json!({"unsaved": unsaved}),
+            "{key} {process}"
+        );
+    }
+    drop(agent.stdin.take());
+    let _ = agent.wait();
+    assert!(
+        control
+            .call(
+                "conversation_unsaved",
+                json!({"conversation_key": conversation})
+            )
             .is_err()
     );
     // Proven gone: a process of another boot, or a sandbox's whose project
@@ -1167,7 +1226,7 @@ fn each_method_has_one_handler() {
     for (name, _) in METHODS.iter().flat_map(|methods| methods.iter()) {
         assert!(seen.insert(*name), "{name} is served twice");
     }
-    assert_eq!(seen.len(), 170);
+    assert_eq!(seen.len(), 171);
 }
 
 #[test]

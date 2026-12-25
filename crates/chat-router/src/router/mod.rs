@@ -251,6 +251,17 @@ pub struct Router {
     /// The owner name each exited chat was last archived under, by
     /// conversation key: one that changed since is archived first.
     archived_names: HashMap<String, String>,
+    /// When the worker last gave no proof that a conversation a process left
+    /// was never saved; asked again after [`SAVED_RECHECK`], as it also
+    /// answers so while it can't tell.
+    saved: HashMap<String, Instant>,
+    /// Conversations whose chat the platform would not delete: since when.
+    undeletable: HashMap<String, Instant>,
+    /// Chats told after a restart of input that was lost: kept while this
+    /// process runs, so the notice is read.
+    recovered: Vec<Destination>,
+    /// The coordinator's enrolled workers as last asked, and when.
+    enrolled: Option<(Instant, Option<HashSet<String>>)>,
     /// Conversations whose transcript history this process already showed.
     history_shown: HashSet<String>,
     /// Conversations whose history could not be read: when to ask again, and
@@ -528,6 +539,10 @@ impl Router {
             left_retry: std::time::Duration::from_secs(1),
             synced_titles: HashMap::new(),
             archived_names: HashMap::new(),
+            saved: HashMap::new(),
+            undeletable: HashMap::new(),
+            recovered: Vec::new(),
+            enrolled: None,
             history_shown: HashSet::new(),
             history_retry: HashMap::new(),
             harnesses: Default::default(),
@@ -1235,6 +1250,7 @@ fn is_observation(method: &str) -> bool {
             "agent_info"
                 | "agent_notes"
                 | "alerts"
+                | "conversation_unsaved"
                 | "coordinator_status"
                 | "harnesses"
                 | "idle_agent_status"

@@ -309,6 +309,7 @@ impl Router {
             })
         }) {
             let receipt = self.state.spoken.remove(index);
+            self.recovered.push(receipt.destination.clone());
             let update = Incoming {
                 sequence: receipt.sequence,
                 message_id: receipt.message_id,

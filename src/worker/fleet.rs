@@ -168,6 +168,7 @@ pub fn route(control: &mut Control, name: &str, args: &Value) -> Result<Option<V
             by_key(&link, name, &args, "agent")
         }
         "process_gone" => by_key(&link, name, args, "process_key"),
+        "conversation_unsaved" => by_key(&link, name, args, "conversation_key"),
         _ if BY_ID.contains(&name) => by_id(control, &link, name, args),
         _ => Ok(None),
     }

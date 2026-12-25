@@ -538,6 +538,68 @@ fn an_exited_process_that_never_recorded_a_conversation_is_none() {
 }
 
 #[test]
+fn a_conversation_no_record_or_file_holds_was_never_saved() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let strict = vendetta_layers_testing::STRICT;
+    let id = "0f6c2a9e-5b1d-4c7e-9a43-2d8e6b1f7c05";
+    let mut observed = entry();
+    observed.provider = strict.into();
+    observed.session_id = id.into();
+    observed.session_file = String::new();
+    append(dir.path(), "observed", &observed).unwrap();
+    // The harness's folder, and the one a running agent's environment names.
+    let own = vendetta_protocol_rt::dirs::of_test_process("home").join(".fixture/sessions");
+    fs::create_dir_all(&own).unwrap();
+    let mut agent = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "agents::discovery::tests::idle_until_killed",
+            "--ignored",
+        ])
+        .env("VENDETTA_TEST_IDLE", "1")
+        .env("FIXTURE_AGENT_DIR", dir.path().join("agent"))
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = agent.id();
+    // Just after spawn returns, its environment can still read as empty.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while vendetta_protocol_rt::process::environment(pid).is_none_or(|read| read.is_empty()) {
+        assert!(std::time::Instant::now() < deadline, "the child never ran");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let never = || never_saved_in(dir.path(), strict, id, pid);
+    assert!(!never(), "a folder that can't be read proves nothing");
+    let sessions = dir.path().join("agent/sessions/project");
+    fs::create_dir_all(&sessions).unwrap();
+    assert!(never());
+    // A transcript no header check would take, as one only just begun, in
+    // either folder.
+    for folder in [&sessions, &own] {
+        let saved = folder.join(format!("1_{id}.jsonl"));
+        fs::write(&saved, "{").unwrap();
+        assert!(!never(), "{saved:?}");
+        fs::remove_file(saved).unwrap();
+    }
+    assert!(never());
+    // Only a harness whose transcript a resume needs proves it.
+    assert!(!never_saved_in(dir.path(), "fixture", id, pid));
+    assert!(!never_saved_in(dir.path(), strict, "", pid));
+    // A link to nowhere may hide it.
+    let link = sessions.join("moved");
+    std::os::unix::fs::symlink(dir.path().join("away"), &link).unwrap();
+    assert!(!never());
+    fs::remove_file(link).unwrap();
+    observed.session_file = "/transcripts/said.jsonl".into();
+    observed.updated_ms += 1;
+    append(dir.path(), "observed", &observed).unwrap();
+    assert!(!never());
+    let _ = agent.kill();
+    let _ = agent.wait();
+}
+
+#[test]
 fn a_transcript_hint_comes_from_the_journal_named_for_its_process() {
     let dir = vendetta_layers_testing::tempdir().unwrap();
     let mut observed = entry();

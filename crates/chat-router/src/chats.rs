@@ -433,6 +433,10 @@ impl Router {
                 }
             }
         }
+        if holder.is_some() {
+            // Which worker this is, so the next tick can move the chat.
+            self.learn_fleet();
+        }
         holder.is_some() || (unrecorded && history["incomplete"] == true)
     }
 

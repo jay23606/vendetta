@@ -275,6 +275,25 @@ pub struct ProcessReplaced {
 
 request!(ProcessReplaced = "process_replaced" => Replaced);
 
+/// Whether nothing was ever saved of a conversation of this worker's, so
+/// nothing can resume it: one a harness left before its first message.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConversationUnsaved {
+    pub conversation_key: String,
+    /// The live process that left it, whose environment may name its own
+    /// session folders.
+    pub process_key: String,
+}
+
+request!(ConversationUnsaved = "conversation_unsaved" => Unsaved);
+
+/// What [`ConversationUnsaved`] proved; false wherever it can't be told.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Unsaved {
+    pub unsaved: bool,
+}
+
 /// What [`ProcessReplaced`] found.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Replaced {
