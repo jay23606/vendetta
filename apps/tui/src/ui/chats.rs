@@ -362,6 +362,11 @@ impl App {
             .filter(|chat| {
                 let names = KeyNames::of(&chat.conversation_key, own);
                 gone.iter().any(|gone| names.is(gone))
+                    // Another chat of it may stay, as the app made two one.
+                    && self
+                        .chats
+                        .as_ref()
+                        .is_none_or(|chats| chats.conversation_topic(&chat.conversation_key).is_none())
             })
             .map(|chat| chat.conversation_key.clone())
             .collect();
