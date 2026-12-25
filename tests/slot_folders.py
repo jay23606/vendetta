@@ -494,7 +494,12 @@ def ports(directory):
             socket.create_server(('127.0.0.1', int(port))).close()
         except OSError:
             taken.append((kind, *seen(pid)))
-    said = errors.read_text()
+    # What it ended is named once the slot is free.
+    named = [f'{pid} ' for kind, pid, _ in map(str.split, done.stdout.splitlines()) if kind != 'killed']
+    limit, said = time.monotonic() + PATIENCE / 2, errors.read_text()
+    while not all(pid in said for pid in named) and time.monotonic() < limit:
+        time.sleep(0.05)
+        said = errors.read_text()
     assert done.returncode == 0 and len(done.stdout.splitlines()) == len(kinds), (done, said)
     assert not taken, f'the slot is free, the port not yet: {taken}, {said}'
     for kind, pid, _ in map(str.split, done.stdout.splitlines()):
