@@ -223,6 +223,43 @@ fn a_sandbox_replys_pages_are_copied_here_under_its_name() {
     assert!(!reply.contains("missing"));
 }
 
+/// Another worker names its sandboxes as it likes: its page never replaces
+/// that of a sandbox here with the same name.
+#[test]
+fn another_workers_sandbox_page_replaces_none_of_a_sandbox_here() {
+    const WORKER: &str = "00112233aabbccdd";
+    let (directory, harness, mut router) = platform_fixture("idle", false);
+    let pages = directory.path().join("pages");
+    router.pages = pages.clone();
+    fs::create_dir_all(&pages).unwrap();
+    let own = pages.join("groceries--plan.html");
+    fs::write(&own, b"mine").unwrap();
+    let mut agent = sandbox_agent("idle", 170);
+    for field in ["process_key", "conversation_key"] {
+        let key = agent[field].as_str().unwrap();
+        agent[field] = json!(vendetta_protocol::worker_key(WORKER, key).unwrap());
+    }
+    agent["worker"] = json!({"id": WORKER, "name": "lab", "pid": 0, "pane": "", "window": "",
+                             "session": ""});
+    {
+        let mut h = harness.lock();
+        h.agents = vec![agent];
+        h.sandbox_pages.insert("plan".into(), b"theirs".to_vec());
+        let link = "See [the plan](file:///agent/pages/plan.html).";
+        let replies = batch("next", &[("r1", link)], false);
+        h.batches.insert(Some("baseline".into()), replies);
+    }
+    router.tick().unwrap();
+    router.tick().unwrap();
+    let copied = pages.join(format!("{WORKER}--groceries--plan.html"));
+    assert_eq!(
+        replies(&harness),
+        [format!("See [the plan](file://{}).", copied.display())]
+    );
+    assert_eq!(fs::read(&copied).unwrap(), b"theirs");
+    assert_eq!(fs::read(&own).unwrap(), b"mine");
+}
+
 #[test]
 fn a_sandbox_conversation_resumes_by_its_sandbox_and_a_refusal_leaves_it_open() {
     let (_directory, harness, mut router) = sandbox_fixture("idle", true);
