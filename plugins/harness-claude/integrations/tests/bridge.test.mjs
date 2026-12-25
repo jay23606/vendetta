@@ -2295,6 +2295,144 @@ test('a prompt that ends entering as the session gets its name strands nothing',
   }
 });
 
+const submit = (n, text, more = {}) => ({ id: String(n).repeat(32), session_id: 'session', op: 'submit', text, ...more });
+// A turn come and gone: Claude idle, as a real session starts.
+const idle = async harness => {
+  await harness.invoke('turn.start', { turnId: 'before', text: 'before' }, async () => ({ turnId: 'before' }));
+  await harness.invoke('turn.complete', { turnId: 'before', reason: 'end_turn', isAborted: false }, async () => ({ text: '' }));
+};
+const steps = async () => { for (let i = 0; i < 6; i++) await settle(); };
+
+test('a prompt being held as the conversation is cleared never lands in the next one', { timeout: 4000 }, async () => {
+  let session = 'session';
+  const harness = await nativeHookHarness({ sessionId: async () => session });
+  const submitted = [];
+  try {
+    harness.$.prompt.submit = async ({ text }) => { submitted.push(text); return { text }; };
+    await harness.invoke('turn.start', { turnId: 'turn', text: 'first' }, async () => ({ turnId: 'turn' }));
+    harness.store.set('held', { value: [], version: 7 });
+    const get = harness.$.state.get;
+    const gate = deferred();
+    let reads = 0;
+    harness.$.state.get = async ref => { const read = await get(ref); if (ref.key === 'held' && ++reads === 1) await gate.promise; return read; };
+    harness.poll(submit(1, 'for the old conversation'));
+    await steps();
+    // Claude starts its session state over with the new conversation.
+    await harness.invoke('session.end', { reason: 'clear', sessionId: 'session' }, async () => { session = 'fresh'; harness.store.clear(); return {}; });
+    gate.resolve();
+    await steps();
+    assert.deepEqual(harness.store.get('held')?.value ?? [], []);
+    await harness.invoke('turn.start', { turnId: 'next', text: 'new' }, async () => ({ turnId: 'next' }));
+    await harness.invoke('turn.complete', { turnId: 'next', reason: 'end_turn', isAborted: false }, async () => ({ text: '' }));
+    await steps();
+    assert.deepEqual(submitted, []);
+  } finally { await harness.close(); }
+});
+
+test('a prompt sent as a held one enters is held behind it, and more are taken during its turn', { timeout: 4000 }, async () => {
+  const harness = await nativeHookHarness();
+  const submitted = [];
+  const entries = [];
+  try {
+    // Claude may raise no hook of the Mod's for the Mod's own prompt.
+    harness.$.prompt.submit = ({ text }) => { submitted.push(text); entries.push(deferred()); return entries.at(-1).promise; };
+    await idle(harness);
+    const other = await entering(harness);
+    harness.poll(submit(1, 'one'));
+    await steps();
+    await other.enter({ drop: 'refused' });
+    await steps();
+    assert.equal(harness.states.at(-1).state, 'running');
+    harness.poll(submit(2, 'two'));
+    await steps();
+    assert.deepEqual(submitted, ['one']);
+    await harness.invoke('turn.start', { turnId: 'turn', text: 'one' }, async () => ({ turnId: 'turn' }));
+    entries[0].resolve({ text: 'one' });
+    await steps();
+    assert.equal(harness.states.at(-1).can_submit, true);
+    harness.poll(submit(3, 'three'));
+    await steps();
+    assert.deepEqual(harness.settles.map(({ status }) => status), ['accepted', 'accepted', 'accepted']);
+    assert.deepEqual(harness.store.get('held').value.map(({ text }) => text), ['two', 'three']);
+    await harness.invoke('turn.complete', { turnId: 'turn', reason: 'end_turn', isAborted: false }, async () => ({ text: '' }));
+    await steps();
+    assert.deepEqual(submitted, ['one', 'two\n\nthree']);
+    for (const entry of entries) entry.resolve({ text: '' });
+  } finally { await harness.close(); }
+});
+
+test('a prompt held behind a held one Claude refuses still goes', { timeout: 4000 }, async () => {
+  const harness = await nativeHookHarness();
+  const submitted = [];
+  const first = deferred();
+  try {
+    harness.$.prompt.submit = async ({ text }) => { submitted.push(text); return text === 'one' ? first.promise : { text }; };
+    await idle(harness);
+    const other = await entering(harness);
+    harness.poll(submit(1, 'one'));
+    await steps();
+    await other.enter({ drop: 'refused' });
+    await steps();
+    harness.poll(submit(2, 'two'));
+    await steps();
+    first.resolve({ drop: 'refused' });
+    await steps();
+    assert.deepEqual(submitted, ['one', 'two']);
+    assert.deepEqual(harness.deliveries.map(({ id, state }) => [id[0], state]), [['1', 'dropped'], ['2', 'read']]);
+  } finally { await harness.close(); }
+});
+
+test('what needs Claude idle is refused while held prompts are on their way', { timeout: 4000 }, async () => {
+  const harness = await nativeHookHarness();
+  const entry = deferred();
+  try {
+    harness.$.prompt.submit = () => entry.promise;
+    await harness.invoke('turn.start', { turnId: 'turn', text: 'first' }, async () => ({ turnId: 'turn' }));
+    harness.poll(submit(1, 'one'));
+    await steps();
+    const get = harness.$.state.get;
+    const gate = deferred();
+    harness.$.state.get = async ref => { if (ref.key === 'held') await gate.promise; return get(ref); };
+    void harness.invoke('turn.complete', { turnId: 'turn', reason: 'end_turn', isAborted: false }, async () => ({ text: '' }));
+    await steps();
+    harness.poll(submit(2, 'scheduled', { require_idle: true }));
+    await steps();
+    gate.resolve();
+    await steps();
+    assert.equal(harness.settles.at(-1).status, 'rejected');
+    entry.resolve({ text: 'one' });
+    await steps();
+  } finally { await harness.close(); }
+});
+
+test('a command never overtakes one held behind prompts on their way', { timeout: 4000 }, async () => {
+  const harness = await nativeHookHarness();
+  const events = [];
+  let gate = null;
+  try {
+    harness.$.prompt.submit = async ({ text }) => { events.push(text); return { text }; };
+    harness.$.command = {
+      list: async () => { if (gate) await gate.promise; return [{ name: 'c1' }, { name: 'c2' }]; },
+      run: async ({ command }) => { events.push(`/${command}`); return { text: '' }; },
+    };
+    await harness.invoke('turn.start', { turnId: 'turn', text: 'x' }, async () => ({ turnId: 'turn' }));
+    harness.poll(submit(1, 'first'));
+    await steps();
+    harness.poll(submit(2, '/c1'));
+    await steps();
+    gate = deferred();
+    harness.poll(submit(3, '/c2'));
+    await steps();
+    await harness.invoke('turn.complete', { turnId: 'turn', reason: 'end_turn', isAborted: false }, async () => ({ text: '' }));
+    gate.resolve();
+    await steps();
+    await harness.invoke('turn.start', { turnId: 'own', text: 'first' }, async () => ({ turnId: 'own' }));
+    await harness.invoke('turn.complete', { turnId: 'own', reason: 'end_turn', isAborted: false }, async () => ({ text: '' }));
+    await steps();
+    assert.deepEqual(events, ['first', '/c1', '/c2']);
+  } finally { await harness.close(); }
+});
+
 test('held prompts Claude refuses as the turn ends, as after Escape, are dropped, never sent again', { timeout: 2000 }, async () => {
   const harness = await nativeHookHarness();
   try {
