@@ -513,13 +513,14 @@ pub fn session_file_of(provider: &str, session_id: &str) -> Option<String> {
 
 /// Whether nothing was ever saved of this conversation, so nothing resumes it:
 /// no record of it names a transcript, and its harness, whose transcript holds
-/// the folder a conversation resumes in (`transcript_cwd`), finds none. Any
-/// doubt is `false`.
-pub fn never_saved(provider: &str, session_id: &str) -> bool {
-    never_saved_in(&directory(), provider, session_id)
+/// the folder a conversation resumes in (`transcript_cwd`), has no file named
+/// for it in its session folders or those of `pid`, the live process that ran
+/// it. Any doubt is `false`.
+pub fn never_saved(provider: &str, session_id: &str, pid: u32) -> bool {
+    never_saved_in(&directory(), provider, session_id, pid)
 }
 
-fn never_saved_in(dir: &Path, provider: &str, session_id: &str) -> bool {
+fn never_saved_in(dir: &Path, provider: &str, session_id: &str, pid: u32) -> bool {
     let Some(provider) = vendetta_base::harnesses::id_of(provider)
         .filter(|provider| crate::agents::harness::capabilities(provider).transcript_cwd)
     else {
@@ -532,8 +533,8 @@ fn never_saved_in(dir: &Path, provider: &str, session_id: &str) -> bool {
     session_file_in(dir, provider, session_id).is_none()
         && unread() == before
         && matches!(
-            crate::agents::harness::sessions::locate(provider, session_id, None),
-            Ok(None)
+            crate::agents::harness::sessions::unsaved(provider, session_id, pid),
+            Ok(true)
         )
 }
 

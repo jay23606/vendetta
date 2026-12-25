@@ -255,6 +255,13 @@ pub struct Router {
     /// was never saved; asked again after [`SAVED_RECHECK`], as it also
     /// answers so while it can't tell.
     saved: HashMap<String, Instant>,
+    /// Conversations whose chat the platform would not delete: since when.
+    undeletable: HashMap<String, Instant>,
+    /// Chats told after a restart of input that was lost: kept while this
+    /// process runs, so the notice is read.
+    recovered: Vec<Destination>,
+    /// The coordinator's enrolled workers as last asked, and when.
+    enrolled: Option<(Instant, Option<HashSet<String>>)>,
     /// Conversations whose transcript history this process already showed.
     history_shown: HashSet<String>,
     /// Conversations whose history could not be read: when to ask again, and
@@ -533,6 +540,9 @@ impl Router {
             synced_titles: HashMap::new(),
             archived_names: HashMap::new(),
             saved: HashMap::new(),
+            undeletable: HashMap::new(),
+            recovered: Vec::new(),
+            enrolled: None,
             history_shown: HashSet::new(),
             history_retry: HashMap::new(),
             harnesses: Default::default(),

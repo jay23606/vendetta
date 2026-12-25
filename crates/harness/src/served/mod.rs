@@ -14,7 +14,7 @@ mod usage;
 mod watch;
 
 pub use fates::{input_digest, input_lines};
-pub use sessions::find_session;
+pub use sessions::{find_session, no_session};
 pub use titles::TitleIndex;
 
 use crate::{CONTRACT, Harness, wire::*};
@@ -165,6 +165,10 @@ impl Harness for Served {
             session.hint.as_deref(),
         )?
         .map(|(path, cwd)| Located { path, cwd }))
+    }
+
+    fn unsaved(&self, session: &SessionProcess) -> Result<bool> {
+        sessions::unsaved_by(self.transcripts()?, &session.session_id, session.pid)
     }
 
     fn messages(&self, read: &MessagesRead) -> Result<Messages> {

@@ -281,6 +281,9 @@ request!(ProcessReplaced = "process_replaced" => Replaced);
 #[serde(deny_unknown_fields)]
 pub struct ConversationUnsaved {
     pub conversation_key: String,
+    /// The live process that left it, whose environment may name its own
+    /// session folders.
+    pub process_key: String,
 }
 
 request!(ConversationUnsaved = "conversation_unsaved" => Unsaved);

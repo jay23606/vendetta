@@ -71,7 +71,16 @@ fn process_gone(_control: &mut Control, _name: &str, arguments: Value) -> Result
 fn conversation_unsaved(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: ConversationUnsaved = serde_json::from_value(arguments)?;
     let unsaved = vendetta_protocol::conversation_identity(&args.conversation_key)
-        .is_some_and(|(provider, session)| history::never_saved(provider, session));
+        .zip(vendetta_protocol::process_identity(&args.process_key))
+        .is_some_and(|((provider, session), (boot, harness, pid, start))| {
+            // This exact process, alive throughout: its folders are read.
+            let running = || vendetta_protocol_rt::process::process_start(pid) == start;
+            provider == harness
+                && boot == vendetta_ui_common::process::boot_id()
+                && running()
+                && history::never_saved(provider, session, pid)
+                && running()
+        });
     Ok(serde_json::to_value(Unsaved { unsaved })?)
 }
 

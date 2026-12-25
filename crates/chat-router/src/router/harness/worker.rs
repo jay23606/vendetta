@@ -377,6 +377,9 @@ pub fn open_with(
                     "worker_id": harness.fleet_id,
                 }))
             }
+            "conversation_unsaved" if harness.unsaved_unknown => {
+                anyhow::bail!("Unknown method conversation_unsaved")
+            }
             "conversation_unsaved" => Ok(json!({
                 "unsaved": args["conversation_key"]
                     .as_str()

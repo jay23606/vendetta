@@ -169,10 +169,13 @@ impl Backend {
 
     /// Whether the core proves nothing was ever saved of this conversation;
     /// none where it could not be asked.
-    pub(crate) fn conversation_unsaved(&self, key: &str) -> Option<bool> {
-        self.call("conversation_unsaved", json!({"conversation_key": key}))
-            .ok()
-            .and_then(|reply| reply["unsaved"].as_bool())
+    pub(crate) fn conversation_unsaved(&self, key: &str, process: &str) -> Option<bool> {
+        self.call(
+            "conversation_unsaved",
+            json!({"conversation_key": key, "process_key": process}),
+        )
+        .ok()
+        .and_then(|reply| reply["unsaved"].as_bool())
     }
 
     /// Whether the core proves the earlier process exited and the later one is

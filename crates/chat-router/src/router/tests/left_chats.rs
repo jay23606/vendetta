@@ -97,3 +97,74 @@ fn a_conversation_with_no_chat_takes_the_one_never_saved() {
     assert_eq!(harness.lock().creates, 1);
     assert!(harness.lock().deleted_topics.is_empty());
 }
+
+/// How often the worker was asked whether a conversation was saved.
+fn asked(harness: &Arc<Mutex<Harness>>) -> usize {
+    let harness = harness.lock();
+    let calls = harness.calls.iter();
+    calls
+        .filter(|(method, _)| method == "conversation_unsaved")
+        .count()
+}
+
+#[test]
+fn a_chat_with_a_reply_is_never_given_up() {
+    for held in [false, true] {
+        let (_directory, harness, mut router) = fixture("idle");
+        harness.lock().agents = vec![showing("new")];
+        router.tick().unwrap();
+        if held {
+            let chat = router.state.topics[0].destination.clone().unwrap();
+            router
+                .record_held_input("conversation-new", &chat, 1)
+                .unwrap();
+        } else {
+            router.state.topics[0].latest_reply = Some("9".into());
+        }
+        {
+            let mut harness = harness.lock();
+            harness.agents = vec![showing("old")];
+            harness.unsaved.insert("conversation-new".into());
+        }
+        router.tick().unwrap();
+        assert!(harness.lock().deleted_topics.is_empty(), "held: {held}");
+        assert_eq!(open_chats(&router).len(), 2, "held: {held}");
+        assert_eq!(asked(&harness), 0, "held: {held}");
+    }
+}
+
+#[test]
+fn a_worker_that_cannot_answer_is_not_asked_on_every_pass() {
+    let (_directory, harness, mut router) = fixture("idle");
+    harness.lock().unsaved_unknown = true;
+    harness.lock().agents = vec![showing("new")];
+    router.tick().unwrap();
+    harness.lock().agents = vec![showing("old")];
+    for _ in 0..3 {
+        router.tick().unwrap();
+    }
+    assert!(harness.lock().deleted_topics.is_empty());
+    assert_eq!(asked(&harness), 1);
+}
+
+#[test]
+fn a_conversation_given_up_gets_a_chat_when_listed_again() {
+    let (directory, harness, mut router, new) = resumed_after_a_start(false);
+    let mut back = showing("new");
+    back["process_key"] = json!("process-b");
+    {
+        let mut harness = harness.lock();
+        harness.agents = vec![back];
+        harness.unsaved.clear();
+    }
+    router.tick().unwrap();
+    let chats = open_chats(&router);
+    assert!(
+        chats
+            .iter()
+            .any(|(key, chat)| *key == "conversation-new" && **chat != new),
+        "{chats:?}"
+    );
+    drop(router);
+    assert_eq!(open_chats(&reopen(&directory, &harness)).len(), 2);
+}
