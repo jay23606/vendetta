@@ -1112,7 +1112,10 @@ fn a_contained_worker_is_asked_of_its_own_agents_and_answers_for_no_others() {
     let a = Worker::start("a", "");
     a.join(&coordinator, "a");
     let maker = StandIn::join(&coordinator, "maker");
-    let link_maker = maker.link(&coordinator, serve_all());
+    let link_maker = maker.link(
+        &coordinator,
+        Arc::new(|_, _| Ok(json!({"agents": [], "kept": true}))),
+    );
     let lab = made(&coordinator, &maker, &link_maker, "lab");
     let heard: Arc<Mutex<Vec<Value>>> = Arc::default();
     let inner =
@@ -1134,7 +1137,6 @@ fn a_contained_worker_is_asked_of_its_own_agents_and_answers_for_no_others() {
         || "a does not reach lab".into(),
         || {
             let both = json!({"agents": [own, key(&maker.id, "other")], "kept": true});
-            // The maker's stand-in answers with no agents.
             a.try_owner("keep_agents", both).ok()
         },
     );
