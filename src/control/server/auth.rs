@@ -63,8 +63,9 @@ impl Peer {
 }
 
 /// Refuses what no other worker asks over the coordinator's link, whose
-/// calls run as the owner's here: a secret of this worker's to any, and its
-/// hosts to all but the owner's workers. The coordinator refuses them too.
+/// calls run as the owner's here: a secret of this worker's to any, and what
+/// names a worker (`Reach::At`), such as its hosts, to all but the owner's
+/// workers. The coordinator refuses them too.
 pub(super) fn refuse_linked(control: &Control, method: &str) -> Result<()> {
     if !control.is_coordinator_link() {
         return Ok(());
@@ -73,7 +74,7 @@ pub(super) fn refuse_linked(control: &Control, method: &str) -> Result<()> {
         !method.starts_with("secret_"),
         "owner_only: {method} is not served over the coordinator's link"
     );
-    if method.starts_with("host_") {
+    if vendetta_protocol::reach::reach(method) == Some(vendetta_protocol::reach::Reach::At) {
         control.require_linked_owner(method)?;
     }
     Ok(())

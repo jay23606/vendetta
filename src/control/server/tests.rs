@@ -2383,7 +2383,13 @@ fn over_the_coordinators_link_no_secret_is_served_and_hosts_only_to_the_owners_w
         assert!(refused(&link(false), method), "{method}");
         assert!(refused(&link(true), method), "{method}");
     }
-    for method in ["host_list", "host_create", "host_destroy"] {
+    for method in [
+        "host_list",
+        "host_create",
+        "host_destroy",
+        "jobs",
+        "service_call",
+    ] {
         assert!(refused(&link(false), method), "{method}");
         assert!(!refused(&link(true), method), "{method}");
     }
