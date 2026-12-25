@@ -1245,54 +1245,66 @@ test('usage: windows first seen after a response or a first read are as of then'
   assert.equal(broken.usage.limits[0].at_ms, null);
 });
 
-test('Escape in the terminal stands until the person types; Vendetta\'s own abort is not one', () => {
-  const bridge = new NativeBridge();
-  // Vendetta aborted this turn itself.
-  bridge.aborting = 'own';
-  bridge.turnEnded({ turnId: 'own', reason: 'aborted' });
-  assert.equal(bridge.stopped, false);
-  assert.equal(bridge.aborting, null);
-  bridge.turnEnded({ turnId: 'answered', reason: 'answer' });
-  assert.equal(bridge.stopped, false);
-  // The person's Escape.
-  bridge.turnEnded({ turnId: 'escaped', reason: 'aborted' });
-  assert.equal(bridge.stopped, true);
-  assert.equal(bridge.snapshot().stopped, true);
-  // A Mod's prompt, or a dropped one, is not the person's input.
-  bridge.inputEntered({ text: 'from vendetta', origin: { kind: 'plugin', name: 'vendetta', asUser: true } }, { text: 'from vendetta' });
-  bridge.inputEntered({ text: 'typed' }, { drop: 'blocked' });
-  assert.equal(bridge.stopped, true);
-  for (const origin of [undefined, { kind: 'composer' }]) {
-    bridge.stopped = true;
-    bridge.inputEntered({ text: 'typed', origin }, { text: 'typed', origin });
-    assert.equal(bridge.stopped, false);
-  }
+test('what Claude refuses after Escape, over a turn or a command, says so until someone types; no other refusal does', { timeout: 2000 }, async () => {
+  const harness = await nativeHookHarness();
+  const { $ } = harness;
+  let stands = false;
+  $.prompt.submit = async ({ text }) => stands ? { drop: 'any words of Claude\'s' } : { text };
+  $.command = { list: async () => [{ name: 'compact' }], run: async () => { if (stands) throw new Error('any words of Claude\'s'); return {}; } };
+  const send = async (text, id) => {
+    harness.poll({ id: id.repeat(32), session_id: 'session', op: 'submit', text });
+    for (let i = 0; i < 100 && harness.settles.at(-1)?.id !== id.repeat(32); i++) await settle();
+    return harness.settles.at(-1).status;
+  };
+  const escape = () => { stands = true; return harness.invoke('session.stop', { isTurnRunning: true }, async e => e); };
+  const composer = { kind: 'composer' };
+  try {
+    await harness.invoke('turn.start', { turnId: 't', text: '' }, async () => ({ turnId: 't' }));
+    // Vendetta's own abort of a turn is no Escape.
+    await harness.invoke('turn.complete', { turnId: 't', reason: 'aborted', isAborted: true }, async () => ({ text: '' }));
+    stands = true;
+    assert.equal(await send('hello', '1'), 'rejected');
+    await escape();
+    assert.equal(await send('hello', '2'), 'stopped');
+    assert.equal(await send('/compact', '3'), 'stopped');
+    // Refused whatever stands.
+    assert.equal(await send('/clear', '4'), 'rejected');
+    // A command typed there lifts it, as a prompt does; Vendetta's own does not.
+    await harness.invoke('command.run', { command: 'cost', args: '', origin: { kind: 'plugin', name: 'vendetta' } }, async () => ({}));
+    assert.equal(await send('hello', '5'), 'stopped');
+    await harness.invoke('command.run', { command: 'cost', args: '', origin: composer }, async () => ({}));
+    assert.equal(await send('hello', '6'), 'rejected');
+    assert.equal(await send('/compact', '7'), 'uncertain');
+    await escape();
+    await harness.invoke('prompt.submit', { text: 'typed', origin: composer }, async () => ({ drop: 'blocked' }));
+    assert.equal(await send('hello', '8'), 'stopped');
+    await harness.invoke('prompt.submit', { text: 'typed', origin: composer }, async e => ({ text: e.text }));
+    assert.equal(await send('hello', '9'), 'rejected');
+  } finally { await harness.close(); }
 });
 
-test('a prompt Claude drops after Escape over a command, which ends no turn, is told as stopped before it is refused', async () => {
-  // One sent after the Escape, and one a /compact typed in the terminal had queued.
-  for (const drop of ['the session was stopped and nobody has sent input since', 'the prompt was removed from the queue before it ran']) {
-    const { bridge, $, calls } = fixture();
-    $.prompt.submit = async () => ({ drop });
-    await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: 'hello', require_idle: false }, bridge.socket);
-    const settled = calls.findIndex(c => c.url.endsWith('/settle'));
-    assert.equal(calls[settled].body.status, 'rejected');
-    // The worker asks why as soon as it hears of the refusal.
-    assert.equal(calls.slice(0, settled).filter(c => c.url.endsWith('/state')).at(-1).body.stopped, true, drop);
-    bridge.inputEntered({ text: 'typed' }, { text: 'typed' });
-    assert.equal(bridge.stopped, false);
-    // Held behind the command, it is dropped as the command ends.
-    $.held = heldStore();
-    await $.held.set([held(1, 'one')], 0);
-    await bridge.flushHeld($);
-    for (let i = 0; i < 5; i++) await settle();
-    assert.equal(bridge.stopped, true, drop);
-  }
-  // A hook's refusal, or a host's limit, is no Escape.
-  const { bridge, $ } = fixture();
-  $.prompt.submit = async () => ({ drop: 'blocked' });
-  await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: 'hello', require_idle: false }, bridge.socket);
-  assert.equal(bridge.stopped, false);
+test('a prompt Claude had queued as Escape came, and a command it cut off, are told apart', async () => {
+  const { bridge, $, calls } = fixture();
+  const status = () => calls.findLast(c => c.url.endsWith('/settle')).body.status;
+  const entered = deferred();
+  $.prompt.submit = () => entered.promise;
+  const sent = bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: 'hello', require_idle: false }, bridge.socket);
+  await settle();
+  bridge.stopped = true;
+  entered.resolve({ drop: 'removed' });
+  await sent;
+  assert.equal(status(), 'stopped');
+  // It ran when Escape came: nobody says it was not sent.
+  bridge.stopped = false;
+  const run = deferred();
+  $.command = { list: async () => [{ name: 'compact' }], run: () => run.promise };
+  const ran = bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: '/compact', require_idle: false }, bridge.socket);
+  await settle();
+  assert.ok(bridge.command);
+  bridge.stopped = true;
+  run.reject(new Error('stopped'));
+  await ran;
+  assert.equal(status(), 'uncertain');
 });
 
 test('a measurement reaches the helper with the snapshot', { timeout: 2000 }, async () => {

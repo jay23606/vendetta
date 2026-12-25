@@ -39,8 +39,6 @@ const MAX_SUBAGENTS = 16;
 // What stands for the task of a subagent that has none.
 const NAMELESS = 'Subagent';
 const RESERVED = new Set(['tool', 'tool_use_id', 'agentId', 'consent', 'requestMeta']);
-// Why Claude drops a Mod's prompt after Escape: sent since, or in its queue then.
-const STOP_DROPPED = /^the (?:session was stopped|prompt was removed from the queue)\b/;
 const INTERRUPTED = 'The owner interrupted this turn from Vendetta.';
 // The owner's answer to a permission dialog from Vendetta. An approved call
 // ends unrun, so it never runs beside the dialog's own; the same call, made
@@ -651,11 +649,10 @@ export class NativeBridge {
     this.headerRun = 0;
     // When the session last had a response: its limits are as of then.
     this.respondedAt = null;
-    // Escape in the terminal ended a turn or a command: Claude drops prompts from Mods,
-    // Vendetta's too, until the person sends input there. Told, never worked
-    // around; the turn Vendetta itself aborted is not one.
+    // The person pressed Escape in the terminal over a turn or a command: Claude
+    // refuses prompts and commands from Mods, Vendetta's too, until they send
+    // input there. Told as why it refused one, never worked around.
     this.stopped = false;
-    this.aborting = null;
     // The turn Vendetta interrupts keeps its held prompts out of the refused
     // tools' results: they run as the next turn, right after it ends.
     this.keepHeld = null;
@@ -973,14 +970,7 @@ export class NativeBridge {
     this.usageTicks = 0;
     try { await this.measured(api, await api.session.usage(), false); } catch {}
   }
-  // What Claude answered a prompt of the Mod's says whether Escape stands: one
-  // over a command (/compact) ends no turn that would tell it.
-  stopDrop(result) {
-    if (typeof result?.drop === 'string' && STOP_DROPPED.test(result.drop)) this.stopped = true;
-  }
   turnEnded(e) {
-    if (e.reason === 'aborted' && this.aborting !== e.turnId) this.stopped = true;
-    if (this.aborting === e.turnId) this.aborting = null;
     if (this.keepHeld === e.turnId) this.keepHeld = null;
   }
   // The shared skills the model has been listed are kept in the session
@@ -1015,8 +1005,11 @@ export class NativeBridge {
     } catch { /* Not told: Claude's own listing comes with a typed prompt. */ }
   }
   inputEntered(e, result) {
-    // Typed at the prompt, whether or not Claude names where it came from.
-    if (result?.drop === undefined && (e.origin === undefined || e.origin.kind === 'composer')) this.stopped = false;
+    if (result?.drop === undefined) this.typed(e);
+  }
+  // A prompt or command typed at the prompt lifts a stop.
+  typed(e) {
+    if (e.origin === undefined || e.origin.kind === 'composer') this.stopped = false;
   }
   shownState() {
     if (this.suspended) return 'unknown';
@@ -1056,7 +1049,7 @@ export class NativeBridge {
     return { v: 1, seq: ++this.seq, session_id: this.session, cwd: this.cwd, state,
       can_submit: this.canSubmit(), question, todos: this.tasks.snapshot(), todos_supported: true,
       tools: this.suspended || !(this.state === 'running' || (this.state === 'idle' && this.working.size)) ? [] : this.subagentTools(), 
-      subagents: this.suspended ? [] : this.subagents(), usage: this.usage, stopped: this.stopped,
+      subagents: this.suspended ? [] : this.subagents(), usage: this.usage,
       ...(this.effort ? { effort: this.effort } : {}),
       ...(approvals.length ? { approvals } : {}),
       ...(this.dialog ? { dialog: { id: this.dialog.id, ...this.dialog.shown } } : {}),
@@ -1451,13 +1444,11 @@ export class NativeBridge {
       // held it, accepted as waiting: its fate follows.
       submitted = status === 'accepted' ? 'read' : status === 'rejected' ? 'dropped' : null;
       if (status === 'accepted') this.stopped = false;
-      this.stopDrop(result);
       if (status === 'rejected' && before.epoch === this.epoch && before.activity === this.activity &&
           this.activePrompts === 0 && this.tools.size === 0 && !this.suspended) this.state = before.state;
     } catch { this.state = 'unknown'; }
     if (this.pending === command) this.pending = null;
-    // The state goes first: told of the refusal, the worker asks whether Escape is why.
-    if (status === 'rejected' && this.stopped) await this.publish(api);
+    if (status === 'rejected' && this.stopped) status = 'stopped';
     await this.settle(api, command, status, socket, status === 'accepted' ? 'read' : undefined);
     if (submitted) await this.delivered(api, [command.id], submitted);
     void this.publish(api);
@@ -1499,7 +1490,6 @@ export class NativeBridge {
         timer.cancel();
       }
       if (!done && this.currentTurn === turnId && ![...this.tools.values()].some(entry => entry.interrupt)) {
-        this.aborting = turnId;
         await api.turn.abort({ turnId });
         done = true;
       }
@@ -1600,10 +1590,11 @@ export class NativeBridge {
           await this.hold(api, command, socket);
           return;
         }
+        const { stopped } = this;
         const started = this.startCommand(api, command.id, name, args);
         const came = await Promise.race([started.ran, started.told, running]);
         status = came === 'read' || (came === 'running' && this.command === started) ? 'accepted'
-          : came === 'terminal' ? came : 'uncertain';
+          : came === 'terminal' ? came : came === 'dropped' && stopped ? 'stopped' : 'uncertain';
       }
     } catch { /* A failed run is never retried. */ }
     finally { timer?.cancel(); }
@@ -1895,10 +1886,7 @@ export class NativeBridge {
     const sending = this.sending;
     sending.add(prompts);
     void api.prompt.submit({ text: prompts.map(({ text }) => text).join('\n\n'), asUser: true }).then(
-      result => {
-        this.stopDrop(result);
-        return typeof result?.text === 'string' ? 'read' : typeof result?.drop === 'string' ? 'dropped' : null;
-      }, () => null)
+      result => typeof result?.text === 'string' ? 'read' : typeof result?.drop === 'string' ? 'dropped' : null, () => null)
       .then(async state => {
         sending.delete(prompts);
         // What came meanwhile: its turn takes it, or it goes now that none comes.

@@ -355,6 +355,13 @@ def main():
             later = kinds.count('later')
             assert_stopped(call('send_message', {'id': agent['id'], 'text': LATER}))
             assert kinds.count('later') == later, kinds
+            # A command is refused as a prompt is.
+            compacts = kinds.count('compact')
+            assert_stopped(call('send_message', {'id': agent['id'], 'text': '/compact'}))
+            assert kinds.count('compact') == compacts, kinds
+            # Vendetta never sends /clear: that is not Escape's doing.
+            receipt = call('send_message', {'id': agent['id'], 'text': '/clear'})
+            assert receipt.get('rejected') is True and receipt.get('reason') != 'stopped', receipt
             print(f'PASS after Escape over a /compact {"typed there" if typed_there else "Vendetta sent"}, '
                   'the next prompt is refused, saying so')
     finally:
