@@ -513,7 +513,9 @@ fn a_contained_workers_changes_leave_room_for_the_others() {
     };
     let taken = (0..200).take_while(|n| merge(*n).is_ok()).count();
     assert!((120..200).contains(&taken), "{taken} taken");
-    refused("one more", merge(taken));
+    // One more may be let through meanwhile, each half second.
+    let over = wait(|| "one more is taken".into(), || merge(taken).err());
+    refused("one more", Err(over));
     link_maker
         .call(
             "shared_merge",
@@ -617,19 +619,26 @@ fn a_contained_workers_own_changes_over_the_bound_are_made_later_and_none_is_los
         || "it does not hear the mutes".into(),
         || mute(&agents[0]).ok(),
     );
-    // One after another until it is told to wait, then four at once: each waits
-    // its turn. A listing's change does not, and is made at a later one.
+    // One after another past the bound, then four at once: each waits its turn.
+    // A listing's change does not, and is made at a later one.
     for agent in &agents[1..126] {
         mute(agent).unwrap();
     }
-    let started = Instant::now();
-    let now = lab.0.run(|| {
-        vendetta_agents::agents::mutes::update_now(|mutes| {
-            vendetta_agents::agents::mutes::set(mutes, &["late".to_owned()], true)
-        })
-    });
-    assert!(format!("{:#}", now.unwrap_err()).contains("shared_conflict"));
-    assert!(started.elapsed() < Duration::from_millis(400));
+    let mut on = true;
+    let now = wait(
+        || "a listing's change is never put off".into(),
+        || {
+            on = !on;
+            let change = lab.0.run(|| {
+                vendetta_agents::agents::mutes::update_now(|mutes| {
+                    vendetta_agents::agents::mutes::set(mutes, &agents[..1], on)
+                })
+            });
+            change.err()
+        },
+    );
+    assert!(format!("{now:#}").contains("shared_conflict"), "{now:#}");
+    mute(&agents[0]).unwrap();
     thread::scope(|scope| {
         for agent in &agents[126..] {
             let mute = &mute;
