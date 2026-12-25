@@ -193,8 +193,10 @@ listen = "{relay_socket}"
             code_file = f'{clone}/.code-digest'
             code = (f'vendetta secret ask --label "Sandbox code" --env CODE --wait %s -- '
                     f'sh -c \'printf %%s "$CODE" | sha256sum > {code_file}\'')
-            # `read` waits for some output, which these have none of.
-            read(ran(f'timeout 5 {code % 600}; echo killed', f'{clone}/.killed.out'), 'the ask to be killed')
+            # `read` waits for some output, which these have none of. The end is noticed by polling, in up
+            # to half a second, and shows nowhere; an ask before then would rightly get a card of its own.
+            read(ran(f'timeout 5 {code % 600}; sleep 2; echo killed', f'{clone}/.killed.out'),  # sleep-ok: as above
+                 'the ask to be killed')
             left = wait(card, 'the killed ask\'s card')
             again = read(ran(code % 1, f'{clone}/.again-code.out'), 'the ask again')
             assert left['id'] in again, f'the killed call still waits on {left["id"]}: {again}'
