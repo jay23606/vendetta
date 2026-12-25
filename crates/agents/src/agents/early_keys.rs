@@ -171,15 +171,11 @@ pub fn follow(agents: &[(&str, &str)]) {
                 keys.insert((*process).to_owned(), Early { became, at_ms });
             }
         }
-        for (process, waited) in &settling {
+        for process in &settling {
             let Some(early) = keys.get_mut(process) else {
                 continue;
             };
             match ended(&early.became, &ran(process)) {
-                Some(became @ Became::Named(_)) if early.became == Became::Unnamed => {
-                    early.became = became;
-                }
-                _ if !waited => {}
                 Some(became) => early.became = became,
                 None => {
                     keys.remove(process);
@@ -194,25 +190,42 @@ pub fn follow(agents: &[(&str, &str)]) {
     }
 }
 
-/// The unsettled keys whose process exited, each with whether its last records
-/// had [`SETTLE`] to come.
-fn settling(known: &EarlyKeys) -> Vec<(String, bool)> {
+/// The unsettled keys whose process exited, once its last records had
+/// [`SETTLE`] to come: by one of them alone, a key could name the wrong conversation.
+fn settling(known: &EarlyKeys) -> Vec<String> {
     let mut seen = EXITED
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let seen = seen.get_or_insert_with(HashMap::new);
-    let settling: Vec<(String, bool)> = known
+    due(
+        seen.get_or_insert_with(HashMap::new),
+        known,
+        exited,
+        vendetta_protocol::scaled(SETTLE),
+    )
+}
+
+/// Those of `known` `exited` at least `settle` ago, by when each was first
+/// `seen` to have.
+fn due(
+    seen: &mut HashMap<String, Instant>,
+    known: &EarlyKeys,
+    exited: impl Fn(&str) -> bool,
+    settle: Duration,
+) -> Vec<String> {
+    let gone: BTreeSet<&String> = known
         .iter()
         .filter(|(_, early)| matches!(early.became, Became::Unnamed | Became::Again(_)))
-        .filter(|(process, _)| exited(process))
-        .map(|(process, _)| {
-            let since = seen.entry(process.clone()).or_insert_with(Instant::now);
-            let waited = since.elapsed() >= vendetta_protocol::scaled(SETTLE);
-            (process.clone(), waited)
-        })
+        .map(|(process, _)| process)
+        .filter(|process| exited(process))
         .collect();
-    seen.retain(|process, _| settling.iter().any(|(key, _)| key == process));
-    settling
+    seen.retain(|process, _| gone.contains(process));
+    gone.into_iter()
+        .filter(|process| {
+            let since = seen.entry((*process).clone()).or_insert_with(Instant::now);
+            since.elapsed() >= settle
+        })
+        .cloned()
+        .collect()
 }
 
 /// Each listed entry's `early_keys`, the process keys its conversation was
@@ -334,6 +347,23 @@ mod tests {
         assert_eq!(ended(&again, &set(&["a"])), named("a"));
         assert_eq!(ended(&again, &set(&["b"])), Some(Became::Several));
         assert_eq!(ended(&again, &set(&["a", "b"])), Some(Became::Several));
+    }
+
+    #[test]
+    fn an_exited_agents_key_settles_only_once_its_last_records_had_time() {
+        let early = |became| Early { became, at_ms: 1 };
+        let keys = EarlyKeys::from([
+            ("exited".into(), early(Became::Unnamed)),
+            ("live".into(), early(Became::Unnamed)),
+            ("settled".into(), early(Became::Named("a".into()))),
+        ]);
+        let mut seen = HashMap::new();
+        let gone = |key: &str| key != "live";
+        assert!(due(&mut seen, &keys, gone, SETTLE).is_empty());
+        assert_eq!(due(&mut seen, &keys, gone, Duration::ZERO), ["exited"]);
+        assert_eq!(seen.len(), 1);
+        assert!(due(&mut seen, &keys, |_| false, Duration::ZERO).is_empty());
+        assert!(seen.is_empty(), "no longer waited for");
     }
 
     #[test]

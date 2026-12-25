@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     borrow::Cow,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     time::{Duration, Instant},
 };
 use vendetta_protocol::reference::{self, Reference};
@@ -346,7 +346,7 @@ impl Router {
     /// with `exited`. One it lists none for, as once it dropped its oldest,
     /// keeps what it had, but for a key that is spent since.
     fn follow_early_keys(&mut self, agents: &[Agent], exited: bool) {
-        let (early, mut spent) = if exited {
+        let (early, left) = if exited {
             self.history_early()
         } else {
             Default::default()
@@ -355,12 +355,11 @@ impl Router {
             .iter()
             .map(|agent| (agent.conversation_key.as_str(), agent))
             .collect();
-        spent.extend(
-            agents
-                .iter()
-                .filter(|agent| agent.process_key_spent)
-                .map(|agent| agent.process_key.clone()),
-        );
+        let spent: HashSet<&str> = agents
+            .iter()
+            .filter(|agent| agent.process_key_spent)
+            .map(|agent| agent.process_key.as_str())
+            .collect();
         let mut changed = false;
         for topic in &mut self.state.topics {
             let agent = live.get(topic.conversation_key.as_str());
@@ -371,7 +370,7 @@ impl Router {
                 .filter(|keys| !keys.is_empty())
                 .unwrap_or(&topic.early_keys)
                 .clone();
-            keys.retain(|key| !spent.contains(key));
+            keys.retain(|key| !spent.contains(key.as_str()) && !left.contains(key));
             let own = agent.map_or(topic.process_key_spent, |agent| agent.process_key_spent);
             if topic.early_keys != keys || topic.process_key_spent != own {
                 topic.early_keys = keys;

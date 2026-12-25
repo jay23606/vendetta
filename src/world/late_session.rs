@@ -105,3 +105,32 @@ fn a_link_made_before_the_session_never_opens_the_conversation_after_a_clear() {
     named(&worker, pid, "second");
     assert!(!names(&worker), "after a restart");
 }
+
+/// The agent gets its first conversation and, after a `/clear`, its second
+/// while no worker runs: its hooks leave a record of each, and a link made
+/// before names neither once the worker is back.
+#[test]
+fn a_clear_while_the_worker_is_down_leaves_an_early_link_naming_nothing() {
+    let worker = Worker::start("late-down", "");
+    let starting = worker.agents_dir().join("starting");
+    private(&worker.agents_dir());
+    std::fs::write(&starting, "").unwrap();
+    let pid = worker.start_unnamed_agent(&worker.dir, "first");
+    let early = early_link(&worker, pid);
+    assert!(opens(&worker, &early));
+
+    let hooks = worker.run(vendetta_agents::agents::hooks::directory);
+    worker.stop_now().unwrap();
+    std::fs::remove_file(&starting).unwrap();
+    let _agent = worker.agent_at(pid);
+    // As a harness's hooks do: a file for each conversation.
+    let first = hooks.join(format!("{pid}.json"));
+    std::fs::copy(&first, hooks.join(format!("{pid}-first.json"))).unwrap();
+    goes_on_in(&worker, pid, "second");
+
+    let worker = worker.restart(&[]).unwrap();
+    named(&worker, pid, "second");
+    assert!(!opens(&worker, &early));
+    let agent = listed(&worker, pid).unwrap();
+    assert_eq!(agent["process_key_spent"], true, "{agent}");
+}

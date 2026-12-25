@@ -460,6 +460,7 @@ impl Router {
         {
             if exact.is_none() && revived.is_none() {
                 self.rekey(left, &agent.conversation_key);
+                self.state.topics[left].hold(agent);
                 self.state.topics[left].start_over();
                 self.state.drop_retired_twins();
                 self.save()?;
@@ -495,7 +496,7 @@ impl Router {
                 self.archived_names.remove(&old_key);
                 self.live_text.remove(&old_key);
                 let topic = &mut self.state.topics[index];
-                topic.conversation_key = agent.conversation_key.clone();
+                topic.hold(agent);
                 topic.session_known = true;
                 topic.start_over();
                 self.save()?;
