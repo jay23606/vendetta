@@ -876,8 +876,16 @@ fn a_switched_models_effort_is_what_claudes_header_says_or_its_default() {
     fs::write(
         catalogs.join("cc.json"),
         json!({"fetchedAt":1,"catalog":{"config":{"models":[
-            {"id":"claude-fable-5-1","name":"Fable 5.1","runtime":{"default_effort":"high"}},
+            {"id":"claude-fable-5-1","name":"Fable 5.1","runtime":{"default_effort":"high","effort_levels":["low","medium","high","xhigh","max"]}},
             {"id":"claude-haiku-4-5","name":"Haiku 4.5","runtime":{}}]}}})
+        .to_string(),
+    )
+    .unwrap();
+    // As Claude publishes it, for a session with no account's own.
+    fs::write(
+        catalogs.join("published.json"),
+        json!({"fetchedAt":2,"document":{"surfaces":{"cc":{"model_selector_config":[{"id":"cc","models":[
+            {"id":"claude-sonnet-4-6","name":"Sonnet 4.6","runtime":{"default_effort":"high","effort_levels":["low","medium","high","max"]}}]}]}}}})
         .to_string(),
     )
     .unwrap();
@@ -920,6 +928,31 @@ fn a_switched_models_effort_is_what_claudes_header_says_or_its_default() {
     assert_eq!(
         runs(json!({"model":"Fable 5.1","cap":"max"})),
         on("Fable 5.1", Some("high"))
+    );
+    assert_eq!(
+        runs(json!({"model":"Sonnet 4.6"})),
+        on("Sonnet 4.6", Some("high"))
+    );
+    // Asked for by the environment, it is lowered to one the model takes.
+    assert_eq!(
+        runs(json!({"model":"Fable 5.1","wanted":"xhigh"})),
+        on("Fable 5.1", Some("xhigh"))
+    );
+    assert_eq!(
+        runs(json!({"model":"Sonnet 4.6","wanted":"xhigh"})),
+        on("Sonnet 4.6", Some("high"))
+    );
+    assert_eq!(
+        runs(json!({"model":"Sonnet 4.6","wanted":"max","cap":"xhigh"})),
+        on("Sonnet 4.6", Some("high"))
+    );
+    assert_eq!(
+        runs(json!({"model":"Haiku 4.5","wanted":"xhigh"})),
+        on("Haiku 4.5", None)
+    );
+    assert_eq!(
+        runs(json!({"model":"Opus 9","wanted":"xhigh"})),
+        on("Opus 9", None)
     );
     // Without effort, or in no catalog: none is made up.
     assert_eq!(runs(json!({"model":"Haiku 4.5"})), on("Haiku 4.5", None));

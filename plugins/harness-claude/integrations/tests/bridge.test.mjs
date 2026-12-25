@@ -1304,7 +1304,7 @@ test('the header tells the model and effort the next prompt runs with', { timeou
     assert.deepEqual(harness.states.at(-1).effort, { model: 'Opus 5.6', cap: 'medium' });
     settings = {};
     variables.CLAUDE_CODE_EFFORT_LEVEL = 'low';
-    await told('Sonnet 5.6', { model: 'Sonnet 5.6', level: 'low' });
+    await told('Sonnet 5.6', { model: 'Sonnet 5.6', wanted: 'low' });
     // Claude sends no level, or one it does not say.
     variables.CLAUDE_CODE_EFFORT_LEVEL = 'auto';
     await told('Opus 5.6', undefined);
@@ -1327,27 +1327,6 @@ test('a header drawn while an earlier one is read wins', async () => {
   await first;
   assert.deepEqual(bridge.snapshot().effort, { model: 'Opus 5.6', level: 'max' });
   assert.equal(await headerEffort({ effortLevel: async () => 'unset' }, 'Fable 5.1'), null);
-});
-
-test('a switch is over once the effort its header names has reached the helper', async () => {
-  const { bridge, $, calls } = fixture();
-  const posted = deferred();
-  const api = { ...$, session: { ...$.session, model: async () => 'claude-opus-5-6' },
-    http: { fetch: async (url, init) => {
-      const body = JSON.parse(init.body);
-      if (body.effort) await posted.promise;
-      calls.push(body);
-      return { ok: true, text: '{"v":1,"ok":true}' };
-    } },
-    command: { run: async () => { void bridge.header(api, { model: 'Opus 5.6 with low effort', isLive: true }); return { text: '' }; } } };
-  let over = false;
-  const { ran } = bridge.startCommand(api, commandId, 'model', 'opus');
-  void ran.then(() => { over = true; });
-  await settle();
-  assert.equal(over, false);
-  posted.resolve();
-  assert.equal(await ran, 'read');
-  assert.ok(calls.some(body => body.effort?.level === 'low'));
 });
 
 test('a call shows only the first line of its input\'s string fields', () => {

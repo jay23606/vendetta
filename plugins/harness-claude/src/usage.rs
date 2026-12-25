@@ -315,7 +315,9 @@ struct Listed {
     id: String,
     name: Option<String>,
     window: Option<u64>,
+    /// Its default effort, and those it takes.
     effort: Option<String>,
+    efforts: Vec<String>,
     fetched: i64,
 }
 
@@ -334,11 +336,14 @@ fn catalog(config: &Path) -> Vec<Listed> {
             continue;
         };
         let fetched = value["fetchedAt"].as_i64().unwrap_or(0);
-        for models in [
-            &value["catalog"]["config"]["models"],
-            &value["document"]["surfaces"]["cc"]["model_selector_config"]["models"],
-        ] {
-            for model in models.as_array().into_iter().flatten() {
+        // An account's catalog holds one configuration; the published one, for
+        // each surface, a list of them or one.
+        let published = &value["document"]["surfaces"]["cc"]["model_selector_config"];
+        let configs = published
+            .as_array()
+            .map_or(std::slice::from_ref(published), Vec::as_slice);
+        for config in configs.iter().chain([&value["catalog"]["config"]]) {
+            for model in config["models"].as_array().into_iter().flatten() {
                 let Some(id) = info::label(&model["id"]) else {
                     continue;
                 };
@@ -349,8 +354,13 @@ fn catalog(config: &Path) -> Vec<Listed> {
                         .as_u64()
                         .or_else(|| model["context_window"].as_u64())
                         .filter(|window| *window > 0),
-                    effort: info::label(&model["runtime"]["default_effort"])
-                        .filter(|level| EFFORTS.contains(&level.as_str())),
+                    effort: info::label(&model["runtime"]["default_effort"]),
+                    efforts: model["runtime"]["effort_levels"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(info::label)
+                        .collect(),
                     fetched,
                 });
             }
@@ -360,15 +370,27 @@ fn catalog(config: &Path) -> Vec<Listed> {
     listed
 }
 
-/// The effort the model Claude shows as `name` runs at when nobody chose one:
-/// its default in the newest of Claude's cached catalogs under `config` that
-/// lists it. None for a model without effort, or in no catalog.
-pub fn default_effort(config: &Path, name: &str) -> Option<String> {
+/// The effort the model Claude shows as `name` runs at when asked for `wanted`,
+/// else at its default, under `cap`: the highest it takes up to there, as Claude
+/// lowers one. None for a model without effort, or in none of the catalogs
+/// Claude keeps under `config`; the newest that lists it counts.
+pub fn effort_of(
+    config: &Path,
+    name: &str,
+    wanted: Option<&str>,
+    cap: Option<&str>,
+) -> Option<String> {
     let name = name.strip_suffix(" (1M context)").unwrap_or(name);
-    catalog(config)
+    let entry = catalog(config)
         .into_iter()
-        .find(|entry| entry.name.as_deref() == Some(name))?
-        .effort
+        .find(|entry| entry.name.as_deref() == Some(name))?;
+    let rank = |level: &str| EFFORTS.iter().position(|known| *known == level);
+    let most = rank(wanted.or(entry.effort.as_deref())?)?;
+    let most = cap.and_then(rank).map_or(most, |cap| most.min(cap));
+    EFFORTS[..=most]
+        .iter()
+        .rfind(|level| entry.efforts.iter().any(|taken| taken == *level))
+        .map(|level| (*level).to_owned())
 }
 
 /// The plan and usage limits Claude Code last fetched for its signed-in account.

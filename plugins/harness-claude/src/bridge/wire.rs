@@ -15,7 +15,7 @@ use vendetta_harness::Reported;
 use vendetta_harness::native::{self, Approval, Delivery, Naming, Usage};
 use vendetta_harness::status::Background;
 use vendetta_harness::wire::ToolCall;
-use vendetta_harness_claude::{EFFORTS, default_effort};
+use vendetta_harness_claude::{EFFORTS, effort_of};
 use vendetta_protocol::State;
 use vendetta_protocol::plan::TodoSnapshot;
 use vendetta_protocol::{Answer, Question};
@@ -84,12 +84,15 @@ pub(super) struct WireSnapshot {
     pub(super) turn: Option<Value>,
 }
 /// What Claude's header says the next prompt runs with. With no `level`, the
-/// model's default counts, at most `cap`.
+/// model runs at the `wanted` one, else its default, under `cap`, lowered to one
+/// it takes.
 #[derive(Deserialize)]
 pub(super) struct HeaderEffort {
     model: String,
     #[serde(default)]
     level: Option<String>,
+    #[serde(default)]
+    wanted: Option<String>,
     #[serde(default)]
     cap: Option<String>,
 }
@@ -98,23 +101,22 @@ impl HeaderEffort {
         !self.model.is_empty()
             && self.model.len() <= 128
             && !self.model.chars().any(char::is_control)
-            && [&self.level, &self.cap]
+            && [&self.level, &self.wanted, &self.cap]
                 .into_iter()
                 .flatten()
                 .all(|level| EFFORTS.contains(&level.as_str()))
     }
-    /// With a model's default from Claude's catalogs under `config`.
+    /// With what the model takes from Claude's catalogs under `config`.
     pub(super) fn running(&self, config: Option<&Path>) -> native::Running {
-        let level = self
-            .level
-            .clone()
-            .or_else(|| default_effort(config?, &self.model));
-        let rank = |level: &String| EFFORTS.iter().position(|known| known == level);
         native::Running {
             model: self.model.clone(),
-            effort: level.map(|level| match &self.cap {
-                Some(cap) if rank(cap) < rank(&level) => cap.clone(),
-                _ => level,
+            effort: self.level.clone().or_else(|| {
+                effort_of(
+                    config?,
+                    &self.model,
+                    self.wanted.as_deref(),
+                    self.cap.as_deref(),
+                )
             }),
         }
     }

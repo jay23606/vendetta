@@ -158,9 +158,10 @@ def main():
             'customApiKeyResponses': {'approved': [KEY[-20:]], 'rejected': []}}))
         catalog = config / 'cache/model-catalog'
         catalog.mkdir(parents=True)
+        levels = ['low', 'medium', 'high', 'xhigh', 'max']
         (catalog / 'owned.json').write_text(json.dumps({'fetchedAt': 1, 'catalog': {'config': {'models': [
-            {'id': 'claude-fable-5-1', 'name': 'Fable 5.1', 'runtime': {'default_effort': 'high'}},
-            {'id': 'claude-sonnet-5-6', 'name': 'Sonnet 5.6', 'runtime': {'default_effort': 'medium'}}]}}}))
+            {'id': 'claude-fable-5-1', 'name': 'Fable 5.1', 'runtime': {'default_effort': 'high', 'effort_levels': levels}},
+            {'id': 'claude-sonnet-5-6', 'name': 'Sonnet 5.6', 'runtime': {'default_effort': 'medium', 'effort_levels': levels}}]}}}))
         project = root / 'project'
         for path in (project, root / 'beside'):
             subprocess.run(['git', 'init', '-q', str(path)], check=True, env=git_env.clean())

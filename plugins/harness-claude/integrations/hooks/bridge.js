@@ -276,7 +276,8 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** What Claude's header line says its next prompt runs with, as the helper
  * takes it. It names the level wherever one was chosen, lowered as Claude does
  * (`Sonnet 5.6 with high effort`). It names none at the model's own default,
- * which the helper knows, or where the environment decides. Null where the
+ * or where the environment asks for one (`wanted`), which Claude lowers unsaid:
+ * the helper knows what each model takes. Null where the
  * level cannot be known: the environment has Claude send none, or a model has
  * a cap of its own. */
 export async function headerEffort(api, model) {
@@ -287,7 +288,7 @@ export async function headerEffort(api, model) {
   const settings = await api.settings.read();
   if (Object.values(settings?.modelSettings ?? {}).some(own => own?.maxEffortLevel !== undefined)) return null;
   const cap = settings?.maxEffortLevel;
-  return { model, ...(forced ? { level: forced } : {}), ...(EFFORTS.includes(cap) ? { cap } : {}) };
+  return { model, ...(forced ? { wanted: forced } : {}), ...(EFFORTS.includes(cap) ? { cap } : {}) };
 }
 
 /** The rate-limit windows and cost of `$.session.usage()` or a measurement,
@@ -642,7 +643,6 @@ export class NativeBridge {
     // The model and effort Claude's header last named; null when unknown.
     this.effort = null;
     this.headerRun = 0;
-    this.headed = Promise.resolve();
     // When the session last had a response: its limits are as of then.
     this.respondedAt = null;
     // Escape in the terminal ended a turn: Claude drops prompts from Mods,
@@ -939,15 +939,13 @@ export class NativeBridge {
   }
   // Claude draws its header anew at every model or effort change, scrolled out
   // of view too: what the next prompt runs with, before any reply tells it.
-  header(api, { model, isLive }) {
-    if (!isLive || typeof model !== 'string' || !model || model.length > 128) return this.headed;
+  async header(api, { model, isLive }) {
+    if (!isLive || typeof model !== 'string' || !model || model.length > 128) return;
     const run = ++this.headerRun;
-    this.headed = headerEffort(api, model).catch(() => null).then(effort => {
-      if (run !== this.headerRun) return undefined;
-      this.effort = effort;
-      return this.publish(api);
-    });
-    return this.headed;
+    const effort = await headerEffort(api, model).catch(() => null);
+    if (run !== this.headerRun) return;
+    this.effort = effort;
+    await this.publish(api);
   }
   // A response arrived: its limits are the newest, read at once.
   async responded(api) {
@@ -1611,8 +1609,6 @@ export class NativeBridge {
     }
     let run;
     try { run = Promise.resolve(api.command.run({ command: name, args })); } catch (error) { run = Promise.reject(error); }
-    // An app reads what runs now once the command is over: its header is told first.
-    run = run.finally(() => this.headed);
     command.ran = run.then(result => result && typeof result === 'object' ? 'read' : null, () => 'dropped');
     // Refused by a hook or the person, a switch settles as one that took does:
     // the model Claude runs on tells which. Unknown took nothing.
