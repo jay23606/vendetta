@@ -16,6 +16,7 @@ use crate::listen::{Handler, Limits, Listener, Slots, Spot, listen, quiet_error,
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeMap,
     io::{BufReader, Write},
     os::unix::net::UnixStream,
     path::Path,
@@ -23,6 +24,7 @@ use std::{
     time::Duration,
 };
 use vendetta_library::wire::{read_frame, write_frame};
+use vendetta_protocol::rpc::library::McpState;
 
 /// Both sockets' connections at once: a manifest stream per worker, and
 /// short requests.
@@ -232,7 +234,15 @@ fn owned(
     let (_, from, request, files) = open(&stream)?;
     let outcome = (|| -> Result<(Value, Vec<vendetta_library::File>)> {
         match request["op"].as_str().unwrap_or_default() {
-            "list" => Ok((json!({"library": service.view()}), Vec::new())),
+            "list" => {
+                let library = service.view();
+                let states: BTreeMap<&str, McpState> = library
+                    .mcp
+                    .iter()
+                    .map(|entry| (entry.name.as_str(), gateway.state(entry)))
+                    .collect();
+                Ok((json!({"library": library, "states": states}), Vec::new()))
+            }
             "get" => {
                 let name = request["name"].as_str().context("get names the skill")?;
                 let entry = service
@@ -346,8 +356,7 @@ fn owned(
                     request["state"].as_str().unwrap_or_default(),
                     &gateway.tokens,
                 )?;
-                // Signed in again: what failed before no longer stands.
-                gateway.failed.lock().unwrap().remove(&name);
+                gateway.signed_in(&name);
                 Ok((
                     json!({"entry": service.set_oauth(&name, true)?}),
                     Vec::new(),

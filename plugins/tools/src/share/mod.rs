@@ -144,6 +144,9 @@ impl Sharing {
                     item["reason"] = json!(match why {
                         crate::gateway::http::Outcome::SignIn =>
                             format!("Needs sign-in: `vendetta mcp login {name}`"),
+                        crate::gateway::http::Outcome::Refused => format!(
+                            "Refused its token: `vendetta mcp login {name}`, or check the secret its header names"
+                        ),
                         crate::gateway::http::Outcome::Confirm =>
                             "Its secrets wait for you: `vendetta secret confirm`".to_owned(),
                         _ => "Couldn't be reached; the tools plugin's log says why".to_owned(),

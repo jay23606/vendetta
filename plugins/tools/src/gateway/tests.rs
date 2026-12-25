@@ -18,6 +18,15 @@ struct Stand {
     port: u16,
     tools: Arc<Mutex<Vec<String>>>,
     seen: Seen,
+    /// The methods it answers with a 401.
+    refuses: Arc<Mutex<Vec<&'static str>>>,
+}
+
+impl Stand {
+    fn refusing(self, methods: &[&'static str]) -> Self {
+        *self.refuses.lock().unwrap() = methods.to_vec();
+        self
+    }
 }
 
 fn stand(mark: &str, tools: &[&str]) -> Stand {
@@ -31,10 +40,13 @@ fn stand(mark: &str, tools: &[&str]) -> Stand {
             .collect::<Vec<_>>(),
     ));
     let seen: Seen = Arc::default();
+    let refuses: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let refused = refuses.clone();
     let (kept, record, mark) = (tools.clone(), seen.clone(), mark.to_owned());
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let (kept, record, mark) = (kept.clone(), record.clone(), mark.clone());
+            let refused = refused.clone();
             thread::spawn(move || {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut headers = Vec::new();
@@ -70,6 +82,12 @@ fn stand(mark: &str, tools: &[&str]) -> Stand {
                     _ => Value::Null,
                 };
                 let mut out = stream;
+                if refused.lock().unwrap().contains(&method) {
+                    let _ = out.write_all(
+                        b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                    );
+                    return;
+                }
                 if message.get("id").is_none() {
                     let _ = out.write_all(
                         b"HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
@@ -86,7 +104,12 @@ fn stand(mark: &str, tools: &[&str]) -> Stand {
             });
         }
     });
-    Stand { port, tools, seen }
+    Stand {
+        port,
+        tools,
+        seen,
+        refuses,
+    }
 }
 
 fn library(servers: &[Entry]) -> Vec<vendetta_library::entries::McpEntry> {
@@ -374,6 +397,110 @@ fn a_reference_awaiting_the_owner_keeps_its_server_down() {
     assert_eq!(gateway.failed.lock().unwrap()["one"].1, Outcome::Confirm);
     assert!(one.seen.lock().unwrap().is_empty());
     vault.pending.lock().unwrap().clear();
+    gateway.stop();
+}
+
+/// What `mcp list` is told of each server, over the socket the worker asks:
+/// how it was when last reached for, and never a value sent to it.
+#[test]
+fn the_library_lists_each_servers_state() {
+    use crate::library::{Service, serve};
+    let dir = tempfile::Builder::new()
+        .prefix("mx")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let fine = stand("fine", &["search"]);
+    let asks = stand("asks", &[]).refusing(&["initialize"]);
+    let asks_late = stand("asks-late", &[]).refusing(&["tools/list"]);
+    let denies = stand("denies", &["buy"]).refusing(&["initialize", "tools/list"]);
+    let gone = Stand {
+        // Bound and let go: nothing listens there.
+        port: std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port(),
+        tools: Arc::default(),
+        seen: Arc::default(),
+        refuses: Arc::default(),
+    };
+    let vault = Arc::new(vault::fake::Fake::default());
+    vault.put("local://MCP/keyed/key", "KEY-VALUE");
+    vault.put("local://MCP/waits/key", "KEY-VALUE");
+    vault
+        .pending
+        .lock()
+        .unwrap()
+        .push("local://MCP/waits/key".into());
+    // Signed in, the token refused now and nothing to renew it with.
+    vault.put("local://MCP/shop/access_token", "ACCESS-VALUE");
+    let service = Service::open(&dir.path().join("tools")).unwrap();
+    for entry in library(&[
+        ("fine", &fine, &[]),
+        ("asks", &asks, &[]),
+        ("asks-late", &asks_late, &[]),
+        ("shop", &denies, &[]),
+        ("lost", &denies, &[]),
+        ("keyed", &denies, &[("X-Api-Key", "local://MCP/keyed/key")]),
+        ("waits", &fine, &[("X-Api-Key", "local://MCP/waits/key")]),
+        ("gone", &gone, &[]),
+        ("unused", &fine, &[]),
+    ]) {
+        service.add_mcp(entry).unwrap();
+    }
+    for name in ["shop", "lost"] {
+        service.set_oauth(name, true).unwrap();
+    }
+    let gateway = gateway(dir.path(), vault);
+    gateway.set_servers(&service.view().mcp);
+    let served = serve::start(
+        &service,
+        &gateway,
+        &dir.path().join("tools"),
+        false,
+        Arc::new(|_| true),
+    )
+    .unwrap();
+    let list = || {
+        let mut stream =
+            UnixStream::connect(dir.path().join("tools").join(serve::LIBRARY)).unwrap();
+        stream.write_all(b"{\"from\":\"local\"}\n").unwrap();
+        vendetta_library::wire::call(stream, &json!({"op": "list"}), &[])
+            .unwrap()
+            .0
+    };
+    let used: BTreeSet<String> = gateway
+        .server_names()
+        .into_iter()
+        .filter(|name| name != "unused")
+        .collect();
+    let mut expected = json!({
+        "fine": "ok",
+        "asks": "needs_sign_in",
+        "asks-late": "needs_sign_in",
+        "shop": "refused",
+        "lost": "needs_sign_in",
+        "keyed": "refused",
+        "waits": "needs_confirm",
+        "gone": "failed",
+        "unused": "unknown",
+    });
+    let settles = |expected: &Value| {
+        wait("each server has its state", || {
+            gateway.upkeep(&used);
+            list()["states"] == *expected
+        });
+        list()
+    };
+    let listed = settles(&expected).to_string();
+    assert!(!listed.contains("-VALUE"), "{listed}");
+    // Signed in again, it is reached for at once, not after the wait of a failed one.
+    denies.refuses.lock().unwrap().clear();
+    gateway.signed_in("shop");
+    assert_eq!(list()["states"]["shop"], "unknown");
+    expected["shop"] = json!("ok");
+    settles(&expected);
+    served.stop();
     gateway.stop();
 }
 

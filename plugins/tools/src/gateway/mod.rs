@@ -39,6 +39,8 @@ use std::{
 };
 use upstream::{Server, Upstream};
 use vault::Vault;
+use vendetta_library::entries::McpEntry;
+use vendetta_protocol::rpc::library::McpState;
 
 /// The one server a target's Claude sees.
 pub const SERVER: &str = "vendetta";
@@ -288,7 +290,7 @@ impl Gateway {
     }
 
     /// The library's servers, as now.
-    pub fn set_servers(&self, entries: &[vendetta_library::entries::McpEntry]) {
+    pub fn set_servers(&self, entries: &[McpEntry]) {
         let servers: BTreeMap<String, Server> = entries
             .iter()
             .map(|entry| (entry.name.clone(), Server::of(entry)))
@@ -349,11 +351,50 @@ impl Gateway {
         Arc::new(move |outcome| {
             let mut failed = failed.lock().unwrap();
             if outcome == Outcome::Started {
-                failed.remove(&name);
+                if failed.get(&name).is_some_and(|(at, _)| *at == hash) {
+                    failed.remove(&name);
+                }
             } else {
                 failed.insert(name.clone(), (hash.clone(), outcome));
             }
         })
+    }
+
+    /// How `entry` was when a session last reached for it, as it is defined now.
+    pub fn state(&self, entry: &McpEntry) -> McpState {
+        let hash = Server::of(entry).hash;
+        if let Some((at, outcome)) = self.failed.lock().unwrap().get(&entry.name)
+            && *at == hash
+        {
+            return match outcome {
+                Outcome::Started => McpState::Ok,
+                Outcome::SignIn => McpState::NeedsSignIn,
+                Outcome::Refused => McpState::Refused,
+                Outcome::Confirm => McpState::NeedsConfirm,
+                Outcome::Failed => McpState::Failed,
+            };
+        }
+        let catalogs = self.catalogs.lock().unwrap();
+        match catalogs.get(&entry.name) {
+            // It started, and then its tools could not be listed.
+            Some(catalog) if catalog.retry_at.as_ref().is_some_and(|(_, at)| *at == hash) => {
+                McpState::Failed
+            }
+            // A listing kept from an earlier run says nothing of now.
+            Some(catalog) if catalog.hash == hash && catalog.listed_at.is_some() => McpState::Ok,
+            _ => McpState::Unknown,
+        }
+    }
+
+    /// The owner signed in to `name` again: what was known of it no longer
+    /// stands, and [`Self::upkeep`] reaches for it with no wait.
+    pub fn signed_in(&self, name: &str) {
+        self.failed.lock().unwrap().remove(name);
+        if let Some(catalog) = self.catalogs.lock().unwrap().get_mut(name) {
+            catalog.error = None;
+            catalog.retry_at = None;
+            catalog.listed_at = None;
+        }
     }
 
     /// The server as it is now.
@@ -529,6 +570,8 @@ impl Gateway {
         catalog.busy = false;
         match listed {
             Ok((live, tools)) => {
+                // An answer now outdates a start that failed before it.
+                self.started_for(&server)(Outcome::Started);
                 let changed = catalog.tools != tools || catalog.hash != server.hash;
                 catalog.tools = tools;
                 catalog.hash = server.hash.clone();
