@@ -77,7 +77,7 @@ On the coordinator:
 vendetta coordinator invite            # or: invite desk, to name the worker
 ```
 
-It prints a code that works once, for 10 minutes; five wrong tries end it. On the worker:
+It prints a code that works once, for 10 minutes. On the worker:
 
 ```sh
 vendetta coordinator join https://coordinator.example.ts.net CODE

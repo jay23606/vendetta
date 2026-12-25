@@ -1,7 +1,7 @@
 ---
 title: "Coordinator"
 description: "A coordinator links your workers: one per host, each running its own agents."
-lastUpdated: 2026-12-24
+lastUpdated: 2026-12-25
 lead: false
 ---
 
@@ -84,7 +84,7 @@ On the coordinator:
 vendetta coordinator invite            # or: invite desk, to name the worker
 ```
 
-It prints a code that works once, for 10 minutes; five wrong tries end it. On the worker:
+It prints a code that works once, for 10 minutes. On the worker:
 
 ```sh
 vendetta coordinator join https://coordinator.example.ts.net CODE

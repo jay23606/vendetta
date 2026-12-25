@@ -1,5 +1,6 @@
 //! Who a worker is once it joins (docs/dev/hosts.md): a key is public, so a
-//! made host's code gives nobody another worker's place.
+//! made host's code gives nobody another worker's place, and wrong codes
+//! hold up no join.
 
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -100,4 +101,19 @@ fn a_made_host_joins_as_no_worker_but_itself() {
     let again = join_as(&coordinator, &coordinator.invite("a"), &owned);
     assert_eq!(joined(again), a_id);
     assert_eq!(known(&a_id).0, "a");
+}
+
+#[test]
+fn wrong_codes_hold_up_no_join() {
+    let coordinator = Coordinator::start("");
+    let maker = StandIn::join(&coordinator, "maker");
+    let link = maker.link(&coordinator, refuse_all());
+    let code = code_for(&maker, &link, "lab");
+    let key = STANDARD.encode([5; 32]);
+    for _ in 0..20 {
+        let answer = join_as(&coordinator, "WRONG", &key);
+        assert!(matches!(answer, Own::Refused { .. }), "{answer:?}");
+    }
+    let answer = join_as(&coordinator, &code, &key);
+    assert!(matches!(answer, Own::Joined(_)), "{answer:?}");
 }
