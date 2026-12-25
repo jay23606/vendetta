@@ -394,11 +394,7 @@ pub(crate) fn run(
                         updated_ms: entry.updated_ms,
                         expiry: remaining,
                         turn_started_ms,
-                        background: entry
-                            .background
-                            .iter()
-                            .filter(|work| work["serving"] != true)
-                            .count(),
+                        background: vendetta_agents::agents::servers::work_left(&entry),
                         // A host agent: the host's mutes say.
                         muted: false,
                         quiet: false,
