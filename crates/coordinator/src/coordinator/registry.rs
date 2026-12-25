@@ -286,7 +286,9 @@ impl Registry {
     /// Records a worker; `token` is kept as its digest only. A worker whose
     /// identity key the coordinator knows, enrolled still or formerly, is
     /// the same worker: it keeps its id and name, and the new token replaces
-    /// the old. Returns the worker's id.
+    /// the old. A key is public and a join proves none, so a made host's code
+    /// takes no other worker's: only that host's own again. Returns the
+    /// worker's id.
     pub fn enroll(&self, mut record: Record, token: &str) -> Result<String> {
         let mut records = self.records.lock().unwrap();
         let known = records
@@ -299,6 +301,15 @@ impl Registry {
             .iter()
             .find(|former| former.identity_pub == record.identity_pub)
             .cloned();
+        let its_own = |known: usize| {
+            let known = &records[known];
+            known.provisioned_by == record.provisioned_by && known.name == record.name
+        };
+        ensure!(
+            !record.made() || (former.is_none() && known.is_none_or(its_own)),
+            "{}: the identity key is another worker's",
+            vendetta_protocol::rpc::hosts::PROVISIONED_HOST
+        );
         if let Some(index) = known {
             let known = &records[index];
             (record.id, record.name, record.enrolled_ms, record.icon) = (
