@@ -405,3 +405,58 @@ fn a_sandbox_resume_waits_for_the_process_its_receipt_names() {
         name == "send_message" && args == &json!({"id":"sandbox-171","text":"continue"})
     }));
 }
+
+/// Another worker's entry that cannot be read is left out: this worker's chats
+/// go on. One of its own is still refused.
+#[test]
+fn an_unreadable_entry_of_another_worker_holds_up_no_chat() {
+    const WORKER: &str = "00112233aabbccdd";
+    let mut theirs = sandbox_agent("idle", 171);
+    for field in ["process_key", "conversation_key"] {
+        let key = theirs[field].as_str().unwrap();
+        theirs[field] = json!(vendetta_protocol::worker_key(WORKER, key).unwrap());
+    }
+    let odd = |field: &str, value: Value| {
+        let mut entry = theirs.clone();
+        entry[field] = value;
+        entry
+    };
+    let mut sandbox = theirs.clone();
+    sandbox["sandbox"]["name"] = json!("Not A Name");
+    let unreadable = [
+        sandbox,
+        odd("title", json!(5)),
+        odd("id", json!("")),
+        odd("process_key", Value::Null),
+        odd("conversation_key", Value::Null),
+        odd("project_id", json!("a\nb")),
+    ];
+
+    let (_directory, harness, mut router) = platform_fixture("idle", false);
+    router.tick().unwrap();
+    let own = harness.lock().agents.clone();
+    harness.lock().agents = own.iter().cloned().chain(unreadable).collect();
+    assert_eq!(router.discover().unwrap().len(), own.len());
+    harness.lock().batches.insert(
+        Some("baseline".into()),
+        batch("next", &[("r1", "the answer")], false),
+    );
+    for _ in 0..4 {
+        router.tick().unwrap();
+    }
+    assert!(
+        replies(&harness)
+            .iter()
+            .any(|reply| reply.contains("the answer")),
+        "{:?}",
+        replies(&harness)
+    );
+    update(&mut router, &harness, 1, "go on", false);
+    router.tick().unwrap();
+    assert_eq!(mutations(&harness).last().unwrap().1["text"], "go on");
+
+    let mut bad = own[0].clone();
+    bad["title"] = json!(5);
+    harness.lock().agents = vec![bad];
+    assert!(router.discover().is_err());
+}
