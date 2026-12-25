@@ -175,6 +175,7 @@ fn send_once(
                     .is_some_and(|inspection| inspection.stopped);
                 Ok(serde_json::to_value(Sent {
                     reason: stopped.then_some(SendRefusal::Blocked(InputBlockReason::Stopped)),
+                    message: stopped.then(|| InputBlockReason::Stopped.message().into()),
                     ..Sent::refused(&args.id)
                 })?)
             }

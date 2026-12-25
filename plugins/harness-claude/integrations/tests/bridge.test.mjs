@@ -1262,7 +1262,36 @@ test('Escape in the terminal stands until the person types; Vendetta\'s own abor
   bridge.inputEntered({ text: 'from vendetta', origin: { kind: 'plugin', name: 'vendetta', asUser: true } }, { text: 'from vendetta' });
   bridge.inputEntered({ text: 'typed' }, { drop: 'blocked' });
   assert.equal(bridge.stopped, true);
-  bridge.inputEntered({ text: 'typed' }, { text: 'typed' });
+  for (const origin of [undefined, { kind: 'composer' }]) {
+    bridge.stopped = true;
+    bridge.inputEntered({ text: 'typed', origin }, { text: 'typed', origin });
+    assert.equal(bridge.stopped, false);
+  }
+});
+
+test('a prompt Claude drops after Escape over a command, which ends no turn, is told as stopped before it is refused', async () => {
+  // One sent after the Escape, and one a /compact typed in the terminal had queued.
+  for (const drop of ['the session was stopped and nobody has sent input since', 'the prompt was removed from the queue before it ran']) {
+    const { bridge, $, calls } = fixture();
+    $.prompt.submit = async () => ({ drop });
+    await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: 'hello', require_idle: false }, bridge.socket);
+    const settled = calls.findIndex(c => c.url.endsWith('/settle'));
+    assert.equal(calls[settled].body.status, 'rejected');
+    // The worker asks why as soon as it hears of the refusal.
+    assert.equal(calls.slice(0, settled).filter(c => c.url.endsWith('/state')).at(-1).body.stopped, true, drop);
+    bridge.inputEntered({ text: 'typed' }, { text: 'typed' });
+    assert.equal(bridge.stopped, false);
+    // Held behind the command, it is dropped as the command ends.
+    $.held = heldStore();
+    await $.held.set([held(1, 'one')], 0);
+    await bridge.flushHeld($);
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(bridge.stopped, true, drop);
+  }
+  // A hook's refusal, or a host's limit, is no Escape.
+  const { bridge, $ } = fixture();
+  $.prompt.submit = async () => ({ drop: 'blocked' });
+  await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: 'hello', require_idle: false }, bridge.socket);
   assert.equal(bridge.stopped, false);
 });
 

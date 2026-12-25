@@ -70,7 +70,8 @@ The owner's rules: change them only when asked; add new ones here.
 ## Prompts and commands
 
 - After Escape in its terminal Claude drops the Mod's prompts until someone types there:
-  refuse with that reason; never work around it.
+  refuse with that reason; never work around it. Over a command (`/compact`) it ends no turn:
+  only Claude's answer to the next prompt tells (`stopDrop`).
 - A prompt sent while another enters Claude (a background task's end, one typed) is held as a
   mid-turn one is, never refused: it joins the turn that one starts, or goes once it is refused.
   Claude reads running meanwhile, so what needs it idle is refused, never held.
