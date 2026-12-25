@@ -22,6 +22,9 @@ const RECENT_RESPONSES: usize = 16;
 const CATALOG_BYTES: u64 = 1024 * 1024;
 const ACCOUNT_BYTES: u64 = 16 * 1024 * 1024;
 
+/// The levels Claude Code takes, lowest first.
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
 /// What Claude Code's root records say about the model, context, and usage.
 #[derive(Default)]
 pub struct Usage {
@@ -223,7 +226,8 @@ impl Usage {
 
     /// `/effort` and `/model` change what the next response runs with: the
     /// session shows it from Claude's own report of the change, before that
-    /// response. A switched model's effort is unknown until it answers.
+    /// response. `/model` names no effort, and Claude may change it with the model:
+    /// a live session's comes from its Mod.
     fn command(&mut self, record: &Value) {
         let Some(text) = record["message"]["content"].as_str() else {
             return;
@@ -311,6 +315,7 @@ struct Listed {
     id: String,
     name: Option<String>,
     window: Option<u64>,
+    effort: Option<String>,
     fetched: i64,
 }
 
@@ -344,6 +349,8 @@ fn catalog(config: &Path) -> Vec<Listed> {
                         .as_u64()
                         .or_else(|| model["context_window"].as_u64())
                         .filter(|window| *window > 0),
+                    effort: info::label(&model["runtime"]["default_effort"])
+                        .filter(|level| EFFORTS.contains(&level.as_str())),
                     fetched,
                 });
             }
@@ -351,6 +358,17 @@ fn catalog(config: &Path) -> Vec<Listed> {
     }
     listed.sort_by_key(|entry| std::cmp::Reverse(entry.fetched));
     listed
+}
+
+/// The effort the model Claude shows as `name` runs at when nobody chose one:
+/// its default in the newest of Claude's cached catalogs under `config` that
+/// lists it. None for a model without effort, or in no catalog.
+pub fn default_effort(config: &Path, name: &str) -> Option<String> {
+    let name = name.strip_suffix(" (1M context)").unwrap_or(name);
+    catalog(config)
+        .into_iter()
+        .find(|entry| entry.name.as_deref() == Some(name))?
+        .effort
 }
 
 /// The plan and usage limits Claude Code last fetched for its signed-in account.

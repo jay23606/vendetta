@@ -4,11 +4,18 @@ use super::{MAX_APPROVALS_BYTES, limit};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{fs, io::Read, os::unix::net::UnixStream, path::PathBuf, time::Instant};
+use std::{
+    fs,
+    io::Read,
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 use vendetta_harness::Reported;
 use vendetta_harness::native::{self, Approval, Delivery, Naming, Usage};
 use vendetta_harness::status::Background;
 use vendetta_harness::wire::ToolCall;
+use vendetta_harness_claude::{EFFORTS, default_effort};
 use vendetta_protocol::State;
 use vendetta_protocol::plan::TodoSnapshot;
 use vendetta_protocol::{Answer, Question};
@@ -54,6 +61,8 @@ pub(super) struct WireSnapshot {
     #[serde(default)]
     pub(super) usage: Option<Value>,
     #[serde(default)]
+    pub(super) effort: Option<Value>,
+    #[serde(default)]
     pub(super) stopped: bool,
     #[serde(default)]
     pub(super) approvals: Vec<Value>,
@@ -73,6 +82,42 @@ pub(super) struct WireSnapshot {
     pub(super) permission_mode: Option<Value>,
     #[serde(default)]
     pub(super) turn: Option<Value>,
+}
+/// What Claude's header says the next prompt runs with. With no `level`, the
+/// model's default counts, at most `cap`.
+#[derive(Deserialize)]
+pub(super) struct HeaderEffort {
+    model: String,
+    #[serde(default)]
+    level: Option<String>,
+    #[serde(default)]
+    cap: Option<String>,
+}
+impl HeaderEffort {
+    fn valid(&self) -> bool {
+        !self.model.is_empty()
+            && self.model.len() <= 128
+            && !self.model.chars().any(char::is_control)
+            && [&self.level, &self.cap]
+                .into_iter()
+                .flatten()
+                .all(|level| EFFORTS.contains(&level.as_str()))
+    }
+    /// With a model's default from Claude's catalogs under `config`.
+    pub(super) fn running(&self, config: Option<&Path>) -> native::Running {
+        let level = self
+            .level
+            .clone()
+            .or_else(|| default_effort(config?, &self.model));
+        let rank = |level: &String| EFFORTS.iter().position(|known| known == level);
+        native::Running {
+            model: self.model.clone(),
+            effort: level.map(|level| match &self.cap {
+                Some(cap) if rank(cap) < rank(&level) => cap.clone(),
+                _ => level,
+            }),
+        }
+    }
 }
 /// A short token the Mod names (a permission mode, a turn id), else nothing:
 /// ASCII letters, digits, and `-_.:`, at most 64. Never free text.
@@ -110,6 +155,8 @@ pub(super) struct Snapshot {
     pub(super) subagents: Vec<native::Subagent>,
     /// What Claude's status line reads, once the Mod has a reading.
     pub(super) usage: Option<Usage>,
+    /// The model and effort Claude's header names.
+    pub(super) effort: Option<HeaderEffort>,
     /// Escape in the terminal stopped the session, and nobody has typed
     /// there since: Claude drops the Mod's prompts.
     pub(super) stopped: bool,
@@ -159,6 +206,7 @@ impl Snapshot {
                 .take(native::MAX_SUBAGENTS)
                 .collect(),
             usage: part(wire.usage),
+            effort: part::<HeaderEffort>(wire.effort).filter(HeaderEffort::valid),
             stopped: wire.stopped,
             approvals: approvals(wire.approvals),
             dialog: part::<native::Dialog>(wire.dialog).filter(|dialog| dialog.validate().is_ok()),
